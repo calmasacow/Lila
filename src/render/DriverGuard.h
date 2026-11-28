@@ -1,0 +1,32 @@
+#pragma once
+
+#include "core/Export.h"
+
+#include <string>
+#include <string_view>
+
+/**
+ * Remembers GPU work that crashed inside the driver, so a crash that would repeat on every launch (a shader compiler
+ * fault on one driver, say) happens once. A marker file is written before the work and removed after it; a marker
+ * left behind by a dead process means that work crashed, and it stays blocked on this GPU and driver version until
+ * either changes. Markers live in the user config dir under gpu-guard.
+ */
+namespace lila::render
+{
+/** The driver guard name of the path tracer's pipeline build. */
+inline constexpr std::string_view kPathTracerGuard = "path tracer";
+}
+
+namespace lila::render::driverGuard
+{
+/** Sets this run's GPU and driver identity, which a block is tied to. Call once the device is chosen. */
+LILA_UI_API void setDevice(std::string key);
+LILA_UI_API std::string device();
+
+/** True when `what` crashed the driver on this GPU and driver version, in this run's start-up check or an earlier one. */
+LILA_UI_API bool blocked(std::string_view what);
+
+/** Marks `what` as in progress; a crash before end() blocks it for the next launch. */
+LILA_UI_API void begin(std::string_view what);
+LILA_UI_API void end(std::string_view what);
+} // namespace lila::render::driverGuard

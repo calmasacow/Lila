@@ -1,6 +1,7 @@
 #include "render/PathTracer.h"
 
 #include "core/Log.h"
+#include "render/DriverGuard.h"
 #include "render/Environment.h"
 #include "render/GpuImage.h"
 #include "render/VulkanContext.h"
@@ -189,6 +190,8 @@ bool PathTracer::init(VulkanContext& vk, VkDescriptorSetLayout bindlessLayout)
     if (m->tried || !vk.rayQuery || !bindlessLayout)
         return false;
     m->tried = true;
+    if (driverGuard::blocked(kPathTracerGuard))
+        return false;
     const std::vector<uint32_t> code = compute::loadSpirv("pathtrace.spv");
     if (code.empty())
     {
@@ -214,8 +217,10 @@ bool PathTracer::init(VulkanContext& vk, VkDescriptorSetLayout bindlessLayout)
     VkShaderModule module = compute::shaderModule(vk, code);
     if (module && m->layout)
     {
+        driverGuard::begin(kPathTracerGuard);
         m->trace = compute::computePipeline(vk, m->layout, module, "traceCS");
         m->resolve = compute::computePipeline(vk, m->layout, module, "resolveCS");
+        driverGuard::end(kPathTracerGuard);
     }
     if (module)
         vkDestroyShaderModule(vk.device, module, nullptr);

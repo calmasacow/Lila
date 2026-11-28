@@ -13,6 +13,7 @@ lila_module(lila_render UI
     Displacement.cpp
     CameraRelative.cpp
     DrawBatches.cpp
+    DriverGuard.cpp
     Environment.cpp
     GpuImage.cpp
     GpuProfile.cpp

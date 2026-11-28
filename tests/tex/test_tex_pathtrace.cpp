@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "render/DriverGuard.h"
 #include "render/Environment.h"
 #include "render/FrameState.h"
 #include "render/PathTracer.h"
@@ -351,4 +352,31 @@ TEST_CASE("the path tracer shows instance colours as the rasterised view does")
         return s;
     };
     CHECK(trace(kept(colored), 4) == trace(kept(plain), 4));
+}
+
+TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, until the driver changes")
+{
+    const std::string saved = driverGuard::device();
+    const std::string what = "driver guard test";
+
+    driverGuard::setDevice("test gpu driver 1");
+    CHECK_FALSE(driverGuard::blocked(what));
+    driverGuard::begin(what);
+    driverGuard::end(what);
+    driverGuard::setDevice("test gpu driver 1");
+    CHECK_FALSE(driverGuard::blocked(what));
+
+    // A marker left by a process that is no longer running is a crash; this process's own marker reads the same way.
+    driverGuard::begin(what);
+    driverGuard::setDevice("test gpu driver 1");
+    CHECK(driverGuard::blocked(what));
+    driverGuard::setDevice("test gpu driver 1");
+    CHECK(driverGuard::blocked(what));
+
+    driverGuard::setDevice("test gpu driver 2");
+    CHECK_FALSE(driverGuard::blocked(what));
+    driverGuard::setDevice("test gpu driver 1");
+    CHECK_FALSE(driverGuard::blocked(what));
+
+    driverGuard::setDevice(saved);
 }

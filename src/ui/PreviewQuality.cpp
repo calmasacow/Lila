@@ -5,6 +5,7 @@
 #include "geo/Mesh.h"
 #include "ops/Command.h"
 #include "render/Displacement.h"
+#include "render/DriverGuard.h"
 #include "render/GpuImage.h"
 #include "render/Renderer.h"
 #include "scene/Graph.h"
@@ -474,10 +475,19 @@ render::FrameState::PathTrace pathTraceSettings()
     return t;
 }
 
+bool driverCrashed() { return render::driverGuard::blocked(render::kPathTracerGuard); }
+
 bool canTrace()
 {
     render::Renderer& r = render::Renderer::get();
-    return r.running() && r.gpuInfo().rayTracing;
+    return r.running() && r.gpuInfo().rayTracing && !driverCrashed();
+}
+
+/** Why the path-traced view is off on this machine, for messages. */
+QString cantTraceReason()
+{
+    return driverCrashed() ? "Path Traced is off: the GPU driver crashed building it. Update the driver to try again"
+                           : "Path Traced needs a GPU with ray tracing";
 }
 
 void drawPathTrace(render::FrameState& s, OverlayPainter& painter, const ViewInfo& view)
@@ -486,7 +496,7 @@ void drawPathTrace(render::FrameState& s, OverlayPainter& painter, const ViewInf
     if (s.pathTrace.on && !canTrace())
     {
         s.pathTrace.on = false;
-        const QString text = "Path Traced needs a GPU with ray tracing: showing the shaded view";
+        const QString text = cantTraceReason() + ": showing the shaded view";
         painter.label(QPointF(view.width * 0.5 - OverlayPainter::textWidth(text) * 0.5, 40.0), text, {1.0f, 0.75f, 0.35f, 1.0f});
     }
 }
@@ -519,7 +529,7 @@ void registerPathTrace()
             {
                 p.set("general", kPtOn, a.get<bool>("enable"));
                 if (a.get<bool>("enable") && !canTrace())
-                    log::warn("pathTracedView: this GPU can't trace rays; the viewports stay shaded");
+                    log::warn("pathTracedView: {}; the viewports stay shaded", cantTraceReason().toStdString());
             }
             if (a.has("bounces"))
                 p.set("general", kPtBounces, a.get<int>("bounces"));
@@ -545,7 +555,7 @@ void registerPathTraceActions()
                           const bool on = !pathTraceSettings().on;
                           ops::execute("pathTracedView", {{"enable", on}}, CallSource::UI);
                           if (on && !canTrace())
-                              viewportToast::showActive("Path Traced needs a GPU with ray tracing", 4000, viewportToast::Kind::Warning);
+                              viewportToast::showActive(cantTraceReason(), 4000, viewportToast::Kind::Warning);
                       },
                   .doc = "Path trace the viewports: true reflections, shadows and bounced light that refine while the view holds still.",
                   .python = "pathTracedView(enable=True)",
