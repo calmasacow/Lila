@@ -820,6 +820,18 @@ void ExtensionManager::setAutoload(const std::string& name, bool on)
     drop(list);
     drop(off);
     (on ? list : off).push_back(name);
+    // Autoload stores only the id, so one loaded by path needs its folder on the search paths to be found at startup.
+    if (auto it = mLoaded.find(name); on && it != mLoaded.end())
+    {
+        fs::path dir = it->second->info.path.parent_path().lexically_normal().make_preferred();
+        std::vector<fs::path> search = searchPaths();
+        if (std::none_of(search.begin(), search.end(), [&](const fs::path& p) { return pathKey(p) == pathKey(dir); }))
+        {
+            std::vector<std::string> dirs = stringList("/extensions/paths");
+            dirs.push_back(dir.generic_string());
+            PrefStore::get().set("general", "/extensions/paths", dirs);
+        }
+    }
     PrefStore::get().set("general", "/extensions/autoload", list);
     PrefStore::get().set("general", "/extensions/disabled", off);
 }
