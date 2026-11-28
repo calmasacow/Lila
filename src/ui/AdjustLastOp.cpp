@@ -163,11 +163,17 @@ void LastOpEditor::rebuild()
             while (QLayoutItem* inner = l->takeAt(0))
             {
                 if (QWidget* w = inner->widget())
+                {
+                    w->hide();
                     w->deleteLater();
+                }
                 delete inner;
             }
         else if (QWidget* w = item->widget())
+        {
+            w->hide();
             w->deleteLater();
+        }
         delete item;
     }
     mPending = json::object();
@@ -303,7 +309,9 @@ public:
         body->addLayout(head);
         body->setAlignment(head, Qt::AlignTop);
         root->addLayout(body);
-        setMinimumWidth(220);
+        // The panel follows its fields: each operation has a different set, and a top-level window only grows by default.
+        root->setSizeConstraint(QLayout::SetFixedSize);
+        mEditor->setMinimumWidth(190);
         qApp->installEventFilter(this);
     }
 
@@ -361,6 +369,8 @@ protected:
         if (e->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape)
             hide();
         else if ((e->type() == QEvent::Move || e->type() == QEvent::Resize) && obj == parentWidget())
+            QTimer::singleShot(0, this, [this] { place(); });
+        else if (e->type() == QEvent::Resize && obj == this && !mDragFrom)
             QTimer::singleShot(0, this, [this] { place(); });
         return false;
     }
