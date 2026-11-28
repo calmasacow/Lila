@@ -1534,6 +1534,7 @@ void registerZoneUi(ext::Context& ctx)
     add({.id = "openworld.zoneLayer",
          .label = "Add Zone Layer",
          .category = "Open World",
+         .doc = "Add a gameplay layer, such as police, territory or spawns, to the zone set.",
          .python = "zoneLayer(type='police')",
          .command = "zoneLayer",
          .call = nlohmann::json::object(),
