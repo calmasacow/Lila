@@ -10204,12 +10204,13 @@ def soundCueTriggers(start: float | None = None, end: float | None = None, *, s:
         end: Last frame. Default: the playback range's. Short form e.
     """
 
-def spaceLocator(name: str | None = None, position: Sequence[float] | None = None, skipSelect: bool | None = None, *, n: str | None = None, p: Sequence[float] | None = None, ss: bool | None = None) -> Any:
+def spaceLocator(name: str | None = None, position: Sequence[float] | None = None, normal: Sequence[float] | None = None, skipSelect: bool | None = None, *, n: str | None = None, p: Sequence[float] | None = None, nr: Sequence[float] | None = None, ss: bool | None = None) -> Any:
     """Create a locator. Returns its path.
 
     Args:
         name: Name; made unique among its siblings. Short form n.
         position: World position. Short form p.
+        normal: Turns the locator's up axis to this direction. Short form nr.
         skipSelect: Don't select the new locator. Short form ss. Default False.
     """
 
