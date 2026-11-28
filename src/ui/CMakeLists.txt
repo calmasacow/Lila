@@ -142,7 +142,7 @@ lila_module(lila_ui UI
     KnifeTool.cpp KnifeTool.h
     SlideTool.cpp SlideTool.h
     TargetWeldTool.cpp TargetWeldTool.h
-    ArrayTool.cpp ArrayTool.h
+    ArrayHandles.cpp ArrayHandles.h
     ClayTool.cpp
     ClayUi.cpp ClayUi.h
     ColorManagementUi.cpp ColorManagementUi.h

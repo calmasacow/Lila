@@ -36,7 +36,7 @@
 #include "ui/HeightfieldDisplay.h"
 #include "ui/AgentCapture.h"
 #include "ui/RenderOutput.h"
-#include "ui/ArrayTool.h"
+#include "ui/ArrayHandles.h"
 #include "ui/DocsUi.h"
 #include "ui/MaterialThumbnails.h"
 #include "ui/AgentSetup.h"
@@ -174,7 +174,7 @@ void registerUi()
     registerKnifeActions();
     registerTargetWeldActions();
     registerSlideActions();
-    registerArrayToolActions();
+    arrayHandles::registerArrayHandles();
     registerCurveUi();
     pointCloudDisplay::registerUi();
     registerConformActions();

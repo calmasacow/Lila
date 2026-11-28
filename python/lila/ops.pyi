@@ -440,7 +440,7 @@ def arap(*objects: Any, handles: Sequence[Any] | None = None, points: Sequence[A
         arap("Arm", handles=["Arm.vtx[120:139]"], anchors=["Arm.vtx[0:19]"])
     """
 
-def array(*objects: Any, mode: str | None = None, count: int | None = None, offset: Sequence[float] | None = None, rotate: Sequence[float] | None = None, scale: Sequence[float] | None = None, axis: str | None = None, angle: float | None = None, angleMode: str | None = None, rise: float | None = None, countY: int | None = None, countZ: int | None = None, spacing: Sequence[float] | None = None, center: Sequence[float] | None = None, edit: bool | None = None, name: str | None = None, m: str | None = None, c: int | None = None, o: Sequence[float] | None = None, r: Sequence[float] | None = None, s: Sequence[float] | None = None, ax: str | None = None, a: float | None = None, am: str | None = None, ri: float | None = None, cy: int | None = None, cz: int | None = None, sp: Sequence[float] | None = None, ce: Sequence[float] | None = None, e: bool | None = None, n: str | None = None) -> Any:
+def array(*objects: Any, mode: str | None = None, count: int | None = None, offset: Sequence[float] | None = None, rotate: Sequence[float] | None = None, scale: Sequence[float] | None = None, axis: str | None = None, angle: float | None = None, angleMode: str | None = None, rise: float | None = None, countY: int | None = None, countZ: int | None = None, spacing: Sequence[float] | None = None, radius: float | None = None, centerAt: str | None = None, center: Sequence[float] | None = None, edit: bool | None = None, name: str | None = None, m: str | None = None, c: int | None = None, o: Sequence[float] | None = None, r: Sequence[float] | None = None, s: Sequence[float] | None = None, ax: str | None = None, a: float | None = None, am: str | None = None, ri: float | None = None, cy: int | None = None, cz: int | None = None, sp: Sequence[float] | None = None, rad: float | None = None, cat: str | None = None, ce: Sequence[float] | None = None, e: bool | None = None, n: str | None = None) -> Any:
     """Make a live array of objects, or edit the array named. The objects become its children and it shows them repeated in a row, around a circle or in a grid about its pivot, drawn and exported as instances. Editing an object updates every copy; bakeArray makes them real objects. Returns the array's path.
 
     Settings left out keep the array's current values (a new array's defaults: linear, 5 copies 100 cm apart).
@@ -459,6 +459,8 @@ def array(*objects: Any, mode: str | None = None, count: int | None = None, offs
         countY: Grid: copies along y. Short form cy.
         countZ: Grid: copies along z. Short form cz.
         spacing: Grid: distance between copies along each axis, cm. Short form sp.
+        radius: Radial, new array: distance from the objects to the centre, cm, across the axis. Ignored when center is given. Short form rad.
+        centerAt: Radial, new array with a radius: original puts the centre where the objects are and moves them out onto the ring; side (the default) leaves them where they are with the centre a radius away. Short form cat. One of 'original', 'side'.
         center: World point the copies turn and scale about (the array's pivot). A new array defaults to the objects' pivot. Short form ce.
         edit: With one array given: edit it (the default), or with False, make an array of it. Short form e.
         name: Name of a new array. Short form n.
