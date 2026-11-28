@@ -82,7 +82,7 @@ void registerBuiltinOverrides(std::map<std::string, Override, std::less<>>& m)
     O mirror;
     mirror.choices["axis"] = {{"x", "X"}, {"y", "Y"}, {"z", "Z"}};
     mirror.choices["direction"] = {{"positive", "+ to -"}, {"negative", "- to +"}, {"both", "Both"}};
-    mirror.choices["space"] = {{"object", "Object"}, {"world", "World"}};
+    mirror.choices["space"] = {{"object", "Pivot"}, {"boundingBox", "Bounding Box"}, {"world", "World"}};
     mirror.order = {"axis", "direction", "space", "weld", "tolerance"};
     mirror.labels = {{"axis", "Mirror Axis"}, {"direction", "Mirror Direction"}, {"space", "Mirror Axis Position"}, {"tolerance", "Merge Threshold"}};
     mirror.ranges["tolerance"] = {0.0, 10.0, 0.001, " cm"};

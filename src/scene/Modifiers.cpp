@@ -165,9 +165,10 @@ std::vector<ModifierType> modifierTypes()
 {
     return {
         {"mirrorModifier",
-         "Adds a mirrored copy across a plane through the object's origin and welds the seam. Model one half of a symmetrical "
-         "object and let this build the other.",
+         "Adds a mirrored copy across a plane and welds the seam. Model one half of a symmetrical object and let this build "
+         "the other.",
          {param("axis", PlugType::Enum, int64_t(0), "Object-space axis the mirror plane faces: x mirrors left to right."),
+          param("offset", PlugType::Float, 0.0, "Where the plane sits along the axis, in object space, cm."),
           param("direction", PlugType::Enum, int64_t(0),
                 "Which side builds the other: + to - keeps the positive side and replaces the negative one with its mirror, cutting "
                 "faces that cross the plane; - to + the reverse; both mirrors the whole mesh."),
@@ -178,6 +179,7 @@ std::vector<ModifierType> modifierTypes()
              geo::MirrorOptions o;
              o.plane.normal = glm::dvec3(0.0);
              o.plane.normal[int(std::clamp<int64_t>(intOf(n, "axis"), 0, 2))] = 1.0;
+             o.plane.offset = numOf(n, "offset");
              o.direction = geo::MirrorDirection(std::clamp<int64_t>(intOf(n, "direction"), 0, 2));
              o.weld = flagOf(n, "weld");
              o.tolerance = numOf(n, "tolerance");
