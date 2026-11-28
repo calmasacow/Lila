@@ -14,6 +14,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPainter>
+#include <QPointer>
 #include <QResizeEvent>
 #include <QTimer>
 #include <QToolButton>
@@ -121,7 +122,11 @@ TopBar::TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* mod
     poll->start();
     refreshUnreal();
 
-    menuContext::onChanged([this] { refreshPin(); });
+    // The registry outlives the bar, and shutdown can still notify after the window is gone.
+    menuContext::onChanged([self = QPointer<TopBar>(this)] {
+        if (self)
+            self->refreshPin();
+    });
     refreshPin();
     bar->installEventFilter(this);
 }
