@@ -8,6 +8,7 @@
 #include "core/Paths.h"
 #include "core/Profile.h"
 #include "io/Recovery.h"
+#include "render/DriverGuard.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -112,6 +113,7 @@ void recordDeviceForCrashes(VkPhysicalDevice physical, const VkPhysicalDevicePro
     std::snprintf(ids, sizeof(ids), "vendor 0x%04X device 0x%04X", p.vendorID, p.deviceID);
     crash::setContext("gpu", "name", p.deviceName);
     crash::setContext("gpu", "ids", ids);
+    driverGuard::setDevice(std::string(ids) + " driver " + std::to_string(p.driverVersion));
     crash::setContext("gpu", "driver", std::string(driver.driverName) + " " + driver.driverInfo);
     crash::setContext("gpu", "driverVersion.raw", std::to_string(p.driverVersion));
     crash::setContext("gpu", "vulkan.api", vkVersion(p.apiVersion));

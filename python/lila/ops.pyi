@@ -186,7 +186,7 @@ def addModifier(*objects: Any, kind: str | None = None, params: Any | None = Non
     - curveDeform: Bends the mesh along a curve, its forward axis running along it (Curve Warp, Path Deform): offset, stretch to fit, roll, twist and scale ramps, the curve's tilt and radius. Editing or moving the curve updates it.
     - decimate: Reduces the triangle count while keeping the shape, silhouette, UVs and normals. Use it for LODs or to lighten scans and sculpts.
     - extrude: Extrudes faces, or grows strips off edges, kept live: the faces or edges selected when it was added follow later edits under it, and its thickness and offset stay adjustable. Without a selection it extrudes every face.
-    - mirror: Adds a mirrored copy across a plane through the object's origin and welds the seam. Model one half of a symmetrical object and let this build the other.
+    - mirror: Adds a mirrored copy across a plane and welds the seam. Model one half of a symmetrical object and let this build the other.
     - panelLayout: Panel Layout: lines drawn on the mesh's surface with the Layout Pencil. Line sets render as grooves cut into the mesh (Geometry), grooves displaced into a dense mesh (Sculpt), or only feed other systems (Texture, Decal, None). Closed loops of lines bound panels that plates, texture masks and nodes read.
     - solidify: Gives a surface thickness: an inner shell offset along the normals, joined to the outer one at open borders. Use it to turn planes and open shells into solid panels.
     - splitRings: Subdivides one way, kept live: loops across the rings of the edges or faces selected when it was added, curved to the surface. Without a selection it splits the whole mesh.
@@ -440,7 +440,7 @@ def arap(*objects: Any, handles: Sequence[Any] | None = None, points: Sequence[A
         arap("Arm", handles=["Arm.vtx[120:139]"], anchors=["Arm.vtx[0:19]"])
     """
 
-def array(*objects: Any, mode: str | None = None, count: int | None = None, offset: Sequence[float] | None = None, rotate: Sequence[float] | None = None, scale: Sequence[float] | None = None, axis: str | None = None, angle: float | None = None, angleMode: str | None = None, rise: float | None = None, countY: int | None = None, countZ: int | None = None, spacing: Sequence[float] | None = None, center: Sequence[float] | None = None, edit: bool | None = None, name: str | None = None, m: str | None = None, c: int | None = None, o: Sequence[float] | None = None, r: Sequence[float] | None = None, s: Sequence[float] | None = None, ax: str | None = None, a: float | None = None, am: str | None = None, ri: float | None = None, cy: int | None = None, cz: int | None = None, sp: Sequence[float] | None = None, ce: Sequence[float] | None = None, e: bool | None = None, n: str | None = None) -> Any:
+def array(*objects: Any, mode: str | None = None, count: int | None = None, offset: Sequence[float] | None = None, rotate: Sequence[float] | None = None, scale: Sequence[float] | None = None, axis: str | None = None, angle: float | None = None, angleMode: str | None = None, rise: float | None = None, countY: int | None = None, countZ: int | None = None, spacing: Sequence[float] | None = None, radius: float | None = None, centerAt: str | None = None, center: Sequence[float] | None = None, edit: bool | None = None, name: str | None = None, m: str | None = None, c: int | None = None, o: Sequence[float] | None = None, r: Sequence[float] | None = None, s: Sequence[float] | None = None, ax: str | None = None, a: float | None = None, am: str | None = None, ri: float | None = None, cy: int | None = None, cz: int | None = None, sp: Sequence[float] | None = None, rad: float | None = None, cat: str | None = None, ce: Sequence[float] | None = None, e: bool | None = None, n: str | None = None) -> Any:
     """Make a live array of objects, or edit the array named. The objects become its children and it shows them repeated in a row, around a circle or in a grid about its pivot, drawn and exported as instances. Editing an object updates every copy; bakeArray makes them real objects. Returns the array's path.
 
     Settings left out keep the array's current values (a new array's defaults: linear, 5 copies 100 cm apart).
@@ -459,6 +459,8 @@ def array(*objects: Any, mode: str | None = None, count: int | None = None, offs
         countY: Grid: copies along y. Short form cy.
         countZ: Grid: copies along z. Short form cz.
         spacing: Grid: distance between copies along each axis, cm. Short form sp.
+        radius: Radial, new array: distance from the objects to the centre, cm, across the axis. Ignored when center is given. Short form rad.
+        centerAt: Radial, new array with a radius: original puts the centre where the objects are and moves them out onto the ring; side (the default) leaves them where they are with the centre a radius away. Short form cat. One of 'original', 'side'.
         center: World point the copies turn and scale about (the array's pivot). A new array defaults to the objects' pivot. Short form ce.
         edit: With one array given: edit it (the default), or with False, make an array of it. Short form e.
         name: Name of a new array. Short form n.
@@ -2594,7 +2596,7 @@ def deleteComponent(name: str | None = None, studio: bool | None = None, *, n: s
     """
 
 def deleteComponents() -> Any:
-    """Delete the selected vertices or faces (with whatever depends on them), or the selected edges, joining their faces and keeping every vertex."""
+    """Delete the selected faces, or the selected vertices or edges, joining the faces around them into one."""
 
 def deleteCurvePoints() -> Any:
     """Delete the selected curve points (vertex mode); a spline left too short is removed."""
@@ -7192,13 +7194,13 @@ def polyMergeCenter() -> Any:
     """Weld the selected vertices into one at their centre."""
 
 def polyMirror(*objects: Any, axis: str | None = None, direction: str | None = None, space: str | None = None, weld: bool | None = None, tolerance: float | None = None, flip: bool | None = None) -> Any:
-    """Mirror whole meshes across the plane through the object's or the world's origin facing an axis, welding along the seam. direction positive keeps the + side and rebuilds the - side from it, cutting faces that cross the plane; negative does the reverse; both adds a mirrored copy of the whole mesh. flip=True reflects the mesh across the plane instead, keeping nothing of the original.
+    """Mirror whole meshes across a plane facing an axis, welding along the seam. The plane passes through the object's pivot, the centre of its bounding box or the world origin. direction positive keeps the + side and rebuilds the - side from it, cutting faces that cross the plane; negative does the reverse; both adds a mirrored copy of the whole mesh. flip=True reflects the mesh across the plane instead, keeping nothing of the original.
 
     Args:
         objects: objects.
         axis: x, y or z. One of 'x', 'y', 'z'. Default 'x'.
         direction: positive (+ to -), negative (- to +) or both. One of 'positive', 'negative', 'both'. Default 'positive'.
-        space: object or world: whose origin and axes the plane uses. One of 'object', 'world'. Default 'object'.
+        space: Where the plane sits: object (through the pivot, object axes), boundingBox (through the mesh's bounding box centre, object axes) or world (through the world origin, world axes). One of 'object', 'boundingBox', 'world'. Default 'object'.
         weld: Weld points on the plane. Default True.
         tolerance: Points this close to the plane are cut onto it and welded, cm. Default 0.001.
         flip: Reflect the mesh across the plane rather than adding a mirrored copy: the original is not kept. Default False.
@@ -7737,6 +7739,13 @@ def relocateScene(*objects: Any, to: Sequence[float] | None = None, offset: Sequ
         relocateScene("Ground", from="bottom")
 
         relocateScene("Hero", from="Hero", rotation="yaw", nodes=["Hero"])
+    """
+
+def removeAllModifiers(*objects: Any) -> Any:
+    """Delete every modifier of a mesh, keeping its source (generator or base mesh) as it is.
+
+    Args:
+        objects: meshes.
     """
 
 def removeAnimLayerMembers(*objects: Any, layer: str | None = None, l: str | None = None) -> Any:
@@ -10204,12 +10213,13 @@ def soundCueTriggers(start: float | None = None, end: float | None = None, *, s:
         end: Last frame. Default: the playback range's. Short form e.
     """
 
-def spaceLocator(name: str | None = None, position: Sequence[float] | None = None, skipSelect: bool | None = None, *, n: str | None = None, p: Sequence[float] | None = None, ss: bool | None = None) -> Any:
+def spaceLocator(name: str | None = None, position: Sequence[float] | None = None, normal: Sequence[float] | None = None, skipSelect: bool | None = None, *, n: str | None = None, p: Sequence[float] | None = None, nr: Sequence[float] | None = None, ss: bool | None = None) -> Any:
     """Create a locator. Returns its path.
 
     Args:
         name: Name; made unique among its siblings. Short form n.
         position: World position. Short form p.
+        normal: Turns the locator's up axis to this direction. Short form nr.
         skipSelect: Don't select the new locator. Short form ss. Default False.
     """
 

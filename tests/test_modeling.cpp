@@ -603,6 +603,23 @@ TEST_CASE("deleting an edge joins its faces and leaves every point")
             CHECK(after.position(p) == m.position(p));
 }
 
+TEST_CASE("deleting a vertex joins the faces around it instead of opening a hole")
+{
+    run("newScene");
+    std::string plane = run("polyPlane", {{"width", 100.0}, {"depth", 100.0}, {"subdivisionsX", 2}, {"subdivisionsZ", 2}})[0];
+    const geo::Mesh m = meshOf(plane);
+    json centre = json::array();
+    for (geo::Index p = 0; p < m.pointCapacity(); ++p)
+        if (m.pointValid(p) && m.pointValence(p) == 4)
+            centre.push_back(p);
+    REQUIRE(centre.size() == 1);
+    run("selectComponents", {{"args", {plane}}, {"vertices", centre}});
+    run("deleteComponents");
+    const geo::Mesh after = meshOf(plane);
+    CHECK(after.numFaces() == 1);
+    CHECK(after.numPoints() == 8);
+}
+
 TEST_CASE("bevel faces take the material of the faces beside them")
 {
     run("newScene");

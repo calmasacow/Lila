@@ -747,7 +747,7 @@ ModifierStackWidget::ModifierStackWidget(QWidget* parent) : QWidget(parent)
     auto* graph = stackButton("node-editor", "<b>Show in Node Editor</b><br>The stack as nodes, with every connection.", mHeader);
     connect(graph, &QToolButton::clicked, this, [] { actions::run("nodeEditor.showHistory"); });
     top->addWidget(graph);
-    mMore = stackButton("dots","<b>Stack Actions</b><br>Apply or bake the whole stack, expand or collapse every card.", mHeader);
+    mMore = stackButton("dots","<b>Stack Actions</b><br>Apply, bake or delete the whole stack, expand or collapse every card.", mHeader);
     mMore->setPopupMode(QToolButton::InstantPopup);
     auto* more = new QMenu(mMore);
     more->addAction(icon("check"), "Apply All", this, [this] {
@@ -758,6 +758,10 @@ ModifierStackWidget::ModifierStackWidget(QWidget* parent) : QWidget(parent)
         if (mMesh)
             runUi("bakeModifierStack", {{"args", {nameOf(mMesh)}}});
     })->setToolTip("Bake the generator and every modifier into the mesh itself");
+    more->addAction(icon("trash"), "Delete All", this, [this] {
+        if (mMesh)
+            runUi("removeAllModifiers", {{"args", {nameOf(mMesh)}}});
+    })->setToolTip("Delete every modifier, keeping the mesh as its source makes it");
     more->addSeparator();
     more->addAction(icon("chevron-down"), "Expand All", this, [this] { setCollapsed(scene::kNoNode, false, true); });
     more->addAction(icon("chevron-right"), "Collapse All", this, [this] { setCollapsed(scene::kNoNode, true, true); });
@@ -1611,6 +1615,9 @@ void registerModifierStackActions()
     };
     actions::add({.id = "modifier.applyAll", .label = "Apply All Modifiers", .category = "Modifiers", .run = onMeshes("applyAllModifiers"),
                   .doc = "Bake every modifier of the selected meshes into their base mesh.", .python = "applyAllModifiers()"});
+    actions::add({.id = "modifier.deleteAll", .label = "Delete All Modifiers", .category = "Modifiers", .run = onMeshes("removeAllModifiers"),
+                  .doc = "Delete every modifier of the selected meshes, keeping their source.", .python = "removeAllModifiers()",
+                  .keywords = {"remove", "clear", "strip", "modifier", "stack"}});
     actions::add({.id = "modifier.showExportMesh", .label = "Show Export Mesh", .category = "Modifiers", .run = onMeshes("showExportMesh"),
                   .doc = "Shows the selected meshes as they export: each modifier's viewport switch takes its export switch, so baked maps "
                          "preview on the mesh they were baked for.",

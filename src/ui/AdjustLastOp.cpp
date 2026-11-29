@@ -163,15 +163,22 @@ void LastOpEditor::rebuild()
             while (QLayoutItem* inner = l->takeAt(0))
             {
                 if (QWidget* w = inner->widget())
+                {
+                    w->hide();
                     w->deleteLater();
+                }
                 delete inner;
             }
         else if (QWidget* w = item->widget())
+        {
+            w->hide();
             w->deleteLater();
+        }
         delete item;
     }
     mPending = json::object();
     mShow.clear();
+    mRows.clear();
     delete mDocs;
     mDocs = nullptr;
     const lo::Op* op = lo::current();
@@ -193,6 +200,15 @@ void LastOpEditor::rebuild()
     mStatus->clear();
     mFields->show();
     std::vector<const FlagDef*> flags = lo::editableFlags(op->command);
+    // The option box's fields carry the command's labels, choices and ranges; the popup follows its order too.
+    std::map<std::string, ops::options::Field> styled;
+    for (ops::options::Field& f : ops::options::fields(op->command, json::object()))
+        styled[f.flag] = std::move(f);
+    if (const ops::options::Override* o = ops::options::findOverride(op->command); o && !o->order.empty())
+        std::ranges::stable_sort(flags, {}, [&](const FlagDef* f) {
+            auto at = std::ranges::find(o->order, f->name);
+            return at == o->order.end() ? o->order.size() : size_t(at - o->order.begin());
+        });
     if (flags.empty())
         mStatus->setText("No settings to adjust.");
     auto* grid = new QGridLayout();
@@ -204,9 +220,11 @@ void LastOpEditor::rebuild()
     for (const FlagDef* f : flags)
     {
         std::string name = f->name;
-        FlagFieldWidgets w = makeFlagField(ops::options::fieldFor(*f), lo::flagValue(*op, *f), [this, name](const json& v) { setFlag(name, v); },
-                                           mFields);
+        auto st = styled.find(name);
+        FlagFieldWidgets w = makeFlagField(st != styled.end() ? st->second : ops::options::fieldFor(*f), lo::flagValue(*op, *f),
+                                           [this, name](const json& v) { setFlag(name, v); }, mFields);
         mShow[name] = w.set;
+        mRows[name] = {w.label, w.field};
         if (w.label)
         {
             grid->addWidget(w.label, row, 0);
@@ -217,6 +235,7 @@ void LastOpEditor::rebuild()
         ++row;
     }
     mFieldsLayout->addLayout(grid);
+    updateRows();
     mNonDestructive->setVisible(!lo::modifierEquivalent(op->command).empty());
     mLiveCheck->start();
 }
@@ -238,6 +257,32 @@ void LastOpEditor::setFlag(const std::string& name, const json& value)
         return;
     mPending[name] = value;
     mApply->start();
+    updateRows();
+}
+
+void LastOpEditor::updateRows()
+{
+    const ops::options::Override* o = ops::options::findOverride(mCommand);
+    const lo::Op* op = lo::current();
+    if (!o || !op)
+        return;
+    const CommandDef* def = ops::find(mCommand);
+    for (const auto& [flag, when] : o->enabledWhen)
+    {
+        auto row = mRows.find(flag);
+        if (row == mRows.end())
+            continue;
+        json v = mPending.contains(when.first) ? mPending[when.first] : nullptr;
+        if (v.is_null() && def)
+            for (const FlagDef& f : def->flags)
+                if (f.name == when.first)
+                    v = lo::flagValue(*op, f);
+        const std::string value = v.is_boolean() ? (v.get<bool>() ? "true" : "false") : v.is_string() ? v.get<std::string>() : std::string();
+        const bool on = std::ranges::find(when.second, value) != when.second.end();
+        for (QWidget* w : {row->second.first, row->second.second})
+            if (w)
+                w->setVisible(on);
+    }
 }
 
 void LastOpEditor::applyPending()
@@ -303,7 +348,9 @@ public:
         body->addLayout(head);
         body->setAlignment(head, Qt::AlignTop);
         root->addLayout(body);
-        setMinimumWidth(220);
+        // The panel follows its fields: each operation has a different set, and a top-level window only grows by default.
+        root->setSizeConstraint(QLayout::SetFixedSize);
+        mEditor->setMinimumWidth(190);
         qApp->installEventFilter(this);
     }
 
@@ -361,6 +408,8 @@ protected:
         if (e->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape)
             hide();
         else if ((e->type() == QEvent::Move || e->type() == QEvent::Resize) && obj == parentWidget())
+            QTimer::singleShot(0, this, [this] { place(); });
+        else if (e->type() == QEvent::Resize && obj == this && !mDragFrom)
             QTimer::singleShot(0, this, [this] { place(); });
         return false;
     }
@@ -453,12 +502,6 @@ void install()
     };
     scene::Graph::current().addListener([checkLive](scene::Change, scene::NodeId) { checkLive(); });
     scene::components::addListener(checkLive);
-    // Picking a transform tool (Q, W, E, R) finishes with the op, as in Maya.
-    actions::addRunListener([](const actions::RunEvent& e) {
-        static const std::array<std::string_view, 4> kTools = {"tool.select", "tool.move", "tool.rotate", "tool.scale"};
-        if (e.done && e.target.is_string() && std::ranges::find(kTools, e.target.get_ref<const std::string&>()) != kTools.end())
-            hidePopup();
-    });
 
     actions::add({.id = "adjustLastOp.show", .label = "Adjust Last Operation", .category = "Edit", .run = [] {
                       if (lo::reachable())

@@ -62,7 +62,9 @@ if ($DryRun) {
 & "$repo\scripts\release\symbols.ps1" -Config Release -BuildDir $BuildDir
 
 $gh = Find-Gh
-$notesArgs = if ($NotesFile) { @("--notes-file", $NotesFile) } elseif ($Notes) { @("--notes", $Notes) } else { @("--generate-notes") }
+# The release page lists patches and update manifests too; this header tells people which file installs Lila.
+$header = "**To install Lila, download ``Lila-$version-Setup.exe`` below** (or use Download on https://lila-3d.github.io). The Patch files and .json files are for Lila's updater."
+$notesArgs = if ($NotesFile) { @("--notes", "$header`n`n" + (Get-Content -Raw $NotesFile)) } elseif ($Notes) { @("--notes", "$header`n`n$Notes") } else { @("--notes", $header, "--generate-notes") }
 $assets = @($exe, $manifest, "$repo\build-installer\files-$version.json") + @(Get-ChildItem "$repo\build-installer\Lila-$version-Patch-*.exe" | ForEach-Object FullName)
 & $gh release create $tag @assets --target $head --title "Lila $version" @notesArgs
 if ($LASTEXITCODE -ne 0) { throw "gh release create failed. Run 'gh auth login' if you haven't." }

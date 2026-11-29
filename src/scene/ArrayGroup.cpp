@@ -11,6 +11,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <unordered_map>
 
 namespace lila::scene::arrays
@@ -286,6 +287,12 @@ void registerCommands()
                   {"countY", "cy", T::Int, nullptr, "Grid: copies along y.", {}, {}, 1.0, double(kMaxCount)},
                   {"countZ", "cz", T::Int, nullptr, "Grid: copies along z.", {}, {}, 1.0, double(kMaxCount)},
                   {"spacing", "sp", T::Vec3, nullptr, "Grid: distance between copies along each axis, cm."},
+                  {"radius", "rad", T::Float, nullptr,
+                   "Radial, new array: distance from the objects to the centre, cm, across the axis. Ignored when center is given."},
+                  {"centerAt", "cat", T::String, nullptr,
+                   "Radial, new array with a radius: original puts the centre where the objects are and moves them out onto the ring; "
+                   "side (the default) leaves them where they are with the centre a radius away.",
+                   {"original", "side"}},
                   {"center", "ce", T::Vec3, nullptr,
                    "World point the copies turn and scale about (the array's pivot). A new array defaults to the objects' pivot."},
                   {"edit", "e", T::Bool, nullptr, "With one array given: edit it (the default), or with False, make an array of it."},
@@ -324,16 +331,33 @@ void registerCommands()
                 for (NodeId s : ids)
                     pivot += xformops::worldPivot(g, s);
                 pivot /= double(ids.size());
-                const glm::dvec3 center = a.has("center") ? vecFlag(a, "center", "array") : pivot;
+                const glm::dmat4 parentWorld = parent != kNoNode ? worldOf(*g.node(parent)) : glm::dmat4(1.0);
+                const glm::dvec3 up = sceneUp();
+                const int axis = a.has("axis") ? choice(a, "axis", kAxisNames, "array") : std::abs(up.z) > 0.5 ? 2 : 1;
+                glm::dvec3 center = pivot;
+                // Radial with a radius: the objects sit across the turning axis from the centre, so the ring has a radius to turn on.
+                glm::dvec3 outward(0.0);
+                const bool outOnRing = a.has("radius") && a.get<double>("radius") != 0.0 && a.has("mode") && a.get<std::string>("mode") == "radial";
+                if (outOnRing)
+                {
+                    glm::dvec3 across = glm::dmat3(parentWorld)[axis == 0 ? 1 : 0];
+                    across = glm::length(across) > 1e-12 ? glm::normalize(across) : glm::dvec3(axis == 0 ? 0 : 1, axis == 0 ? 1 : 0, 0);
+                    outward = across * a.get<double>("radius");
+                }
+                const bool aroundOriginal = outOnRing && !a.has("center") && a.has("centerAt") && a.get<std::string>("centerAt") == "original";
+                if (a.has("center"))
+                    center = vecFlag(a, "center", "array");
+                else if (outOnRing && !aroundOriginal)
+                    center = pivot - outward;
                 Node* made = g.createNode(*types::find("array"), a.has("name") ? a.get<std::string>("name") : std::string("Array"), parent);
                 id = made->id();
-                const glm::dmat4 parentWorld = parent != kNoNode ? worldOf(*g.node(parent)) : glm::dmat4(1.0);
                 g.setValue({id, Transform::kTranslate, -1}, glm::dvec3(glm::inverse(parentWorld) * glm::dvec4(center, 1.0)));
-                const glm::dvec3 up = sceneUp();
-                g.setValue({id, ArrayGroup::kAxis, -1}, int64_t(std::abs(up.z) > 0.5 ? 2 : 1));
+                g.setValue({id, ArrayGroup::kAxis, -1}, int64_t(axis));
                 g.evaluate();
                 for (NodeId s : ids)
                     g.setParent(s, id, true);
+                if (aroundOriginal)
+                    xformops::moveBy(g, ids, outward);
             }
             applySettings(g, id, a);
             if (editing && a.has("center"))
@@ -349,9 +373,27 @@ void registerCommands()
     });
 
     ops::options::Override o;
-    o.order = {"mode", "count", "axis", "angle", "angleMode", "rise", "countY", "countZ"};
+    o.order = {"mode", "count", "offset", "centerAt", "radius", "axis", "angle", "angleMode", "rise", "countY", "countZ", "spacing", "rotate", "scale"};
     o.hidden = {"edit", "name", "center"};
+    o.popupHidden = {"edit", "name", "center"};
     o.adjust = {"offset", "rotate", "scale", "spacing"};
+    o.labels = {{"count", "Copies"}, {"countY", "Copies Y"}, {"countZ", "Copies Z"}, {"rotate", "Rotate Each"}, {"scale", "Scale Each"}};
+    o.choices["mode"] = {{"linear", "Row"}, {"radial", "Ring"}, {"grid", "Grid"}};
+    o.choices["centerAt"] = {{"original", "Original"}, {"side", "Beside"}};
+    o.labels["centerAt"] = "Center";
+    // Unbounded, so they scrub by step rather than across a huge slider range; objects come at every scale.
+    constexpr double kFree = std::numeric_limits<double>::quiet_NaN();
+    o.ranges["radius"] = {kFree, kFree, 0.1, " cm"};
+    o.ranges["angle"] = {-360.0, 360.0, 15.0, " deg"};
+    o.ranges["rise"] = {kFree, kFree, 0.01, " cm"};
+    for (const char* f : {"offset"})
+        o.enabledWhen[f] = {"mode", {"linear"}};
+    for (const char* f : {"centerAt", "radius", "axis", "angle", "angleMode", "rise"})
+        o.enabledWhen[f] = {"mode", {"radial"}};
+    for (const char* f : {"countY", "countZ", "spacing"})
+        o.enabledWhen[f] = {"mode", {"grid"}};
+    for (const char* f : {"rotate", "scale"})
+        o.enabledWhen[f] = {"mode", {"linear", "radial"}};
     ops::options::setOverride("array", std::move(o));
 
     ops::registerCommand({

@@ -19,6 +19,16 @@
 
 namespace lila::scene::detail
 {
+double mirrorPlaneOffset(const Node& n, const geo::Mesh& base, const std::string& space, int axis)
+{
+    if (space == "object")
+        return n.as<glm::dvec3>(Transform::kRotatePivot)[axis];
+    if (space == "boundingBox")
+        if (const geo::Bounds b = base.bounds(); b.valid())
+            return b.center()[axis];
+    return 0.0;
+}
+
 void registerMeshEditMeshOpsCommands()
 {
     using T = ArgType;
@@ -143,14 +153,17 @@ void registerMeshEditMeshOpsCommands()
 
     ops::registerCommand({
         .name = "polyMirror",
-        .doc = "Mirror whole meshes across the plane through the object's or the world's origin facing an axis, welding along "
-               "the seam. direction positive keeps the + side and rebuilds the - side from it, cutting faces that cross the "
-               "plane; negative does the reverse; both adds a mirrored copy of the whole mesh. flip=True reflects the mesh "
-               "across the plane instead, keeping nothing of the original.",
+        .doc = "Mirror whole meshes across a plane facing an axis, welding along the seam. The plane passes through the object's "
+               "pivot, the centre of its bounding box or the world origin. direction positive keeps the + side and rebuilds the "
+               "- side from it, cutting faces that cross the plane; negative does the reverse; both adds a mirrored copy of the "
+               "whole mesh. flip=True reflects the mesh across the plane instead, keeping nothing of the original.",
         .positionalDoc = "objects",
         .flags = {{"axis", "", T::String, "x", "x, y or z.", {"x", "y", "z"}},
                   {"direction", "", T::String, "positive", "positive (+ to -), negative (- to +) or both.", {"positive", "negative", "both"}},
-                  {"space", "", T::String, "object", "object or world: whose origin and axes the plane uses.", {"object", "world"}},
+                  {"space", "", T::String, "object",
+                   "Where the plane sits: object (through the pivot, object axes), boundingBox (through the mesh's bounding box "
+                   "centre, object axes) or world (through the world origin, world axes).",
+                   {"object", "boundingBox", "world"}},
                   {"weld", "", T::Bool, true, "Weld points on the plane."},
                   {"tolerance", "", T::Float, 0.001, "Points this close to the plane are cut onto it and welded, cm.", {}, {}, 0.0},
                   {"flip", "", T::Bool, false, "Reflect the mesh across the plane rather than adding a mirrored copy: the original is not kept."}},
@@ -163,20 +176,23 @@ void registerMeshEditMeshOpsCommands()
             if (direction != "positive" && direction != "negative" && direction != "both")
                 throw CommandError("polyMirror: direction must be positive, negative or both");
             const std::string space = a.get<std::string>("space", "object");
-            if (space != "object" && space != "world")
-                throw CommandError("polyMirror: space must be object or world");
+            if (space != "object" && space != "boundingBox" && space != "world")
+                throw CommandError("polyMirror: space must be object, boundingBox or world");
             if (space == "world")
                 g.evaluate();
+            const int ax = axis[0] - 'x';
             UndoChunk chunk("Mirror");
             for (const std::string& name : meshObjects(a, "polyMirror"))
             {
                 Node& n = meshArg(name, "polyMirror");
                 PlugRef base = basePlug(n);
                 geo::Mesh m = baseMesh(base);
+                const double offset = mirrorPlaneOffset(n, m, space, ax);
                 if (a.get<bool>("flip"))
                 {
                     glm::dmat4 reflect(1.0);
-                    reflect[axis[0] - 'x'][axis[0] - 'x'] = -1.0;
+                    reflect[ax][ax] = -1.0;
+                    reflect[3][ax] = 2.0 * offset;
                     if (space == "world")
                     {
                         const glm::dmat4 w = n.as<glm::dmat4>(Transform::kWorldMatrix);
@@ -193,7 +209,8 @@ void registerMeshEditMeshOpsCommands()
                 }
                 geo::MirrorOptions o;
                 o.plane.normal = glm::dvec3(0.0);
-                o.plane.normal[axis[0] - 'x'] = 1.0;
+                o.plane.normal[ax] = 1.0;
+                o.plane.offset = offset;
                 o.direction = direction == "positive" ? geo::MirrorDirection::Positive
                             : direction == "negative" ? geo::MirrorDirection::Negative
                                                       : geo::MirrorDirection::Both;

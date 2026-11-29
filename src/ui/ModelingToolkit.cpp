@@ -72,8 +72,8 @@ ModelingToolkit::ModelingToolkit(QWidget* parent) : QWidget(parent)
         boolean = track(controls::splitRow("mesh.booleanUnion", {"mesh.booleanUnion", "mesh.booleanDifference", "mesh.booleanIntersection"}, "layers-subtract", body, "Boolean"),
                         "mesh.booleanUnion");
     add("Mesh", modelingGroup({push("mesh.combine", "Combine", body), push("mesh.separate", "Separate", body), push("mesh.extract", "Extract", body),
-                               push("mesh.mirror", "Mirror", body), push("mesh.subdivide", "Subdivide", body), boolean},
-                              {"mesh.triangulate", "mesh.quadrangulate", "mesh.transferAttributes", "mesh.repair", "mesh.relax", "mesh.bakeModifierStack"},
+                               push("mesh.mirror", "Mirror", body), push("edit.array", "Array", body), push("mesh.subdivide", "Subdivide", body), boolean},
+                              {"edit.bakeArray", "mesh.triangulate", "mesh.quadrangulate", "mesh.transferAttributes", "mesh.repair", "mesh.relax", "mesh.bakeModifierStack"},
                               kModelingGroupColumns, body));
 
     add("Components", modelingGroup({push("mesh.slide", "Slide", body), push("mesh.collapse", "Collapse", body), push("mesh.dissolve", "Dissolve", body), push("mesh.poke", "Poke", body),

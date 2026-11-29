@@ -424,6 +424,22 @@ void registerStackCommands()
     });
 
     ops::registerCommand({
+        .name = "removeAllModifiers",
+        .doc = "Delete every modifier of a mesh, keeping its source (generator or base mesh) as it is.",
+        .positionalDoc = "meshes",
+        .run = [](const Args& a) -> json {
+            Graph& g = graph();
+            json removed = json::array();
+            for (const std::string& name : a.objects())
+                for (NodeId id : stack(g, meshNamed(name, "removeAllModifiers").id()))
+                    removed.push_back(g.node(id)->path());
+            if (!removed.empty())
+                ops::execute("removeModifier", {{"args", removed}});
+            return removed;
+        },
+    });
+
+    ops::registerCommand({
         .name = "bakeModifierStack",
         .doc = "Bake meshes to their current result, deleting the generator and modifiers feeding them. Curves likewise keep what their history makes and lose the history; other objects are skipped.",
         .positionalDoc = "objects",

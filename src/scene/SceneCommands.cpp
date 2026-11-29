@@ -410,15 +410,20 @@ void registerCommands()
         .flags = {
             {"name", "n", T::String, nullptr, "Name; made unique among its siblings."},
             {"position", "p", T::Vec3, nullptr, "World position."},
+            {"normal", "nr", T::Vec3, nullptr, "Turns the locator's up axis to this direction."},
             {"skipSelect", "ss", T::Bool, false, "Don't select the new locator."},
         },
         .run = [](const Args& a) -> json {
             Args c = a;
             c.flags.erase("position");
+            c.flags.erase("normal");
             json name = create("locator", c);
-            if (a.has("position"))
-                Graph::current().setValue(Graph::current().plug(name.get<std::string>() + ".translate"),
-                                 glm::dvec3(a.flags["position"][0], a.flags["position"][1], a.flags["position"][2]));
+            auto vec = [&](const char* f) { return glm::dvec3(a.flags[f][0], a.flags[f][1], a.flags[f][2]); };
+            Graph& g = Graph::current();
+            if (a.has("normal"))
+                placePrimitive(g, g.find(name.get<std::string>())->id(), a.has("position") ? vec("position") : glm::dvec3(0.0), vec("normal"));
+            else if (a.has("position"))
+                g.setValue(g.plug(name.get<std::string>() + ".translate"), vec("position"));
             return name;
         },
     });

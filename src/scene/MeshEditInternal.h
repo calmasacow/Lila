@@ -48,6 +48,8 @@ inline EditResult points(Ids ids) { return {ComponentMode::Vertex, std::move(ids
 
 Ids withMirror(const geo::Mesh& m, const geo::SymmetryMap* s, const Ids& ids, ComponentMode kind);
 Node& meshArg(const std::string& name, const char* cmd);
+/** polyMirror's plane position along the object-space axis: the pivot (object), the base mesh's bounds centre (boundingBox), else 0. */
+double mirrorPlaneOffset(const Node& n, const geo::Mesh& base, const std::string& space, int axis);
 Node& meshFlag(const Args& a, const char* cmd);
 
 inline glm::dvec3 vec(const json& j) { return glm::dvec3(j[0].get<double>(), j[1].get<double>(), j[2].get<double>()); }
