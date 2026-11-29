@@ -247,12 +247,12 @@ void registerMeshEditComponentCommands()
 
     ops::registerCommand({
         .name = "deleteComponents",
-        .doc = "Delete the selected vertices or faces (with whatever depends on them), or the selected edges, joining their faces and keeping every vertex.",
+        .doc = "Delete the selected faces, or the selected vertices or edges, joining the faces around them into one.",
         .run = [](const Args&) -> json {
             K kind = components::mode();
             return editSelected("Delete Components", kind, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
                 if (kind == K::Vertex)
-                    geo::deletePoints(m, sel, s);
+                    geo::dissolvePoints(m, withMirror(m, s, sel, K::Vertex));
                 else if (kind == K::Edge)
                     geo::dissolveEdges(m, withMirror(m, s, sel, K::Edge), false);
                 else

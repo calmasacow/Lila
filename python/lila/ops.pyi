@@ -2596,7 +2596,7 @@ def deleteComponent(name: str | None = None, studio: bool | None = None, *, n: s
     """
 
 def deleteComponents() -> Any:
-    """Delete the selected vertices or faces (with whatever depends on them), or the selected edges, joining their faces and keeping every vertex."""
+    """Delete the selected faces, or the selected vertices or edges, joining the faces around them into one."""
 
 def deleteCurvePoints() -> Any:
     """Delete the selected curve points (vertex mode); a spline left too short is removed."""
