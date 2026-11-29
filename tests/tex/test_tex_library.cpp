@@ -251,6 +251,24 @@ TEST_CASE("tex library: pixel processor code recompiles, its values don't")
     CHECK(texel(evaluateCpu(p2).outputs.at("out"), 0, 0)[0] == doctest::Approx(15.0 / 16.0));
 }
 
+TEST_CASE("tex library: wrangle writes each output from one code block")
+{
+    Graph g;
+    add(g, "W", "wrangle",
+        {{"code", "color = float4(uv.x * p.x, 0.0, 0.0, 1.0);\ncolor2 = float4(0.0, uv.y, 0.0, 1.0);\ngray = e.sample(uv) * 2.0;\ngray2 = p.y;"},
+         {"x", 2.0},
+         {"y", 0.25}});
+    image::Image color = evalAt(into(g, "W.color"), 8);
+    CHECK(texel(color, 3, 0)[0] == doctest::Approx(2.0 * 3.5 / 8.0));
+    image::Image color2 = evalAt(into(g, "W.color2"), 8);
+    // Image rows run top down, so row 5 is uv.y 2.5 / 8.
+    CHECK(texel(color2, 0, 5)[1] == doctest::Approx(2.5 / 8.0));
+    CHECK(texel(color2, 0, 5)[0] == doctest::Approx(0.0));
+    // e is unconnected, so it samples its default of 0.5.
+    CHECK(texel(evalAt(into(g, "W.gray"), 8), 2, 2)[0] == doctest::Approx(1.0));
+    CHECK(texel(evalAt(into(g, "W.gray2"), 8), 2, 2)[0] == doctest::Approx(0.25));
+}
+
 TEST_CASE("tex library: generators tile")
 {
     std::vector<std::pair<std::string, json>> gens = {
