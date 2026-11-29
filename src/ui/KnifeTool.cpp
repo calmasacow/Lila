@@ -139,7 +139,7 @@ void KnifeTool::activate()
     mFilter = std::make_unique<KnifeKeyFilter>(this);
     qApp->installEventFilter(mFilter.get());
     refresh();
-    log::info("Knife: click points to cut, Enter or RMB finishes, Ctrl+click an edge inserts a loop, Ctrl+Shift+click an edge deletes it, Ctrl+Alt+click deletes its loop, "
+    log::info("Knife: click points to cut, Enter or RMB finishes, Ctrl+click an edge inserts a loop, Ctrl+Alt+click snaps it, Ctrl+Shift+click an edge deletes it, Ctrl+Shift+Alt+click deletes its loop, "
               "Shift snaps, A angle, X cut through, Backspace or Z removes a point, Shift+Z puts it back, Esc cancels or exits");
 }
 
@@ -153,7 +153,7 @@ void KnifeTool::deactivate()
 bool KnifeTool::deleting() const
 {
     const Qt::KeyboardModifiers m = QGuiApplication::queryKeyboardModifiers();
-    return mPoints.empty() && (m & Qt::ControlModifier) && (m & (Qt::ShiftModifier | Qt::AltModifier));
+    return mPoints.empty() && (m & Qt::ControlModifier) && (m & Qt::ShiftModifier);
 }
 
 std::optional<QCursor> KnifeTool::cursor() const { return deleting() ? deleteCursor() : QCursor(Qt::CrossCursor); }
@@ -449,12 +449,12 @@ bool KnifeTool::mousePress(QMouseEvent* e, const ViewInfo& view)
         return false;
     if (mods & Qt::ControlModifier)
     {
-        const bool delEdge = mods & Qt::ShiftModifier, delLoop = !delEdge && (mods & Qt::AltModifier);
+        const bool del = mods & Qt::ShiftModifier, delLoop = del && (mods & Qt::AltModifier), snap = !del && (mods & Qt::AltModifier);
         if (mPoints.empty())
-            if (auto h = pick(e->position(), view, false, delEdge || delLoop); h && h->second.point.kind == PointKind::Edge)
+            if (auto h = pick(e->position(), view, snap, true); h && h->second.point.kind == PointKind::Edge)
             {
                 mHover = h;
-                if (delEdge || delLoop)
+                if (del)
                     deleteEdge(h->second, delLoop);
                 else
                     insertLoop(h->second);
@@ -502,7 +502,8 @@ bool KnifeTool::mouseMove(QMouseEvent* e, const ViewInfo& view)
             mHoverFirst = true;
     const bool ctrl = mods & Qt::ControlModifier;
     const QPointF at = ctrl ? e->position() : constrained(e->position(), view, mPoints.size());
-    mHover = pick(at, view, !ctrl && (mods & Qt::ShiftModifier), deleting());
+    const bool shift = mods & Qt::ShiftModifier, alt = mods & Qt::AltModifier;
+    mHover = pick(at, view, ctrl ? alt && !shift : shift, ctrl);
     viewportTools::requestRedraw();
     return true;
 }
@@ -604,7 +605,7 @@ void KnifeTool::draw(render::FrameState&, OverlayPainter& p, const ViewInfo& vie
     const bool del = deleting();
     // The hover depends on Ctrl, Shift and Alt, which change without the mouse moving.
     if (here && mPoints.empty() && ctrl)
-        mHover = pick(mCursor, view, false, del);
+        mHover = pick(mCursor, view, !del && (mods & Qt::AltModifier), true);
     const scene::NodeId node = mNode != scene::kNoNode ? mNode : mHover ? mHover->first : scene::kNoNode;
     const Target* t = target(node);
     auto toWorld = [&](const glm::dvec3& local) { return glm::dvec3(t->world * glm::dvec4(local, 1.0)); };
@@ -654,7 +655,7 @@ void KnifeTool::draw(render::FrameState&, OverlayPainter& p, const ViewInfo& vie
             const KnifePoint& k = mHover->second.point;
             if (k.kind == PointKind::Edge && m.edgeValid(k.id))
             {
-                const bool wholeLoop = del && !(mods & Qt::ShiftModifier);
+                const bool wholeLoop = del && (mods & Qt::AltModifier);
                 const std::vector<geo::Index> marked = wholeLoop ? geo::edgeLoop(m, k.id) : std::vector<geo::Index>{k.id};
                 for (geo::Index e : marked)
                 {
@@ -691,7 +692,7 @@ void KnifeTool::draw(render::FrameState&, OverlayPainter& p, const ViewInfo& vie
                     .fields = {{"snap", QString("%1%").arg(snapStepFraction() * 100.0, 0, 'g', 3)}},
                     .flags = {{"angle", mAngle}, {"through", mThrough}},
                     .prompt = "click to cut",
-                    .keys = {{"Enter", "finish"}, {"Ctrl+click edge", "loop"}, {"Ctrl+Shift+click edge", "delete"}, {"Ctrl+Alt+click edge", "delete loop"}, {"Shift", "snap"},
+                    .keys = {{"Enter", "finish"}, {"Ctrl+click edge", "loop"}, {"Ctrl+Alt+click edge", "snapped loop"}, {"Ctrl+Shift+click edge", "delete"}, {"Ctrl+Shift+Alt+click edge", "delete loop"}, {"Shift", "snap"},
                              {"Z", "remove point"}, {"Shift+Z", "restore point"}, {"A", "angle"}, {"X", "through"}, {"Esc", "cancel"}}});
 }
 
@@ -703,7 +704,7 @@ void registerKnifeActions()
         .category = "Mesh",
         .run = [] { viewportTools::set(std::make_unique<KnifeTool>()); },
         .doc = "Multi-cut knife: click points across a mesh to cut it, snapping to vertices and edges (Shift: snap step), Ctrl+click an "
-               "edge for an edge loop, Ctrl+Shift+click an edge to delete it, Ctrl+Alt+click to delete its loop, Enter or RMB finishes, A angle constraint, X cut through, Esc exits.",
+               "edge for an edge loop (Ctrl+Alt snaps it), Ctrl+Shift+click an edge to delete it, Ctrl+Shift+Alt+click to delete its loop, Enter or RMB finishes, A angle constraint, X cut through, Esc exits.",
         .python = "lila.ui.run_action(\"mesh.knife\")",
     });
 }

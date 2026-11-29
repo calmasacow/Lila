@@ -25,8 +25,9 @@ namespace lila::ui
  *   click                add a cut point: snaps to vertices and edges near the cursor, else a point inside the face
  *   drag                 the new point follows the cursor (still snapping) until the button comes up
  *   Shift                edge points snap to steps of the snap step (10% by default, so midpoints too)
- *   Ctrl+click an edge   insert an edge loop across its ring there
- *   Ctrl+Alt+click an edge     delete it, joining its two faces (highlighted while hovering)
+ *   Ctrl+click an edge   insert an edge loop across its ring there; Ctrl+Alt snaps it to the snap step
+ *   Ctrl+Shift+click an edge   delete it, joining its two faces (highlighted while hovering)
+ *   Ctrl+Shift+Alt+click an edge   delete its whole edge loop
  *   click the first point   close the cut and finish it
  *   Enter or RMB         finish the cut; the tool stays for the next one
  *   Backspace or Z       remove the last point (Ctrl+Z too: whatever undo is bound to); scene undo waits until the tool is left
@@ -84,7 +85,7 @@ private:
     void insertLoop(const Spot& spot);
     /** loop: the whole edge loop through the edge. */
     void deleteEdge(const Spot& spot, bool loop);
-    /** Ctrl+Alt with no cut under way: a click deletes the hovered edge. */
+    /** Ctrl+Shift with no cut under way: a click deletes the hovered edge (with Alt, its loop). */
     bool deleting() const;
     void cancel();
     void stepBack();
