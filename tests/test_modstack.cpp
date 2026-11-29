@@ -118,6 +118,21 @@ TEST_CASE("applyAllModifiers bakes the stack over an editable source")
     CHECK(run("modifierStack", {{"args", {cube}}})["source"]["type"] == "polyCube");
 }
 
+TEST_CASE("removeAllModifiers empties the stack and keeps the source")
+{
+    run("newScene");
+    std::string cube = run("polyCube")[0];
+    run("addModifier", {{"args", {cube}}, {"kind", "subdivision"}});
+    run("addModifier", {{"args", {cube}}, {"kind", "array"}, {"params", {{"count", 2}}}});
+    CHECK(run("removeAllModifiers", {{"args", {cube}}}).size() == 2);
+    CHECK(run("modifiers", {{"args", {cube}}}).empty());
+    CHECK(faces(cube) == 6);
+    CHECK(run("modifierStack", {{"args", {cube}}})["source"]["type"] == "polyCube");
+    run("undo");
+    CHECK(run("modifiers", {{"args", {cube}}}).size() == 2);
+    CHECK(faces(cube) == 48);
+}
+
 TEST_CASE("bakeModifierStack leaves plain geometry")
 {
     run("newScene");

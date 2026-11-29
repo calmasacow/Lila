@@ -7741,6 +7741,13 @@ def relocateScene(*objects: Any, to: Sequence[float] | None = None, offset: Sequ
         relocateScene("Hero", from="Hero", rotation="yaw", nodes=["Hero"])
     """
 
+def removeAllModifiers(*objects: Any) -> Any:
+    """Delete every modifier of a mesh, keeping its source (generator or base mesh) as it is.
+
+    Args:
+        objects: meshes.
+    """
+
 def removeAnimLayerMembers(*objects: Any, layer: str | None = None, l: str | None = None) -> Any:
     """Take objects or plugs off a layer, deleting what the layer keyed on them. Returns how many went.
 
