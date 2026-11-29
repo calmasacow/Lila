@@ -37,13 +37,24 @@ namespace lila::ui
  *   Esc                  drop the points, or leave the tool when there are none
  *
  * Every cut is one polyKnife call, so it undoes and echoes like any other command, and follows the mesh's symmetry.
+ *
+ * With a loop mode it is the Insert Loop tool instead: press on any edge and drag along it to place an edge loop across its
+ * ring, placed on release (Shift snaps). Relative keeps the same fraction of every ring edge; Equal Distance keeps the same
+ * distance from the side nearer the cursor.
  */
 class LILA_UI_API KnifeTool : public ViewportTool
 {
 public:
-    KnifeTool();
+    enum class LoopMode : uint8_t
+    {
+        Off,
+        Relative,
+        EqualDistance,
+    };
+
+    explicit KnifeTool(LoopMode loop = LoopMode::Off);
     ~KnifeTool() override;
-    const char* name() const override { return "Knife"; }
+    const char* name() const override { return mLoop == LoopMode::Off ? "Knife" : "Insert Loop"; }
 
     void activate() override;
     void deactivate() override;
@@ -83,6 +94,12 @@ private:
     geo::KnifeOptions options(const Target& t, const ViewInfo& view) const;
     void finish(bool closed);
     void insertLoop(const Spot& spot);
+    /** Loop mode: the loop a spot on an edge places. */
+    geo::KnifePlan loopPlan(const Target& t, const Spot& spot) const;
+    /** Equal Distance: the spot's distance (object units) from the nearer end of its edge, and whether that is the second. */
+    static double loopDistance(const geo::Mesh& m, const Spot& spot, bool& fromEnd);
+    void placeLoop(scene::NodeId node, const Spot& spot);
+    void drawLoop(OverlayPainter& p, const ViewInfo& view);
     /** loop: the whole edge loop through the edge. */
     void deleteEdge(const Spot& spot, bool loop);
     /** Ctrl+Shift with no cut under way: a click deletes the hovered edge (with Alt, its loop). */
@@ -104,10 +121,13 @@ private:
     ViewInfo mView;
     bool mAngle = false;
     bool mThrough = false;
+    LoopMode mLoop = LoopMode::Off;
+    /** Loop mode: the edge pressed and where along it the loop goes while the button is down. */
+    std::optional<std::pair<scene::NodeId, Spot>> mLoopDrag;
 
     std::unique_ptr<QObject> mFilter;
 };
 
-/** Registers "mesh.knife". */
+/** Registers "mesh.knife" and "mesh.insertLoop". */
 LILA_UI_API void registerKnifeActions();
 } // namespace lila::ui

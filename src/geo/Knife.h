@@ -78,6 +78,13 @@ LILA_SCENE_API KnifePlan knifePlan(const Mesh& mesh, std::span<const KnifePoint>
 /** Plan of an edge loop across the quad ring through edge, at t along it (and its mirror with symmetry). */
 LILA_SCENE_API KnifePlan knifeLoopPlan(const Mesh& mesh, Index edge, double t, const SymmetryMap* symmetry = nullptr);
 
+/**
+ * Plan of an edge loop across the quad ring through edge, the same distance (object units) from the ring's start side on
+ * every edge, clamped to each edge's length. The start side is edge's first point, or its second with fromEnd.
+ */
+LILA_SCENE_API KnifePlan knifeLoopPlanAtDistance(const Mesh& mesh, Index edge, double distance, bool fromEnd = false,
+                                                 const SymmetryMap* symmetry = nullptr);
+
 /** Adds each segment's image under every other symmetry element, skipping segments with no image. */
 LILA_SCENE_API void addSymmetricImages(const Mesh& mesh, KnifePlan& plan, const SymmetryMap& symmetry);
 
