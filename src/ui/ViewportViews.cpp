@@ -1,4 +1,5 @@
 #include "ui/ViewportWidgetDetail.h"
+#include "ui/VolumeDisplay.h"
 #include "ui/ViewportToast.h"
 #include "ui/FeatureStatus.h"
 #include "ui/Hotkeys.h"
@@ -1062,10 +1063,14 @@ std::optional<glm::dvec3> ViewportWidget::surfaceAt(QPointF px)
     {
         scene::Node* n = g.node(id);
         if (!n->type().isA("mesh") || overridden(*n) || !scene::effectivelyVisible(g, id, inherit) || !mIsolation.shows(id) ||
-            !scene::selectionMask::shown(*n) || viewportHooks::hiddenInView(id) || lodHidden.contains(id))
+            !scene::selectionMask::shown(*n) || viewportHooks::hiddenInView(id) || lodHidden.contains(id) || n->type().isA("lattice") ||
+            scene::displayLayers::display(g, id).type == scene::displayLayers::DisplayType::Template)
             continue;
         const int smooth = int(n->as<int64_t>(scene::MeshNode::kSmoothPreview));
         const scene::MeshPtr& mesh = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+        // Only drawn surfaces: a volume's mesh just bounds its medium.
+        if (mesh && volumeDisplay::isVolumeMesh(*mesh))
+            continue;
         const glm::dmat4 world = shownWorld(*n);
         std::vector<glm::dmat4> placed{world};
         for (const scene::arrays::Copy& c : scene::arrays::copiesOf(g, id))
