@@ -263,8 +263,17 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
         if (!g.node(id)->type().dag)
             order.push_back(id);
 
+    // A channel a transient node drives is saved as the value it has now.
+    const auto driven = [&](const scene::PlugRef& p) {
+        const auto src = g.source(p);
+        return src && !g.node(src->node)->transient();
+    };
+    for (const auto& [dst, src] : g.connections())
+        if (g.node(src.node)->transient() && !g.node(dst.node)->transient())
+            g.value({dst.node, dst.attr, -1, dst.element});
+
     // Values first, all at once, so meshes convert in parallel.
-    std::erase_if(order, [&](NodeId id) { return g.node(id)->referenceId() != 0; }); // saved as the reference plus its edits
+    std::erase_if(order, [&](NodeId id) { return g.node(id)->transient() || g.node(id)->referenceId() != 0; }); // saved as the reference plus its edits
     std::vector<const scene::PlugValue*> values;
     std::vector<std::vector<int>> stored(order.size());
     for (size_t k = 0; k < order.size(); ++k)
@@ -276,7 +285,7 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
             const scene::AttrDef& a = defs[i];
             if (!(a.flags & scene::AttrStorable) || !(a.flags & scene::AttrInput) || (a.flags & scene::AttrArray))
                 continue;
-            if (g.source({order[k], i, -1}))
+            if (driven({order[k], i, -1}))
                 continue;
             if (n->value(i) != a.storedDefault())
             {
@@ -334,7 +343,7 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
             {
                 json els = json::object();
                 for (const auto& [index, value] : n->elements(i))
-                    if (!g.source({id, i, -1, index}))
+                    if (!driven({id, i, -1, index}))
                         els[std::to_string(index)] = scene::toJson(value);
                 if (!els.empty())
                     attrs[a.name] = std::move(els);
@@ -360,12 +369,13 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
 
     json connections = json::array();
     for (auto& [dst, src] : g.connections())
-        if (std::string from = g.fullPlugName(src), to = g.fullPlugName(dst); !refs::isBaselineConnection(from, to))
+        if (std::string from = g.fullPlugName(src), to = g.fullPlugName(dst); !g.node(src.node)->transient() && !g.node(dst.node)->transient() && !refs::isBaselineConnection(from, to))
             connections.push_back({from, to});
 
     json selection = json::array();
     for (NodeId id : g.selection())
-        selection.push_back(g.fullPath(id));
+        if (!g.node(id)->transient())
+            selection.push_back(g.fullPath(id));
 
     json doc = {
         {"lila", kVersion},
