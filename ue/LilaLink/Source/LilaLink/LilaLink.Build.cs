@@ -56,6 +56,7 @@ public class LilaLink : ModuleRules
 			"BSPUtils",
 			"RenderCore",
 			"RHI",
+			"SparseVolumeTexture",
 			"LilaLinkRuntime",
 			"LevelSequence",
 			"MovieScene",

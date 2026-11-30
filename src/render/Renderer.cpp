@@ -281,10 +281,11 @@ struct GpuVolume
     glm::vec4 scatter;  // w anisotropy
     glm::vec4 absorb;
     glm::vec4 emission;
+    glm::vec4 fire; // rgb tint times radiance per cm at heat 1, w Kelvin at heat 1
     uint64_t values = 0;
-    uint64_t pad = 0;
+    uint64_t heat = 0;
 };
-static_assert(sizeof(GpuVolume) == 144, "matches GpuVolume in volume.slang");
+static_assert(sizeof(GpuVolume) == 160, "matches GpuVolume in volume.slang");
 
 /** volume.slang's volumeCS. */
 struct VolumePush
@@ -2993,21 +2994,33 @@ struct Renderer::Impl
             {
                 if (!d.values || d.values->empty())
                     continue;
-                VolumeGrid& grid = volumeGrids[d.values.get()];
-                if (!grid.buffer.buffer)
-                {
-                    grid.values = d.values;
-                    grid.buffer = compute::hostBuffer(vk, d.values->data(), d.values->size() * sizeof(float));
-                }
-                grid.lastFrame = frameCounter;
+                auto upload = [&](const std::shared_ptr<const std::vector<float>>& values) {
+                    VolumeGrid& grid = volumeGrids[values.get()];
+                    if (!grid.buffer.buffer)
+                    {
+                        grid.values = values;
+                        grid.buffer = compute::hostBuffer(vk, values->data(), values->size() * sizeof(float));
+                    }
+                    grid.lastFrame = frameCounter;
+                    return grid.buffer.address;
+                };
                 GpuVolume g{};
                 g.worldToIndex = glm::mat4(glm::inverse(d.indexToWorld));
                 const glm::vec3 sigmaT = (d.scatter + d.absorption) * d.density;
-                g.dims = glm::vec4(glm::vec3(d.dims), std::max({sigmaT.r, sigmaT.g, sigmaT.b}) * d.peak);
+                float majorant = std::max({sigmaT.r, sigmaT.g, sigmaT.b}) * d.peak;
                 g.scatter = glm::vec4(d.scatter * d.density, d.anisotropy);
                 g.absorb = glm::vec4(d.absorption * d.density, 0.0f);
                 g.emission = glm::vec4(d.emission * d.density, 0.0f);
-                g.values = grid.buffer.address;
+                g.values = upload(d.values);
+                if (d.heat && d.heat->size() == d.values->size())
+                {
+                    g.heat = upload(d.heat);
+                    g.fire = glm::vec4(d.heatTint * d.heatIntensity, d.heatTemperature);
+                    // The path tracer gathers fire at tentative collisions: at least one a voxel, even where there is no smoke.
+                    const double voxel = std::cbrt(std::abs(glm::determinant(glm::dmat3(d.indexToWorld))));
+                    majorant = std::max(majorant, float(1.0 / std::max(voxel, 1e-6)));
+                }
+                g.dims = glm::vec4(glm::vec3(d.dims), majorant);
                 params.push_back(g);
             }
             if (params.empty())

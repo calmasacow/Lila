@@ -647,8 +647,13 @@ float3 aerialOver(float3 c, float2 ndc, float3 dir, float dist)
     return c * transmit + light;
 }
 
-/** A collision with a volume along the ray before maxT, by delta tracking against each volume's majorant. */
-bool volumeCollision(float3 origin, float3 dir, float maxT, inout uint rng, out float hitT, out uint hitVolume, out float hitDensity)
+/**
+ * A collision with a volume along the ray before maxT, by delta tracking against each volume's majorant. fireLight gains
+ * the fire light seen along the way: fire over the majorant at every tentative collision estimates its integral against
+ * the transmittance.
+ */
+bool volumeCollision(float3 origin, float3 dir, float maxT, inout uint rng, out float hitT, out uint hitVolume, out float hitDensity,
+                     inout float3 fireLight)
 {
     hitT = maxT;
     hitVolume = 0;
@@ -675,6 +680,8 @@ bool volumeCollision(float3 origin, float3 dir, float maxT, inout uint rng, out 
             if (t >= end)
                 break;
             float dens = volDensity(v, o + d * t);
+            if (v->heat != nullptr)
+                fireLight += volFire(v, o + d * t) / majorant;
             if (rand(rng) < dens * sigma / majorant)
             {
                 hitT = t;
@@ -988,7 +995,10 @@ void traceCS(uint3 id: SV_DispatchThreadID)
             float vt;
             uint vi;
             float vd;
-            if (volumeCollision(ray.Origin, ray.Direction, surface ? length(h.pos - ray.Origin) : 1e30, rng, vt, vi, vd))
+            float3 fireLight = float3(0.0, 0.0, 0.0);
+            const bool collided = volumeCollision(ray.Origin, ray.Direction, surface ? length(h.pos - ray.Origin) : 1e30, rng, vt, vi, vd, fireLight);
+            radiance += throughput * fireLight;
+            if (collided)
             {
                 // A collision in a volume: its own light, then the sun and sky through its phase function, then on in a new direction.
                 GpuVolume* vol = frameHeader()->volumes + vi;
