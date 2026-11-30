@@ -165,8 +165,23 @@ public:
      */
     PlugRef connect(const PlugRef& src, const PlugRef& dst, bool force = false);
     void disconnect(const PlugRef& dst);
+    /**
+     * While one is alive, connect() takes a connection that closes a loop between nodes as long as some plug on it is a
+     * plain unconnected input (see passive()), as Maya's per-plug graph does. Scene loads take them too.
+     */
+    struct AllowLoops
+    {
+        explicit AllowLoops(Graph& graph) : g(graph) { ++g.mAllowLoops; }
+        ~AllowLoops() { --g.mAllowLoops; }
+        AllowLoops(const AllowLoops&) = delete;
+        AllowLoops& operator=(const AllowLoops&) = delete;
+        Graph& g;
+    };
     std::optional<PlugRef> source(const PlugRef& dst) const;
     std::vector<PlugRef> destinations(const PlugRef& src) const;
+    /** (destination, source) of every connection into and out of one node. */
+    std::vector<std::pair<PlugRef, PlugRef>> incoming(NodeId node) const;
+    std::vector<std::pair<PlugRef, PlugRef>> outgoing(NodeId node) const;
 
     // Arrays
     /** An array's elements, connected or holding a value, by ascending index. */
@@ -357,7 +372,20 @@ private:
     /** evaluate(), computing only what `only` depends on when given. */
     void evaluateWith(const std::vector<NodeId>* only);
     void evaluateDirty(const std::vector<NodeId>* only = nullptr);
-    bool dependsOn(NodeId node, NodeId upstream) const;
+    /** ignorePassive leaves out every connection passive() says could be loose, as well as those that are. */
+    bool dependsOn(NodeId node, NodeId upstream, bool ignorePassive = false) const;
+    /**
+     * An unconnected stored input: its value is there without evaluating its node, so a connection out of it can be left
+     * out of the evaluation order (be loose) where it would close a loop.
+     */
+    bool passive(const PlugRef& src) const;
+    bool loops(const PlugRef& src, const PlugRef& dst) const { return src.node == dst.node || dependsOn(src.node, dst.node); }
+    /** Makes loose the connections that let src -> dst, just made, close no loop. */
+    void loosen(const PlugRef& src, const PlugRef& dst);
+    /** connectRaw for undo and redo, which put loops back too. */
+    void reconnect(const PlugRef& src, const PlugRef& dst);
+    /** The loose connections out of a plug stop being so now it is driven. Throws when that leaves a loop. */
+    void firm(const PlugRef& plug, NodeId driver);
     /** Puts back what the node computed at the current time, if kept. Thread-safe. */
     bool restoreCached(Node& n);
     /** Returns whether it was kept. */
@@ -378,6 +406,8 @@ private:
     std::unordered_map<NodeId, std::vector<PlugRef>> mOutgoingDst; // src node -> dst plugs it drives
     std::vector<NodeId> mSelection;
     uint64_t mSelectionSerial = 0;
+    int mAllowLoops = 0;
+    std::set<PlugRef> mLoose; // destinations of connections the evaluation order leaves out, see passive()
     std::set<PlugRef> mHeld; // driven plugs keeping a user-set value
     DrivenSetHook mDrivenSet;
     DrivenVecSetHook mDrivenVecSet;

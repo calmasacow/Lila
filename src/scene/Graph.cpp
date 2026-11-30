@@ -299,7 +299,8 @@ uint8_t Graph::upstreamPlayback(const Node& n, uint64_t pass) const
     if (NodeId p = parent(n.id()); p != kNoNode)
         visit(p);
     for (auto it = mInputs.lower_bound({n.id(), 0, -1}); it != mInputs.end() && it->first.node == n.id(); ++it)
-        visit(it->second.node);
+        if (!mLoose.contains(it->first))
+            visit(it->second.node);
     return most;
 }
 
@@ -355,6 +356,7 @@ void Graph::clear()
     mRel.clear();
     mRoots.clear();
     mInputs.clear();
+    mLoose.clear();
     mOutgoingDst.clear();
     mSelection.clear();
     ++mSelectionSerial;
@@ -1197,7 +1199,62 @@ PlugValue Graph::value(const PlugRef& p)
     return v;
 }
 
-bool Graph::dependsOn(NodeId n, NodeId upstream) const
+bool Graph::passive(const PlugRef& src) const
+{
+    const Node* n = node(src.node);
+    if (!n || src.element >= 0)
+        return false;
+    const AttrDef& a = n->type().attrs[size_t(src.attr)];
+    // Meshes and data flow through chains that code follows to their end, so they never loop.
+    if (a.type == PlugType::Mesh || a.type == PlugType::Data)
+        return false;
+    if (!(a.flags & AttrInput) || !(a.flags & AttrStorable) || (a.flags & (AttrOutput | AttrArray)))
+        return false;
+    // One component is read and written apart from the others.
+    for (int c = -1; c < 3; ++c)
+        if ((c < 0 || src.component < 0 || c == src.component) && mInputs.contains({src.node, src.attr, c}))
+            return false;
+    return true;
+}
+
+void Graph::loosen(const PlugRef& src, const PlugRef& dst)
+{
+    if (passive(src))
+    {
+        mLoose.insert(dst);
+        return;
+    }
+    std::vector<PlugRef> candidates;
+    for (const auto& [d, s] : mInputs)
+        if (passive(s) && (s.node == d.node || dependsOn(s.node, d.node)))
+            candidates.push_back(d);
+    mLoose.insert(candidates.begin(), candidates.end());
+}
+
+void Graph::reconnect(const PlugRef& src, const PlugRef& dst)
+{
+    connectRaw(src, dst);
+    if (loops(src, dst))
+        loosen(src, dst);
+}
+
+void Graph::firm(const PlugRef& plug, NodeId driver)
+{
+    std::vector<PlugRef> out;
+    for (const auto& [d, s] : outgoing(plug.node))
+        if (s.attr == plug.attr && (s.component < 0 || plug.component < 0 || s.component == plug.component) && mLoose.contains(d))
+            out.push_back(d);
+    for (const PlugRef& d : out)
+        mLoose.erase(d);
+    for (const PlugRef& d : out)
+        if (d.node == plug.node || d.node == driver || dependsOn(plug.node, d.node) || dependsOn(driver, d.node))
+        {
+            mLoose.insert(out.begin(), out.end());
+            throw std::invalid_argument("connection would create a cycle");
+        }
+}
+
+bool Graph::dependsOn(NodeId n, NodeId upstream, bool ignorePassive) const
 {
     std::vector<NodeId> stack{n};
     std::unordered_set<NodeId> seen;
@@ -1209,13 +1266,30 @@ bool Graph::dependsOn(NodeId n, NodeId upstream) const
             return true;
         if (!seen.insert(cur).second)
             continue;
-        for (auto& [dst, src] : mInputs)
-            if (dst.node == cur)
-                stack.push_back(src.node);
+        for (auto it = mInputs.lower_bound({cur, 0, -1}); it != mInputs.end() && it->first.node == cur; ++it)
+            if (!mLoose.contains(it->first) && !(ignorePassive && passive(it->second)))
+                stack.push_back(it->second.node);
         if (NodeId p = parent(cur); p != kNoNode)
             stack.push_back(p);
     }
     return false;
+}
+
+std::vector<std::pair<PlugRef, PlugRef>> Graph::incoming(NodeId node) const
+{
+    std::vector<std::pair<PlugRef, PlugRef>> out;
+    for (auto it = mInputs.lower_bound({node, 0, -1}); it != mInputs.end() && it->first.node == node; ++it)
+        out.emplace_back(it->first, it->second);
+    return out;
+}
+
+std::vector<std::pair<PlugRef, PlugRef>> Graph::outgoing(NodeId node) const
+{
+    std::vector<std::pair<PlugRef, PlugRef>> out;
+    if (auto it = mOutgoingDst.find(node); it != mOutgoingDst.end())
+        for (const PlugRef& dst : it->second)
+            out.emplace_back(dst, mInputs.at(dst));
+    return out;
 }
 
 void Graph::connectRaw(const PlugRef& src, const PlugRef& dst)
@@ -1236,6 +1310,7 @@ void Graph::disconnectRaw(const PlugRef& dst)
         return;
     std::erase(mOutgoingDst[it->second.node], dst);
     mInputs.erase(it);
+    mLoose.erase(dst);
     mHeld.erase(dst);
     Node* n = node(dst.node);
     if (n && size_t(dst.attr) >= n->type().attrs.size())
@@ -1287,8 +1362,12 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
     auto numeric = [](PlugType t) { return t == PlugType::Float || t == PlugType::Int || t == PlugType::Bool || t == PlugType::Enum; };
     if (st != dt && !(numeric(st) && numeric(dt)))
         throw std::invalid_argument(std::string("type mismatch: ") + typeName(st) + " -> " + typeName(dt));
-    if (src.node == dst.node || dependsOn(src.node, dst.node))
+    const bool loop = loops(src, dst);
+    if (loop && mAllowLoops == 0 && !batching())
         throw std::invalid_argument("connection would create a cycle");
+    if (loop && !passive(src) && (src.node == dst.node || dependsOn(src.node, dst.node, true)))
+        throw std::invalid_argument("connection would create a cycle");
+    firm(dst, src.node);
 
     std::vector<PlugRef> clashing;
     if (dst.component >= 0)
@@ -1333,6 +1412,15 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
         before = dst.component >= 0 ? PlugValue(std::get<glm::dvec3>(v)[dst.component]) : v;
     }
     connectRaw(src, dst);
+    if (loop)
+    {
+        loosen(src, dst);
+        if (!mLoose.contains(dst) && dependsOn(src.node, dst.node))
+        {
+            disconnectRaw(dst);
+            throw std::invalid_argument("connection would create a cycle");
+        }
+    }
     recordUndo(
         [this, dst, before, newElement] {
             disconnectRaw(dst);
@@ -1341,7 +1429,7 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
             else if (before && node(dst.node))
                 setRaw(dst, *before);
         },
-        [this, src, dst] { connectRaw(src, dst); });
+        [this, src, dst] { reconnect(src, dst); });
     return dst;
 }
 
@@ -1352,7 +1440,7 @@ void Graph::disconnect(const PlugRef& dst)
         return;
     PlugRef s = *src;
     disconnectRaw(dst);
-    recordUndo([this, s, dst] { connectRaw(s, dst); }, [this, dst] { disconnectRaw(dst); });
+    recordUndo([this, s, dst] { reconnect(s, dst); }, [this, dst] { disconnectRaw(dst); });
 }
 
 std::optional<PlugRef> Graph::source(const PlugRef& dst) const
@@ -1487,10 +1575,13 @@ void Graph::remapAttrRefs(NodeId id, const std::function<int(int)>& map)
     for (auto& [srcNode, dsts] : mOutgoingDst)
         for (PlugRef& d : dsts)
             d = moved(d);
-    std::set<PlugRef> held;
-    for (const PlugRef& h : mHeld)
-        held.insert(moved(h));
-    mHeld = std::move(held);
+    for (std::set<PlugRef>* refs : {&mHeld, &mLoose})
+    {
+        std::set<PlugRef> now;
+        for (const PlugRef& r : *refs)
+            now.insert(moved(r));
+        *refs = std::move(now);
+    }
 }
 
 void Graph::insertAttrRaw(NodeId id, int index, const AttrState& s)
@@ -1794,6 +1885,7 @@ std::vector<PlugRef> Graph::destinations(const PlugRef& src) const
 void Graph::markDirty(NodeId id)
 {
     std::vector<NodeId> stack{id};
+    bool first = true;
     while (!stack.empty())
     {
         NodeId cur = stack.back();
@@ -1802,8 +1894,9 @@ void Graph::markDirty(NodeId id)
         if (!n)
             continue;
         // Already dirty means everything downstream already is.
-        if (n->mDirty && cur != id)
+        if (n->mDirty && !first)
             continue;
+        first = false;
         n->mDirty = true;
         if (auto it = mOutgoingDst.find(cur); it != mOutgoingDst.end())
             for (const PlugRef& dst : it->second)
@@ -2010,7 +2103,7 @@ void Graph::evaluateDirty(const std::vector<NodeId>* only)
             addEdge(p, n->id());
     }
     for (auto& [dst, src] : mInputs)
-        if (pending.contains(dst.node))
+        if (pending.contains(dst.node) && !mLoose.contains(dst))
             addEdge(src.node, dst.node);
 
     std::vector<Node*> level;
