@@ -201,7 +201,7 @@ void MainWindow::resetLayout()
 bool MainWindow::restoreDocks(const QByteArray& state)
 {
     const progress::NoPump noPump;
-    return restoreState(state);
+    return restoreDockState(this, state);
 }
 
 void MainWindow::fitToScreen()

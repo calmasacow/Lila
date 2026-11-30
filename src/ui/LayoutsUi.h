@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+class QByteArray;
 class QComboBox;
 class QToolButton;
 class QDockWidget;
@@ -25,6 +26,12 @@ class ViewportLayout;
 
 /** Registers how to build a dock that is made on first use, so a layout that opens it can create it. */
 LILA_UI_API void addLazyDock(const std::string& name, std::function<QDockWidget*()> create);
+
+/**
+ * QMainWindow::restoreState without the layout running part way through: showing or hiding a tab bar mid restore
+ * activates it while it still holds dock items already deleted, which crashes.
+ */
+LILA_UI_API bool restoreDockState(QMainWindow* window, const QByteArray& state);
 
 /**
  * Named layouts in the main window: the Windows > Layouts menu, the switcher in the menu bar's corner, the manager
