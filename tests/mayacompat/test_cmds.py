@@ -1,0 +1,775 @@
+"""maya.cmds in lilabatch: expectations from Maya's public documentation and how corpus tools use each call."""
+
+import os
+import sys
+import tempfile
+import unittest
+
+import maya
+from maya import cmds, mel
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        cmds.file(new=True, force=True)
+
+    def near(self, a, b, places=5):
+        a = list(a[0]) if isinstance(a, list) and a and isinstance(a[0], tuple) else list(a)
+        for x, y in zip(a, b):
+            self.assertAlmostEqual(x, y, places)
+
+    def world(self, n):
+        return cmds.xform(n, query=True, worldSpace=True, translation=True)
+
+
+class Names(Case):
+    def test_virtual_shape(self):
+        self.assertEqual(cmds.polyCube(name="box"), ["box", "polyCube1"])
+        self.assertEqual(cmds.listRelatives("box", shapes=True, fullPath=True), ["|box|boxShape"])
+        self.assertEqual((cmds.nodeType("box"), cmds.nodeType("boxShape")), ("transform", "mesh"))
+        self.assertEqual(cmds.listRelatives("boxShape", parent=True), ["box"])
+
+    def test_shape_follows_rename(self):
+        cmds.polyCube()
+        self.assertEqual(cmds.listRelatives("pCube1", shapes=True), ["pCubeShape1"])
+        cmds.rename("pCube1", "a")
+        self.assertEqual(cmds.listRelatives("a", shapes=True), ["aShape"])
+        cmds.rename("aShape", "other")
+        cmds.rename("a", "b")
+        self.assertEqual(cmds.listRelatives("b", shapes=True), ["other"])
+
+    def test_paths(self):
+        for p in ("x", "y"):
+            cmds.createNode("transform", name=p)
+            cmds.createNode("transform", name="same", parent=p)
+        self.assertEqual(cmds.ls("same"), ["x|same", "y|same"])
+        self.assertEqual(cmds.ls("x|same", long=True), ["|x|same"])
+        with self.assertRaisesRegex(RuntimeError, "More than one object matches name"):
+            cmds.getAttr("same.tx")
+        with self.assertRaisesRegex(RuntimeError, "No object matches name"):
+            cmds.getAttr("nothing.tx")
+
+    def test_wildcards(self):
+        for n in ("a_ctl", "b_ctl", "ns:c_ctl"):
+            cmds.createNode("transform", name=n)
+        self.assertEqual(cmds.ls("*_ctl"), ["a_ctl", "b_ctl"])
+        self.assertEqual(cmds.ls("*:*_ctl"), ["ns:c_ctl"])
+        self.assertEqual(sorted(cmds.ls("*_ctl", recursive=True)), ["a_ctl", "b_ctl", "ns:c_ctl"])
+
+    def test_numbering(self):
+        self.assertEqual([cmds.createNode("transform", name="n#") for _ in range(3)], ["n1", "n2", "n3"])
+        self.assertEqual(cmds.group(empty=True), "null1")
+
+    def test_types(self):
+        cmds.createNode("joint", name="j")
+        self.assertEqual(cmds.ls(type="transform"), ["j"])
+        self.assertEqual(cmds.ls(exactType="transform"), [])
+        self.assertTrue(cmds.objectType("j", isAType="dagNode"))
+        with self.assertRaisesRegex(RuntimeError, "node type 'hairSystem'"):
+            cmds.createNode("hairSystem")
+
+    def test_returns_none_or_list(self):
+        cmds.createNode("transform", name="t")
+        self.assertIsNone(cmds.listRelatives("t", children=True))
+        self.assertIsNone(cmds.listConnections("t"))
+        self.assertEqual(cmds.ls("nothing"), [])
+
+
+class Shapes(Case):
+    def test_parent_shape(self):
+        cmds.circle(name="a", constructionHistory=False)
+        cmds.circle(name="b", constructionHistory=False)
+        cmds.setAttr("b.t", 1, 2, 3)
+        cmds.parent("bShape", "a", shape=True, relative=True)
+        self.assertEqual(sorted(cmds.listRelatives("a", shapes=True)), ["aShape", "bShape"])
+        self.assertIsNone(cmds.listRelatives("b", shapes=True))
+        self.near(cmds.getAttr("b.t"), (1, 2, 3))
+        cmds.undo()
+        self.assertEqual(cmds.listRelatives("b", shapes=True), ["bShape"])
+
+    def test_create_shape_under_parent(self):
+        cmds.createNode("transform", name="t")
+        s = cmds.createNode("nurbsCurve", parent="t")
+        self.assertEqual(cmds.listRelatives("t", shapes=True), [s])
+        cmds.setAttr(s + ".cc", 1, 1, 0, False, 3, [0, 1], 2, 2, (0, 0, 0), (1, 0, 0), type="nurbsCurve")
+        self.assertEqual(cmds.getAttr(s + ".spans"), 1)
+
+    def test_hidden_shape_leaves_transform(self):
+        cmds.polyCube(name="a")
+        cmds.polyCube(name="b")
+        cmds.parent("b", "a")
+        cmds.setAttr("aShape.visibility", False)
+        self.assertTrue(cmds.getAttr("a.visibility"))
+        self.assertFalse(cmds.getAttr("aShape.visibility"))
+        self.assertEqual(cmds.listRelatives("a", children=True, type="transform"), ["b"])
+
+
+class Attributes(Case):
+    def setUp(self):
+        super().setUp()
+        cmds.createNode("transform", name="t")
+
+    def test_values(self):
+        cmds.setAttr("t.translate", 1, 2, 3)
+        self.assertEqual(cmds.getAttr("t.translate"), [(1.0, 2.0, 3.0)])
+        self.assertEqual(cmds.getAttr("t.ty"), 2.0)
+        self.assertEqual(cmds.getAttr("t.tx", type=True), "doubleLinear")
+        self.assertEqual(cmds.getAttr("t.rx", type=True), "doubleAngle")
+        self.assertEqual(len(cmds.getAttr("t.worldMatrix[0]")), 16)
+        self.assertEqual(cmds.getAttr("t.worldMatrix[0]")[12:15], [1, 2, 3])
+        self.assertEqual(cmds.getAttr("t.worldInverseMatrix[0]")[12:15], [-1, -2, -3])
+
+    def test_add(self):
+        cmds.addAttr("t", longName="num", shortName="nm", attributeType="double", defaultValue=2, minValue=0, keyable=True)
+        cmds.addAttr("t", longName="txt", dataType="string")
+        cmds.addAttr("t", longName="pick", attributeType="enum", enumName="a:b:c")
+        self.assertEqual(cmds.listAttr("t", userDefined=True), ["num", "txt", "pick"])
+        self.assertEqual(cmds.getAttr("t.nm"), 2)
+        cmds.setAttr("t.txt", "hello", type="string")
+        self.assertEqual(cmds.getAttr("t.txt"), "hello")
+        cmds.setAttr("t.pick", 1)
+        self.assertEqual(cmds.getAttr("t.pick", asString=True), "b")
+        self.assertEqual(cmds.attributeQuery("pick", node="t", listEnum=True), ["a:b:c"])
+        self.assertEqual(cmds.addAttr("t.num", query=True, minValue=True), 0)
+        cmds.deleteAttr("t.num")
+        self.assertFalse(cmds.attributeQuery("num", node="t", exists=True))
+        with self.assertRaises(RuntimeError):
+            cmds.deleteAttr("t.translateX")
+
+    def test_compound(self):
+        cmds.addAttr("t", longName="vec", attributeType="double3")
+        for a in "XYZ":
+            cmds.addAttr("t", longName="vec" + a, attributeType="double", parent="vec")
+        cmds.setAttr("t.vec", 1, 2, 3, type="double3")
+        self.assertEqual(cmds.getAttr("t.vecY"), 2)
+        self.assertEqual(cmds.attributeQuery("vec", node="t", listChildren=True), ["vecX", "vecY", "vecZ"])
+
+    def test_lock(self):
+        cmds.setAttr("t.tx", lock=True)
+        self.assertTrue(cmds.getAttr("t.tx", lock=True))
+        with self.assertRaisesRegex(RuntimeError, "locked or connected"):
+            cmds.setAttr("t.tx", 1)
+
+    def test_keyable(self):
+        cmds.setAttr("t.v", keyable=False, channelBox=False)
+        self.assertNotIn("visibility", cmds.listAttr("t", keyable=True))
+
+    def test_unsupported_is_named(self):
+        with self.assertRaisesRegex(maya.LilaUnsupportedError, "cmds.ls: flag 'live'.*Report Issue"):
+            cmds.ls(live=True)
+        self.assertFalse(hasattr(cmds, "noSuchCommand"))
+
+
+class Connections(Case):
+    def setUp(self):
+        super().setUp()
+        for n in "abc":
+            cmds.createNode("transform", name=n)
+
+    def test_connect(self):
+        cmds.connectAttr("a.tx", "b.ty")
+        cmds.setAttr("a.tx", 4)
+        self.assertEqual(cmds.getAttr("b.ty"), 4)
+        self.assertEqual(cmds.listConnections("b.ty", plugs=True), ["a.translateX"])
+        self.assertEqual(cmds.listConnections("a", connections=True, plugs=True), ["a.translateX", "b.translateY"])
+        self.assertTrue(cmds.isConnected("a.tx", "b.ty"))
+        with self.assertRaisesRegex(RuntimeError, "already has an incoming"):
+            cmds.connectAttr("c.tx", "b.ty")
+        cmds.connectAttr("c.tx", "b.ty", force=True)
+        cmds.disconnectAttr("c.tx", "b.ty")
+        self.assertFalse(cmds.isConnected("c.tx", "b.ty"))
+
+    def test_message(self):
+        cmds.addAttr("a", longName="link", attributeType="message")
+        cmds.addAttr("a", longName="many", attributeType="message", multi=True)
+        cmds.connectAttr("b.message", "a.link")
+        cmds.connectAttr("b.message", "a.many", nextAvailable=True)
+        cmds.connectAttr("c.message", "a.many", nextAvailable=True)
+        self.assertEqual(cmds.listConnections("a.link"), ["b"])
+        self.assertEqual(cmds.listConnections("a.many"), ["b", "c"])
+        cmds.rename("b", "renamed")
+        self.assertEqual(cmds.listConnections("a.link"), ["renamed"])
+
+    def test_array_component(self):
+        cmds.createNode("plusMinusAverage", name="pma")
+        cmds.connectAttr("a.tx", "pma.input3D[0].input3Dx")
+        cmds.setAttr("pma.input3D[1].input3Dx", 5)
+        cmds.setAttr("a.tx", 2)
+        self.assertEqual(cmds.getAttr("pma.output3Dx"), 7)
+        self.assertEqual(cmds.listConnections("pma.input3D[0].input3Dx", plugs=True), ["a.translateX"])
+
+    def test_inverse_matrix(self):
+        cmds.createNode("multMatrix", name="mm")
+        cmds.connectAttr("a.worldMatrix[0]", "mm.matrixIn[0]")
+        cmds.connectAttr("a.worldInverseMatrix[0]", "mm.matrixIn[1]")
+        cmds.setAttr("a.t", 1, 2, 3)
+        self.near(cmds.getAttr("mm.matrixSum")[12:15], (0, 0, 0))
+        self.assertEqual(cmds.listConnections("mm.matrixIn[1]", plugs=True), ["a.worldInverseMatrix[0]"])
+        self.assertEqual(cmds.ls(type="inverseMatrix"), [])
+
+    def test_loops(self):
+        cmds.connectAttr("a.tx", "a.ty")
+        cmds.setAttr("a.tx", 3)
+        self.assertEqual(cmds.getAttr("a.ty"), 3)
+        cmds.createNode("multiplyDivide", name="md")
+        cmds.setAttr("md.input2X", 2)
+        cmds.connectAttr("b.tx", "md.input1X")
+        cmds.connectAttr("md.outputX", "b.ty")
+        cmds.setAttr("b.tx", 5)
+        self.assertEqual(cmds.getAttr("b.ty"), 10)
+        cmds.undoInfo(openChunk=True)
+        cmds.disconnectAttr("md.outputX", "b.ty")
+        cmds.undoInfo(closeChunk=True)
+        cmds.undo()
+        cmds.setAttr("b.tx", 1)
+        self.assertEqual(cmds.getAttr("b.ty"), 2)
+        with self.assertRaises(RuntimeError):
+            cmds.connectAttr("b.ty", "b.tx")
+
+    def test_parent_inverse_follows_reparent(self):
+        cmds.createNode("multMatrix", name="mm")
+        cmds.connectAttr("b.parentInverseMatrix[0]", "mm.matrixIn[0]")
+        cmds.setAttr("a.tx", 4)
+        cmds.parent("b", "a")
+        self.near(cmds.getAttr("mm.matrixSum")[12:15], (-4, 0, 0))
+
+    def test_save_and_load(self):
+        cmds.addAttr("a", longName="link", attributeType="message")
+        cmds.connectAttr("b.message", "a.link")
+        cmds.connectAttr("a.tx", "a.ty")
+        cmds.circle(name="ctl", constructionHistory=False)
+        cmds.rename("ctlShape", "named")
+        path = os.path.join(tempfile.mkdtemp(), "scene.lila").replace("\\", "/")
+        cmds.file(rename=path)
+        cmds.file(save=True)
+        cmds.file(new=True, force=True)
+        cmds.file(path, open=True, force=True)
+        self.assertEqual(cmds.listConnections("a.link"), ["b"])
+        self.assertEqual(cmds.listRelatives("ctl", shapes=True), ["named"])
+        cmds.setAttr("a.tx", 2)
+        self.assertEqual(cmds.getAttr("a.ty"), 2)
+
+
+class Transforms(Case):
+    def test_xform(self):
+        cmds.createNode("transform", name="p")
+        cmds.createNode("transform", name="c", parent="p")
+        cmds.setAttr("p.t", 10, 0, 0)
+        cmds.setAttr("p.ry", 90)
+        cmds.xform("c", worldSpace=True, translation=(1, 2, 3))
+        self.near(self.world("c"), (1, 2, 3))
+        self.near(cmds.getAttr("c.t"), (-3, 2, -9))
+        cmds.xform("c", worldSpace=True, rotation=(0, 0, 0))
+        self.near(cmds.getAttr("c.r"), (0, -90, 0))
+
+    def test_move_rotate_scale(self):
+        cmds.polyCube(name="a")
+        cmds.move(1, 2, 3, "a")
+        cmds.move(1, 0, 0, "a", relative=True)
+        self.near(cmds.getAttr("a.t"), (2, 2, 3))
+        cmds.rotate(0, 45, 0, "a")
+        cmds.scale(2, 2, 2, "a")
+        self.near(cmds.getAttr("a.r"), (0, 45, 0))
+        self.near(cmds.getAttr("a.s"), (2, 2, 2))
+        cmds.move(0, 1, 0, "a.vtx[0]", relative=True, objectSpace=True)
+        self.near(cmds.pointPosition("a.vtx[0]", local=True), (-0.5, 0.5, 0.5))
+
+    def test_freeze(self):
+        cmds.polyCube(name="a")
+        before = cmds.pointPosition("a.vtx[3]")
+        cmds.setAttr("a.t", 1, 1, 1)
+        cmds.makeIdentity("a", apply=True, translate=True, rotate=True, scale=True)
+        self.near(cmds.getAttr("a.t"), (0, 0, 0))
+        self.near(cmds.pointPosition("a.vtx[3]"), [v + 1 for v in before])
+        self.near(cmds.xform("a", query=True, worldSpace=True, rotatePivot=True), (1, 1, 1))
+
+    def test_freeze_joint(self):
+        cmds.joint(name="j", position=(0, 0, 0))
+        cmds.setAttr("j.r", 10, 20, 30)
+        m = cmds.getAttr("j.worldMatrix[0]")
+        cmds.makeIdentity("j", apply=True, rotate=True)
+        self.near(cmds.getAttr("j.r"), (0, 0, 0))
+        self.near(cmds.getAttr("j.worldMatrix[0]"), m)
+
+    def test_group_parent(self):
+        cmds.polyCube(name="a")
+        cmds.setAttr("a.tx", 5)
+        cmds.group("a", name="g")
+        self.assertEqual(cmds.listRelatives("a", parent=True), ["g"])
+        cmds.setAttr("g.tx", 5)
+        cmds.parent("a", world=True)
+        self.near(self.world("a"), (10, 0, 0))
+
+
+class Rigging(Case):
+    def chain(self):
+        cmds.select(clear=True)
+        return [cmds.joint(name=n, position=p) for n, p in (("a", (0, 0, 0)), ("b", (4, 0, 1)), ("c", (8, 0, 0)))]
+
+    def test_joints(self):
+        self.chain()
+        self.assertEqual(cmds.listRelatives("a", allDescendents=True), ["c", "b"])
+        cmds.joint("a", edit=True, orientJoint="xyz", secondaryAxisOrient="yup", children=True)
+        self.near(self.world("c"), (8, 0, 0))
+        self.assertAlmostEqual(cmds.getAttr("b.ty"), 0, 5)
+
+    def test_constraints(self):
+        cmds.createNode("transform", name="driver")
+        cmds.createNode("transform", name="obj")
+        cmds.setAttr("obj.tx", 2)
+        self.assertEqual(cmds.parentConstraint("driver", "obj", maintainOffset=True), ["obj_parentConstraint1"])
+        cmds.setAttr("driver.ty", 3)
+        self.near(self.world("obj"), (2, 3, 0))
+        self.assertEqual(cmds.listRelatives("obj", type="parentConstraint"), ["obj_parentConstraint1"])
+        self.assertEqual(cmds.parentConstraint("obj", query=True, targetList=True), ["driver"])
+        self.assertEqual(cmds.parentConstraint("obj", query=True, weightAliasList=True), ["driverW0"])
+        cmds.delete("obj", constraints=True)
+        self.assertIsNone(cmds.listRelatives("obj", type="parentConstraint"))
+
+    def test_temporary_constraint(self):
+        cmds.createNode("transform", name="a")
+        cmds.createNode("transform", name="b")
+        cmds.setAttr("a.t", 1, 2, 3)
+        cmds.delete(cmds.pointConstraint("a", "b"))
+        self.near(cmds.getAttr("b.t"), (1, 2, 3))
+        cmds.setAttr("b.tx", 9)
+        self.assertEqual(cmds.getAttr("b.tx"), 9)
+
+    def test_skin(self):
+        self.chain()
+        cmds.polyCylinder(name="body", height=8, subdivisionsY=8, axis=(1, 0, 0))
+        self.assertEqual(cmds.polyEvaluate("body", vertex=True), 182)
+        cmds.skinCluster("a", "b", "c", "body", toSelectedBones=True, name="sk")
+        self.assertEqual(cmds.skinCluster("sk", query=True, influence=True), ["a", "b", "c"])
+        cmds.skinPercent("sk", "body.vtx[0:3]", transformValue=[("a", 1.0)])
+        self.near(cmds.skinPercent("sk", "body.vtx[0]", query=True, value=True), (1, 0, 0))
+        self.assertIn("sk", cmds.listHistory("body"))
+
+    def test_ik(self):
+        self.chain()
+        handle, effector = cmds.ikHandle(startJoint="a", endEffector="c", solver="ikRPsolver", name="ik")
+        self.assertEqual(cmds.nodeType(effector), "ikEffector")
+        cmds.xform("ik", worldSpace=True, translation=(5, 3, 0))
+        self.near(self.world("c"), (5, 3, 0), 3)
+
+    def test_ik_single_chain(self):
+        self.chain()
+        cmds.ikHandle(startJoint="a", endEffector="c", solver="ikSCsolver", name="ik")
+        before = self.world("b")
+        # Half a turn about the line through the ends swings the middle joint to the other side.
+        cmds.setAttr("ik.rx", 180)
+        self.near(self.world("b"), (before[0], -before[1], -before[2]), 3)
+        self.near(self.world("c"), (8, 0, 0), 3)
+        self.assertEqual(cmds.ikHandle("ik", query=True, solver=True), "ikSCsolver")
+
+    def test_blend_shape(self):
+        cmds.polySphere(name="base")
+        cmds.duplicate("base", name="smile")
+        cmds.move(0, 1, 0, "smile.vtx[0]", relative=True, objectSpace=True)
+        cmds.blendShape("smile", "base", name="bs")
+        self.assertEqual(cmds.blendShape("bs", query=True, target=True), ["smile"])
+        before = cmds.pointPosition("base.vtx[0]")
+        cmds.setAttr("bs.smile", 0.5)
+        self.assertEqual(cmds.getAttr("bs.w[0]"), 0.5)
+        self.near(cmds.pointPosition("base.vtx[0]"), [before[0], before[1] + 0.5, before[2]])
+
+    def test_driven_key(self):
+        cmds.createNode("transform", name="d")
+        cmds.createNode("transform", name="o")
+        for at, v in ((0, 0), (10, 5)):
+            cmds.setDrivenKeyframe("o.ty", currentDriver="d.tx", driverValue=at, value=v, inTangentType="linear", outTangentType="linear")
+        cmds.setAttr("d.tx", 4)
+        self.assertAlmostEqual(cmds.getAttr("o.ty"), 2)
+        self.assertEqual(cmds.nodeType(cmds.listConnections("o.ty")[0]), "animCurveUL")
+
+    def test_curve_nodes(self):
+        cmds.curve(point=[(0, 0, 0), (10, 0, 0)], degree=1, name="line")
+        cmds.createNode("curveInfo", name="ci")
+        cmds.connectAttr("lineShape.worldSpace[0]", "ci.inputCurve")
+        self.assertAlmostEqual(cmds.getAttr("ci.arcLength"), 10)
+        self.assertEqual(cmds.getAttr("ci.knots[*]"), [0, 1])
+        cmds.createNode("pointOnCurveInfo", name="pc")
+        cmds.connectAttr("lineShape.worldSpace[0]", "pc.inputCurve")
+        cmds.setAttr("pc.parameter", 0.25)
+        self.near(cmds.getAttr("pc.position"), (2.5, 0, 0))
+
+
+class Transient(Case):
+    def test_not_saved(self):
+        import os
+        import tempfile
+
+        import maya.OpenMaya as om
+        from lila import ops
+
+        for n in ("keep", "drop"):
+            cmds.createNode("network", name=n)
+        cmds.polyCube(name="box")
+        cmds.addAttr("drop", longName="v", attributeType="double", keyable=True)
+        cmds.connectAttr("drop.v", "box.tx")
+        cmds.setAttr("drop.v", 4)
+        sel, obj = om.MSelectionList(), om.MObject()
+        sel.add("drop")
+        sel.getDependNode(0, obj)
+        om.MFnDependencyNode(obj).setDoNotWrite(True)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "t.lila")
+            ops.saveScene(path)
+            self.assertTrue(cmds.objExists("drop"))
+            ops.openScene(path)
+        self.assertEqual([cmds.objExists(n) for n in ("keep", "drop", "box")], [True, False, True])
+        self.assertFalse(cmds.listConnections("box.tx"))
+        self.near([cmds.getAttr("box.tx")], [4])
+
+
+class ExpressionScripts(Case):
+    def run_script(self, text, **values):
+        cmds.file(new=True, force=True)
+        cmds.createNode("transform", name="a")
+        cmds.createNode("transform", name="b")
+        for k, v in values.items():
+            cmds.setAttr("b." + k, v)
+        return cmds.expression(string=text, name="e")
+
+    def tx(self):
+        return cmds.getAttr("a.tx")
+
+    def test_last_semicolon(self):
+        self.run_script("a.tx = b.tx", tx=4)
+        self.near([self.tx()], [4])
+
+    def test_if(self):
+        self.run_script("if (b.tx > 1) a.tx = 5; else if (b.tx > 0) { a.tx = 3; } else a.tx = -1;", tx=2)
+        self.near([self.tx()], [5])
+        cmds.setAttr("b.tx", 0.5)
+        self.near([self.tx()], [3])
+        cmds.setAttr("b.tx", -4)
+        self.near([self.tx()], [-1])
+
+    def test_variables_through_branches(self):
+        self.run_script("float $v = b.tx; if ($v < 0) $v = -$v; $v *= 2; a.tx = $v;", tx=-3)
+        self.near([self.tx()], [6])
+
+    def test_loop(self):
+        self.run_script("float $s = 0; int $i; for ($i = 0; $i < 4; $i++) { $s += b.tx * $i; } a.tx = $s;", tx=2)
+        self.near([self.tx()], [12])
+
+    def test_loop_never_entered(self):
+        self.run_script("float $s = 7; int $i; for ($i = 0; $i < 0; ++$i) $s = 1; a.tx = $s + b.tx;", tx=1)
+        self.near([self.tx()], [8])
+
+    def test_whole_numbers(self):
+        self.run_script("a.tx = 7 / 2; a.ty = 7 / 2.0; a.tz = 7 % 4 + b.tx * 0;")
+        self.near(cmds.getAttr("a.t"), (3, 3.5, 3))
+
+    def test_int_variable_truncates(self):
+        self.run_script("int $i = b.tx; a.tx = $i / 2;", tx=5.9)
+        self.near([self.tx()], [2])
+
+    def test_precedence_and_ternary(self):
+        self.run_script("a.tx = 1 + 2 * 3 - 4 / 2; a.ty = b.tx > 1 && !(b.ty > 1) ? 10 : b.tz > 1 || b.tx > 5 ? 20 : 30;", tx=2, ty=3, tz=0)
+        self.near(cmds.getAttr("a.t")[0][:2], (5, 30))
+        cmds.setAttr("b.ty", 0)
+        self.near([cmds.getAttr("a.ty")], [10])
+        cmds.setAttr("b.ty", 3)
+        cmds.setAttr("b.tz", 2)
+        self.near([cmds.getAttr("a.ty")], [20])
+
+    def test_reads_what_it_set(self):
+        self.run_script("a.tx = b.tx + 1; a.ty = a.tx * 2;", tx=2)
+        self.near(cmds.getAttr("a.t")[0][:2], (3, 6))
+
+    def test_refusals_leave_nothing(self):
+        for text in ("if (b.tx > 0) a.tx = 1;", "a.tx += 1;", "while (b.tx > 0) a.tx = 1;", "a.tx = `getAttr b.tx`;", "a.tx = $no;",
+                     "int $i; for ($i = 0; $i < b.tx; $i++) a.tx = $i;", "select a;", "string $s = 1;", "a.tx = 1 b.ty = 2"):
+            with self.assertRaises(RuntimeError, msg=text):
+                self.run_script(text)
+            self.assertFalse(cmds.objExists("e"), text)
+            self.assertFalse(cmds.listConnections("a.tx"), text)
+
+    def test_a_refused_edit_keeps_the_old_one(self):
+        e = self.run_script("a.tx = b.tx;", tx=2)
+        with self.assertRaises(RuntimeError):
+            cmds.expression(e, edit=True, string="a.tx += 1;")
+        cmds.setAttr("b.tx", 9)
+        self.near([self.tx()], [9])
+
+
+class Binding(Case):
+    def test_nearest_bones(self):
+        joints = [cmds.joint(position=p) for p in ((-0.5, -0.5, 0), (0, 0, 0), (0.5, 0.5, 0))]
+        box = cmds.polyCube()[0]
+        skin = cmds.skinCluster(joints, box)[0]
+        rows = [cmds.skinPercent(skin, f"{box}.vtx[{i}]", query=True, value=True) for i in range(4)]
+        for got, want in zip(rows, ([0.9, 0.1, 0], [0.5, 0.5, 0], [0.5, 0.5, 0], [0, 0.5, 0.5])):
+            self.near(got, want, 4)
+        self.assertEqual(cmds.getAttr(skin + ".maxInfluences"), 2)
+
+
+class Numbering(Case):
+    def points(self, n, count):
+        flat = cmds.xform(f"{n}.vtx[0:{count - 1}]", query=True, worldSpace=True, translation=True)
+        return [tuple(round(x, 3) + 0 for x in flat[i : i + 3]) for i in range(0, len(flat), 3)]
+
+    def edge(self, n, i):
+        return [int(x) for x in cmds.polyInfo(f"{n}.e[{i}]", edgeToVertex=True)[0].split()[2:4]]
+
+    def face(self, n, i):
+        return [int(x) for x in cmds.polyInfo(f"{n}.f[{i}]", faceToVertex=True)[0].split()[2:]]
+
+    def test_cube(self):
+        cmds.polyCube(name="a")
+        h = 0.5
+        self.assertEqual(self.points("a", 8), [(-h, -h, h), (h, -h, h), (-h, h, h), (h, h, h), (-h, h, -h), (h, h, -h), (-h, -h, -h), (h, -h, -h)])
+        self.assertEqual([self.face("a", i) for i in range(6)], [[0, 1, 3, 2], [2, 3, 5, 4], [4, 5, 7, 6], [6, 7, 1, 0], [1, 7, 5, 3], [6, 0, 2, 4]])
+        self.assertEqual([sorted(self.edge("a", i)) for i in range(12)],
+                         [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [2, 4], [3, 5], [4, 6], [5, 7], [0, 6], [1, 7]])
+        self.assertEqual(cmds.polyEvaluate("a", uvcoord=True), 14)
+
+    def test_cylinder(self):
+        cmds.polyCylinder(name="a", subdivisionsX=20)
+        self.assertEqual(self.points("a", 1), [(0.951, -1, -0.309)])
+        self.assertEqual(self.points("a", 20)[19], (1, -1, 0))
+        self.assertEqual(self.face("a", 0), [0, 1, 21, 20])
+        self.assertEqual([sorted(self.edge("a", i)) for i in (0, 20, 40)], [[0, 1], [20, 21], [0, 20]])
+
+    def test_sphere(self):
+        cmds.polySphere(name="a")
+        self.assertEqual(self.points("a", 1), [(0.149, -0.988, -0.048)])
+        self.assertEqual(self.points("a", 382)[380:], [(0, -1, 0), (0, 1, 0)])
+        self.assertEqual(self.face("a", 0), [0, 1, 21, 20])
+        self.assertEqual(len(self.face("a", 360)), 3)
+
+    def test_cone(self):
+        cmds.polyCone(name="a")
+        self.assertEqual(self.points("a", 1), [(0.951, -1, -0.309)])
+
+    def test_still_closed(self):
+        for make in (cmds.polyCube, cmds.polySphere, cmds.polyCylinder, cmds.polyCone):
+            n = make()[0]
+            self.assertEqual(cmds.polyEvaluate(n, vertex=True) - cmds.polyEvaluate(n, edge=True) + cmds.polyEvaluate(n, face=True), 2, n)
+
+    def test_lila_unchanged(self):
+        from lila import ops
+
+        n = ops.polyCube()
+        n = n if isinstance(n, str) else n[0]
+        self.assertFalse(ops.getAttr(cmds.listHistory(n)[-1] + ".mayaOrder"))
+        with self.assertRaises((TypeError, RuntimeError)):
+            ops.polyCube(mayaOrder=True)
+
+    def test_select_deselect_nothing(self):
+        cmds.polyCube(name="a")
+        cmds.select("a")
+        cmds.select(deselect=True)
+        self.assertEqual(cmds.ls(selection=True), [])
+
+
+class Deformers(Case):
+    def at(self, p):
+        return cmds.pointPosition(p, world=True)
+
+    def test_cluster(self):
+        cmds.polyCube(name="box")
+        before = [self.at(f"box.vtx[{i}]") for i in range(8)]
+        node, handle = cmds.cluster("box.vtx[0:1]", name="cl")
+        self.assertEqual((node, handle, cmds.nodeType(node)), ("cl", "clHandle", "cluster"))
+        self.near(cmds.getAttr(handle + ".t"), (0, 0, 0))
+        cmds.setAttr(handle + ".ty", 2)
+        self.near(self.at("box.vtx[0]"), [before[0][0], before[0][1] + 2, before[0][2]])
+        self.near(self.at("box.vtx[4]"), before[4])
+        cmds.percent("cl", "box.vtx[0]", value=0.5)
+        self.near(self.at("box.vtx[0]"), [before[0][0], before[0][1] + 1, before[0][2]])
+        cmds.setAttr("cl.envelope", 0)
+        self.near(self.at("box.vtx[0]"), before[0])
+
+    def test_cluster_turns_about_its_middle(self):
+        cmds.polyCube(name="box")
+        cmds.move(5, 0, 0, "box")
+        _, handle = cmds.cluster("box")
+        cmds.setAttr(handle + ".ry", 180)
+        self.near(self.at("box.vtx[0]"), (5.5, -0.5, -0.5))
+
+    def test_cluster_curve(self):
+        cmds.curve(point=[(0, 0, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0)], degree=3, name="c")
+        _, handle = cmds.cluster("c.cv[1:2]")
+        cmds.setAttr(handle + ".ty", 3)
+        self.near(self.at("c.cv[1]"), (1, 3, 0))
+        self.near(self.at("c.cv[3]"), (3, 0, 0))
+        _, other = cmds.cluster("c.cv[3]")
+        cmds.setAttr(other + ".tz", 1)
+        self.near(self.at("c.cv[3]"), (3, 0, 1))
+        self.near(self.at("c.cv[1]"), (1, 3, 0))
+
+    def test_lattice(self):
+        cmds.polyCube(name="box", height=2, subdivisionsY=4)
+        ffd, cage, base = cmds.lattice("box", divisions=(2, 3, 2))
+        self.assertEqual((cmds.nodeType(ffd), cmds.nodeType(cmds.listRelatives(cage, shapes=True)[0])), ("ffd", "lattice"))
+        cmds.setAttr(cage + ".tx", 2)
+        self.near(self.at("box.vtx[0]"), (1.5, -1, 0.5), 3)
+
+    def test_nonlinear(self):
+        cmds.polyCylinder(name="tube", height=4, subdivisionsY=8)
+        before = self.at("tube.vtx[0]")
+        node, handle = cmds.nonLinear("tube", type="twist")
+        self.assertEqual(cmds.nodeType(node), "nonLinear")
+        cmds.setAttr(handle + ".v", False)
+        self.near(self.at("tube.vtx[0]"), before, 3)
+
+    def test_delta_mush(self):
+        cmds.polyCube(name="box", subdivisionsX=4, subdivisionsY=4, subdivisionsZ=4)
+        node = cmds.deltaMush("box", smoothingIterations=5)[0]
+        self.assertEqual(cmds.deltaMush(node, query=True, smoothingIterations=True), 5)
+        self.assertIn(node, cmds.listHistory("box"))
+
+
+class Animation(Case):
+    def test_keys(self):
+        cmds.createNode("transform", name="t")
+        for frame, v in ((1, 0), (10, 5), (20, 0)):
+            cmds.setKeyframe("t", attribute="tx", time=frame, value=v)
+        self.assertEqual(cmds.keyframe("t.tx", query=True, timeChange=True), [1, 10, 20])
+        self.assertEqual(cmds.keyframe("t.tx", query=True, valueChange=True), [0, 5, 0])
+        self.assertEqual(cmds.keyframe("t.tx", query=True, time=(5, 15), keyframeCount=True), 1)
+        self.assertEqual(cmds.getAttr("t.tx", time=10), 5)
+        cmds.keyTangent("t.tx", inTangentType="linear", outTangentType="linear")
+        self.assertAlmostEqual(cmds.keyframe("t.tx", query=True, eval=True, time=(5.5, 5.5))[0], 2.5)
+        self.assertEqual(cmds.findKeyframe("t", attribute="tx", time=(10, 10), which="next"), 20)
+        cmds.cutKey("t", attribute="tx", time=(20, 20), clear=True)
+        self.assertEqual(cmds.keyframe("t.tx", query=True, keyframeCount=True), 2)
+
+    def test_bake(self):
+        cmds.createNode("transform", name="a")
+        cmds.createNode("transform", name="b")
+        cmds.setKeyframe("a", attribute="tx", time=1, value=0, inTangentType="linear", outTangentType="linear")
+        cmds.setKeyframe("a", attribute="tx", time=5, value=4, inTangentType="linear", outTangentType="linear")
+        cmds.connectAttr("a.tx", "b.ty")
+        cmds.bakeResults("b", time=(1, 5), attribute=["ty"], simulation=True)
+        self.near(cmds.keyframe("b.ty", query=True, valueChange=True), [0, 1, 2, 3, 4])
+
+    def test_range(self):
+        cmds.playbackOptions(minTime=5, maxTime=50)
+        self.assertEqual((cmds.playbackOptions(query=True, minTime=True), cmds.playbackOptions(query=True, maxTime=True)), (5, 50))
+        cmds.currentTime(7)
+        self.assertEqual(cmds.currentTime(query=True), 7)
+
+
+class Scene(Case):
+    def test_undo_chunk(self):
+        cmds.undoInfo(openChunk=True)
+        cmds.createNode("transform", name="a")
+        cmds.createNode("transform", name="b")
+        cmds.undoInfo(closeChunk=True)
+        cmds.undo()
+        self.assertFalse(cmds.objExists("a") or cmds.objExists("b"))
+        cmds.redo()
+        self.assertTrue(cmds.objExists("a") and cmds.objExists("b"))
+
+    def test_python_command_is_one_step(self):
+        cmds.circle(name="c", constructionHistory=False)
+        cmds.undo()
+        self.assertFalse(cmds.objExists("c"))
+
+    def test_sets(self):
+        cmds.polyCube(name="a")
+        cmds.polyCube(name="b")
+        self.assertEqual(cmds.sets("a", name="s"), "s")
+        cmds.sets("b", edit=True, addElement="s")
+        self.assertEqual(cmds.sets("s", query=True), ["a", "b"])
+        self.assertTrue(cmds.sets("a", isMember="s"))
+        cmds.sets("a", edit=True, remove="s")
+        self.assertEqual(cmds.sets("s", query=True), ["b"])
+        cmds.sets("s", name="outer")
+        self.assertEqual(cmds.sets("outer", query=True), ["s"])
+
+    def test_shading(self):
+        cmds.polyCube(name="a")
+        self.assertEqual(cmds.listConnections("aShape", type="shadingEngine"), ["initialShadingGroup"])
+        cmds.shadingNode("lambert", asShader=True, name="red")
+        cmds.setAttr("red.color", 1, 0, 0, type="double3")
+        cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name="redSG")
+        cmds.connectAttr("red.outColor", "redSG.surfaceShader")
+        cmds.sets("a", edit=True, forceElement="redSG")
+        self.assertEqual(cmds.sets("redSG", query=True), ["aShape"])
+        self.assertEqual(cmds.listConnections("aShape", type="shadingEngine"), ["redSG"])
+        cmds.sets("a.f[0]", edit=True, forceElement="initialShadingGroup")
+        self.assertEqual(cmds.sets("initialShadingGroup", query=True), ["a.f[0]"])
+
+    def test_namespaces(self):
+        cmds.namespace(add="foo")
+        cmds.createNode("transform", name="foo:n")
+        self.assertTrue(cmds.namespace(exists="foo"))
+        self.assertEqual(cmds.namespaceInfo("foo", listNamespace=True), ["foo:n"])
+        cmds.namespace(removeNamespace="foo", mergeNamespaceWithRoot=True)
+        self.assertTrue(cmds.objExists("n"))
+        self.assertFalse(cmds.namespace(exists="foo"))
+
+    def test_option_var(self):
+        cmds.optionVar(stringValue=("lilaTest", "x"), intValue=("lilaTestInt", 3))
+        self.assertEqual((cmds.optionVar(query="lilaTest"), cmds.optionVar(q="lilaTestInt")), ("x", 3))
+        self.assertTrue(cmds.optionVar(exists="lilaTest"))
+        cmds.optionVar(remove="lilaTest")
+        self.assertFalse(cmds.optionVar(exists="lilaTest"))
+
+    def test_script_job(self):
+        got = []
+        cmds.createNode("transform", name="t")
+        job = cmds.scriptJob(attributeChange=["t.tx", lambda: got.append(1)])
+        cmds.setAttr("t.ty", 1)
+        self.assertEqual(got, [])
+        cmds.setAttr("t.tx", 1)
+        self.assertEqual(got, [1])
+        cmds.scriptJob(kill=job)
+        cmds.setAttr("t.tx", 2)
+        self.assertEqual(got, [1])
+        self.assertFalse(cmds.scriptJob(exists=job))
+
+    def test_components(self):
+        cmds.polyCube(name="a")
+        self.assertEqual(cmds.ls("a.vtx[0:1]", flatten=True), ["a.vtx[0]", "a.vtx[1]"])
+        self.assertEqual(cmds.ls("a.vtx[*]"), ["a.vtx[0:7]"])
+        self.assertEqual(len(cmds.ls(cmds.polyListComponentConversion("a.f[0]", toVertex=True), flatten=True)), 4)
+        cmds.select("a.vtx[0]", "a.vtx[2]")
+        self.assertEqual(cmds.ls(selection=True), ["a.vtx[0]", "a.vtx[2]"])
+
+    def test_no_maya_files_written(self):
+        cmds.file(rename=os.path.join(tempfile.gettempdir(), "x.ma"))
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.file(save=True, type="mayaAscii")
+
+
+class Mel(Case):
+    def test_shares_the_table(self):
+        self.assertEqual(mel.eval("createNode transform -n foo"), "foo")
+        self.assertEqual(mel.eval("setAttr foo.t 1 2 3; getAttr foo.tx"), 1)
+        self.assertEqual(mel.eval("string $s[] = `ls -type transform`; size($s)"), 1)
+
+    def test_python_commands(self):
+        mel.eval('circle -n "c" -ch 0 -r 2')
+        self.assertEqual(cmds.getAttr("cShape.spans"), 8)
+
+
+class Expressions(Case):
+    def test_assignment(self):
+        cmds.createNode("transform", name="a")
+        cmds.createNode("transform", name="b")
+        cmds.expression(string="float $k = 2; b.ty = a.tx * $k + 1;", name="ex")
+        cmds.setAttr("a.tx", 3)
+        self.assertEqual(cmds.getAttr("b.ty"), 7)
+        self.assertEqual(cmds.nodeType("ex"), "expression")
+
+    def test_unsupported(self):
+        cmds.createNode("transform", name="a")
+        with self.assertRaisesRegex(maya.LilaUnsupportedError, "only one side"):
+            cmds.expression(string="if (frame > 5) a.tx = 1;")
+
+
+if __name__ == "__main__":
+    only = sys.argv[1:]
+    loader = unittest.defaultTestLoader
+    module = sys.modules["__main__"]
+    suite = loader.loadTestsFromNames(only, module) if only else unittest.TestSuite(
+        loader.loadTestsFromTestCase(v) for v in list(vars(module).values()) if isinstance(v, type) and issubclass(v, Case) and v is not Case)
+    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=1).run(suite)
+    if not result.wasSuccessful():
+        raise SystemExit(1)

@@ -53,6 +53,7 @@ def boot():
     for name in API_NAMES:
         setattr(__main__, name, getattr(lila, name))
 
+    _install_maya()
     _run_user_setup()
     try:
         from . import _stubgen
@@ -60,6 +61,19 @@ def boot():
         _stubgen.write()
     except Exception:
         pass
+
+
+def _install_maya():
+    """What Maya tools expect before they import maya: PySide2's name and Maya's path variables."""
+    if not hasattr(_lila, "maya"):
+        return
+    for name in ("MAYA_SCRIPT_PATH", "MAYA_MODULE_PATH", "MAYA_PLUG_IN_PATH"):
+        os.environ.setdefault(name, "")
+    scripts = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "maya", "scripts").replace("\\", "/")
+    os.environ["MAYA_SCRIPT_PATH"] = os.pathsep.join(p for p in (os.environ["MAYA_SCRIPT_PATH"], scripts) if p)
+    from maya import _pyside2
+
+    _pyside2.install()
 
 
 def _run_user_setup():

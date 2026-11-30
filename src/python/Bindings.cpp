@@ -28,6 +28,7 @@ void bindScene(nb::module_& m);
 void bindMeshArrays(nb::module_& m);
 void bindExtensions(nb::module_& m);
 void bindRegistries(nb::module_& m);
+void bindMaya(nb::module_& m);
 }
 
 namespace
@@ -63,6 +64,7 @@ NB_MODULE(_lila, m)
     lila::python::bindRegistries(m);
 
     static nb::exception<lila::CommandError> commandError(m, "CommandError", PyExc_RuntimeError);
+    lila::python::bindMaya(m);
 
     m.def("version", [] { return std::string(lila::version::number()); });
     m.def("build_id", [] { return std::string(lila::version::buildId()); });
