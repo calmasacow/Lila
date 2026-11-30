@@ -1547,6 +1547,17 @@ BgOut backgroundVS(uint vid: SV_VertexID)
     return o;
 }
 
+/** The volumes over whatever the pass cleared to, for frames that draw no environment behind them. Premultiplied. */
+[shader("fragment")]
+float4 volumesOverPS(BgOut i) : SV_Target
+{
+    GpuFrame* fr = (GpuFrame*)pc.lights;
+    uint2 size = uint2(fr->volumeWidth, fr->volumeHeight);
+    uint2 p = min(uint2(saturate(i.ndc * 0.5 + 0.5) * float2(size)), size - 1);
+    float4 v = fr->volumes[p.y * size.x + p.x];
+    return float4(sceneCompress(v.rgb * pc.params.x), 1.0 - v.a);
+}
+
 [shader("fragment")]
 float4 backgroundPS(BgOut i) : SV_Target
 {

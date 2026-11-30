@@ -94,7 +94,8 @@ void volumeCS(uint3 id: SV_DispatchThreadID)
     float2 ndc = uv * 2.0 - 1.0;
     float4 nearH = mul(pc.invViewProj, float4(ndc, 1.0, 1.0));
     float4 farH = mul(pc.invViewProj, float4(ndc, 0.001, 1.0));
-    float3 origin = pc.eye.xyz;
+    // Orthographic rays (eye.w 0) start on the near plane, each from its own pixel.
+    float3 origin = pc.eye.w > 0.5 ? pc.eye.xyz : nearH.xyz / nearH.w;
     float3 dir = normalize(farH.xyz / farH.w - nearH.xyz / nearH.w);
     float sceneT = 1e30;
     if (depth > 0.0)

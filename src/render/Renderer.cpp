@@ -67,6 +67,8 @@ struct GridPush
     glm::vec4 axisZ;
     glm::vec4 origin; // xyz the grid origin, w how many pixels of depth slope to sink it by
     glm::vec4 offset; // the eye's ground coordinates from the grid origin: xy as they are (axes), zw wrapped by a major cell (lines)
+    VkDeviceAddress volumes; // the volumes the grid fades behind, half resolution; 0 without
+    uint32_t volumeWidth, volumeHeight;
 };
 
 /** GridPush::offset for a rebased frame, worked out in double so the lines stay exact far from the grid origin. */
@@ -980,7 +982,7 @@ struct Renderer::Impl
     std::shared_ptr<const OverlayAtlas> atlasKeepAlive;
     VkFormat pipelineFormat = VK_FORMAT_UNDEFINED;
     int msaaGeneration = 0; // bumped whenever vk.msaa changes; viewports rebuild their targets to match
-    VkPipeline backgroundPipeline = VK_NULL_HANDLE, linesOnTopPipeline = VK_NULL_HANDLE, tris3dPipeline = VK_NULL_HANDLE;
+    VkPipeline volumesOverPipeline = VK_NULL_HANDLE, backgroundPipeline = VK_NULL_HANDLE, linesOnTopPipeline = VK_NULL_HANDLE, tris3dPipeline = VK_NULL_HANDLE;
     /** Lines at a set width over every surface (debug drawing's on-top lines). */
     VkPipeline linesOverPipeline = VK_NULL_HANDLE;
     VkPipelineLayout contactLayout = VK_NULL_HANDLE;
@@ -2970,8 +2972,7 @@ struct Renderer::Impl
 
     bool volumesDrawn(const Viewport& v, const FrameState& s) const
     {
-        return !s.volumes.empty() && volumePipeline && prepassPipeline && v.volumeSet && !s.xray && !s.externalScene &&
-               s.lighting != FrameState::Lighting::Flat;
+        return !s.volumes.empty() && volumePipeline && prepassPipeline && v.volumeSet && !s.xray && !s.externalScene;
     }
 
     /**
@@ -2982,7 +2983,7 @@ struct Renderer::Impl
     {
         frameVolumeOut = frameVolumeParams = 0;
         frameVolumeCount = 0;
-        if (s.volumes.empty() || s.lighting == FrameState::Lighting::Flat || s.externalScene)
+        if (s.volumes.empty() || s.externalScene)
             return;
         const bool marched = volumesDrawn(v, s);
         LILA_ZONE();
@@ -3075,7 +3076,7 @@ struct Renderer::Impl
         p.size = glm::vec4(float(frameVolumeWidth), float(frameVolumeHeight), float(v.extent.width), float(v.extent.height));
         const glm::vec3 ambient = s.lighting == FrameState::Lighting::Environment && envLoaded ? envAmbient * s.envIntensity : glm::vec3(0.3f);
         p.ambient = glm::vec4(ambient, float(frameCounter % 4096));
-        p.eye = glm::vec4(glm::vec3(s.eye), 1.0f);
+        p.eye = glm::vec4(glm::vec3(s.eye), s.proj[3][3] == 0.0 ? 1.0f : 0.0f);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, volumePipeline);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, volumeLayout, 0, 1, &v.volumeSet, 0, nullptr);
         vkCmdPushConstants(cmd, volumeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(p), &p);
@@ -6073,6 +6074,14 @@ struct Renderer::Impl
                                                false, nullptr, true, false);
             });
             backgroundPipeline = buildPipeline(meshLayout, mesh, "backgroundVS", "backgroundPS", sceneFormat, tris, none, false, false, false);
+            VkPipelineColorBlendAttachmentState over{};
+            over.colorWriteMask = 0xF;
+            over.blendEnable = VK_TRUE;
+            over.srcColorBlendFactor = over.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            over.dstColorBlendFactor = over.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            over.colorBlendOp = over.alphaBlendOp = VK_BLEND_OP_ADD;
+            volumesOverPipeline = buildPipeline(meshLayout, mesh, "backgroundVS", "volumesOverPS", sceneFormat, tris, none, false, false, false, 0.0f,
+                                                false, false, false, &over);
         }
         if (wired)
         {
@@ -6281,7 +6290,7 @@ struct Renderer::Impl
     {
         for (VkPipeline* p : {&gridPipeline, &linesPipeline, &overlayPipeline, &overlayTrisPipeline, &meshPipeline, &meshBlendPipeline, &meshWirePipeline,
                               &meshWireBlendPipeline, &meshLeanPipeline, &meshWireLeanPipeline, &aoApplyPipeline, &pointsPipeline, &wirePipeline,
-                              &wireXrayPipeline, &wireCoverPipeline, &wireFramePipeline, &wireXrayFramePipeline, &backgroundPipeline, &linesOnTopPipeline, &tris3dPipeline, &linesOverPipeline, &contactPipeline, &prepassPipeline, &gtaoPipeline, &pointsNearestPipeline, &pointsKeepPipeline,
+                              &wireXrayPipeline, &wireCoverPipeline, &wireFramePipeline, &wireXrayFramePipeline, &volumesOverPipeline, &backgroundPipeline, &linesOnTopPipeline, &tris3dPipeline, &linesOverPipeline, &contactPipeline, &prepassPipeline, &gtaoPipeline, &pointsNearestPipeline, &pointsKeepPipeline,
                               &denoisePipeline, &imageOverPipeline, &imageDepthPipeline, &imageBlendPipeline, &imageBehindPipeline, &gridFramePipeline, &externalDepthPipeline, &heightfields.shaded,
                               &heightfields.wire, &heightfields.prepass, &heightfields.shadow,
                               &composeOverPipeline, &postPipeline, &externalPipeline,
@@ -6888,6 +6897,18 @@ struct Renderer::Impl
             vkCmdPushConstants(cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
             vkCmdDraw(cmd, 3, 1, 0, 0);
         }
+        else if (volumesOverPipeline && frameVolumeOut && frameLightAddress)
+        {
+            MeshPush p{};
+            p.params = glm::vec4(s.exposure, 0.0f, 0.0f, 1.0f);
+            p.gamma = s.gamma;
+            p.lights = frameLightAddress;
+            p.lightCount = frameLightCount;
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, volumesOverPipeline);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 1, &envSet, 0, nullptr);
+            vkCmdPushConstants(cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+        }
 
         if (s.externalScene)
             drawExternal(cmd, s, externalDepthPipeline);
@@ -6895,7 +6916,10 @@ struct Renderer::Impl
         // draws it in the frame pass instead, against the scene's depth.
         if (gridPipeline && s.grid && !s.externalScene && !wiresAfterTaa(s))
         {
-            GridPush gp;
+            GridPush gp{};
+            gp.volumes = frameVolumeOut;
+            gp.volumeWidth = frameVolumeWidth;
+            gp.volumeHeight = frameVolumeHeight;
             gp.viewProj = vpScene;
             gp.invViewProj = glm::mat4(glm::inverse(sceneViewProj));
             gp.eye = glm::vec4(glm::vec3(s.eye), 1.0f);
@@ -7757,7 +7781,10 @@ struct Renderer::Impl
     {
         if (!gridFramePipeline || !s.grid)
             return;
-        GridPush gp;
+        GridPush gp{};
+        gp.volumes = frameVolumeOut;
+        gp.volumeWidth = frameVolumeWidth;
+        gp.volumeHeight = frameVolumeHeight;
         gp.viewProj = viewProj;
         gp.invViewProj = glm::inverse(viewProj);
         gp.eye = glm::vec4(glm::vec3(s.eye), 1.0f);
