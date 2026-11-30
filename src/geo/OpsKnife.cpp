@@ -318,13 +318,15 @@ struct RingSpot
     double distance = -1.0;
     /** Applied to an edge before its length is taken. */
     glm::dmat3 space{1.0};
+    /** Distances stay within this part of each edge. */
+    double lo = 0.0, hi = 1.0;
 
     double from(const Mesh& m, Index e) const
     {
         if (distance < 0.0)
             return t;
         const double len = glm::length(space * (m.position(m.edgePoint(e, 1)) - m.position(m.edgePoint(e, 0))));
-        return len > 0.0 ? std::clamp(distance / len, 0.0, 1.0) : 0.5;
+        return len > 0.0 ? std::clamp(distance / len, lo, hi) : 0.5;
     }
 };
 
@@ -500,6 +502,26 @@ KnifePlan knifeLoopPlan(const Mesh& mesh, Index edge, double t, const SymmetryMa
     return plan;
 }
 
+namespace
+{
+/** Whether a symmetry element maps the ring through edge onto itself with its sides swapped. */
+bool ringFlips(const Mesh& mesh, Index edge, Index start, const SymmetryMap& symmetry)
+{
+    // At a quarter along, which end a spot is nearer says which side of the ring that end is on.
+    KnifePlan ring;
+    ringPlan(mesh, edge, start, {.t = 0.25}, false, ring);
+    for (int g = 1; g < symmetry.order(); ++g)
+    {
+        const Index ie = symmetry.imageEdge(mesh, g, edge), is = symmetry.image(g, start);
+        for (const KnifeSegment& s : ring.segments)
+            for (const KnifePoint* k : {&s.a, &s.b})
+                if (ie != kInvalid && k->kind == Kind::Edge && k->id == ie && mesh.edgePoint(ie, k->t < 0.5 ? 0 : 1) != is)
+                    return true;
+    }
+    return false;
+}
+} // namespace
+
 KnifePlan knifeLoopPlanAtDistance(const Mesh& mesh, Index edge, double distance, bool fromEnd, const SymmetryMap* symmetry,
                                   const glm::dmat3& space)
 {
@@ -508,8 +530,11 @@ KnifePlan knifeLoopPlanAtDistance(const Mesh& mesh, Index edge, double distance,
     KnifePlan plan;
     if (!mesh.edgeValid(edge))
         return plan;
-    const RingSpot spot{.distance = std::max(0.0, distance), .space = space};
+    RingSpot spot{.distance = std::max(0.0, distance), .space = space};
     const Index start = mesh.edgePoint(edge, fromEnd ? 1 : 0);
+    // The loop and its image share such a ring, and would cross where one edge has them in the other order.
+    if (symmetry && !symmetry->empty() && ringFlips(mesh, edge, start, *symmetry))
+        (spot.from(mesh, edge) <= 0.5 ? spot.hi : spot.lo) = 0.5;
     ringPlan(mesh, edge, start, spot, false, plan);
     if (!symmetry || symmetry->empty())
         return plan;

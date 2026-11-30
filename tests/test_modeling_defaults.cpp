@@ -10,6 +10,7 @@
 #include "scene/MeshNodes.h"
 
 #include <cmath>
+#include <set>
 
 using namespace lila;
 using json = nlohmann::json;
@@ -149,6 +150,40 @@ TEST_CASE("polyInsertLoop equalDistance on a ring that crosses the mirror plane"
                 CHECK(loopHasPoint(p, {x, 0, z}));
         CHECK(loopUnmatched(p) == 0);
         CHECK(loopArea(p) == doctest::Approx(10000.0));
+    }
+}
+
+TEST_CASE("polyInsertLoop equalDistance across the plane where the two loops cross or run past the short edge")
+{
+    // The edges across the plane are 100, 100 and 40 long.
+    for (double d : {10.0, 30.0, 45.0})
+    {
+        CAPTURE(d);
+        const std::string p = loopPlane(1, 2);
+        json pts = run("meshData", {{"args", {p}}, {"base", true}})["points"];
+        for (json& q : pts)
+            if (q[2].get<double>() > 49.0)
+                q[0] = q[0].get<double>() * 0.4;
+        run("setMeshPoints", {{"args", {p}}, {"points", pts}});
+        run("setSymmetry", {{"args", {p}}, {"axis", "x"}});
+        loopAtDistance(p, loopEdgeFrom(p, {-50, 0, 0}, {50, 0, 0}), d);
+        CHECK(loopUnmatched(p) == 0);
+        CHECK(loopArea(p) == doctest::Approx(50.0 * 100.0 + 50.0 * 70.0));
+        // Each face's image is a face too: matching points alone would miss a loop missing on one side.
+        const scene::MeshPtr m = loopMesh(p);
+        std::set<std::set<std::pair<long, long>>> all;
+        auto corners = [&](geo::Index f, double flip) {
+            std::set<std::pair<long, long>> out;
+            for (geo::Index q : m->facePoints(f))
+                out.insert({std::lround(m->position(q).x * flip * 1000.0), std::lround(m->position(q).z * 1000.0)});
+            return out;
+        };
+        for (geo::Index f = 0; f < m->faceCapacity(); ++f)
+            if (m->faceValid(f))
+                all.insert(corners(f, 1.0));
+        for (geo::Index f = 0; f < m->faceCapacity(); ++f)
+            if (m->faceValid(f))
+                CHECK(all.contains(corners(f, -1.0)));
     }
 }
 
