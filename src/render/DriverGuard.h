@@ -8,8 +8,8 @@
 /**
  * Remembers GPU work that crashed inside the driver, so a crash that would repeat on every launch (a shader compiler
  * fault on one driver, say) happens once. A marker file is written before the work and removed after it; a marker
- * left behind by a dead process means that work crashed, and it stays blocked on this GPU and driver version until
- * either changes. Markers live in the user config dir under gpu-guard.
+ * left behind by a dead process means that work crashed, and it stays blocked on this GPU, driver version and
+ * driver shader compiler until one changes. Markers live in the user config dir under gpu-guard.
  */
 namespace lila::render
 {

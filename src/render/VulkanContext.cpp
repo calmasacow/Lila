@@ -24,10 +24,14 @@
 namespace lila::render
 {
 namespace
-{/** One file per device; the driver rejects data from another device or driver version itself. */
-std::filesystem::path pipelineCachePath(const VkPhysicalDeviceProperties& p)
+{/** One file per device and AMD compiler; the driver rejects data from another device or driver version itself. */
+std::filesystem::path pipelineCachePath(VkPhysicalDevice physical, const VkPhysicalDeviceProperties& p)
 {
-    return paths::userConfigDir() / "cache" / "vkpipelines" / std::format("{:04x}_{:04x}.bin", p.vendorID, p.deviceID);
+    VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver};
+    vkGetPhysicalDeviceProperties2(physical, &p2);
+    const char* compiler = std::strstr(driver.driverInfo, "LLPC") ? "_llpc" : "";
+    return paths::userConfigDir() / "cache" / "vkpipelines" / std::format("{:04x}_{:04x}{}.bin", p.vendorID, p.deviceID, compiler);
 }
 
 /** Past this the file is dropped and rebuilt: old shader builds accumulate in it. */
@@ -113,7 +117,7 @@ void recordDeviceForCrashes(VkPhysicalDevice physical, const VkPhysicalDevicePro
     std::snprintf(ids, sizeof(ids), "vendor 0x%04X device 0x%04X", p.vendorID, p.deviceID);
     crash::setContext("gpu", "name", p.deviceName);
     crash::setContext("gpu", "ids", ids);
-    driverGuard::setDevice(std::string(ids) + " driver " + std::to_string(p.driverVersion));
+    driverGuard::setDevice(std::string(ids) + " driver " + std::to_string(p.driverVersion) + " " + driver.driverInfo);
     crash::setContext("gpu", "driver", std::string(driver.driverName) + " " + driver.driverInfo);
     crash::setContext("gpu", "driverVersion.raw", std::to_string(p.driverVersion));
     crash::setContext("gpu", "vulkan.api", vkVersion(p.apiVersion));
@@ -192,11 +196,42 @@ bool hasLayer(const char* name)
             return true;
     return false;
 }
+
+/**
+ * Selects LLPC, the compiler AMD's Windows driver uses on RDNA3 and later, on older cards too: their default compiler
+ * crashes building the path tracer. The driver reads the variable as it loads, before the GPU is known, and other
+ * vendors ignore it. A value the user set wins, and it is removed afterwards so launched apps don't inherit it.
+ */
+class AmdCompilerScope
+{
+  public:
+    AmdCompilerScope()
+    {
+#ifdef _WIN32
+        if (!std::getenv(kName))
+            mSet = _putenv_s(kName, "1") == 0;
+#endif
+    }
+    ~AmdCompilerScope()
+    {
+#ifdef _WIN32
+        if (mSet)
+            _putenv_s(kName, "");
+#endif
+    }
+    AmdCompilerScope(const AmdCompilerScope&) = delete;
+    AmdCompilerScope& operator=(const AmdCompilerScope&) = delete;
+
+  private:
+    static constexpr const char* kName = "AMD_ENABLE_LLPC";
+    bool mSet = false;
+};
 } // namespace
 
 bool VulkanContext::init(bool validation)
 {
     LILA_ZONE();
+    const AmdCompilerScope amdCompiler;
 
     if (volkInitialize() != VK_SUCCESS)
     {
@@ -449,7 +484,7 @@ bool VulkanContext::init(bool validation)
     vmaCreateAllocator(&aci, &allocator);
 
     {
-        const std::filesystem::path path = pipelineCachePath(properties);
+        const std::filesystem::path path = pipelineCachePath(physical, properties);
         std::error_code ec;
         diskPipelineCache = !std::filesystem::exists(disabledPath(path), ec);
         if (diskPipelineCache && pendingIsStale(path))
@@ -499,7 +534,7 @@ void VulkanContext::savePipelineCache()
     LILA_ZONE();
     if (!diskPipelineCache)
         return;
-    const std::filesystem::path path = pipelineCachePath(properties);
+    const std::filesystem::path path = pipelineCachePath(physical, properties);
     std::error_code ec;
     markPending(path);
     struct ClearPending
