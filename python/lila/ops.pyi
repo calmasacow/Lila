@@ -7144,7 +7144,7 @@ def polyInsertLoop(mesh: str | None = None, edge: int | None = None, mode: str |
         fraction: Where along the ring, 0 to 1; with several loops, where their middle goes. Default 0.5.
         count: Number of loops. Default 1.
         spacing: Several loops: gap between neighbours, 1 even spacing across the edge, smaller packs them together. Default 1.0.
-        distance: equalDistance: how far from the edge's first point, in object units. Default 1.0.
+        distance: equalDistance: how far from the edge's first point, in cm. Default 1.0.
         fromEnd: equalDistance: measure from the edge's second point instead. Default False.
     """
 
@@ -7179,7 +7179,7 @@ def polyKnife(mesh: str | None = None, points: Sequence[Any] | None = None, clos
         direction: World view direction of an orthographic view.
         loopEdge: Insert an edge loop across this edge's ring instead of cutting a path. Default -1.
         fraction: Where along loopEdge the loop crosses it, from its first point. Default 0.5.
-        distance: With loopEdge: put the loop this far (object units) from the ring's start side on every ring edge instead of at fraction, clamped to each edge. -1 uses fraction. Default -1.0.
+        distance: With loopEdge: put the loop this far (cm) from the ring's start side on every ring edge instead of at fraction, clamped to each edge. -1 uses fraction. Default -1.0.
         fromEnd: With distance: measure from loopEdge's second point instead of its first. Default False.
         deleteEdge: Dissolve this edge, joining its two faces, instead of cutting. Default -1.
         deleteLoop: With deleteEdge, dissolve the whole edge loop through it. Default False.

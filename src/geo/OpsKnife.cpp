@@ -316,12 +316,14 @@ struct RingSpot
     double t = 0.5;
     /** At least 0: this far from the start side on every ring edge instead of at t, clamped to the edge. */
     double distance = -1.0;
+    /** Applied to an edge before its length is taken. */
+    glm::dmat3 space{1.0};
 
     double from(const Mesh& m, Index e) const
     {
         if (distance < 0.0)
             return t;
-        const double len = glm::distance(m.position(m.edgePoint(e, 0)), m.position(m.edgePoint(e, 1)));
+        const double len = glm::length(space * (m.position(m.edgePoint(e, 1)) - m.position(m.edgePoint(e, 0))));
         return len > 0.0 ? std::clamp(distance / len, 0.0, 1.0) : 0.5;
     }
 };
@@ -498,14 +500,15 @@ KnifePlan knifeLoopPlan(const Mesh& mesh, Index edge, double t, const SymmetryMa
     return plan;
 }
 
-KnifePlan knifeLoopPlanAtDistance(const Mesh& mesh, Index edge, double distance, bool fromEnd, const SymmetryMap* symmetry)
+KnifePlan knifeLoopPlanAtDistance(const Mesh& mesh, Index edge, double distance, bool fromEnd, const SymmetryMap* symmetry,
+                                  const glm::dmat3& space)
 {
     LILA_ZONE();
 
     KnifePlan plan;
     if (!mesh.edgeValid(edge))
         return plan;
-    const RingSpot spot{.distance = std::max(0.0, distance)};
+    const RingSpot spot{.distance = std::max(0.0, distance), .space = space};
     const Index start = mesh.edgePoint(edge, fromEnd ? 1 : 0);
     ringPlan(mesh, edge, start, spot, false, plan);
     if (!symmetry || symmetry->empty())
@@ -522,9 +525,14 @@ KnifePlan knifeLoopPlanAtDistance(const Mesh& mesh, Index edge, double distance,
         const Index ie = symmetry->imageEdge(mesh, g, edge), is = symmetry->image(g, start);
         if (ie == kInvalid || is == kInvalid || (mesh.edgePoint(ie, 0) != is && mesh.edgePoint(ie, 1) != is))
             continue;
-        const double t = spot.from(mesh, ie);
+        // Image edges measure as the edges they mirror, so the images match when space stretches the axes unevenly.
+        RingSpot image = spot;
+        const int back = symmetry->inverse(g);
+        image.space = space * glm::dmat3(symmetry->transformVector(back, {1, 0, 0}), symmetry->transformVector(back, {0, 1, 0}),
+                                         symmetry->transformVector(back, {0, 0, 1}));
+        const double t = image.from(mesh, ie);
         if (!planned(ie, mesh.edgePoint(ie, 0) == is ? t : 1.0 - t))
-            ringPlan(mesh, ie, is, spot, true, plan);
+            ringPlan(mesh, ie, is, image, true, plan);
     }
     return plan;
 }

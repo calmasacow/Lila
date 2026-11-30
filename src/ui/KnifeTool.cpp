@@ -501,10 +501,11 @@ void KnifeTool::insertLoop(const Spot& spot)
     refresh();
 }
 
-double KnifeTool::loopDistance(const geo::Mesh& m, const Spot& spot, bool& fromEnd)
+double KnifeTool::loopDistance(const Target& t, const Spot& spot, bool& fromEnd)
 {
+    const geo::Mesh& m = *t.mesh;
     fromEnd = spot.point.t > 0.5;
-    const double len = glm::distance(m.position(m.edgePoint(spot.point.id, 0)), m.position(m.edgePoint(spot.point.id, 1)));
+    const double len = glm::length(glm::dmat3(t.world) * (m.position(m.edgePoint(spot.point.id, 1)) - m.position(m.edgePoint(spot.point.id, 0))));
     return len * (fromEnd ? 1.0 - spot.point.t : spot.point.t);
 }
 
@@ -517,8 +518,8 @@ geo::KnifePlan KnifeTool::loopPlan(const Target& t, const Spot& spot) const
     if (mLoop == LoopMode::EqualDistance)
     {
         bool fromEnd = false;
-        const double d = loopDistance(m, spot, fromEnd);
-        return geo::knifeLoopPlanAtDistance(m, spot.point.id, d, fromEnd, sym);
+        const double d = loopDistance(t, spot, fromEnd);
+        return geo::knifeLoopPlanAtDistance(m, spot.point.id, d, fromEnd, sym, glm::dmat3(t.world));
     }
     return geo::knifeLoopPlan(m, spot.point.id, spot.point.t, sym);
 }
@@ -535,7 +536,7 @@ void KnifeTool::placeLoop(scene::NodeId node, const Spot& spot)
     {
         bool fromEnd = false;
         call["mode"] = "equalDistance";
-        call["distance"] = loopDistance(*t->mesh, spot, fromEnd);
+        call["distance"] = loopDistance(*t, spot, fromEnd);
         call["fromEnd"] = fromEnd;
     }
     else
@@ -916,9 +917,7 @@ void KnifeTool::drawLoop(OverlayPainter& p, const ViewInfo& view)
             if (mLoop == LoopMode::EqualDistance)
             {
                 bool fromEnd = false;
-                loopDistance(m, spot->second, fromEnd);
-                const glm::dvec3 end = toWorld(m.position(m.edgePoint(k.id, fromEnd ? 1 : 0)));
-                label = QString("%1 cm").arg(glm::distance(end, spot->second.world), 0, 'g', 4);
+                label = QString("%1 cm").arg(loopDistance(*t, spot->second, fromEnd), 0, 'g', 4);
             }
             p.label(*s + QPointF(12, -10), label);
         }

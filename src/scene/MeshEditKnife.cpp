@@ -97,7 +97,7 @@ void registerMeshEditKnifeCommands()
                   {"loopEdge", "", T::Int, -1, "Insert an edge loop across this edge's ring instead of cutting a path.", {}, {}, -1.0},
                   {"fraction", "", T::Float, 0.5, "Where along loopEdge the loop crosses it, from its first point.", {}, {}, 0.0, 1.0},
                   {"distance", "", T::Float, -1.0,
-                   "With loopEdge: put the loop this far (object units) from the ring's start side on every ring edge instead "
+                   "With loopEdge: put the loop this far (cm) from the ring's start side on every ring edge instead "
                    "of at fraction, clamped to each edge. -1 uses fraction.", {}, {}, -1.0},
                   {"fromEnd", "", T::Bool, false, "With distance: measure from loopEdge's second point instead of its first."},
                   {"deleteEdge", "", T::Int, -1, "Dissolve this edge, joining its two faces, instead of cutting.", {}, {}, -1.0},
@@ -157,7 +157,7 @@ void registerMeshEditKnifeCommands()
                 if (!mesh.edgeValid(Index(loopEdge)))
                     throw CommandError("polyKnife: " + name + " has no edge " + std::to_string(loopEdge));
                 if (const double d = a.get<double>("distance"); d >= 0.0)
-                    plan = geo::knifeLoopPlanAtDistance(mesh, Index(loopEdge), d, a.get<bool>("fromEnd"), sym ? &*sym : nullptr);
+                    plan = geo::knifeLoopPlanAtDistance(mesh, Index(loopEdge), d, a.get<bool>("fromEnd"), sym ? &*sym : nullptr, glm::dmat3(world));
                 else
                     plan = geo::knifeLoopPlan(mesh, Index(loopEdge), a.get<double>("fraction"), sym ? &*sym : nullptr);
             }

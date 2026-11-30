@@ -96,8 +96,8 @@ private:
     void insertLoop(const Spot& spot);
     /** Loop mode: the loop a spot on an edge places. */
     geo::KnifePlan loopPlan(const Target& t, const Spot& spot) const;
-    /** Equal Distance: the spot's distance (object units) from the nearer end of its edge, and whether that is the second. */
-    static double loopDistance(const geo::Mesh& m, const Spot& spot, bool& fromEnd);
+    /** Equal Distance: the spot's distance (cm) from the nearer end of its edge, and whether that is the second. */
+    static double loopDistance(const Target& t, const Spot& spot, bool& fromEnd);
     void placeLoop(scene::NodeId node, const Spot& spot);
     void drawLoop(OverlayPainter& p, const ViewInfo& view);
     /** loop: the whole edge loop through the edge. */

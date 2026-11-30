@@ -275,7 +275,7 @@ void registerMeshEditComponentCommands()
                   {"fraction", "", T::Float, 0.5, "Where along the ring, 0 to 1; with several loops, where their middle goes.", {}, {}, 0.0, 1.0},
                   {"count", "", T::Int, 1, "Number of loops.", {}, {}, 1.0},
                   {"spacing", "", T::Float, 1.0, "Several loops: gap between neighbours, 1 even spacing across the edge, smaller packs them together.", {}, {}, 0.0},
-                  {"distance", "", T::Float, 1.0, "equalDistance: how far from the edge's first point, in object units.", {}, {}, 0.0},
+                  {"distance", "", T::Float, 1.0, "equalDistance: how far from the edge's first point, in cm.", {}, {}, 0.0},
                   {"fromEnd", "", T::Bool, false, "equalDistance: measure from the edge's second point instead."}},
         .run = [](const Args& a) -> json {
             std::map<NodeId, Ids> given;
@@ -286,7 +286,7 @@ void registerMeshEditComponentCommands()
                     return edges({});
                 const std::string mode = a.get<std::string>("mode");
                 if (mode == "equalDistance")
-                    return edges(geo::knifeApply(m, geo::knifeLoopPlanAtDistance(m, sel.front(), a.get<double>("distance"), a.get<bool>("fromEnd"), s)));
+                    return edges(geo::knifeApply(m, geo::knifeLoopPlanAtDistance(m, sel.front(), a.get<double>("distance"), a.get<bool>("fromEnd"), s, editSpace())));
                 geo::EdgeLoopOptions o{a.get<double>("fraction"), mode == "relative" ? 1 : std::max(1, a.get<int>("count")), a.get<double>("spacing")};
                 if (!s)
                     return edges(geo::insertEdgeLoop(m, sel.front(), o));
