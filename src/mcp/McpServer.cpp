@@ -84,6 +84,8 @@ struct Server::Impl
     int port = 0;
     /** False while the host is still starting: main-thread calls wait for it instead of running inside startup's event pumping. */
     std::atomic<bool> ready{true};
+    /** Calls waiting on the main thread give up: stop() runs there and waits for them. */
+    std::atomic<bool> stopping{false};
 
     json handle(const json& req)
     {
@@ -196,6 +198,8 @@ struct Server::Impl
         const auto startupDeadline = std::chrono::steady_clock::now() + kToolTimeout;
         while (!ready.load())
         {
+            if (stopping)
+                return {textContent("Lila is closing"), true};
             if (std::chrono::steady_clock::now() > startupDeadline)
                 return {textContent("timed out waiting for Lila to finish starting"), true};
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -217,6 +221,8 @@ struct Server::Impl
         auto deadline = std::chrono::steady_clock::now() + kToolTimeout;
         while (future.wait_for(std::chrono::milliseconds(250)) != std::future_status::ready)
         {
+            if (stopping)
+                return {textContent("Lila is closing"), true};
             if (std::optional<progress::Snapshot> s = mainOperation())
             {
                 deadline = std::chrono::steady_clock::now() + kToolTimeout;
@@ -447,6 +453,7 @@ bool Server::start(int port, const std::string& token)
     if (running())
         return true;
     m->token = token;
+    m->stopping = false;
     m->http = std::make_unique<httplib::Server>();
     m->serve(*m->http);
 #ifdef _WIN32
@@ -478,6 +485,7 @@ void Server::stop()
 {
     if (!m->http)
         return;
+    m->stopping = true;
     m->http->stop();
     if (m->thread.joinable())
         m->thread.join();
