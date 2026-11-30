@@ -173,4 +173,13 @@ void end(std::string_view what)
     std::error_code ec;
     fs::remove(dir() / (std::string(what) + ".building"), ec);
 }
+
+void clear(std::string_view what)
+{
+    std::lock_guard lock(gMutex);
+    std::error_code ec;
+    fs::remove(dir() / (std::string(what) + ".building"), ec);
+    fs::remove(dir() / (std::string(what) + ".blocked"), ec);
+    gBlocked.insert_or_assign(std::string(what), false);
+}
 } // namespace lila::render::driverGuard

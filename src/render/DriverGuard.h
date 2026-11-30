@@ -15,6 +15,10 @@ namespace lila::render
 {
 /** The driver guard name of the path tracer's pipeline build. */
 inline constexpr std::string_view kPathTracerGuard = "path tracer";
+/** The driver guard name of the volume pipeline's build. */
+inline constexpr std::string_view kVolumesGuard = "volumes";
+/** The driver guard name of the viewport's own pipelines. A block on it selects the Basic renderer. */
+inline constexpr std::string_view kViewportGuard = "viewport";
 }
 
 namespace lila::render::driverGuard
@@ -40,4 +44,29 @@ LILA_UI_API bool blocked(std::string_view what);
 /** Marks `what` as in progress; a crash before end() blocks it for the next launch. */
 LILA_UI_API void begin(std::string_view what);
 LILA_UI_API void end(std::string_view what);
+
+/** Lifts a block on `what`, so the next launch tries it again. */
+LILA_UI_API void clear(std::string_view what);
+
+/** begin() and end() around a scope; does nothing when on is false. */
+class Scope
+{
+public:
+    explicit Scope(std::string_view what, bool on = true) : mWhat(what), mOn(on)
+    {
+        if (mOn)
+            begin(mWhat);
+    }
+    ~Scope()
+    {
+        if (mOn)
+            end(mWhat);
+    }
+    Scope(const Scope&) = delete;
+    Scope& operator=(const Scope&) = delete;
+
+private:
+    std::string_view mWhat;
+    bool mOn;
+};
 } // namespace lila::render::driverGuard

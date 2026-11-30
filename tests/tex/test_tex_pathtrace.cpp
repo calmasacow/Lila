@@ -385,5 +385,18 @@ TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, unt
     driverGuard::setContent(what, "shader 2");
     CHECK_FALSE(driverGuard::blocked(what));
 
+    // clear() lifts a block; a finished scope leaves none behind.
+    driverGuard::begin(what);
+    driverGuard::setContent(what, "shader 2");
+    CHECK(driverGuard::blocked(what));
+    driverGuard::clear(what);
+    driverGuard::setContent(what, "shader 2");
+    CHECK_FALSE(driverGuard::blocked(what));
+    {
+        driverGuard::Scope scope(what);
+    }
+    driverGuard::setContent(what, "shader 2");
+    CHECK_FALSE(driverGuard::blocked(what));
+
     driverGuard::setDevice(saved);
 }

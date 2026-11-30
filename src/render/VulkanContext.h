@@ -17,6 +17,9 @@ namespace lila::render
 class LILA_UI_API VulkanContext
 {
 public:
+    /** General pref choosing the renderer: "auto", or "basic" to use Basic always. Read at init. */
+    static constexpr const char* kRendererPref = "/viewport/rendererQuality";
+
     bool init(bool validation);
     void shutdown();
     /** Writes the pipeline cache to disk, so the next launch skips compiling the pipelines built so far. */
@@ -47,6 +50,13 @@ public:
     bool wideLines = false;   // without it lines draw 1 pixel wide
     bool largePoints = false; // without it points draw 1 pixel wide
     std::string deviceName;
+    /**
+     * The Basic renderer: shaded meshes, wires, grid and overlays, without ray tracing, AO, temporal AA, post effects,
+     * reflections, volumes or bindless materials. LILA_VK_BASIC, the pref or a driver crash building the viewport selects it.
+     */
+    bool basic = false;
+    /** basic was selected by a driver crash rather than asked for. */
+    bool basicFromCrash = false;
 
     // Optional features, each enabled only when the device supports it.
     /** VK_KHR_acceleration_structure, VK_KHR_ray_query and VK_KHR_deferred_host_operations. */

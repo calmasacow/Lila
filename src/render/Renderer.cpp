@@ -9,6 +9,7 @@
 #include "render/CameraRelative.h"
 #include "render/Compute.h"
 #include "render/Displacement.h"
+#include "render/DriverGuard.h"
 #include "render/PathTracer.h"
 #include "render/DrawBatches.h"
 #include "render/Environment.h"
@@ -1035,6 +1036,7 @@ struct Renderer::Impl
     uint32_t frameVolumeCount = 0, frameVolumeWidth = 0, frameVolumeHeight = 0;
     VkPipelineLayout volumeLayout = VK_NULL_HANDLE;
     VkPipeline volumePipeline = VK_NULL_HANDLE;
+    bool volumesTried = false;
     /** The environment's average light (its first SH band), what volumes take as ambient. */
     glm::vec3 envAmbient{0.3f};
     /** Density grids on the GPU by their values' identity, kept while frames use them. */
@@ -2950,11 +2952,26 @@ struct Renderer::Impl
     {
         LILA_ZONE();
         volumeLayout = compute::pipelineLayout(vk, sizeof(VolumePush), VK_SHADER_STAGE_COMPUTE_BIT, std::span(&aoComputeLayout, 1));
+    }
+
+    /** Builds the ray march on the first frame that has a volume to draw; some drivers crash compiling it. */
+    void ensureVolumePipeline()
+    {
+        if (volumesTried || vk.basic)
+            return;
+        volumesTried = true;
+        if (driverGuard::blocked(kVolumesGuard))
+            return;
+        LILA_ZONE();
         if (VkShaderModule mod = module(loadSpirv("volume.spv")))
         {
-            volumePipeline = buildCompute(volumeLayout, mod, "volumeCS");
+            {
+                driverGuard::Scope guard(kVolumesGuard);
+                volumePipeline = buildCompute(volumeLayout, mod, "volumeCS");
+            }
             vkDestroyShaderModule(vk.device, mod, nullptr);
         }
+        driverGuard::setOutcome(kVolumesGuard, volumePipeline != VK_NULL_HANDLE);
     }
 
     void destroyVolumes()
@@ -2964,6 +2981,7 @@ struct Renderer::Impl
         if (volumeLayout)
             vkDestroyPipelineLayout(vk.device, volumeLayout, nullptr);
         volumePipeline = VK_NULL_HANDLE;
+        volumesTried = false;
         volumeLayout = VK_NULL_HANDLE;
         for (auto& [key, grid] : volumeGrids)
             compute::destroy(vk, grid.buffer);
@@ -2985,6 +3003,7 @@ struct Renderer::Impl
         frameVolumeCount = 0;
         if (s.volumes.empty() || s.externalScene)
             return;
+        ensureVolumePipeline();
         const bool marched = volumesDrawn(v, s);
         LILA_ZONE();
         const uint32_t w = (v.extent.width + 1) / 2, h = (v.extent.height + 1) / 2;
@@ -5937,8 +5956,11 @@ struct Renderer::Impl
         return p;
     }
 
+    /** Null under Basic: every compute pass is an effect the frame draws without. */
     VkPipeline buildCompute(VkPipelineLayout layout, VkShaderModule mod, const char* entry)
     {
+        if (vk.basic)
+            return VK_NULL_HANDLE;
         return compute::computePipeline(vk, layout, mod, entry);
     }
 
@@ -5946,6 +5968,7 @@ struct Renderer::Impl
     {
         LILA_ZONE();
 
+        driverGuard::Scope guard(kViewportGuard, !vk.basic);
         destroyPipelines();
         pipelineFormat = format;
 
@@ -6080,7 +6103,8 @@ struct Renderer::Impl
             over.srcColorBlendFactor = over.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
             over.dstColorBlendFactor = over.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
             over.colorBlendOp = over.alphaBlendOp = VK_BLEND_OP_ADD;
-            volumesOverPipeline = buildPipeline(meshLayout, mesh, "backgroundVS", "volumesOverPS", sceneFormat, tris, none, false, false, false, 0.0f,
+            if (!vk.basic)
+                volumesOverPipeline = buildPipeline(meshLayout, mesh, "backgroundVS", "volumesOverPS", sceneFormat, tris, none, false, false, false, 0.0f,
                                                 false, false, false, &over);
         }
         if (wired)
@@ -6710,7 +6734,7 @@ struct Renderer::Impl
         // Reflections stand in for the environment's, so they only have a surface to land on under environment light.
         const bool reflectWanted = s.reflections != FrameState::Reflections::Off;
         const bool envLit = s.lighting == FrameState::Lighting::Environment && envLoaded;
-        const bool reflect = reflectWanted && envLit && reflectSetLayout && prepassPipeline && !s.xray && !s.externalScene && anyShaded(s);
+        const bool reflect = reflectWanted && envLit && reflectSetLayout && prepassPipeline && !vk.basic && !s.xray && !s.externalScene && anyShaded(s);
         const bool volumes = frameVolumeOut != 0;
         const bool prepass =
             (ao && !aoFast) || (post && s.outline && prepassPipeline && anyShaded(s) && !s.xray) || bevel || rtShadow || reflect || volumes;
@@ -6725,6 +6749,8 @@ struct Renderer::Impl
         std::string reflectNote;
         if (reflectWanted && !envLit)
             reflectNote = "Reflections need environment lighting";
+        else if (reflectWanted && vk.basic)
+            reflectNote = "Reflections are off in the Basic renderer";
         if (prepass)
         {
             LILA_GPU_SECTION(gpuPass, "Prepass and AO");
@@ -9043,7 +9069,10 @@ bool Renderer::start()
         return false;
     if (m->vk.properties.limits.maxPushConstantsSize < 256)
         log::warn("render: GPU push constant limit is {} bytes; grid may not draw", m->vk.properties.limits.maxPushConstantsSize);
-    m->initDescriptors();
+    {
+        driverGuard::Scope guard(kViewportGuard, !m->vk.basic);
+        m->initDescriptors();
+    }
     gpuProfile::start(m->vk);
     m->quit = false;
     m->started = true;
@@ -9280,6 +9309,8 @@ Renderer::GpuInfo Renderer::gpuInfo() const
     info.name = m->vk.deviceName;
     info.discrete = m->vk.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
     info.rayTracing = m->vk.rayQuery;
+    info.basic = m->vk.basic;
+    info.basicFromCrash = m->vk.basicFromCrash;
     info.vendorId = m->vk.properties.vendorID;
     info.deviceId = m->vk.properties.deviceID;
     VkPhysicalDeviceMemoryProperties mem;
