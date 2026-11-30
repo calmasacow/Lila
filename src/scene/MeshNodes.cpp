@@ -9,6 +9,7 @@
 #include "geo/Mesh.h"
 #include "geo/ObjIO.h"
 #include "geo/Ops.h"
+#include "geo/PrimitiveOrder.h"
 #include "geo/Primitives.h"
 #include "math/MathCore.h"
 #include "scene/AttrBuilders.h"
@@ -127,6 +128,20 @@ void orientUp(geo::Mesh& m, int64_t axis)
             m.setPosition(p, turn(m.position(p)));
 }
 
+/** Numbers the mesh as Maya does where the node asks for it; only Maya Compatibility makes nodes that do. */
+geo::Mesh ordered(const Node& n, geo::Mesh m, geo::PrimitiveKind kind, const glm::ivec3& subdivisions)
+{
+    if (b(n, "mayaOrder"))
+        geo::mayaOrder(m, kind, subdivisions);
+    return m;
+}
+
+AttrDef mayaOrderAttr()
+{
+    return {.name = "mayaOrder", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable | AttrHidden,
+            .doc = "Number the points, edges and faces as Maya does."};
+}
+
 struct Primitive
 {
     const char* type;    // node type, also the command name
@@ -144,18 +159,18 @@ std::vector<Primitive> primitives()
          {sizeAttr("width", 10, 100, "Size along X, cm."), sizeAttr("height", 10, 100, "Size along the up axis, cm."),
           sizeAttr("depth", 10, 100, "Size along Z, cm."), intAttr("subdivisionsX", 1, "Segments across."),
           intAttr("subdivisionsY", 1, "Segments up."), intAttr("subdivisionsZ", 1, "Segments deep."),
-          keyableBoolAttr("baseAtOrigin", false, "Sit on the ground instead of centring.")},
+          keyableBoolAttr("baseAtOrigin", false, "Sit on the ground instead of centring."), mayaOrderAttr()},
          [](const Node& n) {
-             return geo::makeCube({f(n, "width"), f(n, "height"), f(n, "depth"), count(n, "subdivisionsX"), count(n, "subdivisionsY"),
-                                   count(n, "subdivisionsZ"), b(n, "baseAtOrigin")});
+             return ordered(n, geo::makeCube({f(n, "width"), f(n, "height"), f(n, "depth"), count(n, "subdivisionsX"), count(n, "subdivisionsY"),
+                                   count(n, "subdivisionsZ"), b(n, "baseAtOrigin")}), geo::PrimitiveKind::Cube, {count(n, "subdivisionsX"), count(n, "subdivisionsY"), count(n, "subdivisionsZ")});
          }},
         {"polySphere", "Sphere",
          {sizeAttr("radius", 5, 50, "cm."), intAttr("subdivisionsAxis", 20, "Segments around.", 3.0),
           intAttr("subdivisionsHeight", 20, "Segments pole to pole.", 2.0), keyableBoolAttr("baseAtOrigin", false, "Sit on the ground."),
-          heightFraction()},
+          heightFraction(), mayaOrderAttr()},
          [](const Node& n) {
-             return geo::makeSphere(
-                 {f(n, "radius"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight", 2), b(n, "baseAtOrigin"), frac(n)});
+             return ordered(n, geo::makeSphere(
+                 {f(n, "radius"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight", 2), b(n, "baseAtOrigin"), frac(n)}), geo::PrimitiveKind::Sphere, {count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight", 2), 0});
          },
          true},
         {"polyCylinder", "Cylinder",
@@ -163,10 +178,10 @@ std::vector<Primitive> primitives()
           intAttr("subdivisionsHeight", 1, "Segments up."),
           intAttr("subdivisionsCaps", 0, "Rings of quads around each cap's fill; 0 and 1 both leave just the fill.", 0.0), capTypeAttr(),
           keyableBoolAttr("caps", true, "Close the ends; off leaves them open whatever capType says."), keyableBoolAttr("baseAtOrigin", false, "Sit on the ground."),
-          sweepFraction(), cutCaps()},
+          sweepFraction(), cutCaps(), mayaOrderAttr()},
          [](const Node& n) {
-             return geo::makeCylinder({f(n, "radius"), f(n, "height"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight"),
-                                       count(n, "subdivisionsCaps", 0), b(n, "caps"), b(n, "baseAtOrigin"), frac(n), b(n, "cutCaps"), capFill(n)});
+             return ordered(n, geo::makeCylinder({f(n, "radius"), f(n, "height"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight"),
+                                       count(n, "subdivisionsCaps", 0), b(n, "caps"), b(n, "baseAtOrigin"), frac(n), b(n, "cutCaps"), capFill(n)}), geo::PrimitiveKind::Cylinder, {count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight"), 0});
          }},
         {"polyCapsule", "Capsule",
          {sizeAttr("radius", 2.5, 50, "cm."), sizeAttr("height", 10, 200, "End to end, caps included, cm."),
@@ -182,16 +197,16 @@ std::vector<Primitive> primitives()
           intAttr("subdivisionsCap", 0, "Rings of quads around the base's fill; 0 and 1 both leave just the fill.", 0.0), capTypeAttr(),
           keyableBoolAttr("baseAtOrigin", false, "Sit on the ground."), sweepFraction(), cutCaps(),
           keyableBoolAttr("capTip", false, "Cut the point off at tipRadius and fill it as capType, so quads leave no triangles at the tip."),
-          floatAttr("tipRadius", 0.05, "Radius of the capped tip, cm; small keeps it looking pointed.", 0.0)},
+          floatAttr("tipRadius", 0.05, "Radius of the capped tip, cm; small keeps it looking pointed.", 0.0), mayaOrderAttr()},
          [](const Node& n) {
-             return geo::makeCone({f(n, "radius"), f(n, "height"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight"),
+             return ordered(n, geo::makeCone({f(n, "radius"), f(n, "height"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight"),
                                    count(n, "subdivisionsCap", 0), b(n, "baseAtOrigin"), frac(n), b(n, "cutCaps"), capFill(n), b(n, "capTip"),
-                                   f(n, "tipRadius")});
+                                   f(n, "tipRadius")}), geo::PrimitiveKind::Cone, {count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight"), 0});
          }},
         {"polyPlane", "Plane",
          {sizeAttr("width", 10, 100, "Size along X, cm."), sizeAttr("depth", 10, 100, "Size along Z, cm."),
-          intAttr("subdivisionsX", 1, "Segments across."), intAttr("subdivisionsZ", 1, "Segments deep.")},
-         [](const Node& n) { return geo::makePlane({f(n, "width"), f(n, "depth"), count(n, "subdivisionsX"), count(n, "subdivisionsZ")}); }},
+          intAttr("subdivisionsX", 1, "Segments across."), intAttr("subdivisionsZ", 1, "Segments deep."), mayaOrderAttr()},
+         [](const Node& n) { return ordered(n, geo::makePlane({f(n, "width"), f(n, "depth"), count(n, "subdivisionsX"), count(n, "subdivisionsZ")}), geo::PrimitiveKind::Plane, {count(n, "subdivisionsX"), 0, count(n, "subdivisionsZ")}); }},
         {"polyTorus", "Torus",
          {sizeAttr("radius", 3.5, 50, "Ring radius, cm."), sizeAttr("sectionRadius", 1.5, 20, "Tube radius, cm."),
           intAttr("subdivisionsAxis", 20, "Segments around the ring.", 3.0), intAttr("subdivisionsHeight", 20, "Segments around the tube.", 3.0),
@@ -618,7 +633,9 @@ void registerMeshCommands()
             {"generator", "", T::Bool, true, "Keep the generator node so its parameters stay editable."},
         };
         for (const AttrDef& a : p.attrs)
-            if (a.type == PlugType::Enum)
+            if (a.flags & AttrHidden)
+                continue;
+            else if (a.type == PlugType::Enum)
                 flags.push_back({a.name, "", T::String, a.enumNames[std::get<int64_t>(a.defaultValue)], a.doc, a.enumNames});
             else
             {
