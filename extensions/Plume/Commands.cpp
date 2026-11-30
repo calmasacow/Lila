@@ -57,7 +57,7 @@ NodeId domainArg(Graph& g, const Args& a, const char* command)
             only = id;
         }
     if (!only)
-        throw CommandError(std::string(command) + ": the scene has no Plume domain; make one with plumeCreate");
+        throw CommandError(std::string(command) + ": the scene has no Plume domain. Make one with plumeCreate");
     return only;
 }
 
@@ -199,7 +199,7 @@ void registerCommands(ext::Context& ctx)
                "the world origin or from the selected meshes. Returns the domain and its sources.",
         .flags = {{"preset", "p", T::String, "smoke", "Starting setup.", presetIds()},
                   {"name", "n", T::String, "plume1", "Domain name."},
-                  {"voxelSize", "vs", T::Float, nullptr, "Voxel size, cm; the preset's when left out.", {}, {}, 0.1},
+                  {"voxelSize", "vs", T::Float, nullptr, "Voxel size, cm. Defaults to the preset's.", {}, {}, 0.1},
                   {"position", "pos", T::Vec3, nullptr, "World position of the domain's floor."},
                   {"fromSelection", "fs", T::Bool, false, "Emit from the selected meshes instead of the preset's own shape."}},
         .run = [](const Args& a) -> json {
@@ -251,7 +251,7 @@ void registerCommands(ext::Context& ctx)
     auto addSource = [&ctx](const char* name, const char* type, const char* doc, const char* defaultName, std::vector<FlagDef> extra,
                             std::function<void(Graph&, NodeId, const Args&)> configure) {
         std::vector<FlagDef> flags = {{"name", "n", T::String, defaultName, "Name."},
-                                      nodeFlag({"mesh", "m", T::String, nullptr, "A mesh to shape it like; default the selected meshes."}, "mesh"),
+                                      nodeFlag({"mesh", "m", T::String, nullptr, "A mesh to shape it like. Defaults to the selected meshes."}, "mesh"),
                                       {"meshShape", "ms", T::String, "volume", "With a mesh: its volume, a shell on its surface, or its points.",
                                        {"volume", "surface", "points"}}};
         for (FlagDef& f : extra)
@@ -448,9 +448,9 @@ void registerCommands(ext::Context& ctx)
         .doc = "Write a Plume domain's frames as a VDB sequence (density, temperature, flames, vel grids), simulating them as "
                "needed. Returns the files written.",
         .positionalDoc = "domain (default the selected or only one)",
-        .flags = {{"path", "p", T::String, nullptr, "File pattern with #### for the frame; default plume/<domain>/<domain>.####.vdb next to the scene."},
-                  {"start", "s", T::Int, nullptr, "First frame; default the domain's start frame."},
-                  {"end", "e", T::Int, nullptr, "Last frame; default the playback end."},
+        .flags = {{"path", "p", T::String, nullptr, "File pattern with #### for the frame. Defaults to plume/<domain>/<domain>.####.vdb next to the scene."},
+                  {"start", "s", T::Int, nullptr, "First frame. Defaults to the domain's start frame."},
+                  {"end", "e", T::Int, nullptr, "Last frame. Defaults to the playback end."},
                   {"space", "sp", T::String, "world", "Where the files put it: in the world, or relative to the domain.", {"world", "domain"}}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -506,13 +506,13 @@ void registerCommands(ext::Context& ctx)
         .doc = "Render a Plume domain's frames into flipbook sheets for game sprites: lit colour with alpha, emissive, normals "
                "and motion vectors, with a JSON of the layout. Returns the files and layout.",
         .positionalDoc = "domain (default the selected or only one)",
-        .flags = {{"path", "p", T::String, nullptr, "Base path; each sheet adds _Color, _Emissive, _Normal or _Motion. Default next to the scene."},
-                  {"start", "s", T::Int, nullptr, "First frame; default the domain's start frame."},
-                  {"end", "e", T::Int, nullptr, "Last frame; default start + 31."},
+        .flags = {{"path", "p", T::String, nullptr, "Base path. Each sheet adds _Color, _Emissive, _Normal or _Motion. Defaults to next to the scene."},
+                  {"start", "s", T::Int, nullptr, "First frame. Defaults to the domain's start frame."},
+                  {"end", "e", T::Int, nullptr, "Last frame. Default start + 31."},
                   {"columns", "c", T::Int, 0, "Frames across; 0 picks a square-ish layout.", {}, {}, 0.0, 64.0},
                   {"rows", "r", T::Int, 0, "Frames down; 0 fits the frames.", {}, {}, 0.0, 64.0},
                   presetFlag({"cellSize", "cs", T::Int, 256, "Pixels per frame.", {}, {}, 16.0, 2048.0}, {64, 128, 256, 512, 1024}),
-                  nodeFlag({"camera", "cam", T::String, nullptr, "Camera to view it from; default looking along -Z (from the front)."}, "camera"),
+                  nodeFlag({"camera", "cam", T::String, nullptr, "Camera to view it from. Default looks along -Z (from the front)."}, "camera"),
                   {"view", "v", T::String, "front", "Without a camera: the side it is seen from.", {"front", "back", "left", "right", "top", "bottom"}},
                   {"loop", "l", T::Int, 0, "Frames at the end crossfaded into the start, so it loops.", {}, {}, 0.0},
                   {"motionScale", "mv", T::Float, 0.0, "Motion vector range in cell widths per frame; 0 fits the motion."},
@@ -574,7 +574,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "plumeApplyPreset",
-        .doc = "Set a Plume domain from a preset; with sources, also add the preset's emitters and forces.",
+        .doc = "Set a Plume domain from a preset. With sources, also add the preset's emitters and forces.",
         .positionalDoc = "domain (default the selected or only one)",
         .flags = {{"preset", "p", T::String, "smoke", "The preset.", presetIds()},
                   {"sources", "s", T::Bool, false, "Also add the preset's emitters and forces."}},

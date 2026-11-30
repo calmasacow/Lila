@@ -166,12 +166,12 @@ void registerDrapeMesh(ext::Context& ctx)
     ctx.registerCommand({
         .name = kCmd,
         .doc = "Drop a mesh as cloth onto the meshes under it and keep the settled shape. Its own edge lengths are the "
-               "rest shape, so a plane keeps its size; a coarse mesh drapes as a finer copy and its points follow. With no colliders named or selected after it, every visible mesh "
+               "rest shape, so a plane keeps its size. A coarse mesh drapes as a finer copy and its points follow. With no colliders named or selected after it, every visible mesh "
                "below it is used. Undoable. Returns the frames run and whether it settled.",
         .positionalDoc = "mesh",
-        .flags = {{"colliders", "col", T::List, json(), "Meshes to drape over; default: the rest of the selection, else every visible mesh below."},
+        .flags = {{"colliders", "col", T::List, json(), "Meshes to drape over. Defaults to the rest of the selection, else every visible mesh below."},
                   {"fabric", "fab", T::String, "Cotton", "Fabric preset: how it stretches, bends and slides."},
-                  {"frames", "f", T::Int, int64_t(300), "Most frames to run; stops earlier once settled.", {}, {}, 1.0, 5000.0},
+                  {"frames", "f", T::Int, int64_t(300), "Most frames to run. It stops earlier once settled.", {}, {}, 1.0, 5000.0},
                   {"gap", "gap", T::Float, 0.2, "Distance kept from the colliders, cm.", {}, {}, 0.0, 10.0},
                   {"detail", "d", T::Float, 3.0,
                    "Simulated edge length, cm: coarser meshes are subdivided toward it for the drape, then their points take the result. 0 drapes the mesh as it is.",

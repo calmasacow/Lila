@@ -367,8 +367,9 @@ void registerModeBundles(ext::Context& ctx)
                      .selectionHandler = kRigSelection});
     modes::add(ctx, {.id = kAnimateMode,
                      .label = "Puppeteer Animate",
-                     .doc = "Pose the joints directly: click the mesh to pick the joint under it, turn it with the Spinner. "
-                            "U + left drag: pin, contacts, stretch and zero; U + right drag: the Strings modes (Alt+Q, W, E, A, S, D). Space tap: the Curve Overlay (hold Shift to edit its keys); Space hold: the hotbox.",
+                     .doc = "Pose the joints directly. Click the mesh to pick the joint under it and turn it with the Spinner. "
+                            "U + left drag has pin, contacts, stretch and zero, and U + right drag has the Strings modes (Alt+Q, W, E, A, "
+                            "S, D). Tap Space for the Curve Overlay (hold Shift to edit its keys) or hold it for the hotbox.",
                      .icon = "walk",
                      .layout = kAnimateLayout,
                      .hotkeys = animKeys,

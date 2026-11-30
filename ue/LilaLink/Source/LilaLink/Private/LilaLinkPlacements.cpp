@@ -298,7 +298,7 @@ TArray<FString> DeleteUnusedAssemblyLevels(UWorld* World, const TArray<FString>&
 		const bool bFile = FPackageName::DoesPackageExist(Level, &File);
 		if (bFile && !IFileManager::Get().Delete(*File, /*RequireExists=*/false, /*EvenReadOnly=*/true))
 		{
-			OutErrors.Add(FString::Printf(TEXT("%s could not be deleted (in use); delete it in the Content Browser"), *Level));
+			OutErrors.Add(FString::Printf(TEXT("%s could not be deleted (in use). Delete it in the Content Browser"), *Level));
 			continue;
 		}
 		IAssetRegistry::GetChecked().ScanModifiedAssetFiles({File});
@@ -398,7 +398,7 @@ void ApplyPhysics(UPrimitiveComponent* Component, const TSharedPtr<FJsonObject>&
 	{
 		if (bSimulate)
 		{
-			Sink.Warnings.Add(FString::Printf(TEXT("%s: instanced members can't simulate physics; send it as actors"), *Label));
+			Sink.Warnings.Add(FString::Printf(TEXT("%s: instanced members can't simulate physics. Send it as actors"), *Label));
 		}
 		return;
 	}
@@ -1259,7 +1259,7 @@ TSharedPtr<FJsonValue> PlaceInstances(const TSharedPtr<FJsonObject>& Params, FSt
 	{
 		if (!World->IsPartitionedWorld())
 		{
-			OutError = TEXT("placeInstances: custom HLOD actors need a World Partition level; this level is not one");
+			OutError = TEXT("placeInstances: custom HLOD actors need a World Partition level, and this level is not one");
 			return nullptr;
 		}
 		FString Linked;
@@ -1402,7 +1402,7 @@ void ApplyLightSettings(ULightComponent* Light, const TSharedPtr<FJsonObject>& P
 		}
 		else if (Units == TEXT("lux"))
 		{
-			Warnings.Add(FString::Printf(TEXT("%s: lux has no meaning on a local light; sent unitless"), *Label));
+			Warnings.Add(FString::Printf(TEXT("%s: lux has no meaning on a local light, so it was sent unitless"), *Label));
 		}
 		Local->SetIntensityUnits(LightUnits);
 		if (const double Range = NumberField(P, TEXT("range"), 0.0); Range > 0.0)
@@ -1427,7 +1427,7 @@ void ApplyLightSettings(ULightComponent* Light, const TSharedPtr<FJsonObject>& P
 		Rect->SetSourceHeight(Kind == TEXT("disc") ? Width : NumberField(P, TEXT("height"), 100.0));
 		if (Kind == TEXT("disc"))
 		{
-			Warnings.Add(FString::Printf(TEXT("%s: Unreal has no disc light; sent as a square rect light"), *Label));
+			Warnings.Add(FString::Printf(TEXT("%s: Unreal has no disc light, so it was sent as a square rect light"), *Label));
 		}
 	}
 	if (UDirectionalLightComponent* Directional = Cast<UDirectionalLightComponent>(Light))
@@ -2161,7 +2161,7 @@ int32 LilaLink::DeleteUnusedDataLayers(UWorld* World, const TArray<const UDataLa
 	}
 	if (!Files.IsEmpty() && LilaLink::ForceDeleteAssets(Files) < Files.Num())
 	{
-		OutErrors.Add(TEXT("some data layer assets could not be deleted; delete them in the Content Browser"));
+		OutErrors.Add(TEXT("some data layer assets could not be deleted. Delete them in the Content Browser"));
 	}
 	return Removed;
 }

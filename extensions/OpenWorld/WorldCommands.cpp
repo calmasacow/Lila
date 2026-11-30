@@ -239,7 +239,7 @@ fs::path outputFolder(const std::string& kind, const std::string& name, json* no
         return root / "openworld" / kind / name;
     const fs::path tmp = fs::temp_directory_path() / ("lila_" + kind) / name;
     if (notes)
-        notes->push_back("no workspace open; files went to " + paths::toUtf8(tmp));
+        notes->push_back("no workspace open, so files went to " + paths::toUtf8(tmp));
     return tmp;
 }
 
@@ -1061,7 +1061,7 @@ json buildWorld(json spec, const BuildOptions& o)
                     // it; the terrain, settlements and sites already carry them.
                     run("setAttr", {{"args", {applied["features"]["group"].get<std::string>() + ".visibility", false}}});
                     notes.push_back("the remixed OpenStreetMap lines (" + applied["features"]["group"].get<std::string>() +
-                                    ") are hidden; show the group to see them");
+                                    ") are hidden. Show the group to see them");
                 }
                 // The remix overlay is an editing aid that projects every remixed line each frame: a built world
                 // starts with it off (Remix Overlay turns it back on).
@@ -1480,7 +1480,7 @@ json buildWorld(json spec, const BuildOptions& o)
 
     if (o.replace)
         if (const int stale = dropStaleCells(); stale > 0)
-            notes.push_back("replace: " + std::to_string(stale) + " Buildings modifiers an earlier build left without a mesh held this build's buildings; removed");
+            notes.push_back("replace: " + std::to_string(stale) + " Buildings modifiers an earlier build left without a mesh held this build's buildings, so they were removed");
     recordMade(existing, built);
 
     // The world node: the spec it was built from and what was made, for worldSpec, worldCheck and a rebuild.
@@ -1585,7 +1585,7 @@ json readBack(const std::optional<WorldRef>& w)
             else
             {
                 from["terrain"] = "stored";
-                notes.push_back("the terrain changed after it was built from its spec; terrainSpec('" + terrain + "') gives its node group");
+                notes.push_back("the terrain changed after it was built from its spec. terrainSpec('" + terrain + "') gives its node group");
             }
         }
         catch (const std::exception& e)
@@ -1741,27 +1741,28 @@ void registerWorld(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "worldBuild",
-        .doc = "Build a whole open-world map from one world spec (lila://schema/world-spec): slot rules and overrides, the World "
-               "Remix and its remixed OSM, the terrain spec's steps (water, coast, biomes, ground cover), settlements from the "
-               "remix's OSM clipped to each one's area (or laid out by Settlement), their procedural buildings with style "
-               "assignments and edits, site kits with their buildings, zones (spec, districts, water), pins, worldCheck and the "
-               "export. Each step is timed and measured (seconds, memoryMB) in a Tracy zone. The world node keeps the spec and "
-               "what was made, so worldSpec reads it back and replace=True rebuilds it. Returns ok, every step's result or error, "
-               "the check, the exports, total time and memory. fetch=True first downloads the real data the spec names and lacks "
-               "(worldFetch: sizes shown, over 25 MB needs consent=True, files written to the spec's own paths); without it a "
-               "missing data file stops the build before it starts, naming the file.",
+        .doc = "Build an open-world map from one world spec (lila://schema/world-spec). It applies slot rules and overrides, then "
+               "builds the World Remix with its remixed OSM and the terrain spec's steps (water, coast, biomes, ground cover). "
+               "Settlements come from the remix's OSM clipped to each one's area (or are laid out by Settlement), and their "
+               "procedural buildings get style assignments and edits. Then it adds site kits with their buildings, zones (spec, "
+               "districts, water) and pins, and runs worldCheck and the export. Each step is timed and measured (seconds, memoryMB) "
+               "in a Tracy zone. The world node stores the spec and what was made, so worldSpec reads it back and replace=True "
+               "rebuilds it. Returns ok, every step's result or error, the check, the exports, total time and memory. With fetch=True, "
+               "it first downloads the real data the spec names and lacks, as worldFetch does (it shows sizes, needs consent=True "
+               "over 25 MB and writes to the spec's own paths). Without it, a missing data file stops the build before it starts and the "
+               "error names the file.",
         .flags = {{"spec", "s", T::Any, nullptr, "The world spec, a dict."},
-                  {"file", "f", T::String, nullptr, "A world spec JSON file; relative paths in it are from its folder."},
+                  {"file", "f", T::String, nullptr, "A world spec JSON file. Relative paths in it are from its folder."},
                   {"replace", "r", T::Bool, false, "Delete an earlier build of this world first."},
                   {"stopOnError", "soe", T::Bool, true, "Stop at the first failed step."},
-                  {"folder", "fo", T::String, nullptr, "Where files go; default the workspace's openworld/world/<name>."},
+                  {"folder", "fo", T::String, nullptr, "Where files go. Defaults to the workspace's openworld/world/<name>."},
                   {"skip", "sk", T::List, nullptr, "Sections to leave out: slots, terrain, settlements, buildings, sites, zones."},
                   {"check", "ch", T::Bool, nullptr, "Run worldCheck at the end (default the spec's check, else true)."},
                   {"fetch", "fe", T::Bool, false, "Download the spec's missing real data to the paths it names first (worldFetch)."},
-                  {"estimate", "es", T::Bool, false, "Only list the missing data and its download sizes; build nothing."},
+                  {"estimate", "es", T::Bool, false, "Only list the missing data and its download sizes, without building."},
                   {"consent", "cn", T::Bool, false, "With fetch: allow more than 25 MB, or downloads on a metered connection."},
                   {"offline", "off", T::Bool, false, "Take missing data from the download cache only."},
-                  {"apiKey", "ak", T::String, "", "With fetch: OpenTopography API key (for GEBCO); default the saved one. Never logged."},
+                  {"apiKey", "ak", T::String, "", "With fetch: OpenTopography API key (for GEBCO). Defaults to the saved one. Never logged."},
                   {"saveKey", "svk", T::Bool, false, "With fetch: save apiKey for later fetches."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -1808,11 +1809,11 @@ void registerWorld(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "worldSpec",
-        .doc = "Read a built world back as one world spec, or check a spec without building it. With a world (or the only one): the "
-               "spec it was built from with the remix, terrain, slot rules/overrides/pins, sites, zones and Buildings edits as the "
-               "scene holds them now (from says which sections came from the scene and which are as built); file= writes it. "
-               "With spec= or specFile=: checks the spec's shape and returns it with relative paths resolved. Returns spec, from "
-               "and notes.",
+        .doc = "Read a built world back as one world spec, or check a spec without building it. With a world (or the only one), you "
+               "get the spec it was built from, with the remix, terrain, slot rules/overrides/pins, sites, zones and Buildings edits "
+               "as they are in the scene. The from result says which sections came from the scene and which are as built, and file= writes "
+               "the spec. With spec= or specFile=, it checks the spec's shape and returns it with relative paths resolved. Returns "
+               "spec, from and notes.",
         .positionalDoc = "world node or name (default the only world)",
         .flags = {{"spec", "s", T::Any, nullptr, "A spec to check."},
                   {"specFile", "sf", T::String, nullptr, "A spec file to check."},
@@ -1870,7 +1871,7 @@ void registerWorld(ext::Context& ctx)
                              .description = "Building a whole open-world map over MCP: the world spec recipe, build order, worldCheck kinds and fixes, the overview map.",
                              .read = [] { return std::string(kGuide); }});
     server.addPrompt(ctx, {.name = "make_open_world",
-                           .description = "Build an open-world map from a description: remix real places, settlements, buildings, sites, zones; check and export.",
+                           .description = "Build an open-world map from a description: remix real places, settlements, buildings, sites, zones. Check and export it.",
                            .arguments = json::array({
                                {{"name", "description"}, {"description", "The map, e.g. \"coastal city with a port, an inland capital, foothill villages and a farm valley\""}, {"required", true}},
                                {{"name", "size"}, {"description", "Land extent, e.g. \"12 km by 12 km\""}, {"required", false}},

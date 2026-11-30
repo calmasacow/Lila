@@ -251,7 +251,7 @@ std::vector<FlagDef> queryFlags()
         {"direction", "dir", T::Vec3, nullptr,
          "Edges only: keep edges running along this world direction (either way) within angle; (0, 1, 0) finds vertical edges, "
          "whose ring polyInsertLoop cuts with a horizontal loop."},
-        {"near", "", T::Vec3, nullptr, "World point; with radius= keeps components within it, else keeps the count nearest."},
+        {"near", "", T::Vec3, nullptr, "World point. With radius= keeps components within it, else keeps the count nearest."},
         {"radius", "r", T::Float, nullptr, "Distance for near=, cm.", {}, {}, 0.0},
         {"extreme", "x", T::String, nullptr,
          "'+y', '-z', ...: keep the count components furthest along that world direction (the top face is extreme='+y')."},
@@ -594,7 +594,7 @@ json meshCheck(Node& n, const Args& a)
     if (a.has("maxTriangles") && int64_t(tris) > a.get<int64_t>("maxTriangles"))
         issues.push_back(std::format("{} triangles, over the budget of {}.", tris, a.get<int64_t>("maxTriangles")));
     if (ngons)
-        notes.push_back(std::format("{} ngons (fine flat-shaded; triangulate or split them before subdividing).", ngons));
+        notes.push_back(std::format("{} ngons (fine flat-shaded, but triangulate or split them before subdividing).", ngons));
 
     json out = {{"mesh", n.path()},
                 {"ok", issues.empty()},
@@ -640,7 +640,7 @@ void registerComponentQueryCommands()
                "wrong and how to fix it. Changes nothing.",
         .positionalDoc = "[mesh]",
         .flags = {{"expectShells", "", T::Int, 1, "Connected parts the model should have (0 skips the check).", {}, {}, 0.0},
-                  {"maxTriangles", "", T::Int, nullptr, "Triangle budget; more is an issue.", {}, {}, 0.0}},
+                  {"maxTriangles", "", T::Int, nullptr, "Triangle budget. More is an issue.", {}, {}, 0.0}},
         .undoable = false,
         .run = [](const Args& a) -> json { return meshCheck(targetMesh(a, "meshCheck"), a); },
     });
@@ -649,7 +649,7 @@ void registerComponentQueryCommands()
         .name = "findComponents",
         .doc = "Ids of a mesh's vertices, edges or faces matching every predicate given (normal direction, side of the symmetry "
                "plane, box, distance, extreme along an axis, open border). Ids index the editable cage, like selectComponents. "
-               "Changes nothing; see selectComponentsWhere to select them.",
+               "Changes nothing. Use selectComponentsWhere to select them.",
         .positionalDoc = "[mesh]",
         .flags = queryFlags(),
         .undoable = false,
@@ -662,7 +662,7 @@ void registerComponentQueryCommands()
     ops::registerCommand({
         .name = "selectComponentsWhere",
         .doc = "Select a mesh's components by predicates (the flags of findComponents) and switch to that component mode. "
-               "With symmetry on, edits still mirror; select one side. Returns the selected ids.",
+               "With symmetry on, edits still mirror, so select one side. Returns the selected ids.",
         .positionalDoc = "[mesh]",
         .flags = selFlags,
         .run = [](const Args& a) -> json {
@@ -682,9 +682,9 @@ void registerComponentQueryCommands()
 
     ops::registerCommand({
         .name = "componentInfo",
-        .doc = "Positions, normals and adjacency of a mesh's components in bulk. Faces: center, normal, area, points, edges, "
-               "neighbors (faces across each edge). Edges: points, center, length, faces, border. Vertices: position, normal, "
-               "edges, neighbors (points), faces. World space unless space='object'. ids= picks some (default: the selected ones of "
+        .doc = "Positions, normals and adjacency of a mesh's components in bulk. Faces have center, normal, area, points, edges "
+               "and neighbors (faces across each edge). Edges have points, center, length, faces and border. Vertices have position, "
+               "normal, edges, neighbors (points) and faces. World space unless space='object'. ids= picks some (default: the selected ones of "
                "that kind, or all).",
         .positionalDoc = "[mesh]",
         .flags = {{"kind", "k", T::String, "face", "vertex, edge or face.", {"vertex", "edge", "face"}},

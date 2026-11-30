@@ -102,7 +102,7 @@ geo::Mesh ivyMesh(std::span<const Stone> stones, const AgeParams& p)
     const gn::NodeDecl* grower = gn::findDecl("IvyGrowth");
     if (!grower || !grower->exec)
     {
-        log::warn("Masonry: no ivy grown: it needs the Weathering extension, which is not loaded");
+        log::warn("Masonry: no ivy grown, because the Weathering extension it needs is not loaded");
         return {};
     }
     const double unit = typical(stones);

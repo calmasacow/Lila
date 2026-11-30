@@ -508,7 +508,7 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
     mFilter = new QLineEdit(this);
     mFilter->setPlaceholderText("Filter");
     mFilter->setClearButtonEnabled(true);
-    mFilter->setToolTip("Space or comma separated names; any may match. * ? [a-z] match the whole name, other terms any part of it.");
+    mFilter->setToolTip("Space or comma separated names. Any may match. * ? [a-z] match the whole name, other terms any part of it.");
     auto* filterRow = new QHBoxLayout;
     filterRow->addWidget(mFilter, 1);
     mFilterMenu = new QToolButton(this);
@@ -583,7 +583,7 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
         return b;
     };
     mAssign = iconButton("brush", "Assign: to the selected objects, or the selected faces in face mode.");
-    auto* add = iconButton("plus", "New: create a material; with objects or faces selected, also assign it to them.");
+    auto* add = iconButton("plus", "New: create a material. With objects or faces selected, also assign it to them.");
     auto* del = mDelete = iconButton("trash", "Delete: the material.");
     auto* showAssigned = iconButton("target", "Show Assigned: the material assigned to the selected object.");
     auto* selectUsers = mSelectUsers =
@@ -1215,7 +1215,7 @@ void MaterialEditor::rebuild()
     combo("Shading Model", kShadingModel, shadingModelLabels(),
           "Default Lit: Unreal's default lit.\nPainterly: brush strokes bend the normal and a palette recolours light and shadow.\n"
           "Toon: stepped light and shadow with a rim.\nFoliage: soft gradient shading lit through from behind.\n"
-          "Unlit: the base colour as it is, plus emissive, with no lighting.\nSkin: light scattering under the surface.\n"
+          "Unlit: the base colour as it is, plus emissive. Lighting doesn't change it.\nSkin: light scattering under the surface.\n"
           "Cloth: a velvet sheen at grazing angles.\nClearcoat: a glossy layer over the base.\n"
           "Hair: highlights stretched across the strands, for hair cards.\nEye: an iris under a glossy cornea (UVs centred on the pupil).\n"
           "Volume: fog, smoke or cloud filling the mesh (or its geometry nodes' density grid) in place of a surface.");
@@ -1335,7 +1335,7 @@ void MaterialEditor::rebuild()
     auto* setPick = new QComboBox(mBody);
     setPick->setObjectName("materialTextureSet");
     setPick->setToolTip("The texture set drawing this material's maps, in place of the files below. Any number of materials can "
-                        "use one set; painting a mesh with this material paints the set.");
+                        "use one set. Painting a mesh with this material paints the set.");
     auto* openSet = new QToolButton(mBody);
     openSet->setObjectName("materialTextureSetOpen");
     openSet->setIcon(icon("node-editor"));
@@ -1472,7 +1472,7 @@ public:
     {
         setSelectionMode(QAbstractItemView::NoSelection);
         setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        setToolTip("Exporters write the slots in this order. Middle-drag a slot to move it; double-click to edit its material.");
+        setToolTip("Exporters write the slots in this order. Middle-drag a slot to move it. Double-click to edit its material.");
         connect(this, &QListWidget::itemDoubleClicked, this, [](QListWidgetItem* item) {
             const std::string slot = MiddleDragReorder::key(item);
             if (scene::materials::find(scene::Graph::current(), slot))

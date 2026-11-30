@@ -1354,7 +1354,7 @@ struct RigBuilder::Impl
         const std::string solver = solverNode ? node(solverNode->node).type : std::string("ikSCsolver");
         if (solver != "ikRPsolver" && solver != "ikSCsolver" && solver != "ik2Bsolver")
         {
-            skip(std::format("{} ({} is not converted; the joints keep their pose and keys)", where, solver));
+            skip(std::format("{} ({} is not converted, and the joints keep their pose and keys)", where, solver));
             return;
         }
         auto startPlug = ix.input(maya, {"hsj", "startJoint"});
@@ -1447,7 +1447,7 @@ struct RigBuilder::Impl
         glm::dvec3 bend = (p1 - p0) - glm::dot(p1 - p0, glm::normalize(axis)) * glm::normalize(axis);
         if (glm::length(bend) < 1e-9)
         {
-            warn(where + ": a straight single chain has no bend plane; it keeps its rest one");
+            warn(where + ": a straight single chain has no bend plane, so it keeps its rest one");
             return;
         }
         const glm::dmat4 hw = fkWorld(handle);
@@ -1843,7 +1843,7 @@ struct RigBuilder::Impl
                 if (!deformerMap().contains(t))
                 {
                     c.handled.insert(d);
-                    skip(std::format("{} '{}' on {} (no Lila counterpart; the mesh is its input)", t, shortName(node(d).name), g.node(mesh)->path()));
+                    skip(std::format("{} '{}' on {} (no Lila counterpart, so the mesh is its input)", t, shortName(node(d).name), g.node(mesh)->path()));
                     continue;
                 }
                 try
@@ -1957,7 +1957,7 @@ struct RigBuilder::Impl
         {
             setParam(id, "stiffness", 300.0 * num(dn, {"sf", "stiffness"}, 0.5));
             setParam(id, "damping", 16.0 * num(dn, {"dp", "damping"}, 0.5));
-            warn(where + ": stiffness and damping are mapped onto Lila's spring rates; the motion is close, not identical");
+            warn(where + ": stiffness and damping are mapped onto Lila's spring rates. The motion is close, not identical");
         }
         else if (dn.type == "textureDeformer")
         {
@@ -2063,7 +2063,7 @@ struct RigBuilder::Impl
         g.evaluate();
         NodeId base = matrixSource(d, {"blm", "baseLatticeMatrix"});
         if (base == kNoNode)
-            warn(where + ": no base lattice; the lattice's current placement is its rest");
+            warn(where + ": no base lattice, so the lattice's current placement is its rest");
         setParam(id, "baseMatrix", g.node(base != kNoNode ? base : lat)->as<glm::dmat4>(scene::Transform::kWorldMatrix));
         if (num(dn, {"lo", "local"}, 0.0) != 0.0)
             approx = true;
@@ -2101,7 +2101,7 @@ struct RigBuilder::Impl
             const double lilaPeak = 1.0 / std::sqrt(sy) - 1.0;
             setParam(id, "expand", p({"exp", "expand"}, 1.0) * (std::abs(lilaPeak) > 1e-9 ? (1.0 / sy - 1.0) / lilaPeak : 2.0));
             setParam(id, "maxExpandPos", p({"mp", "maxExpandPos"}, 0.5));
-            warn(where + ": the length matches Maya's; the sides bulge by Lila's profile, close to Maya's");
+            warn(where + ": the length matches Maya's. The sides bulge by Lila's profile, close to Maya's");
         }
         else if (type == "sineDeformer" || type == "waveDeformer")
         {
@@ -2464,7 +2464,7 @@ void RigBuilder::build()
             std::string body = text(n, {"ixp", "internalExpression", "es", "expression"});
             if (body.size() > 60)
                 body = body.substr(0, 57) + "...";
-            r.skip(std::format("expression '{}' (MEL expressions are not converted; driven channels keep their values): {}", shortName(n.name), body));
+            r.skip(std::format("expression '{}' (MEL expressions are not converted, and driven channels keep their values): {}", shortName(n.name), body));
         }
         else if (oneOf(n.type, {"motionPath", "curveInfo", "pointOnCurveInfo", "pointOnSurfaceInfo"}) &&
                  !r.c.handled.contains(int(i)))

@@ -1241,7 +1241,7 @@ std::string cultureForLocation(double lat, double lon, std::string* why)
             return b.culture;
         }
     if (why)
-        *why = "no culture is set for the data's location; oldEnglish used";
+        *why = "no culture is set for the data's location, so oldEnglish was used";
     return "oldEnglish";
 }
 

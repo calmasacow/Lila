@@ -816,7 +816,7 @@ void registerMeasureActions()
     };
     // The keyword also lets tear-off search find the Display > Measure section by "distance".
     add("measure.selection", "Measure Selection", measureSelectionUi, "lila.ops.measureSelection()",
-        "Distance, length, angle, circle, area or size of the selection, shown in the viewport and copied to the clipboard.", {"distance"});
+        "Distance, length, angle, circle, area or size of the selection. Shown in the viewport and copied to the clipboard.", {"distance"});
     add("measure.copyDistance", "Copy Distance", [] { copyField("distance", {"distance", "length"}); }, "lila.ops.measureSelection()[\"distance\"]",
         "Copies the distance across the selection to the clipboard, in the clipboard units.");
     add("measure.copyDiameter", "Copy Diameter", [] { copyField("diameter", {"diameter"}); }, "lila.ops.measureSelection()[\"diameter\"]",
@@ -830,11 +830,11 @@ void registerMeasureActions()
     add("measure.radiusTool", "Radius Tool", [] { viewportTools::set(std::make_unique<MeasureTool>(MeasureTool::Kind::Radius)); }, "",
         "Click three or more points on a round shape, then Enter, to place a best-fit radius and diameter.");
     add("measure.distanceFromSelection", "Distance Measure from Selection", [] { runAction("distanceMeasure", json::object()); },
-        "lila.ops.distanceMeasure()", "Places a distance measurement between the two selected points or objects; it updates as they move.");
+        "lila.ops.distanceMeasure()", "Places a distance measurement between the two selected points or objects. It updates as they move.");
     add("measure.angleFromSelection", "Angle Measure from Selection", [] { runAction("angleMeasure", json::object()); }, "lila.ops.angleMeasure()",
-        "Places an angle measurement on the three selected points; it updates as they move.");
+        "Places an angle measurement on the three selected points. It updates as they move.");
     add("measure.radiusFromSelection", "Radius Measure from Selection", [] { runAction("radiusMeasure", json::object()); },
-        "lila.ops.radiusMeasure()", "Places a best-fit circle through the selected vertices; it updates under edits.");
+        "lila.ops.radiusMeasure()", "Places a best-fit circle through the selected vertices. It updates when you edit them.");
     add("measure.toggleShow", "Show Measurements", [] {
             prefs().set("general", "/measure/show", !scene::measure::shown());
             viewportTools::requestRedraw();

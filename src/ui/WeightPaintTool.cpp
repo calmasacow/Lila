@@ -361,7 +361,7 @@ public:
         lay->setSpacing(4);
         mLayers = new QListWidget(layerBox);
         mLayers->setMinimumHeight(70);
-        mLayers->setToolTip("Weight layers, top first. The current one is painted; the check shows or hides it.");
+        mLayers->setToolTip("Weight layers, top first. The current one is painted. The check shows or hides it.");
         setEmptyHint(mLayers, "No layers. Click + to paint on a layer over the weights.");
         connect(mLayers, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* item) {
             if (!item || mSyncing)

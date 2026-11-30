@@ -77,8 +77,8 @@ const std::vector<Builtin>& builtins()
         {"componentMode", "Component Mode", "cube", "Object, Vertex, Edge and Face as one strip."},
         {"shading", "Shading", "sphere", "Wireframe, Shaded and Textured as one strip."},
         {"lighting", "Lighting", "sun", "Lighting mode, environment, light rotation, shadows and exposure."},
-        {"symmetry", "Symmetry", "brackets-contain", "Toggles symmetry; its arrow picks the plane."},
-        {"softSelect", "Soft Select", "ripple", "Toggles soft select; its arrow sets radius and falloff."},
+        {"symmetry", "Symmetry", "brackets-contain", "Toggles symmetry. Its arrow picks the plane."},
+        {"softSelect", "Soft Select", "ripple", "Toggles soft select. Its arrow sets radius and falloff."},
         {"selectionMasks", "Selection Masks", "filter", "What clicks can select: meshes, curves, joints, lights, locators, other."},
         {"snap", "Snap", "magnet", "Move, rotate and scale increments and what to snap to."},
         {"overlays", "Overlays", "eye", "Every display toggle for this view."},
@@ -839,7 +839,7 @@ public:
         });
         right->addWidget(mSource, 1);
         QPushButton* add = pushButton("Add", this);
-        add->setToolTip("Adds the selected command to the bar; dragging it there works too");
+        add->setToolTip("Adds the selected command to the bar. Dragging it there works too");
         connect(add, &QPushButton::clicked, this, [this] {
             if (QTreeWidgetItem* row = mSource->currentItem(); row && row->parent())
                 mTree->insertEntry(rowEntry(row));

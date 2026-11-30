@@ -725,7 +725,7 @@ public:
         {
             // The garment was re-meshed since binding (a pattern edit): show the render mesh as it was bound.
             setOutput(kBoundMesh, rest);
-            setOutput(kBindWarning, std::string(sim ? "the garment changed shape since binding; bind again" : "no garment connected"));
+            setOutput(kBindWarning, std::string(sim ? "the garment changed shape since binding, so bind again" : "no garment connected"));
             return;
         }
         if (rest.get() != mRestKey || bindSim.get() != mSimKey || as<bool>(kRigid) != mRigid)
@@ -799,11 +799,11 @@ NodeType garmentType()
         {.name = "block", .type = PlugType::String, .defaultValue = std::string(), .flags = kGarmentIn,
          .doc = "The block the garment was started from, if any.", .category = "Garment"},
         {.name = "fabric", .type = PlugType::String, .defaultValue = std::string(), .flags = kGarmentIn,
-         .doc = "Fabric preset for panels on the garment's first fabric; empty keeps the garment's own.", .category = "Garment"},
+         .doc = "Fabric preset for panels on the garment's first fabric. Leave empty to use the garment's own.", .category = "Garment"},
         {.name = "particleDistance", .type = PlugType::Float, .defaultValue = 2.0, .flags = kGarmentIn | AttrKeyable,
-         .doc = "Target cloth edge length, cm, with small pieces (fingers, hoods) proportionally finer; 0 uses each panel's own.", .minValue = 0.0, .softMin = 0.3, .softMax = 5.0, .category = "Garment"},
+         .doc = "Target cloth edge length, cm, with small pieces (fingers, hoods) proportionally finer. 0 uses each panel's own.", .minValue = 0.0, .softMin = 0.3, .softMax = 5.0, .category = "Garment"},
         {.name = "simulate", .type = PlugType::Bool, .defaultValue = true, .flags = kGarmentIn,
-         .doc = "Drape the garment; off shows the panels where they were placed.", .category = "Simulation"},
+         .doc = "Drape the garment. When off, the panels show where they were placed.", .category = "Simulation"},
         {.name = "frames", .type = PlugType::Int, .defaultValue = int64_t(90), .flags = kGarmentIn,
          .doc = "Solver frames run to settle the drape.", .minValue = 0.0, .softMax = 600.0, .category = "Simulation"},
         {.name = "colliderMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden,
@@ -815,12 +815,12 @@ NodeType garmentType()
         {.name = "warning", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrOutput,
          .doc = "Problems with the last build."},
         {.name = "weldSeams", .type = PlugType::Bool, .defaultValue = true, .flags = kGarmentIn,
-         .doc = "Merge sewn points so the garment is one connected mesh; off keeps each panel separate.", .category = "Output"},
+         .doc = "Merge sewn points so the garment is one connected mesh. When off, each panel is separate.", .category = "Output"},
         {.name = "thickness", .type = PlugType::Float, .defaultValue = 0.0, .flags = kGarmentIn,
-         .doc = "Shell thickness, cm, grown towards the wearer with rims on open edges; 0 is a single sheet.", .minValue = 0.0,
+         .doc = "Shell thickness, cm, grown towards the wearer with rims on open edges. 0 is a single sheet.", .minValue = 0.0,
          .softMax = 2.0, .category = "Output"},
         {.name = "gpu", .type = PlugType::Bool, .defaultValue = true, .flags = kGarmentIn,
-         .doc = "Drape on the GPU when the viewport is running; the CPU solver otherwise, and in batch runs.", .category = "Simulation"},
+         .doc = "Drape on the GPU when the viewport is running. Otherwise, and in batch runs, the CPU solver is used.", .category = "Simulation"},
         {.name = "live", .type = PlugType::Bool, .defaultValue = false, .flags = kGarmentIn,
          .doc = "Keep simulating in real time, so the cloth answers edits and the Grab Cloth tool as they happen. Off keeps "
                 "the cloth where it got to.", .category = "Simulation"},

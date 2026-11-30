@@ -424,7 +424,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "openRecoveredScene",
-        .doc = "Open a recovered scene (a path from recoveredScenes) as a new untitled scene with unsaved changes; its "
+        .doc = "Open a recovered scene (a path from recoveredScenes) as a new untitled scene with unsaved changes. Its "
                "references resolve against the scene it came from. Saving asks for a file, so the original is never "
                "overwritten by accident. Not undoable.",
         .positionalDoc = "path",
@@ -434,7 +434,7 @@ void registerCommands()
             if (a.positional.size() != 1 || !a.positional[0].is_string())
                 throw CommandError("openRecoveredScene: give one path");
             if (io::modified() && !a.get<bool>("force"))
-                throw CommandError("openRecoveredScene: the scene has unsaved changes; save it or pass force=True");
+                throw CommandError("openRecoveredScene: the scene has unsaved changes. Save it or pass force=True");
             const std::string& arg = a.positional[0].get_ref<const std::string&>();
             fs::path file(std::u8string(arg.begin(), arg.end()));
             std::optional<Recovered> r = readKept(sidecarOf(file));

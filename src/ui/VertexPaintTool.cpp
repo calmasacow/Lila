@@ -338,7 +338,7 @@ public:
         mStrength->setRange(0.0, 1.0);
         mStrength->setSingleStep(0.05);
         mStrength->setDecimals(3);
-        mStrength->setToolTip("Most one stroke changes a point; going over a spot again in the same stroke doesn't build up (M + drag)");
+        mStrength->setToolTip("Most one stroke changes a point. Going over a spot again in the same stroke doesn't build up (M + drag)");
         form->addRow("Strength", mStrength);
         mRadius = new QSpinBox(brush);
         mRadius->setRange(2, 2000);
@@ -359,7 +359,7 @@ public:
             mChannel[k] = new QToolButton(brush);
             mChannel[k]->setText(QString("RGBA"[k]));
             mChannel[k]->setCheckable(true);
-            mChannel[k]->setToolTip("Paint this channel; the others are left alone");
+            mChannel[k]->setToolTip("Paint this channel and leave the others alone");
             chRow->addWidget(mChannel[k]);
             connect(mChannel[k], &QToolButton::toggled, this, [this] { channelsChanged(); });
         }

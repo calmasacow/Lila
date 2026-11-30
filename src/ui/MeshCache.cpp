@@ -521,7 +521,7 @@ const Entry* entryFor(const scene::MeshPtr& mesh, bool tangents = false, scene::
     catch (const std::bad_alloc&)
     {
         failed = mesh;
-        log::error("not enough memory to draw a mesh of {} faces; free some memory and change the mesh to try again", mesh->numFaces());
+        log::error("not enough memory to draw a mesh of {} faces. Free some memory and change the mesh to try again", mesh->numFaces());
         return nullptr;
     }
 }

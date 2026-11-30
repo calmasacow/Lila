@@ -1299,7 +1299,7 @@ std::unique_ptr<Live> makeLive(StrokePtr header, std::shared_ptr<const PaintMesh
     if (!header->payload.limit.empty())
     {
         if (!limit)
-            log::warn("paint stroke {}: its limit mask {} is missing; painted without it", header->id, header->payload.limit);
+            log::warn("paint stroke {}: its limit mask {} is missing, so it was painted without it", header->id, header->payload.limit);
         else
         {
             live->limit = limit->rgba();
@@ -1310,9 +1310,9 @@ std::unique_ptr<Live> makeLive(StrokePtr header, std::shared_ptr<const PaintMesh
     if (header->stencil)
     {
         if (!header->view)
-            log::warn("paint stroke {}: its stencil needs the view it was painted in; painted without it", header->id);
+            log::warn("paint stroke {}: its stencil needs the view it was painted in, so it was painted without the stencil", header->id);
         else if (!stencil)
-            log::warn("paint stroke {}: stencil image {} is missing; painted without it", header->id, header->stencil->image);
+            log::warn("paint stroke {}: stencil image {} is missing, so it was painted without it", header->id, header->stencil->image);
         else
         {
             live->stencil = stencil->rgba();
@@ -2146,7 +2146,7 @@ void replay(const Key& key, Layer& l, scene::Graph& g, const std::string& materi
     std::shared_ptr<const PaintMesh> mesh = paintMesh(g, s->mesh, material);
     if (!mesh)
     {
-        log::warn("paint buffer {}: stroke {} paints {}, which isn't a mesh any more; skipped", key.buffer, s->id, s->mesh);
+        log::warn("paint buffer {}: stroke {} paints {}, which isn't a mesh any more, so it was skipped", key.buffer, s->id, s->mesh);
         return;
     }
     l.meshSignatures[s->mesh] = mesh->signature;

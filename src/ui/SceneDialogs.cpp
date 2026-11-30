@@ -1600,7 +1600,7 @@ VersionsDialog::VersionsDialog(const fs::path& scene, Hooks hooks, QWidget* pare
     layout->addWidget(mList, 1);
 
     auto* row = new QHBoxLayout();
-    auto* note = new QLabel("Open loads a version as a new untitled scene. Restore replaces the current scene; "
+    auto* note = new QLabel("Open loads a version as a new untitled scene. Restore replaces the current scene, but "
                             "nothing is written until you save.",
                             this);
     note->setWordWrap(true);
@@ -1700,8 +1700,8 @@ void VersionsDialog::act(bool restore)
     QString label = historyKindLabel(kind).toLower() + " " + item->text(1).simplified();
     if (restore)
     {
-        QString text = "Replace the current scene with the " + label + "?\n\nThe scene file is only changed when you save; "
-                       "reopen it to go back.";
+        QString text = "Replace the current scene with the " + label + "?\n\nThe scene file is only changed when you save. "
+                       "Reopen it to go back.";
         if (io::modified())
             text += "\n\nUnsaved changes to the current scene will be lost.";
         if (QMessageBox::question(this, "Restore Version", text) != QMessageBox::Yes)

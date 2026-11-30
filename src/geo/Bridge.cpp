@@ -1132,7 +1132,7 @@ void PairBridge::pickRows()
     else
     {
         if (mO.curve == BridgeCurve::Path)
-            mR.warnings.push_back("Path needs a curve; bridged with Blend");
+            mR.warnings.push_back("Path needs a curve, so it was bridged with Blend");
         BridgeOptions o = mO;
         if (o.curve == BridgeCurve::Path)
             o.curve = BridgeCurve::Blend;
@@ -1785,7 +1785,7 @@ BridgeResult bridge(Mesh& mesh, std::span<const Index> edges, const BridgeOption
                 fresh = fresh && mesh.edgeValid(e) && mesh.edgeFaceCount(e) <= 1;
         if (!fresh)
         {
-            r.warnings.push_back("a border changed before its turn to bridge; bridge it again");
+            r.warnings.push_back("a border changed before its turn to bridge, so bridge it again");
             continue;
         }
         PairBridge(mesh, pair.first, pair.second, opts, r).run();

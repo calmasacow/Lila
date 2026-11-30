@@ -177,7 +177,7 @@ const std::vector<Kind>& kinds()
          {"runwayLength", "runwayWidth", "aircraft", "hangars", "fuelDrums", "windsock", "accessTrack"},
          "Airstrip"},
         {"farm", "Industrial Farm", "plant-2", "Inland",
-         "Field strips along a farm road with crop rows, greenhouses and shade houses, a packing plant, cold storage, a trucking yard and an "
+         "Field strips along a farm road with crop rows and greenhouses. It has shade houses, a packing plant, cold storage, a trucking yard and an "
          "irrigation canal.",
          {"fields", "agriculture", "greenhouse", "packing plant", "ranch", "rancho", "crops"},
          {"farmWidth", "farmDepth", "fieldWidth", "rowSpacing", "greenhouses", "shadeHouses", "crops", "packingPlant", "coldStorage", "truckYard",
@@ -188,7 +188,7 @@ const std::vector<Kind>& kinds()
          {"houses", "villageRadius", "streets", "church", "plaza"},
          "Village"},
         {"compound", "Walled Compound", "building-castle", "Compounds",
-         "A walled mansion compound: perimeter walls with cameras, the main gate and guard house, the mansion, pool, helipad, garage and "
+         "A walled mansion compound. The perimeter has cameras, a main gate and a guard house. Inside are the mansion, pool, helipad, garage and "
          "palm-lined drive.",
          {"mansion", "narco mansion", "estate", "villa", "hacienda"},
          {"compoundWidth", "compoundDepth", "wallHeight", "mansionFloors", "pool", "helipad", "guardHouse"},
@@ -199,7 +199,7 @@ const std::vector<Kind>& kinds()
          {"islandRadius", "raiseIsland", "compoundWidth", "compoundDepth", "wallHeight", "mansionFloors", "pool", "helipad", "dockLength", "boats"},
          "IslandCompound"},
         {"junkyard", "Junkyard", "car-crash", "Hideouts",
-         "A fenced junkyard: rows of stacked wrecks, a chop shop, the office shack, tyre and scrap piles, a tow truck by the gate.",
+         "A fenced junkyard with rows of stacked wrecks, tyre and scrap piles. It has a chop shop, an office shack and a tow truck by the gate.",
          {"scrapyard", "yonke", "yonque", "chop shop", "salvage", "wreckers"},
          {"junkWidth", "junkDepth", "wrecks", "stackHeight", "towTruck"},
          "Junkyard"},
@@ -209,7 +209,7 @@ const std::vector<Kind>& kinds()
          {"shacks", "shantyRadius"},
          "Shantytown"},
         {"unfinished", "Unfinished Building", "building-skyscraper", "Hideouts",
-         "A concrete shell left half built: hoarding round the site, scaffolding, a crane, rebar and block piles, the site office "
+         "A concrete shell left half built, with scaffolding, a crane, rebar and block piles. Hoarding surrounds the site, which has an office "
          "and a generator trailer.",
          {"obra negra", "construction site", "abandoned hotel", "shell", "half built"},
          {"towerFloors", "towerWidth", "towerDepth", "generatorTrailer"},
@@ -226,7 +226,7 @@ const std::vector<Kind>& kinds()
          {"bodegaLength", "bodegaDepth", "loadingDocks", "bodegaTrailers", "freightRig"},
          "DerelictWarehouse"},
         {"ranch", "Ranch", "building-cottage", "Hideouts",
-         "A ranch yard behind a wooden fence: the ranch house, a barn, a corral, a water tank, parked SUVs and a dirt runway with a "
+         "A ranch yard behind a wooden fence, with the ranch house, a barn, a corral and a water tank. It has parked SUVs and a dirt runway with a "
          "light plane behind it.",
          {"rancho", "hacienda", "pista", "narco ranch", "sierra"},
          {"ranchWidth", "ranchDepth", "ranchRunway", "runwayLength", "aircraft"},
@@ -519,7 +519,7 @@ const std::vector<TypeDef>& slotTypes()
         {"marker", "Gameplay marker", {60, 180, 60}, "free", "pole", {"gameplay"}, "Any gameplay marker."},
         {"marker.loot", "Loot point", {60, 60, 60}, "free", "box", {"gameplay"}, "Where a stash of loot spawns."},
         {"marker.guard", "Guard post", {60, 180, 60}, "free", "pole", {"gameplay"}, "Where a guard stands or starts a patrol; +Z the way they face."},
-        {"marker.job", "Job vehicle", {60, 180, 60}, "free", "pole", {"gameplay"}, "The vehicle or trailer a side job takes away; data names the job."},
+        {"marker.job", "Job vehicle", {60, 180, 60}, "free", "pole", {"gameplay"}, "The vehicle or trailer a side job takes away. Its data names the job."},
     };
     return all;
 }

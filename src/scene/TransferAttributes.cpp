@@ -578,8 +578,8 @@ void registerTransferModifier()
     NodeType t;
     t.name = "transferAttributesModifier";
     t.icon = "transfer";
-    t.doc = "Transfer Attributes kept live: copies UVs, normals, color sets, positions or named layers from a source mesh, so "
-            "editing or moving the source updates this mesh without baking. Apply bakes the result.";
+    t.doc = "Live Transfer Attributes. It copies UVs, normals, color sets, positions or named layers from a source mesh. "
+            "Editing or moving the source updates this mesh without baking. Apply bakes the result.";
     t.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
         param("enabled", PlugType::Bool, true, "Turn the modifier off without removing it."),
@@ -603,19 +603,19 @@ void registerTransferModifier()
               kSpaceNames),
         param("searchMethod", PlugType::Enum, int64_t(0), "closest point, or along the normal (falling back to closest).", kSearchNames),
         param("keepShape", PlugType::Bool, false,
-              "Guided: keep each island's shape as transferred (trim sheets, hand-laid strips) instead of relaxing it; islands that "
+              "Guided: keep each island's shape as transferred (trim sheets, hand-laid strips) instead of relaxing it. Islands that "
               "fold are still unwrapped."),
         param("separateUnmatched", PlugType::Bool, true,
               "Guided: faces with nothing like them on the source (a cap where the source is open) become islands of their own "
-              "beside the layout; off, they join the island next to them."),
-        limitedTransferParam(param("maxDistance", PlugType::Float, -1.0, "Ignore matches farther than this, cm; negative is unlimited."), -1.0, {}),
+              "beside the layout. When off, they join the island next to them."),
+        limitedTransferParam(param("maxDistance", PlugType::Float, -1.0, "Ignore matches farther than this, cm. Negative is unlimited."), -1.0, {}),
         param("flip", PlugType::Enum, int64_t(0), "Mirror the lookup across the source's x, y or z axis (symmetry).", kFlipNames),
-        limitedTransferParam(param("sourceUvSet", PlugType::Int, int64_t(-1), "Transfer only this UV set, 0 to 7; -1 transfers every set."), -1.0, 7.0),
-        limitedTransferParam(param("targetUvSet", PlugType::Int, int64_t(-1), "Write the source UV set into this set; -1 keeps its index."), -1.0, 7.0),
+        limitedTransferParam(param("sourceUvSet", PlugType::Int, int64_t(-1), "Transfer only this UV set, 0 to 7. -1 transfers every set."), -1.0, 7.0),
+        limitedTransferParam(param("targetUvSet", PlugType::Int, int64_t(-1), "Write the source UV set into this set. -1 keeps its index."), -1.0, 7.0),
         {.name = "sourceColorSet", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
-         .doc = "Transfer only this color set; empty transfers every set."},
+         .doc = "Transfer only this color set. Leave empty to transfer every set."},
         {.name = "targetColorSet", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
-         .doc = "Write the source color set into this set; empty keeps its name."},
+         .doc = "Write the source color set into this set. Leave empty to keep its name."},
         {.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden},
         {.name = "cacheBuilds", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = AttrOutput | AttrHidden,
          .doc = "How many times the source's lookup tree was built."},
@@ -637,9 +637,9 @@ void registerTransferCommands()
         .name = "transferAttributes",
         .doc = "Copy UVs, normals, color sets, positions or named attributes from the first object to "
                "the others, sampling in world, object, component (same topology) or uv space, by closest point or along normals. "
-               "guided is for similar but different pieces anywhere in the scene: each target is fitted onto the source and its UVs are "
-               "rebuilt from the source's islands (seams carried over, each island unwrapped and fitted onto its source island). "
-               "live=True adds a transferAttributes modifier to each target instead of baking, so the targets follow the source.",
+               "Guided is for similar but different pieces anywhere in the scene. Each target is fitted onto the source and its UVs are "
+               "rebuilt from the source's islands (seams copied over, each island unwrapped and fitted onto its source island). "
+               "Use live=True to add a transferAttributes modifier to each target instead of baking, so the targets follow the source.",
         .positionalDoc = "source targets...",
         .flags = {
             {"uvs", "", T::Bool, true, "Every UV set."},
@@ -651,16 +651,16 @@ void registerTransferCommands()
             {"sampleSpace", "", T::String, "world", "world, object, component, uv or guided.", {"world", "object", "component", "uv", "guided"}},
             {"searchMethod", "", T::String, "closest", "closest or normal.", {"closest", "normal"}},
             {"keepShape", "", T::Bool, false,
-             "Guided: keep each island's shape as transferred instead of relaxing it (trim sheets); islands that fold are still unwrapped."},
+             "Guided: keep each island's shape as transferred instead of relaxing it (trim sheets). Islands that fold are still unwrapped."},
             {"separateUnmatched", "", T::Bool, true,
-             "Guided: faces with nothing like them on the source become islands of their own beside the layout; off, they join the "
+             "Guided: faces with nothing like them on the source become islands of their own beside the layout. When off, they join the "
              "island next to them."},
-            {"maxDistance", "", T::Float, -1.0, "Ignore matches farther than this (cm); negative is unlimited.", {}, {}, -1.0},
+            {"maxDistance", "", T::Float, -1.0, "Ignore matches farther than this (cm). Negative is unlimited.", {}, {}, -1.0},
             {"flip", "", T::String, "none", "Mirror the lookup across the source's x, y or z axis.", {"none", "x", "y", "z"}},
             {"sourceUvSet", "", T::Int, -1, "Transfer only this UV set (0-7); -1 transfers every set.", {}, {}, -1.0, 7.0},
             {"targetUvSet", "", T::Int, -1, "Write the source UV set into this target set; -1 keeps its index.", {}, {}, -1.0, 7.0},
-            {"sourceColorSet", "", T::String, "", "Transfer only this color set; empty transfers every set."},
-            {"targetColorSet", "", T::String, "", "Write the source color set into this target set; empty keeps its name."},
+            {"sourceColorSet", "", T::String, "", "Transfer only this color set. Leave empty to transfer every set."},
+            {"targetColorSet", "", T::String, "", "Write the source color set into this target set. Leave empty to keep its name."},
             {"live", "", T::Bool, false, "Add a live transfer modifier (follows the source) instead of baking. Returns the modifiers."},
         },
         .run = [](const Args& a) -> json {

@@ -1445,7 +1445,7 @@ void FileDialog::Impl::deleteSelection()
     const int tracked = fileOps::trackedCount(paths);
     QApplication::restoreOverrideCursor();
     if (tracked > 0)
-        text += QString("\n\n%1 tracked by source control will be marked for delete instead; revert to get them back.")
+        text += QString("\n\n%1 tracked by source control will be marked for delete instead. Revert to get them back.")
                     .arg(tracked == 1 ? QString("1 file") : QString("%1 files").arg(tracked));
     const QString scene = QString::fromStdWString(io::currentPath().wstring());
     for (const QString& p : paths)
@@ -2036,7 +2036,7 @@ QString move(const QString& rawFrom, const QString& rawTo)
             groups[0].first->move(fsPath(from), fsPath(to));
             // Perforce moves only the tracked files of a folder; bring the rest along.
             if (QFileInfo::exists(from) && !mergeInto(from, to))
-                return "Moved the tracked files; some others in " + QDir::toNativeSeparators(from) + " were left behind";
+                return "Moved the tracked files, but some others in " + QDir::toNativeSeparators(from) + " were left behind";
             return {};
         }
         catch (const std::exception& e)
@@ -2116,7 +2116,7 @@ QString remove(const QStringList& paths)
     }
     for (const QString& p : paths)
         if (QFileInfo::exists(p) && !QFile::moveToTrash(p))
-            addError(&error, "Couldn't move " + QFileInfo(p).fileName() + " to the bin; nothing was deleted");
+            addError(&error, "Couldn't move " + QFileInfo(p).fileName() + " to the bin. Nothing was deleted");
     return error;
 }
 

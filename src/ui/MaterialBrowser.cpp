@@ -542,8 +542,8 @@ void registerMaterialBrowserUi()
                           }
                           logLint(set, runUi("materialLint", {{"args", {set}}}));
                       },
-                  .doc = "Check the current texture set's values against physical ranges: albedo, metal reflectance, binary metallic, "
-                         "roughness, normals, height and tile seams. Problems go to the output.",
+                  .doc = "Check the current texture set's values against physical ranges (albedo, metal reflectance, binary metallic, "
+                         "roughness, normals, height, tile seams). Problems go to the output.",
                   .python = "materialLint(\"RockTex\")"});
     actions::add({.id = "material.lintFix",
                   .label = "Fix Material Values",

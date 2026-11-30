@@ -350,7 +350,7 @@ void registerCommands()
 {
     registerSoftNetCommands();
     using T = ArgType;
-    const FlagDef tolerance{"tolerance", "", T::Float, nullptr, "Join and pick distance in world units (cm); default 1/200 of the mesh size.", {}, {}, 0.0};
+    const FlagDef tolerance{"tolerance", "", T::Float, nullptr, "Join and pick distance in world units (cm). Default 1/200 of the mesh size.", {}, {}, 0.0};
 
     ops::registerCommand({
         .name = "panelLayout",
@@ -377,8 +377,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "panelLayoutStroke",
-        .doc = "Draw on a Panel Layout as the Layout Pencil does. draw cleans the stroke into lines (joining, trimming and crossing "
-               "the lines it meets; starting on a line heading along it redraws that line), erase removes the lines it crosses, "
+        .doc = "Draw on a Panel Layout as the Layout Pencil does. Draw cleans the stroke into lines, joining, trimming and crossing "
+               "the lines it meets. Starting on a line heading along it redraws that line. Erase removes the lines it crosses and "
                "smooth relaxes the lines under it. Returns the runs made or changed.",
         .positionalDoc = "layout or mesh",
         .flags = {{"points", "p", T::List, nullptr, "The stroke: world-space points on the surface, [[x, y, z], ...]."},
@@ -388,8 +388,8 @@ void registerCommands()
                   {"cornerAngle", "", T::Float, 50.0, "Turns sharper than this (degrees) become corners.", {}, {}, 1.0, 179.0},
                   {"straight", "", T::Bool, false, "Every piece between corners straight."},
                   {"straightenLast", "", T::Bool, false, "The last piece straight (the stroke ended with a hold)."},
-                  {"set", "", T::String, nullptr, "Line set for new lines; default the active set."},
-                  {"radius", "", T::Float, nullptr, "smooth: brush radius in world units; default 4 tolerances.", {}, {}, 0.0},
+                  {"set", "", T::String, nullptr, "Line set for new lines. Defaults to the active set."},
+                  {"radius", "", T::Float, nullptr, "smooth: brush radius in world units. Default 4 tolerances.", {}, {}, 0.0},
                   {"strength", "", T::Float, 0.5, "smooth: 0 to 1.", {}, {}, 0.0, 1.0}},
         .run = [](const Args& a) -> json {
             return edit(a, "panelLayoutStroke", [&](PanelLayout& l, const EditContext& c, const Target& t) {
@@ -420,8 +420,8 @@ void registerCommands()
     ops::registerCommand({
         .name = "panelLayoutEdit",
         .doc = "Edit a Panel Layout's lines and junctions by id (ids from panelLayoutInfo). Operations: moveJunction (junction, to), "
-               "bend (run, grab, to), split (run, at), corner (junction: toggles sharp corner), delete (runs and/or junctions), "
-               "offset (runs, distance: parallel copies), loosen (runs: release the fit), refit (runs, cleanup).",
+               "bend (run, grab, to), split (run, at), corner (junction, toggles sharp corner), delete (runs and/or junctions), "
+               "offset (runs, distance, makes parallel copies), loosen (runs, releases the fit), refit (runs, cleanup).",
         .positionalDoc = "layout or mesh",
         .flags = {{"operation", "op", T::String, nullptr, "What to do.",
                    {"moveJunction", "bend", "split", "corner", "delete", "offset", "loosen", "refit"}},
@@ -485,7 +485,7 @@ void registerCommands()
         .flags = {{"runs", "", T::List, nullptr, "Run ids."},
                   {"set", "", T::String, nullptr, "Line set name."},
                   {"width", "", T::Float, nullptr, "Width, cm.", {}, {}, 0.0},
-                  {"depth", "", T::Float, nullptr, "Depth, cm; negative raises a ridge."},
+                  {"depth", "", T::Float, nullptr, "Depth, cm. Negative raises a ridge."},
                   {"profile", "", T::String, nullptr, "v, u, square, step or chamfer.", {"v", "u", "square", "step", "chamfer"}},
                   {"clear", "", T::Bool, false, "Follow the set's width, depth and profile again."}},
         .run = [](const Args& a) -> json {
@@ -521,13 +521,13 @@ void registerCommands()
     ops::registerCommand({
         .name = "panelLayoutLineSet",
         .doc = "Add, change, rename, remove or activate a Panel Layout line set. Each set says how its lines render (output) and "
-               "their default width, depth and profile; new strokes go to the active set. Removing a set moves its lines to the first.",
+               "their default width, depth and profile. New strokes go to the active set. Removing a set moves its lines to the first.",
         .positionalDoc = "layout or mesh",
         .flags = {{"action", "", T::String, "edit", "add, edit, remove or activate.", {"add", "edit", "remove", "activate"}},
                   {"set", "", T::String, nullptr, "The set's name."},
                   {"rename", "", T::String, nullptr, "edit: a new name."},
                   {"width", "", T::Float, nullptr, "Width, cm.", {}, {}, 0.0},
-                  {"depth", "", T::Float, nullptr, "Depth, cm; negative raises a ridge."},
+                  {"depth", "", T::Float, nullptr, "Depth, cm. Negative raises a ridge."},
                   {"profile", "", T::String, nullptr, "v, u, square, step or chamfer.", {"v", "u", "square", "step", "chamfer"}},
                   {"output", "", T::String, nullptr, "geometry, sculpt, texture, decal or none.", {"geometry", "sculpt", "texture", "decal", "none"}}},
         .run = [](const Args& a) -> json {
@@ -631,7 +631,7 @@ void registerCommands()
                "the Texture lines' grooves, a panel ID map (a flat colour per panel) and a line mask. Returns the files written.",
         .positionalDoc = "layout or mesh",
         .flags = {{"path", "p", T::String, nullptr, "Folder to write the maps into."},
-                  {"name", "n", T::String, nullptr, "File name prefix; default the mesh's name."},
+                  {"name", "n", T::String, nullptr, "File name prefix. Defaults to the mesh's name."},
                   {"resolution", "res", T::Int, int64_t(2048), "Width and height in texels.", {}, {}, 16.0, 16384.0},
                   {"uvSet", "", T::Int, int64_t(0), "UV set to bake into.", {}, {}, 0.0, 7.0},
                   {"lines", "", T::String, "texture", "Lines in the height map: texture (Texture lines) or all.", {"texture", "all"}}},
@@ -691,7 +691,7 @@ void registerCommands()
             }
             const json features = link::Link::get().status().value("features", json::array());
             if (!features.is_array() || std::find(features.begin(), features.end(), json("panelLines")) == features.end())
-                throw CommandError("panelLineMaterials: this LilaLink has no panel lines; update the plugin");
+                throw CommandError("panelLineMaterials: this LilaLink has no panel lines. Update the plugin");
             link::RpcResult r = link::Link::get().client()->call("panelMaterials", {{"regenerate", a.get<bool>("regenerate", false)}},
                                                                 link::importCallOptions());
             if (!r.ok)
@@ -706,7 +706,7 @@ void registerCommands()
                "as every system reading the layout sees them.",
         .positionalDoc = "layout or mesh",
         .flags = {{"points", "p", T::List, nullptr, "World-space points."},
-                  {"reach", "", T::Float, nullptr, "Furthest line to report, world units; default the widest line."}},
+                  {"reach", "", T::Float, nullptr, "Furthest line to report, world units. Defaults to the widest line."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             const Target t = targetArg(a, "panelLayoutQuery");

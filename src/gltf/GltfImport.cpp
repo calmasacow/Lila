@@ -305,7 +305,7 @@ std::shared_ptr<BuiltMesh> buildMesh(const cgltf_data& data, const cgltf_mesh& g
                 if (!position->buffer_view && !position->is_sparse)
                 {
                     r.errors.push_back(std::format("mesh '{}' primitive {}: its Draco data (KHR_draco_mesh_compression) doesn't decode ({}) and the "
-                                                   "file has no uncompressed fallback; the primitive is skipped",
+                                                   "file has no uncompressed fallback, so the primitive is skipped",
                                                    meshName, pi, err));
                     continue;
                 }
@@ -315,7 +315,7 @@ std::shared_ptr<BuiltMesh> buildMesh(const cgltf_data& data, const cgltf_mesh& g
         }
         if (!draco && !readable(position))
         {
-            r.errors.push_back(std::format("mesh '{}' primitive {}: its vertex data could not be read; skipped", meshName, pi));
+            r.errors.push_back(std::format("mesh '{}' primitive {}: skipped because its vertex data could not be read", meshName, pi));
             continue;
         }
         auto read = [&](const cgltf_accessor* acc) {
@@ -332,7 +332,7 @@ std::shared_ptr<BuiltMesh> buildMesh(const cgltf_data& data, const cgltf_mesh& g
         prim.pos = read(position);
         if (prim.pos.size() != prim.count * 3)
         {
-            r.errors.push_back(std::format("mesh '{}' primitive {}: its positions don't match its point count; skipped", meshName, pi));
+            r.errors.push_back(std::format("mesh '{}' primitive {}: skipped because its positions don't match its point count", meshName, pi));
             continue;
         }
         for (size_t a = 0; a < p.attributes_count; ++a)
@@ -412,7 +412,7 @@ std::shared_ptr<BuiltMesh> buildMesh(const cgltf_data& data, const cgltf_mesh& g
             bad = bad || i >= prim.count;
         if (bad)
         {
-            r.errors.push_back(std::format("mesh '{}' primitive {}: indices out of range; skipped", meshName, pi));
+            r.errors.push_back(std::format("mesh '{}' primitive {}: skipped because its indices are out of range", meshName, pi));
             continue;
         }
         out->skinData = out->skinData || (!prim.joints.empty() && !prim.weights.empty());
@@ -916,7 +916,7 @@ void Importer::buildSkins()
             auto it = frames.find(skin->joints[j]);
             if (it == frames.end())
             {
-                r.warnings.push_back(std::format("{}: skin joint {} is not in the imported scene; its weights are dropped", meshName,
+                r.warnings.push_back(std::format("{}: skin joint {} is not in the imported scene, so its weights are dropped", meshName,
                                                  orEmpty(skin->joints[j]->name)));
                 continue;
             }
@@ -1494,7 +1494,7 @@ ImportResult importGltf(scene::Graph& graph, const fs::path& path, const ImportO
     }
     for (size_t i = 0; i < data->extensions_required_count; ++i)
         if (std::string ext = orEmpty(data->extensions_required[i]); !kHandled.count(ext))
-            r.warnings.push_back(std::format("the file requires {}, which Lila doesn't read; it may import incompletely", ext));
+            r.warnings.push_back(std::format("the file requires {}, which Lila doesn't read. It may import incompletely", ext));
 
     Graph::Batch batch(graph);
     Importer im{graph, *data, opts, r};

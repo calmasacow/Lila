@@ -195,7 +195,7 @@ bool PathTracer::init(VulkanContext& vk, VkDescriptorSetLayout bindlessLayout)
     const std::vector<uint32_t> code = compute::loadSpirv("pathtrace.spv");
     if (code.empty())
     {
-        log::warn("render: pathtrace.spv is missing; the path-traced view is off");
+        log::warn("render: pathtrace.spv is missing, so the path-traced view is off");
         return false;
     }
     VkDescriptorSetLayoutBinding b[7]{};
@@ -236,7 +236,7 @@ bool PathTracer::init(VulkanContext& vk, VkDescriptorSetLayout bindlessLayout)
     vkCreateDescriptorPool(vk.device, &pci, nullptr, &m->pool);
     if (!ready() || !m->pool)
     {
-        log::warn("render: the path tracer's pipelines were rejected; the path-traced view is off");
+        log::warn("render: the path tracer's pipelines were rejected, so the path-traced view is off");
         destroy(vk);
         m->tried = true;
         return false;

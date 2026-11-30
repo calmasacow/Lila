@@ -4719,7 +4719,7 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
         if (const double off = asymmetry(w.src, *w.bvh, opts.symmetryAxis); off > 0.05)
             result.notes.push_back("the mesh isn't symmetric across " + std::string(1, char('X' + opts.symmetryAxis)) + " (" +
                                    std::to_string(int(std::lround(100.0 * off))) + "% of it has no mirror image), so this mirrors its +" +
-                                   std::string(1, char('X' + opts.symmetryAxis)) + " half; set Symmetry to Off for it");
+                                   std::string(1, char('X' + opts.symmetryAxis)) + " half. To get an unmirrored result, set Symmetry to Off");
     result.notes.insert(result.notes.end(), w.notes.begin(), w.notes.end());
     QuadRemeshResult r = coverRemesh(w, opts, clock);
     if (!r.ok() && !opts.featureGuides.empty())

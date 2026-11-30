@@ -696,7 +696,7 @@ void registerActions(std::function<ViewportWidget*()> activeView)
                               toggle(v);
                       },
                   .doc = "Fly the view through the scene with Unreal's viewport keys, listed in the view while flying. Nothing can be "
-                         "edited until you leave, except with tools that edit while flying, such as Blockwork. Shift-click the button for speed and smoothing.",
+                         "edited until you leave, unless a tool works while flying, such as Blockwork. Shift-click the button for speed and smoothing.",
                   .checked =
                       [activeView] {
                           ViewportWidget* v = activeView();

@@ -144,7 +144,7 @@ PlatesResult makePlates(const layout::Resolved& r, const PlateOptions& o)
         ++out.plates;
     }
     if (o.bevel > 0.0 && o.bevel * 2.0 > o.thickness)
-        out.warnings.push_back(std::format("Bevel {:.3g} cm is over half the plate thickness {:.3g} cm; plate edges may overlap", o.bevel, o.thickness));
+        out.warnings.push_back(std::format("Bevel {:.3g} cm is over half the plate thickness {:.3g} cm, so plate edges may overlap", o.bevel, o.thickness));
     if (unplaced)
         out.warnings.push_back(std::format("{} faces found no panel and were left out", unplaced));
     return out;

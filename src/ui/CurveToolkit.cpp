@@ -345,7 +345,7 @@ void CurveToolkit::refreshState()
 void registerCurveToolkitActions()
 {
     actions::add({.id = "window.curveToolkit", .label = "Curve Toolkit", .category = "Windows", .run = [] { toggleDock(findCurveDock()); },
-                  .doc = "Curve draw tools, their surface options, curve editing, deforming, surfacing and planar commands, and live tool options in one panel.",
+                  .doc = "One panel with the curve draw tools, their surface options and live tool options. It also has curve editing, deforming, surfacing and planar commands.",
                   .python = "lila.ui.run_action(\"window.curveToolkit\")"});
 }
 } // namespace lila::ui

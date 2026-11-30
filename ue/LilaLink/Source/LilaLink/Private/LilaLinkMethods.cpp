@@ -207,12 +207,12 @@ TSharedPtr<FJsonValue> SaveAssets(const TSharedPtr<FJsonObject>& Params, FString
 	{
 		if (!UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true))
 		{
-			Errors.Add(TEXT("Saving the unsaved packages failed; see the editor log"));
+			Errors.Add(TEXT("Saving the unsaved packages failed. See the editor log"));
 		}
 	}
 	else if (bLevel && !UEditorLoadingAndSavingUtils::SaveCurrentLevel())
 	{
-		Errors.Add(TEXT("Saving the level failed; it may never have been saved (use Save As in the editor first)"));
+		Errors.Add(TEXT("Saving the level failed. It may never have been saved (use Save As in the editor first)"));
 	}
 	TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
 	TArray<TSharedPtr<FJsonValue>> ErrorValues;
@@ -449,7 +449,7 @@ bool LilaLink::SaveAssetPaths(const TArray<FString>& Paths, TArray<FString>& Out
 	}
 	if (!Packages.IsEmpty() && !UEditorLoadingAndSavingUtils::SavePackages(Packages, false))
 	{
-		OutErrors.Add(TEXT("Saving failed; see the editor log"));
+		OutErrors.Add(TEXT("Saving failed. See the editor log"));
 	}
 	return OutErrors.IsEmpty();
 }

@@ -550,7 +550,7 @@ void addMeshCommand(std::string id, std::string label, const char* command, json
 void registerConformActions()
 {
     addMeshCommand("mesh.straighten", "Straighten", "polyStraighten", json::object(),
-        "Lines up the selected edge chains (or chains of vertices) between their ends; separate chains straighten separately.");
+        "Lines up the selected edge chains (or chains of vertices) between their ends. Separate chains straighten separately.");
     addMeshCommand("mesh.circularize", "Circularize", "polyCircularize", json::object(),
         "Makes the selected edge loops, face borders or vertices round, in their best-fit plane. A rectangle of faces becomes a disc, "
         "ready to extrude into a pipe.");
@@ -570,7 +570,7 @@ void registerConformActions()
         "surface. Vertex and face selections fit both directions.");
     addMeshCommand("mesh.flatten", "Flatten", "polyConformShape", {{"shape", "plane"}}, "Moves the selected components onto their best-fit plane.");
     addMeshCommand("mesh.conformShape", "Conform to Shape", "polyConformShape", json::object(),
-        "Fits the selected components to a line, circle, square, rectangle, sphere, cylinder or plane; pick the shape in the option box.");
+        "Fits the selected components to a line, circle, square, rectangle, sphere, cylinder or plane. Pick the shape in the option box.");
     actions::add({
         .id = "mesh.conformToObject",
         .label = "Conform to Object",

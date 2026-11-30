@@ -333,7 +333,7 @@ QWidget* makePanel(QWidget* parent)
 
     auto* more = new QToolButton(w);
     more->setText("3 more");
-    more->setToolTip("More template commands; each is also in Rig > Templates and Ctrl+T search");
+    more->setToolTip("More template commands. They are also in Rig > Templates and Ctrl+T search");
     more->setPopupMode(QToolButton::InstantPopup);
     more->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     more->setIcon(icon("dots"));
@@ -410,7 +410,7 @@ void registerUi(ext::Context& ctx)
         const char* doc;
     };
     const Def defs[] = {
-        {"rigTemplates.place", "Place Template", place, "Place the current template's markers; bound to the selected meshes if any."},
+        {"rigTemplates.place", "Place Template", place, "Place the current template's markers and bind them to the selected meshes, if any."},
         {"rigTemplates.build", "Build Skeleton From Template", build,
          "Build joints from the selected template instance (or the current template's defaults), binding its meshes."},
         {"rigTemplates.bind", "Bind Template to Meshes", bindMeshes, "Bind the selected template instance to the selected meshes, so its markers centre in them."},

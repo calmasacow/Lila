@@ -398,7 +398,7 @@ std::vector<TierPlan> planTiers(Ctx& c)
 
     const int podium = c.st.podium;
     if (podium > 0 && c.floors > podium + 2 && c.st.towerInset > 0.0 && !sp.holes.empty())
-        c.r.warnings.push_back("a courtyard lot takes no tower over a podium; built as one block round the courtyard");
+        c.r.warnings.push_back("a courtyard lot takes no tower over a podium, so it was built as one block round the courtyard");
     else if (podium > 0 && c.floors > podium + 2 && c.st.towerInset > 0.0)
     {
         TierPlan base;
@@ -442,7 +442,7 @@ std::vector<TierPlan> planTiers(Ctx& c)
             }
             return tiers;
         }
-        c.r.warnings.push_back("the tower inset leaves too little floor; built without a podium");
+        c.r.warnings.push_back("the tower inset leaves too little floor, so it was built without a podium");
     }
     TierPlan t;
     t.ring = ring;
@@ -1548,7 +1548,7 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
     c.r.warnings.insert(c.r.warnings.end(), rr.warnings.begin(), rr.warnings.end());
     if (rr.mesh.numFaces() == 0)
     {
-        c.r.warnings.push_back("the " + kind + " roof could not be built on this footprint; a flat roof stands in");
+        c.r.warnings.push_back("the " + kind + " roof could not be built on this footprint, so a flat roof was used");
         flatCap(c, tier.ring, tier.holes, y, MatRooftop, PartRooftop, owner, c.cRoof);
         parapet(c, tier.ring, tier.sides, y, std::max(40.0, c.st.parapet), owner);
         return;

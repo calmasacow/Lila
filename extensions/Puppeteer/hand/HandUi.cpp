@@ -1276,9 +1276,9 @@ void registerHandUi(lila::ext::Context& ctx)
                            PrefStore::get().set(kPrefs, kPadPref, !padOn());
                            redrawViewports();
                        },
-                       .doc = "The Hand Pad beside a selected hand in Animate mode: drag a finger up or down to curl it and sideways to "
-                              "spread it, the palm for every finger, the thumb to swing it across or out. Shift: fine. Ctrl: the "
-                              "neighbours follow by half. Right-click: poses.",
+                       .doc = "Shows the Hand Pad beside a selected hand in Animate mode. Drag a finger up or down to curl it and sideways to "
+                              "spread it. Drag the palm for every finger, and the thumb to swing it across or out. Shift is fine, Ctrl "
+                              "makes the neighbours follow by half and right-click has poses.",
                        .checked = [] { return padOn(); },
                        .icon = "hand-finger",
                        .keywords = kw});
@@ -1288,7 +1288,7 @@ void registerHandUi(lila::ext::Context& ctx)
                            const NodeId ch = panelCharacter();
                            runCommand("puppeteerHandSetup", {{"args", {ch ? g.node(ch)->path() : std::string()}}});
                        },
-                       .doc = "Find the character's hands and fingers again (after changing its skeleton); the pose now becomes their rest.",
+                       .doc = "Find the character's hands and fingers again (after changing its skeleton). The current pose becomes their rest.",
                        .icon = "hand-stop",
                        .keywords = kw});
     actions::add(ctx, {.id = "puppeteer.hands.mirror", .label = "Mirror Hand", .category = kCat,

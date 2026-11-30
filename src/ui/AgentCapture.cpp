@@ -383,9 +383,9 @@ void waitForMaterialMaps(scene::Graph& g, const std::vector<scene::NodeId>& node
         if (scene::MeshPtr m = g.node(id)->as<scene::MeshPtr>(scene::MeshNode::kOutMesh))
             drawMaterials(*m);
     if (!texLive::waitIdle(30000.0))
-        log::warn("capture: texture sets still evaluating after 30 s; captured as they stand");
+        log::warn("capture: texture sets still evaluating after 30 s, so captured as they stand");
     if (!textures::waitForLoads(30.0))
-        log::warn("capture: material maps still loading after 30 s; captured without them");
+        log::warn("capture: material maps still loading after 30 s, so captured without them");
 }
 
 std::string viewLabel(const Options& o)
@@ -442,7 +442,7 @@ QImage render(const Options& o, Timing* timing, int repeat)
         for (scene::NodeId id : nodes)
             heightfieldDisplay::drawFor(g, id, terrain, true, &pending);
         if (pending > 0 && !textures::waitForLoads(30.0))
-            log::warn("capture: terrain layer maps still loading after 30 s; captured without them");
+            log::warn("capture: terrain layer maps still loading after 30 s, so captured without them");
     }
     const std::unordered_set<scene::NodeId> selected(g.selection().begin(), g.selection().end());
     for (scene::NodeId id : nodes)
@@ -700,7 +700,7 @@ json optionSchema()
     return {
         {"view", {{"type", "string"},
                   {"description", "active (default: the user's current view), persp/three-quarter, front, back, left, right, side, top, bottom"}}},
-        {"look_through", {{"type", "string"}, {"description", "A scene camera to look through, framed as it is; overrides view, yaw and pitch."}}},
+        {"look_through", {{"type", "string"}, {"description", "A scene camera to look through, framed as it is. Overrides view, yaw and pitch."}}},
         {"yaw", {{"type", "number"}, {"description", "Perspective orbit angle in degrees: 0 front, 90 right side, 180 back."}}},
         {"pitch", {{"type", "number"}, {"description", "Perspective elevation in degrees, negative looks down (default -20)."}}},
         {"width", {{"type", "integer"}, {"description", "Pixels (default 512, 320 per turntable tile: enough to judge shape)."}}},
@@ -772,11 +772,11 @@ void registerCommands()
     });
 
     std::vector<FlagDef> mflags = optionFlags();
-    mflags.push_back({"frames", "", T::Int, 20, "Frames to draw; the result is their median.", {}, {}, 1.0, 1000.0});
+    mflags.push_back({"frames", "", T::Int, 20, "Frames to draw. The result is their median.", {}, {}, 1.0, 1000.0});
     mflags.push_back({"ambientOcclusion", "ao", T::Bool, nullptr, "Force ambient occlusion on or off instead of the viewport pref."});
     ops::registerCommand({
         .name = "measureView",
-        .doc = "Draw the scene offscreen several times like captureView and return the median GPU time per frame in ms, with the "
+        .doc = "Draw the scene offscreen several times like captureView and return the median GPU time per frame in ms. It has the "
                "ambient occlusion and post pass shares, and the render thread's time recording it: {gpuMs, aoMs, cpuMs, aoCpuMs, reflectionMs, "
                "flareMs, dofMs, motionBlurMs, reflections (which ran), reflectionNote (why not what was asked), frames}. 0 where the GPU has no timestamps.",
         .flags = mflags,
@@ -813,8 +813,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "viewportStats",
-        .doc = "The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, pathSamples, renderer}; pathSamples is how many samples the path-traced view has added up (0 when it is off). "
-               "frames counts frames drawn so far, so two calls apart give the frame rate; meshUploads counts GPU mesh copies the same way. Unlike measureView it times what the "
+        .doc = "The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, pathSamples, renderer}. pathSamples is how many samples the path-traced view has added up (0 when it is off). "
+               "The frames value counts frames drawn so far, so two calls apart give the frame rate. meshUploads counts GPU mesh copies the same way. Unlike measureView it times what the "
                "view really draws, components and highlights included. When an external renderer such as a Hydra delegate draws "
                "the view, rendererStats holds what it reports.",
         .undoable = false,
@@ -910,8 +910,8 @@ void registerMcpTools()
     json props = optionSchema();
     s.addTool({
         .name = "viewport_capture",
-        .description = "Look at your work: renders the scene offscreen and returns a PNG image. Works while Lila is in the background "
-                       "and never moves the user's camera. Default view 'active' is what the user sees; use front/right/top for "
+        .description = "Look at your work. Renders the scene offscreen and returns a PNG image. Works while Lila is in the background "
+                       "and never moves the user's camera. Default view 'active' is what the user sees. Use front/right/top for "
                        "orthographic silhouettes and isolate_selection/frame_selection to zoom in on a part. Wireframe is drawn "
                        "over shaded by default so you can judge topology.",
         .inputSchema = {{"type", "object"}, {"properties", props}},
@@ -932,7 +932,7 @@ void registerMcpTools()
     s.addTool({
         .name = "capture_turntable",
         .description = "Several views of the scene in one contact-sheet PNG, to judge silhouette and proportions from every side in one "
-                       "call. Tiles run left to right, top to bottom; the text block lists them. Default 4 angles (front, right, "
+                       "call. Tiles run left to right, top to bottom. The text block lists them. Default 4 angles (front, right, "
                        "back, left) at 320px each, or pass views=[\"front\",\"right\",\"top\",\"persp\"].",
         .inputSchema = {{"type", "object"}, {"properties", tprops}},
         .runContent = [](const json& args) {

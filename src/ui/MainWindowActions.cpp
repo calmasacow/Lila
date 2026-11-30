@@ -84,7 +84,7 @@ void MainWindow::registerActions()
                   nullptr, "Deletes the scenes recovered after crashes, listed under File > Recovered Scenes.", "clearRecoveredScenes()"});
     actions::add({"file.openFolder", "Open Folder...", "File", [this] { openFolder(); }, nullptr,
                   "Opens a project folder: file browsing, source control and workspace layouts work from it."});
-    actions::add({"file.closeFolder", "Close Folder", "File", [] { Workspace::get().close(); }, nullptr, "Closes the project folder; the scene stays open."});
+    actions::add({"file.closeFolder", "Close Folder", "File", [] { Workspace::get().close(); }, nullptr, "Closes the project folder. The scene stays open."});
     actions::add({"file.exit", "Exit", "File", [this] { close(); }, nullptr, "Quits Lila, asking to save changes first."});
     actions::add({.id = "viewport.escape",
                   .label = "Escape",
@@ -162,7 +162,7 @@ void MainWindow::registerActions()
         actions::add({std::string("viewport.switch.") + (std::string(view) == "right" ? "side" : view), label, "View",
                       [this, view] { mViewports->active()->switchView(view); }, nullptr,
                       std::string(view) == "persp" ? "Switches the active view to the perspective camera."
-                                                   : "Switches the active view to that side; again for the opposite side, as the View Switcher does.",
+                                                   : "Switches the active view to that side. Again for the opposite side, as the View Switcher does.",
                       std::string("lila.ui.run_action(\"viewport.switch.") + (std::string(view) == "right" ? "side" : view) + "\")"});
     auto selectedCamera = []() -> scene::Node* {
         scene::Graph& g = scene::Graph::current();
@@ -176,7 +176,7 @@ void MainWindow::registerActions()
                       if (scene::Node* n = selectedCamera())
                           run("lookThru", {{"args", {n->path()}}});
                   },
-                  [selectedCamera] { return selectedCamera() != nullptr; }, "The active view looks through the selected camera; navigating it then moves the camera.",
+                  [selectedCamera] { return selectedCamera() != nullptr; }, "The active view looks through the selected camera. Navigating it then moves the camera.",
                   "lila.ops.lookThru(\"camera1\")"});
     actions::add({"create.cameraFromView", "Camera from View", "Create", [this] { createCameraFromView(); }, nullptr,
                   "Creates a camera where the active view's camera is, with its lens, and selects it."});
@@ -184,7 +184,7 @@ void MainWindow::registerActions()
     ops::registerCommand({
         .name = "lookThru",
         .doc = "Make the active view look through a camera node, or switch it to a view (persp, top, front, side, ...). "
-               "Returns the name of what the active view looks through; with no argument it only returns it.",
+               "Returns the name of what the active view looks through. With no argument it only returns it.",
         .positionalDoc = "camera",
         .undoable = false,
         .run = [this](const Args& a) -> json {
@@ -203,7 +203,7 @@ void MainWindow::registerActions()
         },
     });
     actions::add({"edit.rename", "Rename...", "Edit", [this] { renameSelection(); }, actions::hasSelection,
-                  "Renames the selected objects at the cursor; several get numbered names."});
+                  "Renames the selected objects at the cursor. Several get numbered names."});
     actions::add({"window.resetLayout", "Reset Layout", "Windows", [this] {
                       std::string current = layouts::current();
                       if (current.empty() || !layouts::find(current))
@@ -223,7 +223,7 @@ void MainWindow::registerActions()
                   }, nullptr, "Puts every panel back where the current layout has it, keeping that layout picked. With none picked, "
                               "back to the default arrangement."});
     actions::add({"window.toggleChannelBox", "Toggle Channel Box", "Windows", [this] { toggleChannelBox(); }, nullptr,
-                  "Brings the channel box to the front of its tabs; again to go back to the tab shown before it, or to the attribute "
+                  "Brings the channel box to the front of its tabs. Again to go back to the tab shown before it, or to the attribute "
                   "editor when Preferences > Interface says so."});
     actions::add({"window.toggleUvEditor", "Toggle UV Editor", "Windows", [this] { toggleUvEditor(); }, nullptr,
                   "Shows the UV editor, or tucks it back into its sidebar when it is showing."});
@@ -245,7 +245,7 @@ void MainWindow::registerActions()
                   "Finds any object in the scene by name, wildcard, type: or path, selects it and reveals it in the outliner. "
                   "With a panel focused, finds in that panel instead."});
     actions::add({"window.searchTearOffs", "Search Tear-offs...", "Windows", [this] { menuSearch::openTearOffSearch(menuBar(), this); }, nullptr,
-                  "Finds any menu or menu section by name and tears it off under the cursor as a palette; the next click drops it."});
+                  "Finds any menu or menu section by name and tears it off under the cursor as a palette. The next click drops it."});
     auto scriptEditor = [this]() -> ScriptEditor* {
         QDockWidget* d = findChild<QDockWidget*>(kScriptEditorDock);
         return d ? qobject_cast<ScriptEditor*>(d->widget()) : nullptr;
@@ -432,7 +432,7 @@ void MainWindow::registerActions()
                       for (auto& [d, showing] : mMaximizeHidden)
                           d->hide();
                       scheduleLayoutSave();
-                  }, nullptr, "Hides every docked panel so the viewports fill the window; again to bring them back."});
+                  }, nullptr, "Hides every docked panel so the viewports fill the window. Again to bring them back."});
     actions::add({"help.about", "About Lila", "Help", [this] { showAbout(); }, nullptr, "Version and copyright."});
     actions::add({"help.licenses", "Licenses", "Help", [this] { showLicenses(this); }, nullptr,
                   "The third-party components in Lila and their licenses."});

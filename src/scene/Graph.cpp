@@ -433,7 +433,7 @@ std::string Graph::conformName(const NodeType& type, std::string_view wanted, bo
         log::warn("'{}' breaks the naming convention (expected '{}')", wanted, fixed);
         return std::string(wanted);
     case NamingPolicy::Mode::Block:
-        throw std::invalid_argument("'" + std::string(wanted) + "' breaks the naming convention; use '" + fixed + "'");
+        throw std::invalid_argument("'" + std::string(wanted) + "' breaks the naming convention. Use '" + fixed + "'");
     }
     return fixed;
 }
@@ -1382,7 +1382,7 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
     if (!clashing.empty())
     {
         if (!force)
-            throw std::invalid_argument(plugName(dst) + " overlaps a driven plug; use force");
+            throw std::invalid_argument(plugName(dst) + " overlaps a driven plug. Use force");
         for (const PlugRef& c : clashing)
             disconnect(c);
     }
@@ -1392,7 +1392,7 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
         if (*existing == src)
             return dst;
         if (!force)
-            throw std::invalid_argument(plugName(dst) + " is already connected; use force");
+            throw std::invalid_argument(plugName(dst) + " is already connected. Use force");
         disconnect(dst);
     }
     // Undo puts back the value the plug held before it was driven, not the last one pulled through the connection.
@@ -1660,7 +1660,7 @@ void Graph::deleteAttr(const PlugRef& p)
     if (!n)
         throw std::invalid_argument("no such node");
     if (!(n->type().attrs[size_t(p.attr)].flags & AttrUser))
-        throw std::invalid_argument(plugName({p.node, p.attr}) + " belongs to the node's type; only attributes added with addAttr can be deleted");
+        throw std::invalid_argument(plugName({p.node, p.attr}) + " belongs to the node's type. Only attributes added with addAttr can be deleted");
     std::vector<PlugRef> touching;
     for (const auto& [dst, src] : mInputs)
         if ((dst.node == p.node && dst.attr == p.attr) || (src.node == p.node && src.attr == p.attr))
@@ -1775,7 +1775,7 @@ void Graph::editAttr(const PlugRef& p, AttrDef def)
         throw std::invalid_argument("no such node");
     const AttrDef old = n->type().attrs[size_t(p.attr)];
     if (!(old.flags & AttrUser))
-        throw std::invalid_argument(plugName({p.node, p.attr}) + " belongs to the node's type; only attributes added with addAttr can be edited");
+        throw std::invalid_argument(plugName({p.node, p.attr}) + " belongs to the node's type. Only attributes added with addAttr can be edited");
     const size_t dot = def.name.find('.');
     if (!validName(def.name.substr(0, dot)) || (dot != std::string::npos && !validName(def.name.substr(dot + 1))))
         throw std::invalid_argument("invalid attribute name '" + def.name + "'");

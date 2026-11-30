@@ -47,7 +47,7 @@ ColorWheel::ColorWheel(const QString& title, double reach, QWidget* parent) : QW
 {
     setMinimumSize(72, 92);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    setToolTip(title + ": drag the puck toward a colour; double-click to reset.");
+    setToolTip(title + ": drag the puck toward a colour. Double-click to reset.");
 }
 
 glm::dvec3 ColorWheel::chroma(const glm::dvec3& c)

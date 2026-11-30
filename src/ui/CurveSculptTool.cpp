@@ -718,8 +718,8 @@ void registerCurveSculptTool()
                               }
                           viewportTools::activate("curve.sculptCurves");
                       },
-                  .doc = "Combs, smooths, grows, puffs, adds, deletes, thins, cuts, pinches and slides the selected curve's many curves (hair) "
-                         "with brushes; roots stay on its groom surface. Select a mesh too to make it the surface.",
+                  .doc = "Sculpts the selected curve's many curves (hair) with brushes. Brushes: comb, smooth, grow, puff, add, delete, thin, "
+                         "cut, pinch and slide. The roots stay on its groom surface. Select a mesh too to make it the surface.",
                   .python = "lila.ui.run_action(\"curve.sculptCurves\")"});
     optionBox::addCustom("curve.sculptCurves", openOptions);
     for (const char* b : {"comb", "smooth", "length", "puff", "add", "delete", "density", "cut", "pinch", "slide", "grab", "twist", "widen", "flatten", "curl",

@@ -144,7 +144,7 @@ std::vector<geo::Index> targetsArg(const Args& a, NodeId id, const geo::Mesh& m,
 
 const std::vector<std::string> kTargets = {"auto", "all", "selection", "element"};
 
-FlagDef setFlag() { return {"colorSet", "", ArgType::String, "", "Color set; empty uses the current one (made, white, when the mesh has none)."}; }
+FlagDef setFlag() { return {"colorSet", "", ArgType::String, "", "Color set. Empty uses the current one (made, white, when the mesh has none)."}; }
 FlagDef channelsFlag(const char* def = "rgba") { return {"channels", "", ArgType::String, def, "Channels to change: some of r, g, b, a."}; }
 FlagDef targetFlag()
 {
@@ -286,8 +286,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "polyColorSet",
-        .doc = "Create, delete, rename, copy, reorder or make current a mesh's vertex color sets, set their "
-               "precision, or query them. Returns {sets, current, half} for the last mesh.",
+        .doc = "Create, delete, rename or copy a mesh's vertex color sets. You can also reorder them, make one current, set their "
+               "precision or query them. Returns {sets, current, half} for the last mesh.",
         .positionalDoc = "meshes",
         .flags = {{"create", "", T::Bool, false, "Add colorSet (a free name when empty), filled with fill."},
                   {"delete", "", T::Bool, false, "Remove colorSet."},
@@ -295,7 +295,7 @@ void registerCommands()
                   {"copy", "", T::Bool, false, "Copy colorSet into newColorSet (made or overwritten)."},
                   {"current", "", T::Bool, false, "Make colorSet the current set (displayed and painted)."},
                   {"query", "", T::Bool, false, "Only report the sets."},
-                  {"colorSet", "", T::String, "", "The set to act on; empty is the current one."},
+                  {"colorSet", "", T::String, "", "The set to act on. Empty is the current one."},
                   {"newColorSet", "", T::String, "", "rename and copy: the new name."},
                   {"precision", "", T::String, "", "Store colorSet as float or half.", {"", "float", "half"}},
                   {"moveTo", "", T::Int, -1, "Move colorSet to this position (0 is the primary set exporters write first).", {}, {}, -1.0},
@@ -553,7 +553,7 @@ void registerCommands()
                   {"operation", "", T::String, "invert", "invert or levels.", {"invert", "levels"}},
                   {"inBlack", "", T::Float, 0.0, "levels: input black point."},
                   {"inWhite", "", T::Float, 1.0, "levels: input white point."},
-                  {"gamma", "", T::Float, 1.0, "levels: midtone gamma; above 1 brightens.", {}, {}, 0.0},
+                  {"gamma", "", T::Float, 1.0, "levels: midtone gamma. Above 1 brightens.", {}, {}, 0.0},
                   {"outBlack", "", T::Float, 0.0, "levels: output black."},
                   {"outWhite", "", T::Float, 1.0, "levels: output white."},
                   channelsFlag(),
@@ -572,7 +572,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "vertexColorBlur",
-        .doc = "Smooth vertex colors across edges; a negative strength sharpens instead.",
+        .doc = "Smooth vertex colors across edges. A negative strength sharpens instead.",
         .positionalDoc = "meshes",
         .flags = {setFlag(), {"iterations", "", T::Int, 1, "Passes.", {}, {}, 1.0, 1000.0}, {"strength", "", T::Float, 0.5, "-1 to 1 per pass.", {}, {}, -1.0, 1.0}, channelsFlag(), targetFlag()},
         .run = [](const Args& a) -> json {
@@ -686,7 +686,7 @@ void registerCommands()
             if (uint64_t token = uint64_t(a.get<int64_t>("buffer")); token != 0)
             {
                 if (token != gStashed.first)
-                    throw CommandError("setVertexColorData: the buffer is gone; pass values= instead");
+                    throw CommandError("setVertexColorData: the buffer is gone. Pass values= instead");
                 flat = std::move(gStashed.second);
                 gStashed = {};
             }

@@ -769,18 +769,18 @@ size_t readCache(const std::filesystem::path& scene)
     stream.read(bytes.data(), 24);
     if (!stream || ec || std::memcmp(bytes.data(), kCacheMagic, sizeof kCacheMagic) != 0)
     {
-        lila::log::info("Buildings: {} is not a building cache; the buildings regenerate", file.generic_string());
+        lila::log::info("Buildings: {} is not a building cache, so the buildings regenerate", file.generic_string());
         return 0;
     }
     if (get(bytes, 8) != generatorId())
     {
-        lila::log::info("Buildings: the building cache {} was made by another build of Buildings; the buildings regenerate", file.generic_string());
+        lila::log::info("Buildings: the building cache {} was made by another build of Buildings, so the buildings regenerate", file.generic_string());
         return 0;
     }
     const uint64_t n = get(bytes, 16);
     if (n > (fileSize - 24) / 24)
     {
-        lila::log::info("Buildings: the building cache {} is damaged; the buildings regenerate", file.generic_string());
+        lila::log::info("Buildings: the building cache {} is damaged, so the buildings regenerate", file.generic_string());
         return 0;
     }
     bytes.resize(size_t(24 + n * 24));
@@ -805,7 +805,7 @@ size_t readCache(const std::filesystem::path& scene)
     }
     if (!stream)
     {
-        lila::log::info("Buildings: the building cache {} could not be read; the buildings regenerate", file.generic_string());
+        lila::log::info("Buildings: the building cache {} could not be read, so the buildings regenerate", file.generic_string());
         return 0;
     }
     const std::string_view in(bytes);
@@ -874,10 +874,10 @@ void registerCache(lila::ext::Context& ctx)
     ctx.track("building cache writer", [] { joinWriter(); });
     ctx.registerCommand({
         .name = "buildingCache",
-        .doc = "The building cache beside the saved scene (<scene>_cache/buildings.bin): every generated building, written after a "
-               "save that changed buildings and read when the scene opens, so reopening skips generating buildings whose spec, "
-               "style and edits are unchanged; the rest regenerate. With no flags, reports the file. write= writes it now for the "
-               "current scene (waits for a write in progress). clearMemory= forgets the generated buildings held in memory, so "
+        .doc = "The building cache beside the saved scene (<scene>_cache/buildings.bin). It has every generated building. It is written "
+               "after a save that changed buildings and read when the scene opens. Reopening then only generates buildings whose spec, "
+               "style or edits changed. With no flags, reports the file. write= writes it now for the "
+               "current scene (waits for a write in progress). The clearMemory= flag forgets the generated buildings held in memory, so "
                "the next evaluation reads them from the cache or generates them again.",
         .flags = {{"write", "w", T::Bool, false, "Write the cache for the current scene now."},
                   {"clearMemory", "cm", T::Bool, false, "Forget the generated buildings held in memory."}},

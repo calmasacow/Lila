@@ -97,7 +97,7 @@ ReferenceEditor::ReferenceEditor(QWidget* parent) : QWidget(parent)
                     std::string ns = r.value("namespace", "");
                     if (PrefStore::get().value<bool>("general", "/references/autoReload", true))
                     {
-                        log::info("reference {} changed on disk; reloading", ns);
+                        log::info("reference {} changed on disk, reloading", ns);
                         ops::execute("reloadReference", {{"args", {ns}}}, CallSource::UI);
                     }
                     else if (!mChanged.contains(path))

@@ -286,22 +286,22 @@ gn::NodeDecl settlementDecl()
         .type = "Settlement",
         .label = "Settlement",
         .category = "Settlement",
-        .doc = "Lays out a settlement inside an outline: arterial roads routed over the ground from the centre to gates and "
-               "attractors, streets grown, gridded or ringed by the profile's pattern, blocks between them, lots along the "
-               "streets and a building envelope on each lot (the space a building may fill: footprint, floors, height, roof). "
-               "Exclusions (closed loops with int edge attribute exclude, or in edits) stay clear of all of it; edits add "
-               "streets and routes, routed over the ground or across the walkable mesh. "
+        .doc = "Lays out a settlement inside an outline. Arterial roads run over the ground from the centre to gates and "
+               "attractors, and streets are grown, gridded or ringed by the profile's pattern. Blocks fill the space between "
+               "streets. Lots line the streets, and each lot has a building envelope (the space a building may fill, with its "
+               "footprint, floors, height and roof). Exclusions (closed loops with int edge attribute exclude, or in edits) "
+               "are left empty. Edits add streets and routes, which go over the ground or across the walkable mesh. "
                "Streets are carriageway and sidewalk strips with face attributes street, class (0 arterial, 1 collector, 2 local, "
                "3 alley, 4 path), path (the edit id, -1 when generated) and material (asphalt, sidewalk, earth, paving or concrete "
-               "slots); ground is each block's yards, park or square and the lots that show their own ground (vacant lots, works "
-               "yards, fields, graveyards), face attributes block and material; lots are "
-               "outlines with an edge attribute lot; envelopes are closed volumes with face attributes lot, use (0 residential, "
-               "1 commercial, 2 civic), floors and part (0 wall, 1 roof, 2 floor). Curves carry the centrelines, lot outlines "
+               "slots). Ground is each block's yards, park or square and the lots that show their own ground (vacant lots, works "
+               "yards, fields, graveyards). It has face attributes block and material. Lots are "
+               "outlines with an edge attribute lot. Envelopes are closed volumes with face attributes lot, use (0 residential, "
+               "1 commercial, 2 civic), floors and part (0 wall, 1 roof, 2 floor). Curves has the centrelines, lot outlines "
                "and footprints. Lengths are cm, Y up.",
         .sockets = {.inputs = {geoSocket("site", "Outline (the largest closed curve or loose-edge loop), fixed streets (open lines) "
                                                  "and points (the first is the centre, the rest attractors main roads run to). Loose "
-                                                 "edges with int attribute road are main roads arriving from outside; with int "
-                                                 "attribute water they are rivers, float attribute width their width; loops with "
+                                                 "edges with int attribute road are main roads arriving from outside. With int "
+                                                 "attribute water they are rivers, and float attribute width is their width. Loops with "
                                                  "int attribute exclude are exclusions."),
                                geoSocket("ground", "Mesh the settlement stands on. Empty for flat ground at the site's height."),
                                in("profile", Socket::String, "medievalTown", "Style: " + profiles + "."),
@@ -333,8 +333,8 @@ gn::NodeDecl settlementDecl()
                                 geoSocket("buildings", "Building envelopes as closed meshes, footprints as closed curves."),
                                 geoSocket("water", "River ribbons."),
                                 geoSocket("ground", "Ground of blocks and lots: yards, parks, squares, vacant lots, works yards."),
-                                geoSocket("levels", "Levels above the ground as curves: deck streets and outlines, elevated roads, ramps, "
-                                                    "skybridges and air lanes, with class, layer and kind (0 deck, 1 elevated, 2 ramp, "
+                                geoSocket("levels", "Levels above the ground as curves. They are deck streets and outlines, elevated roads, ramps, "
+                                                    "skybridges and air lanes. Their attributes are class, layer and kind (0 deck, 1 elevated, 2 ramp, "
                                                     "3 skybridge, 4 air, 5 deck outline).")}},
         .exec = settlementExec,
     };

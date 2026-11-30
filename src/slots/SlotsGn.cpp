@@ -345,9 +345,9 @@ void registerGnNode()
                "overrides swap what each one shows. Writes the int attribute slotIndex. Type takes a comma list picked per instance "
                "by Type Attribute.",
         .sockets = {.inputs = {geoIn("instances"), in("type", T::String, "prop", "Slot type, or a comma list indexed by Type Attribute."),
-                               in("owner", T::String, "", "The owner's stable id; slot ids start with it."),
+                               in("owner", T::String, "", "The owner's stable id. Slot ids start with it."),
                                in("typeAttribute", T::String, "", "Int attribute picking each instance's entry in Type."),
-                               in("pathAttributes", T::String, "", "Int attributes (comma list) making each slot's path; empty uses the index."),
+                               in("pathAttributes", T::String, "", "Int attributes (comma list) making each slot's path. Empty uses the index."),
                                in("regions", T::String, "", "Regions the slots lie in (comma list), for region rules."),
                                in("tags", T::String, "", "Tags every slot carries (comma list).")},
                     .outputs = {geoOut("instances")}},

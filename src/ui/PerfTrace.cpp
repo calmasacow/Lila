@@ -92,7 +92,7 @@ const char* stateName(State s)
 std::string readmeText()
 {
     return "Lila performance trace, " + version::full() +
-           "\n\ntrace.tracy     the recording; open it with the Tracy profiler 0.14.1 (github.com/wolfpld/tracy)\n"
+           "\n\ntrace.tracy     the recording. Open it with the Tracy profiler 0.14.1 (github.com/wolfpld/tracy)\n"
            "session.txt     this session: version, system, GPU, recent log and commands\n"
            "info.json       how the recording was made\n";
 }
@@ -563,7 +563,7 @@ void registerAll(QWidget* mainWindow)
     ops::registerCommand({
         .name = "perfTraceRecord",
         .doc = "Start recording a performance trace (Help > Record Performance Trace) for `seconds` once the recorder connects. "
-               "Returns the zip it will write; perfTraceStatus says when it is done.",
+               "Returns the zip it will write. perfTraceStatus says when it is done.",
         .flags = {{.name = "seconds", .shortName = "s", .type = ArgType::Int, .defaultValue = kDefaultSeconds, .doc = "How long to record.",
                    .min = 1, .max = kMaxCommandSeconds}},
         .undoable = false,
@@ -589,12 +589,12 @@ void registerAll(QWidget* mainWindow)
     ops::registerCommand({
         .name = "memoryReport",
         .doc = "This process's memory in MB: commitMB (private commit), workingSetMB, releasePending (pieces the background "
-               "releaser still has to free). heaps= walks the process heaps (seconds on a big scene) and adds busyMB (allocated), "
-               "freeMB (committed but free), segmentsMB, block counts and busyBySizeMB (allocated MB by block size). drain= "
-               "first waits for the releaser to finish. types=N lists the N most numerous live objects with virtual functions "
-               "by class (shared objects as std::_Ref_count_obj2<T>), to find what holds memory after a scene is replaced. "
-               "holders=<class text> follows references back from samples= such objects depth= levels, naming each holder "
-               "(class, static variable or block size); it stops the whole process while it scans.",
+               "releaser still has to free). Use heaps= to walk the process heaps (seconds on a big scene). It adds busyMB (allocated), "
+               "freeMB (committed but free), segmentsMB, block counts and busyBySizeMB (allocated MB by block size). Use drain= "
+               "to wait for the releaser to finish first. Use types=N to list the N most numerous live objects with virtual functions "
+               "by class (shared objects as std::_Ref_count_obj2<T>), to find what holds memory after a scene is replaced. Use "
+               "holders=<class text> to follow references back from samples= such objects depth= levels. It names each holder "
+               "(class, static variable or block size), and it stops the whole process while it scans.",
         .flags = {{"heaps", "h", ArgType::Bool, false, "Walk the process heaps."},
                   {"drain", "d", ArgType::Bool, false, "Wait for the background releaser first."},
                   {.name = "types", .shortName = "t", .type = ArgType::Int, .defaultValue = 0, .doc = "List the most numerous live object types.", .min = 0, .max = 1000},

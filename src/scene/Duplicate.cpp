@@ -286,9 +286,9 @@ void registerCommands()
         .name = "duplicate",
         .doc = "Duplicate objects with their children, keeping each mesh's generator and modifier stack live. Returns the "
                "new top-level names.\n\n"
-               "count makes a run of copies, copy i placed by the translate/rotate/scale step applied i times about the "
-               "pivot: a row, a ring or a spiral in one call. mode instance shares the mesh (edits to one change all); "
-               "reference shares the base mesh but gives each copy its own modifier stack.",
+               "Use count to make a run of copies. Copy i gets the translate/rotate/scale step applied i times about the "
+               "pivot, so you can make a row, a ring or a spiral in one call. Mode instance shares the mesh (edits to one change "
+               "all). Mode reference shares the base mesh but gives each copy its own modifier stack.",
         .positionalDoc = "objects",
         .flags = {{"name", "n", T::String, nullptr, "Name for a single duplicate."},
                   {"count", "c", T::Int, 1, "Copies of each object, 1 to 10000.", {}, {}, 1.0, 10000.0},
@@ -298,9 +298,9 @@ void registerCommands()
                   {"pivot", "", T::String, "object", "What the step rotates and scales about.", {"object", "world", "point"}},
                   {"pivotPoint", "", T::Vec3, json::array({0.0, 0.0, 0.0}), "World point rotated and scaled about when pivot is point, cm."},
                   {"space", "", T::String, "world", "Axes the step is measured along: the world's or each object's own.", {"world", "object"}},
-                  {"mode", "m", T::String, "copy", "What a duplicated mesh shares with its source: copy shares nothing. "
-                   "instance shares the mesh and its whole modifier stack: every copy looks the same and exports as one mesh. "
-                   "reference shares only the base mesh and keeps a modifier stack of its own (same shape, a different bevel). "
+                  {"mode", "m", T::String, "copy", "What a duplicated mesh shares with its source. With copy it shares nothing. "
+                   "With instance it shares the mesh and its modifier stack, so the copies look the same and export as one mesh. "
+                   "With reference it shares only the base mesh and has its own modifier stack (same shape, a different bevel). "
                    "Component edits on a shared mesh reach every copy.",
                    {"copy", "instance", "reference"}},
                   {"group", "g", T::Bool, false, "Put the copies under a new group."}},
@@ -341,16 +341,16 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "duplicateWithTransform",
-        .doc = "Duplicate the last duplicated object again, placed by how its copy now sits relative to its source. Duplicate "
+        .doc = "Duplicate the last duplicated object again, using its copy's current placement relative to its source. Duplicate "
                "an object, move, rotate or scale the copy, then repeat this to continue the run. Returns the new names.\n\n"
                "The step is measured from the current world matrices of the last source and copy, so it follows any later "
-               "edit to the copy and survives selection changes. It is forgotten when either object is deleted.",
+               "edit to the copy, and selection changes don't reset it. It is forgotten when either object is deleted.",
         .flags = {{"count", "c", T::Int, 1, "Copies to add, 1 to 10000.", {}, {}, 1.0, 10000.0}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             std::vector<Pair> from = lastPairs();
             if (from.empty())
-                throw CommandError("duplicateWithTransform: nothing to repeat; duplicate an object first");
+                throw CommandError("duplicateWithTransform: nothing to repeat. Duplicate an object first");
             const int count = std::clamp(a.get<int>("count", 1), 1, 10000);
             g.evaluate();
             std::unordered_map<NodeId, NodeId> copies;

@@ -550,7 +550,7 @@ SceneOrigin noteOrigin(const json& doc, const std::string& name)
     const std::string by = o.version.empty() ? "an earlier Lila" : "Lila " + o.version;
     if (o.age == SceneOrigin::Age::Newer)
         log::warn("{} was saved by {} (format {}), newer than this Lila {} (format {}). It opens as far as this version "
-                  "understands it; saving it here can drop what the newer version added.",
+                  "understands it, but saving it here can drop what the newer version added.",
                   name, by, o.format, version::number(), kVersion);
     else if (o.age == SceneOrigin::Age::Older)
         log::info("{} was saved by {}; saving updates it to Lila {}", name, by, version::number());
@@ -972,13 +972,13 @@ void registerCommands()
         .doc = "Save the scene. With no path, saves to the current file. .lila is binary, .lilaa is text (diffable and "
                "repairable by hand).",
         .positionalDoc = "[path]",
-        .flags = {{"ifModified", "im", T::Bool, false, "Skip the write when the file is already up to date: the current "
-                                                      "file, still on disk, with no changes since."}},
+        .flags = {{"ifModified", "im", T::Bool, false, "Skip the write when the file is already up to date, meaning it is the "
+                                                      "current file, still on disk and unchanged since."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             fs::path path = a.positional.empty() ? currentPath() : fs::path(a.positional[0].get<std::string>());
             if (path.empty())
-                throw CommandError("saveScene: the scene has no file yet; pass a path");
+                throw CommandError("saveScene: the scene has no file yet. Pass a path");
             if (path.extension().empty())
                 path += PrefStore::get().value<std::string>("general", "/scene/defaultFormat", "binary") == "ascii" ? ".lilaa" : ".lila";
             if (a.get<bool>("ifModified") && upToDate(path))
@@ -1039,7 +1039,7 @@ void registerCommands()
         .undoable = false,
         .run = [](const Args&) -> json {
             if (currentPath().empty())
-                throw CommandError("incrementAndSave: the scene has no file yet; save it first");
+                throw CommandError("incrementAndSave: the scene has no file yet. Save it first");
             fs::path path = history::nextIncrement(currentPath());
             try
             {

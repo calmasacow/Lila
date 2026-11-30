@@ -147,7 +147,7 @@ LayoutController::LayoutController(QMainWindow* window, DockSidebars* sidebars, 
     mMore->setIcon(icon("plus"));
     mMore->setPopupMode(QToolButton::InstantPopup);
     mMore->setMenu(mMenu);
-    mMore->setToolTip("More layouts: Effects, Groom, Print, Script, your own; save and manage layouts");
+    mMore->setToolTip("More layouts: Effects, Groom, Print, Script, your own. Save and manage layouts");
     mMore->setProperty("layoutMore", true);
     row->addWidget(mMore);
     refreshSwitcher();

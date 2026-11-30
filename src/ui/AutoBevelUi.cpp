@@ -135,7 +135,7 @@ QWidget* modifierPanel(NodeId mod, bool withSelect)
     auto call = [name](const char* cmd) { return [name, cmd] { runUi(cmd, {{"args", {name()}}}); }; };
 
     auto* row1 = new QHBoxLayout;
-    auto* edit = pushButton("Edit Edges", "Show the input mesh with these edges selected; change them with normal selection. Red edges hold a clamped offset back.", call("bevelEditEdges"));
+    auto* edit = pushButton("Edit Edges", "Show the input mesh with these edges selected. Change them with normal selection. Red edges hold a clamped offset back.", call("bevelEditEdges"));
     auto* apply = pushButton("Apply", "Store the selected edges and finish editing.", call("bevelApplyEdges"));
     auto* cancel = pushButton("Cancel", "Finish editing without changing the edges.", call("bevelCancelEdges"));
     row1->addWidget(edit);

@@ -832,7 +832,7 @@ json renderTurntableNode(const Args& a, Options o, const Sequence& seq, int fram
     if (!t && !tt::all(g).empty())
         t = tt::all(g).front();
     if (!t)
-        throw CommandError("renderTurntable: spin=turntable needs a turntable; put the model on one first");
+        throw CommandError("renderTurntable: spin=turntable needs a turntable. Put the model on one first");
     if (!t->as<bool>(tt::Turntable::kIncludeInRenders))
         throw CommandError("renderTurntable: " + t->path() + " has includeInRenders off");
     o.orbit = false;
@@ -868,16 +868,17 @@ void registerCommands()
     using T = ArgType;
     auto renderFlags = [] {
         return std::vector<FlagDef>{
-            nodeFlag({"camera", "c", T::String, nullptr, "Camera to render through; the active view's camera when left out."}, "camera"),
-            {"width", "w", T::Int, nullptr, "Pixels; the scene's render resolution when left out.", {}, {}, 16.0, 16384.0},
-            {"height", "h", T::Int, nullptr, "Pixels; the scene's render resolution when left out.", {}, {}, 16.0, 16384.0},
+            nodeFlag({"camera", "c", T::String, nullptr, "Camera to render through. Default is the active view's camera."}, "camera"),
+            {"width", "w", T::Int, nullptr, "Pixels. Default is the scene's render resolution.", {}, {}, 16.0, 16384.0},
+            {"height", "h", T::Int, nullptr, "Pixels. Default is the scene's render resolution.", {}, {}, 16.0, 16384.0},
             {"scale", "", T::Float, nullptr, "Percent of the resolution (screen percentage); 100 by default.", {}, {}, 5.0, 800.0},
             {"samples", "s", T::Int, nullptr, "Jittered frames averaged per picture: antialiasing, depth of field and motion blur; 64 by default.", {}, {}, 1.0,
              4096.0},
             {"motionBlur", "mb", T::Bool, nullptr, "Blur what moves across the camera's shutter."},
             {"transparent", "tr", T::Bool, nullptr, "No backdrop: alpha is coverage (png, tif, exr, psd)."},
             {"renderPass", "rp", T::String, "beauty",
-             "beauty; wireframe (beauty with every edge drawn, for breakdowns); or id (each object a flat colour from its path, for compositing mattes).",
+             "beauty; wireframe (beauty with every edge drawn, for breakdowns); or id (each object a flat colour "
+             "from its path, for compositing mattes).",
              {"beauty", "wireframe", "id"}},
             {"passes", "ps", T::String, nullptr,
              "Compositing passes beside the beauty in a multilayer EXR, comma separated: depth, normal, motion, cryptoObject, "
@@ -924,8 +925,8 @@ void registerCommands()
         .doc = "What an OpenColorIO config offers: its displays, the views of a display, looks and colour spaces, and the colour space "
                "Lila's scene-linear Rec.709 maps to. The scene's config (or the built-in one) when config is left out.",
         .flags = {
-            {"config", "cfg", T::String, nullptr, "An .ocio file or ocio:// URI; the scene's when left out."},
-            {"display", "dsp", T::String, nullptr, "The display whose views to list; the default display when left out."},
+            {"config", "cfg", T::String, nullptr, "An .ocio file or ocio:// URI. Default is the scene's."},
+            {"display", "dsp", T::String, nullptr, "The display whose views to list. Uses the default display when left out."},
         },
         .run = [](const Args& a) -> json {
             namespace cm = scene::colorManagement;
@@ -947,7 +948,7 @@ void registerCommands()
     std::vector<FlagDef> single = renderFlags();
     single.push_back({"path", "p", T::String, nullptr,
                       "Image to write: png, jpg, tga, tif, exr (linear light) or psd. The Render panel's images, numbered, when left out."});
-    single.push_back({"frame", "f", T::Float, nullptr, "Frame to render; the current one when left out."});
+    single.push_back({"frame", "f", T::Float, nullptr, "Frame to render. Default is the current one."});
     ops::registerCommand({
         .name = "render",
         .doc = "Render one frame of the scene through a camera, with the post process and lens, and write it. Returns the path.",
@@ -982,8 +983,8 @@ void registerCommands()
     seq.push_back(writeFlag);
     seq.push_back({"codec", "", T::String, nullptr, "Video codec: h264 (default) or hevc.", {"h264", "hevc"}});
     seq.push_back({"quality", "q", T::Float, nullptr, "Video quality, 0 to 1 (0.6 by default).", {}, {}, 0.0, 1.0});
-    seq.push_back({"start", "st", T::Float, nullptr, "First frame; the playback range's when left out."});
-    seq.push_back({"end", "en", T::Float, nullptr, "Last frame; the playback range's when left out."});
+    seq.push_back({"start", "st", T::Float, nullptr, "First frame. Default is the playback range's."});
+    seq.push_back({"end", "en", T::Float, nullptr, "Last frame. Default is the playback range's."});
     seq.push_back({"step", "by", T::Float, nullptr, "Frames between renders (1 by default).", {}, {}, 0.01});
     ops::registerCommand({
         .name = "renderSequence",
@@ -1032,7 +1033,7 @@ void registerCommands()
                   "object (the model turns in fixed light), camera (the camera circles, the light stays), lights, or turntable (a "
                   "turntable node turns its members through the view's own camera).",
                   {"object", "camera", "lights", "turntable"}});
-    tt.push_back({"turntable", "tt", T::String, nullptr, "With spin=turntable: the turntable; the selected one or the first by default."});
+    tt.push_back({"turntable", "tt", T::String, nullptr, "The turntable for spin=turntable. Default is the selected one or the first."});
     tt.push_back({"pitch", "", T::Float, nullptr, "Camera elevation, degrees (negative looks down); -15 by default.", {}, {}, -89.0, 89.0});
     tt.push_back({"yaw", "", T::Float, nullptr, "Starting angle around the up axis, degrees; 35 by default.", {}, {}, -360.0, 360.0});
     ops::registerCommand({

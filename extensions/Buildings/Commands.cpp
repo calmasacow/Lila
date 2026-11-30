@@ -1101,12 +1101,12 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "buildingCreate",
         .doc = "Make live procedural buildings: from a settlement's envelopes (settlement=, lots= to pick some), envelopes given as "
-               "JSON (envelopes=), closed footprint curves (curve=, one building per closed spline; OSM building curves carry heights "
-               "and roofs) or a mesh's footprint (mesh=). Buildings go into one live mesh per Settlement cell (cell=, cm; 0 for one "
-               "mesh) under a group, or one mesh each with standalone=True. Every module is a slot with a stable id "
-               "(building:<lot>/t<tier>/f<facade>/l<floor>/b<bay>/<kind>); edits and slot overrides are kept by id, so running this "
-               "again regenerates without losing them, and pinned buildings stay as they were. Styles come from the Settlement style "
-               "guess and program unless style= is given. Returns group, meshes, buildings, cells, styles, slots, timings.",
+               "JSON (envelopes=), closed footprint curves (curve=, one building per closed spline, with heights and "
+               "roofs from OSM building curves) or a mesh's footprint (mesh=). Buildings go into one live mesh per Settlement cell "
+               "(cell=, cm, 0 for one mesh) under a group, or one mesh each with standalone=True. Every module is a slot with a "
+               "stable id (building:<lot>/t<tier>/f<facade>/l<floor>/b<bay>/<kind>). Edits and slot overrides are kept by id, so "
+               "you can run this again without losing them, and pinned buildings don't change. Styles come from the Settlement "
+               "style guess and program unless style= is given. Returns group, meshes, buildings, cells, styles, slots, timings.",
         .flags = {{"settlement", "st", T::String, nullptr, "Settlement mesh or its modifier: build its envelopes.", {}, {}, {}, {}, "mesh"},
                   {"lots", "lt", T::List, nullptr, "Only these lots (lot ids as Settlement's lotId)."},
                   {"envelopes", "ev", T::List, nullptr, "Envelopes in Settlement's published schema (settlementEnvelopes)."},
@@ -1233,9 +1233,9 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "buildingRefresh",
         .doc = "Build again the buildings of settlements that changed since their buildings were made (streets, lots, profile, "
-               "districts): each group built from a settlement remembers the settlement's envelopes and the call that made it, and is "
-               "rebuilt the same way. Edits (bays, floors, styles), slot overrides and pins carry over by building id, as with "
-               "buildingCreate. all=True rebuilds every one; dryRun=True only lists the stale groups. Returns refreshed and stale "
+               "districts). Each group is rebuilt with the settlement envelopes and the call that made it. Edits (bays, floors, "
+               "styles), slot overrides and pins are kept by building id, as with "
+               "buildingCreate. all=True rebuilds every one, and dryRun=True only lists the stale groups. Returns refreshed and stale "
                "groups with their settlements, and each rebuild's counts.",
         .positionalDoc = "settlements or building groups (default every one)",
         .flags = {{"all", "a", T::Bool, false, "Rebuild every group, changed or not."},
@@ -1288,7 +1288,7 @@ void registerCommands(ext::Context& ctx)
         .doc = "Edit buildings: floors, bay width, floor height, roof, seed, palette, enterable, bays painted (bays={'t0/f2/l0/b3': "
                "'door'}: window, door, shopfront, shopdoor, wall, arcade, garage), toggles per bay (toggles={'t0/f2/l1/b3': "
                "{'balcony': True}}: balcony, awning, ac, grille, shutter) and bay counts per facade (facadeBays={'t0/f2': 5}). Edits "
-               "are kept by building id and survive regeneration; clear=True drops them. Returns the buildings edited and the "
+               "are kept by building id when you regenerate. clear=True drops them. Returns the buildings edited and the "
                "evaluation time.",
         .positionalDoc = "building ids or building meshes (default the selection)",
         .flags = {{"building", "b", T::Any, nullptr, "Building id(s)."},
@@ -1417,10 +1417,11 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingStyles",
-        .doc = "The building styles: shipped (colonial, seafront, resort tower, modern commercial, residential, mansion, civic, "
-               "police station, church, mausoleum, warehouse, packing plant, port shed, hangar, adobe, rural shack, terminal, "
-               "lighthouse), the user's and the workspace's (<workspace>/BuildingStyles, where regional styles belong). style= gives one style's full JSON (the format to copy for your own); reload=True "
-               "reads the folders again.",
+        .doc = "List the building styles. The shipped ones are colonial, seafront, resort tower, modern commercial, residential, "
+               "mansion, civic, police station, church, mausoleum, warehouse, packing plant, port shed, hangar, adobe, rural shack, "
+               "terminal and lighthouse. The user's and the workspace's styles (<workspace>/BuildingStyles, where regional styles "
+               "belong) are listed too. style= gives one style's full JSON (the format to copy for your own). reload=True reads the "
+               "folders again.",
         .flags = {{"style", "sy", T::String, nullptr, "One style's full JSON."}, {"reload", "rl", T::Bool, false, "Read the style folders again."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -1539,10 +1540,10 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingInfo",
-        .doc = "A building as the generator made it: style and where it came from, floors, palette, edits, facades (street, party, "
-               "open, courtyard), module counts by slot type, floor plates, stair core and openings per facade (what interiors build "
-               "on), enterable, pinned. bays=True lists every bay with its corners (what bay paint takes); modules=True every module "
-               "with its slot id. Given a building mesh, lists its buildings.",
+        .doc = "A building as the generator made it. Returns its style and where that came from, floors, palette, edits, facades "
+               "(street, party, open, courtyard) and module counts by slot type. Floor plates, stair core and openings per facade "
+               "are there for interiors to build on, along with enterable and pinned. bays=True lists every bay with its corners "
+               "(what bay paint takes) and modules=True lists every module with its slot id. Given a building mesh, lists its buildings.",
         .positionalDoc = "building id or building mesh (default the selection)",
         .flags = {{"bays", "by", T::Bool, false, "List bays."}, {"modules", "md", T::Bool, false, "List modules."}, {"limit", "l", T::Int, int64_t(200), "Mesh listing: at most this many.", {}, {}, 0.0}},
         .undoable = false,
@@ -1593,10 +1594,10 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingLod",
-        .doc = "What building meshes show: near (shell and modules), hlod (a simplified proxy: tiers and roofs, no openings), far "
-               "(flat-roof massing) or auto (near, hlod or far by the mesh's distance from the viewport camera; the distances are "
-               "the prefs buildings/lodNear and buildings/lodFar, default 400 m and 2 km). Per mesh, so per cell. Slots stay "
-               "published whatever is shown.",
+        .doc = "Set what building meshes show. near: the shell and modules. hlod: a simplified proxy (tiers and "
+               "roofs, openings left out). far: flat-roof massing. auto: one of them by the mesh's distance from the "
+               "viewport camera, using the prefs buildings/lodNear and buildings/lodFar (default 400 m and 2 km). It "
+               "is set per mesh, so per cell. Slots are published whatever is shown.",
         .positionalDoc = "building meshes (default every one)",
         .flags = {{"lod", "l", T::String, "near", "near, hlod, far or auto.", {"near", "hlod", "far", "auto"}}},
         .run = [](const Args& a) -> json {
@@ -1722,10 +1723,10 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingAge",
-        .doc = "Age buildings with a Weathering preset (weatherPresets lists them: grunge, worn edges, ivy, debris...): per building "
-               "(each made standalone first, so the dressing follows only it) or per district (meshes= of whole cells, or polygon=). "
-               "dirt= sets the palette's dirt too (pristine resort 0, run-down centro 0.7). Needs the Weathering extension for the "
-               "preset; dirt alone works without it.",
+        .doc = "Age buildings with a Weathering preset such as grunge, worn edges, ivy or debris (weatherPresets lists them). Work "
+               "per building (each made standalone first, so the dressing follows only it) or per district (meshes= of whole cells, "
+               "or polygon=). dirt= sets the palette's dirt too (pristine resort 0, run-down centro 0.7). The preset needs the "
+               "Weathering extension, but dirt alone works without it.",
         .positionalDoc = "building ids (default the selection's buildings)",
         .flags = {{"building", "b", T::Any, nullptr, "Building id(s)."},
                   {"polygon", "pg", T::List, nullptr, "District [[x, z], ...]."},
@@ -1815,8 +1816,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingPick",
-        .doc = "The building and bay a ray hits (origin=, direction=) or nearest a point (point=, cast straight down from above): "
-               "building id, bay path, facade path, bay kind, mesh and the hit point. Empty when nothing is hit.",
+        .doc = "The building and bay a ray hits (origin=, direction=) or nearest a point (point=, cast straight down from above). "
+               "Returns the building id, bay path, facade path, bay kind, mesh and hit point, or empty when nothing is hit.",
         .flags = {{"origin", "o", T::Vec3, nullptr, "Ray origin."}, {"direction", "d", T::Vec3, nullptr, "Ray direction."}, {"point", "p", T::Vec3, nullptr, "A point near a facade."}},
         .undoable = false,
         .run = [](const Args& a) -> json {

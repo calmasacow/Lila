@@ -132,7 +132,7 @@ void writeFile(const std::string& path, const std::string& data, const char* cmd
 }
 
 FlagDef unitFlag(const char* fallback, const char* doc) { return {"unit", "", ArgType::String, fallback, doc, {"mm", "cm", "m", "in"}}; }
-FlagDef upFlag() { return {"upAxis", "", ArgType::String, "z", "The file's up axis; converted to the scene's.", {"y", "z"}}; }
+FlagDef upFlag() { return {"upAxis", "", ArgType::String, "z", "The file's up axis, converted to the scene's.", {"y", "z"}}; }
 } // namespace
 
 void registerMeshFileCommands()
@@ -176,7 +176,7 @@ void registerMeshFileCommands()
                "merges them into one solid; ASCII writes a solid per mesh. Returns the path.",
         .positionalDoc = "path objects...",
         .flags = {unitFlag("mm", "The file's length unit. 3D printing assumes mm."), upFlag(),
-                  {"binary", "", T::Bool, true, "Binary STL; off writes ASCII."},
+                  {"binary", "", T::Bool, true, "Binary STL. Off writes ASCII."},
                   {"colors", "", T::Bool, false, "Binary only: the current color set as per-triangle VisCAM colors."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -242,7 +242,7 @@ void registerMeshFileCommands()
                "points and edges are written too. Returns the path.",
         .positionalDoc = "path objects...",
         .flags = {unitFlag("m", "The file's length unit."), upFlag(),
-                  {"binary", "", T::Bool, true, "Binary little endian; off writes ASCII."},
+                  {"binary", "", T::Bool, true, "Binary little endian. Off writes ASCII."},
                   {"normals", "", T::Bool, true, "Write normals."},
                   {"uvs", "", T::Bool, true, "Write uv0 as s, t."},
                   {"colors", "", T::Bool, true, "Write the current color set as 8-bit RGBA."}},

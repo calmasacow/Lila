@@ -470,7 +470,7 @@ NodeId Importer::buildObject(const View& object, NodeId parent, std::set<const u
             }
         }
         else if ((object.i("partype") & 15) == ob::kParentVertex || (object.i("partype") & 15) == ob::kParentVertex3)
-            warnOnce("vertexParent:" + object.idName(), std::format("'{}' is parented to vertices; parented to the object instead", object.idName()));
+            warnOnce("vertexParent:" + object.idName(), std::format("'{}' is parented to vertices, so it was parented to the object instead", object.idName()));
     }
     // Under a camera or light the turn their own axes got is undone.
     bool underTurned = false;

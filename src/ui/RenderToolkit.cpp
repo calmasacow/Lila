@@ -336,8 +336,8 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         mHeight = intField(16, 16384, box);
         mWidth->setSuffix(" px");
         mHeight->setSuffix(" px");
-        mWidth->setToolTip("Render width; the scene's resolution, shared with the gates and Camera Settings");
-        mHeight->setToolTip("Render height; the scene's resolution, shared with the gates and Camera Settings");
+        mWidth->setToolTip("Render width. This is the scene's resolution, shared with the gates and Camera Settings");
+        mHeight->setToolTip("Render height. This is the scene's resolution, shared with the gates and Camera Settings");
         f->addRow("Size", hbox(box, {mWidth, dimText(QString(QChar(0x00D7)), box), mHeight}));
         mScale = controls::valueField(5.0, 800.0, 0, "%", box);
         mScale->setToolTip("Percent of the size: 50% for quick drafts");
@@ -385,8 +385,8 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         QFormLayout* rf = form(mRangeBox);
         mStart = controls::valueField(-1e6, 1e6, 0, {}, mRangeBox);
         mEnd = controls::valueField(-1e6, 1e6, 0, {}, mRangeBox);
-        mStart->setToolTip("First frame; the playback range's until set");
-        mEnd->setToolTip("Last frame; the playback range's until set");
+        mStart->setToolTip("First frame. The playback range's until set");
+        mEnd->setToolTip("Last frame. The playback range's until set");
         rf->addRow("Range", hbox(mRangeBox, {mStart, dimText("to", mRangeBox), mEnd}));
         mStep = controls::valueField(0.01, 1000.0, 2, {}, mRangeBox);
         mStep->setToolTip("Frames between renders: 2 renders every other frame");
@@ -402,8 +402,8 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         mSpin->addItem("Lights", "lights");
         mSpin->addItem("Turntable Node", "turntable");
         mSpin->setItemData(0, "The model turns in fixed light", Qt::ToolTipRole);
-        mSpin->setItemData(1, "The camera circles; the light stays with the scene", Qt::ToolTipRole);
-        mSpin->setItemData(2, "The model and camera hold; the light turns", Qt::ToolTipRole);
+        mSpin->setItemData(1, "The camera circles and the light stays with the scene", Qt::ToolTipRole);
+        mSpin->setItemData(2, "The light turns while the model and camera don't move", Qt::ToolTipRole);
         mSpin->setItemData(3, "A turntable node turns its members through the view's own camera", Qt::ToolTipRole);
         tf->addRow("Spin", mSpin);
         mTurnFrames = intField(2, 10000, mTurnBox);
@@ -453,7 +453,7 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
                          }));
         mCodec = new controls::Segmented(box);
         mCodec->add("H.264", {}, "Plays everywhere", 0);
-        mCodec->add("HEVC", {}, "Smaller files at the same quality; some players lack it", 1);
+        mCodec->add("HEVC", {}, "Smaller files at the same quality, but some players lack it", 1);
         mOutForm->addRow("Codec", mCodec);
         auto* quality = new controls::SliderField(box);
         quality->setRange(0.0, 1.0);

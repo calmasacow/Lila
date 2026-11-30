@@ -15,7 +15,7 @@ put it in an <Id>.lilaext folder whose extension.json names it under "python".
                                 flags=[("loud", bool, False, "Shout.")])
 
 Commands registered while an extension loads belong to it and are removed when it unloads. The function is called with
-the positional args and the flags by long name; flags not passed and without a default are left out, so Python
+the positional args and the flags by long name. Flags not passed and without a default are left out, so Python
 defaults apply. Raise lila.CommandError to fail with a message.
 """
 
@@ -96,12 +96,12 @@ def register_command(name, fn, doc="", flags=(), positional="", undoable=True, o
     doc: a summary line, then optionally a blank line and a longer description. Defaults to fn's docstring.
     flags: dicts {"name", "short", "type", "default", "doc", "choices", "example", "min", "max", "nodeType"} or (name, type, default, doc)
     tuples, where type is bool, int, float, str, list, tuple (a vec3), None (anything) or one of those names as a
-    string. choices lists a str flag's allowed values; example is a short call using the flag; min and max
+    string. choices lists a str flag's allowed values. example is a short call using the flag. min and max
     bound an int or float flag (calls are clamped, option boxes use them as the range). nodeType marks a str or list
-    flag that names scene nodes ("mesh", "curve", "joint", "camera", "transform" for any object, "node" for anything;
-    join several with "|"), so its option box field becomes a node picker.
-    positional: description of the positional args; leave empty if the command takes none.
-    owner: extension name to file it under; defaults to the extension being loaded or the one fn comes from.
+    flag that names scene nodes, so its option box field becomes a node picker. It is "mesh", "curve", "joint",
+    "camera", "transform" for any object, or "node" for anything. Join several with "|".
+    positional: description of the positional args. Leave empty if the command takes none.
+    owner: extension name to file it under. Defaults to the extension being loaded or the one fn comes from.
     examples: Python snippets showing the command in use.
 
     The docs show in the API reference, in script editor completion and signature help, and in help().
@@ -166,7 +166,7 @@ def register_file_translator(id, extensions, label="", doc="", open=None, import
 def register_restriction(id, label, key, file="general", doc="", owner=None):
     """Document a pref of yours as one a studio may lock ("$locked" in a studio folder), so studioRestrictions lists it.
 
-    Any pref can be locked without this; registering gives studio admins its label and what locking it does.
+    Any pref can be locked without this. Registering gives studio admins its label and what locking it does.
     """
     _registries().register_restriction(_owner(owner), id, label, file, key, doc)
 
@@ -194,7 +194,7 @@ def file_translators():
 def register_mcp_tool(name, fn, description="", schema=None, owner=None):
     """Offer fn to MCP clients (agents) as a tool. fn gets the call's arguments as keywords and returns text.
 
-    schema: the JSON schema of the arguments; defaults to an object with no properties.
+    schema: the JSON schema of the arguments. Defaults to an object with no properties.
     """
 
     def run(args):
@@ -210,7 +210,7 @@ def unregister_mcp_tool(name):
 
 def register_link_exporter(format, fn, owner=None):
     """Write nodes for the Unreal link in a format of your own. fn(node_ids, path) runs on the link's worker thread and
-    returns True on success; it must not touch the scene."""
+    returns True on success. It must not touch the scene."""
     _registries().register_link_exporter(_owner(owner), format, fn)
 
 
@@ -235,8 +235,8 @@ def unreal_component_exporters():
 
 
 def register_scene_ui_section(key, save, load, owner=None):
-    """Keep your own data in the scene file under "ui"/key. save() returns a JSON-able value (None leaves it out);
-    load(value) gets it back after a scene opens, None when the file has none."""
+    """Keep your own data in the scene file under "ui"/key. save() returns a JSON-able value (None leaves it out).
+    load(value) gets it back after a scene opens, or None when the file has none."""
     _registries().register_scene_ui_section(
         _owner(owner), key, lambda: None if (v := save()) is None else json.dumps(v), lambda text: load(json.loads(text)))
 

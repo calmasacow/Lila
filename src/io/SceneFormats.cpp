@@ -285,7 +285,7 @@ void restoreBlobs(json& j, const std::vector<BlobBytes>& blobs, std::vector<std:
             (shape.empty() || blobs[index].size() == expected * packed::dtypeSize(u.dtype)))
             u.bytes = &blobs[index];
         else if (warnings)
-            warnings->push_back("data block " + std::to_string(index) + " is missing or damaged; that array is empty");
+            warnings->push_back("data block " + std::to_string(index) + " is missing or damaged, so that array is empty");
     }
     tbb::parallel_for(size_t(0), uses.size(), [&](size_t i) {
         const Use& u = uses[i];
@@ -1205,7 +1205,7 @@ json decodeBinaryImpl(std::string_view in, std::vector<std::string>* warnings, b
         if (at + 4 > in.size())
         {
             if (warnings)
-                warnings->push_back("file ends early; later data blocks are lost");
+                warnings->push_back("file ends early, so later data blocks are lost");
             break;
         }
         r.fourcc.assign(in.data() + at, 4);
@@ -1217,7 +1217,7 @@ json decodeBinaryImpl(std::string_view in, std::vector<std::string>* warnings, b
         if (at + storedSize > in.size())
         {
             if (warnings)
-                warnings->push_back("file ends early; later data blocks are lost");
+                warnings->push_back("file ends early, so later data blocks are lost");
             break;
         }
         r.stored = in.substr(at, size_t(storedSize));
@@ -1267,7 +1267,7 @@ json decodeBinaryImpl(std::string_view in, std::vector<std::string>* warnings, b
     });
 
     if (raws.empty() || raws[0].fourcc != "JSON" || !ok[0])
-        throw std::runtime_error("the scene header is damaged; try the .lilaa copy or an autosave");
+        throw std::runtime_error("the scene header is damaged. Try the .lilaa copy or an autosave");
     json doc = json::parse(header);
     if (headerOnly)
         return doc;

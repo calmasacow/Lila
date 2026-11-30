@@ -844,7 +844,7 @@ struct ClothGpu::Impl
         if (!uploadTopology && !session.valid())
         {
             if (err)
-                *err = "Tailor: the GPU solver lost its device state; reset it";
+                *err = "Tailor: the GPU solver lost its device state. Reset it";
             return false;
         }
         const bool ok = session.run(
@@ -978,7 +978,7 @@ bool ClothGpu::step(std::string* err)
     if (!m.ready)
     {
         if (err)
-            *err = "Tailor: the GPU solver has no device state; reset it";
+            *err = "Tailor: the GPU solver has no device state. Reset it";
         return false;
     }
     if (!m.run(false, true, err))

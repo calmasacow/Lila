@@ -251,7 +251,7 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
 
     if (depth > kMaxDepth)
     {
-        warnings.push_back("references nest too deeply (a file probably references itself); stopped");
+        warnings.push_back("references nest too deeply (a file probably references itself), so loading stopped");
         return {};
     }
     Graph& g = Graph::current();
@@ -337,7 +337,7 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
         const scene::NodeType* t = scene::types::find(type);
         if (!t)
         {
-            warnings.push_back("unknown node type '" + type + "' (" + name + ") skipped; is an extension missing?");
+            warnings.push_back("unknown node type '" + type + "' (" + name + ") skipped. Is an extension missing?");
             continue;
         }
         NodeId parent = scene::kNoNode;
@@ -898,7 +898,7 @@ void registerCommands()
         .name = "createReference",
         .doc = "Reference a scene file (.lila, .lilaa) into this one under a namespace. Returns the namespace. Clears undo.",
         .positionalDoc = "path",
-        .flags = {{"namespace", "", T::String, nullptr, "Namespace; defaults to the file name."}},
+        .flags = {{"namespace", "", T::String, nullptr, "Namespace. Defaults to the file name."}},
         .undoable = false,
         .run = [reportWarnings](const Args& a) -> json {
             if (a.positional.empty())

@@ -98,7 +98,7 @@ std::string menuPath(const std::string& path)
         if (title.toStdString() == head)
             return slash == std::string::npos ? m->id : m->id + path.substr(slash);
     }
-    log::warn("ui.add_menu_item: no menu '{}' yet, so its items stay hidden until one is added; paths start with the id add_menu was given", head);
+    log::warn("ui.add_menu_item: no menu '{}' yet, so its items stay hidden until one is added. Paths start with the id add_menu was given", head);
     return path;
 }
 

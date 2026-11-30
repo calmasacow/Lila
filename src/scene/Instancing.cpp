@@ -497,7 +497,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "makeUnique",
         .doc = "Give instances and references data of their own, so edits to them stop reaching the other members. An "
-               "instance gets a live copy of its source's stack, a reference its own base mesh; a source hands its data to "
+               "instance gets a live copy of its source's stack, a reference its own base mesh. A source gives its data to "
                "its first instance and keeps a copy. Returns the meshes changed.",
         .positionalDoc = "meshes",
         .run = [meshes, names](const Args& a) -> json {
@@ -547,8 +547,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "convertToInstance",
-        .doc = "Replace meshes identical to a source with instances of it, dropping their own copies of the data: cleans up "
-               "imported kits. The source is the last mesh given (the lead); with only the source, every other mesh in the "
+        .doc = "Replace meshes identical to a source with instances of it, dropping their own copies of the data. Use it to clean up "
+               "imported kits. The source is the last mesh given (the lead). With only the source, every other mesh in the "
                "scene is checked. Returns the meshes converted.",
         .positionalDoc = "meshes... source",
         .flags = {{"tolerance", "", T::Float, 0.001, "Points may differ by this much, object space, cm.", {}, {}, 0.0},

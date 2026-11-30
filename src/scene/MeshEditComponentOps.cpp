@@ -167,7 +167,7 @@ void registerMeshEditComponentCommands()
                "Connected faces extrude as regions unless individual=True.",
         .flags = {{"thickness", "", T::Float, 0.0, "Distance along the normals, cm."},
                   {"offset", "", T::Float, 0.0,
-                   "Faces: inward distance of the extruded border, cm; negative grows them. Edges: outward distance from their faces, cm."},
+                   "For faces, inward distance of the extruded border, cm. Negative grows them. For edges, outward distance from their faces, cm."},
                   {"individual", "", T::Bool, false, "Each face separately."},
                   {"keepBack", "", T::Bool, true,
                    "Faces: where the extruded faces only border open edges, as a whole open shell, keep a copy facing back at the base."},
@@ -269,10 +269,10 @@ void registerMeshEditComponentCommands()
         .flags = {nodeFlag({"mesh", "", T::String, nullptr, "With edge: the mesh it is on. Default: the selected or hilited mesh."}, "mesh"),
                   {"edge", "", T::Int, -1, "Use this edge's ring instead of the first selected edge.", {}, {}, -1.0},
                   {"mode", "", T::String, "selected",
-                   "selected: count loops on the selected edge's ring. relative: one loop at the same fraction of every ring edge. "
-                   "equalDistance: one loop the same distance from one side on every ring edge.",
+                   "selected adds count loops on the selected edge's ring. relative adds one loop at the same fraction of every ring edge. "
+                   "equalDistance adds one loop the same distance from one side on every ring edge.",
                    {"selected", "relative", "equalDistance"}},
-                  {"fraction", "", T::Float, 0.5, "Where along the ring, 0 to 1; with several loops, where their middle goes.", {}, {}, 0.0, 1.0},
+                  {"fraction", "", T::Float, 0.5, "Where along the ring, 0 to 1. With several loops, where their middle goes.", {}, {}, 0.0, 1.0},
                   {"count", "", T::Int, 1, "Number of loops.", {}, {}, 1.0},
                   {"spacing", "", T::Float, 1.0, "Several loops: gap between neighbours, 1 even spacing across the edge, smaller packs them together.", {}, {}, 0.0},
                   {"distance", "", T::Float, 1.0, "equalDistance: how far from the edge's first point, in cm.", {}, {}, 0.0},
@@ -305,8 +305,8 @@ void registerMeshEditComponentCommands()
                "direction, without the perpendicular cuts a full subdivide adds. Returns the new edges.",
         .flags = {{"count", "", T::Int, 1, "Loops per ring, evenly spaced.", {}, {}, 1.0, 32.0},
                   {"direction", "", T::String, "along",
-                   "Edges: along adds loops parallel to them in the faces either side, across cuts every ring through them. Faces: "
-                   "across adds lines across the selection's short way, along the long way.",
+                   "Edges: along adds loops parallel to them in the faces either side, across cuts every ring through "
+                   "them. Faces: across adds lines across the selection's short way, along the long way.",
                    {"across", "along"}},
                   {"edgeFlow", "", T::Bool, true, "Curve the new loops to follow the surrounding surface rather than lie flat."}},
         .run = [](const Args& a) -> json {
@@ -394,9 +394,9 @@ void registerMeshEditComponentCommands()
     ops::registerCommand({
         .name = "polyTargetWeld",
         .doc = "Target weld: merge one vertex into another, which keeps its place (or both meet halfway with center=), or an "
-               "edge into another, end to nearest end. Follows the mesh's symmetry; a weld across the symmetry plane meets on it. "
+               "edge into another, end to nearest end. Follows the mesh's symmetry. A weld across the symmetry plane meets on it. "
                "Returns the welded vertices.",
-        .flags = {nodeFlag({"mesh", "", T::String, nullptr, "Mesh to weld; default: the selected or hilited mesh."}, "mesh"),
+        .flags = {nodeFlag({"mesh", "", T::String, nullptr, "Mesh to weld. Defaults to the selected or hilited mesh."}, "mesh"),
                   {"source", "", T::Int, -1, "Vertex (or edge) that moves.", {}, {}, -1.0},
                   {"target", "", T::Int, -1, "Vertex (or edge) it merges into.", {}, {}, -1.0},
                   {"edge", "", T::Bool, false, "source and target are edges."},
@@ -495,8 +495,8 @@ void registerMeshEditComponentCommands()
 
     ops::registerCommand({
         .name = "polyBridge",
-        .doc = "Join selected border loops or chains with faces. Several pairs bridge at once; a single border round a slot or sliver bridges "
-               "its two long sides; borders of different lengths pair by arc length. Selected faces are deleted and the holes bridged.",
+        .doc = "Join selected border loops or chains with faces. Several pairs bridge at once. A single border round a slot or sliver bridges "
+               "its two long sides. Borders of different lengths pair by arc length. Selected faces are deleted and the holes bridged.",
         .flags = {{"divisions", "", T::Int, -1, "Rows between the borders; -1 picks them from the gap, the faces around it and the open ends.", {}, {}, -1.0, 256.0},
                   {"curveType", "", T::String, "auto", "How the rows run between the borders.", {"linear", "blend", "path", "auto"}},
                   {"smoothness", "", T::Float, 1.0, "0 straightens the curve, 1 is the full curve.", {}, {}, 0.0, 1.0},
@@ -590,7 +590,7 @@ void registerMeshEditComponentCommands()
             for (const std::string& w : total.warnings)
                 log::warn("polyBridge: {}", w);
             if (total.pairsBridged == 0)
-                log::warn("polyBridge: nothing to bridge; select two borders, or one border round a slot");
+                log::warn("polyBridge: nothing to bridge. Select two borders, or one border round a slot");
             else if (total.unwelded > 0)
                 log::warn("polyBridge: {} end border points fell between rows and stay as corners of the end faces", total.unwelded);
             return out;
@@ -632,8 +632,8 @@ void registerMeshEditComponentCommands()
         .doc = "Rebuild triangle fans and other patches as a quad grid inside a ring of quads: select the fans' centre vertices "
                "or the faces. With edges selected, fills the holes they border the same way.",
         .flags = {{"style", "", T::String, "grid",
-                   "grid: one ring of quads round a grid. radial: rings following the border inward to a pole of kite quads, dense rings halving "
-                   "their spokes as they shrink. Borders under 6 points take grid.",
+                   "grid is one ring of quads round a grid. radial is rings following the border inward to a pole of kite quads. Dense rings "
+                   "halve their spokes as they shrink. Borders under 6 points use grid.",
                    {"grid", "radial"}},
                   {"gridSize", "", T::Float, 0.4, "The grid's size against the hole; 1 grids right to the border with no ring. With radial, the pole's size: smaller adds rings.", {}, {}, 0.05, 1.0},
                   {"rotate", "", T::Int, 0, "Steps the grid's corners round the border."}},
@@ -671,7 +671,7 @@ void registerMeshEditComponentCommands()
 
     ops::registerCommand({
         .name = "polyConform",
-        .doc = "Make face winding consistent; closed parts face outward.",
+        .doc = "Make face winding consistent. Closed parts face outward.",
         .run = [](const Args&) -> json {
             return editSelected("Conform", K::Face, [](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap*) {
                 geo::conformNormals(m, sel);
@@ -683,8 +683,8 @@ void registerMeshEditComponentCommands()
     ops::registerCommand({
         .name = "polyTriangulate",
         .doc = "Triangulate the selected faces (the whole mesh in object mode), deterministically, as Unreal will. Concave and "
-               "non-planar faces, collinear points and faces touching themselves split without overlaps or slivers, and no "
-               "diagonal doubles an edge another face already has. With symmetry on, the mirrored faces split the mirrored way. "
+               "non-planar faces, collinear points and faces touching themselves split without overlaps or slivers. A "
+               "diagonal never doubles an edge another face already has. With symmetry on, the mirrored faces split the mirrored way. "
                "A whole mesh with modifiers gets a triangulate modifier on top instead, so the result is triangulated rather "
                "than the cage.",
         .flags = {{"beauty", "", T::Bool, true, "Flip n-gon diagonals toward the largest smallest angle (what display and export use)."},

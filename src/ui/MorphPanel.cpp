@@ -592,7 +592,7 @@ void MorphTargetsPanel::refresh()
         mTree->setItemWidget(item, kSlider, slider);
         mTree->setItemWidget(item, kValue, value);
 
-        auto* edit = toolButton(mTree, "pencil", "Edit Target\nSculpt this target on an edit mesh; click again to bake it back");
+        auto* edit = toolButton(mTree, "pencil", "Edit Target\nSculpt this target on an edit mesh. Click again to bake it back.");
         edit->setCheckable(true);
         edit->setChecked(t["editing"].is_string());
         connect(edit, &QToolButton::clicked, this, [node](bool on) { runUi("editMorphTarget", {{"args", {node}}, {"on", on}}); });
@@ -716,7 +716,7 @@ DrivenChannelsPanel::DrivenChannelsPanel(QWidget* parent) : QWidget(parent)
             runUi("editDrivenChannel", {{"args", {c}}, {"curveName", name.toStdString()}});
     });
     bar->addStretch(1);
-    QToolButton* trash = toolButton(this, "trash", "Delete Channel\nDelete the current channel; the driven plug keeps its value");
+    QToolButton* trash = toolButton(this, "trash", "Delete Channel\nDelete the current channel. The driven plug keeps its value.");
     connect(trash, &QToolButton::clicked, this, [this] {
         if (std::string c = current(); !c.empty())
             runUi("removeDrivenChannel", {{"args", {c}}});
@@ -924,7 +924,7 @@ void registerMorphUi()
     cmd("deform.morph", "Morph", "morph", json::object(), "morph()",
         "Select the target meshes, then the base last: the base gets a morph target per target, exported to Unreal as morph targets.");
     cmd("deform.addMorphTarget", "Add Morph Target", "addMorphTarget", json::object(), "addMorphTarget()",
-        "Select the base mesh (or its morph) first, then the new targets; with just the base, adds an empty target to sculpt.");
+        "Select the base mesh (or its morph) first, then the new targets. With just the base, it adds an empty target to sculpt.");
     onCurrent("deform.editMorphTarget", "Edit Morph Target", "editMorphTarget", json::object(),
               "Toggle edit mode on the current morph target: sculpt its shape on an edit mesh, run again to bake it back.");
     onCurrent("deform.extractMorphTarget", "Extract Morph Target", "extractMorphTarget", json::object(),
@@ -972,7 +972,7 @@ void registerMorphUi()
     cmd("deform.sculptCorrective", "Sculpt Corrective", "sculptCorrective", json::object(), "sculptCorrective()",
         "Pose the rig and select the skinned mesh: makes a copy of the posed mesh to sculpt the fix on.");
     cmd("deform.addCorrective", "Add Corrective", "addCorrective", json::object(), "addCorrective()",
-        "Select the corrective sculpt: it becomes a morph target applied before skinning, driven by the posed joint so it shows at this pose.");
+        "Select the corrective sculpt. It becomes a morph target applied before skinning, and the posed joint drives it so it shows at this pose.");
     cmd("deform.poseDriver", "Pose Driver", "poseDriver", json::object(), "poseDriver()",
         "Makes a pose driver for the selected joint: 1 at its pose now, 0 at rest. Connect its output to drive anything.");
     cmd("deform.setPoseDriverTarget", "Set Pose Driver Target", "setPoseDriverTarget", json::object(), "setPoseDriverTarget()",

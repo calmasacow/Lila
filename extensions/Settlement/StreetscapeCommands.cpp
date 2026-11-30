@@ -201,11 +201,11 @@ void registerStreetscapeCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "settlementRoadMesh",
-        .doc = "Builds a settlement's roads as meshes under a group <settlement>_Streetscape, made again on every call: <name>_Roads "
-               "(carriageways swept along every road with its cross-section at the street's width, and a patch over each "
-               "junction with rounded corners), <name>_Sidewalks (sidewalks raised by curb, kerb faces, medians, verges, and "
-               "curb returns round each corner where both roads have a sidewalk) and <name>_Markings (crosswalk stripes at "
-               "signalised and stop junctions). Medieval styles get cobble and packed earth edge to edge with a gutter down "
+        .doc = "Builds a settlement's roads as meshes under a group <settlement>_Streetscape, made again on every call. <name>_Roads "
+               "has the carriageways swept along every road with its cross-section at the street's width, and a patch over each "
+               "junction with rounded corners. Sidewalks raised by curb, kerb faces, medians and verges go in <name>_Sidewalks, with "
+               "curb returns round each corner where both roads have a sidewalk. Crosswalk stripes at signalised and stop "
+               "junctions go in <name>_Markings. Medieval styles get cobble and packed earth edge to edge with a gutter down "
                "the middle and no kerbs or markings. Face attributes part, surface, line and junction.\n\n"
                "On a Terrain, streets already laid as terrain roads with ids <settlement>/street/<street id> are built by "
                "terrainRoadBuild instead (builder says which was used, and why). Returns the meshes, areas in m2 (roads, "
@@ -216,8 +216,8 @@ void registerStreetscapeCommands(ext::Context& ctx)
                   {"segment", "sg", StreetT::Float, 500.0, "Longest step between cross-sections, cm.", {}, {}, 10.0},
                   {"markings", "mk", StreetT::String, "both", "Crosswalks as mesh stripes, decal placements (returned), both or none.",
                    {"both", "mesh", "decals", "none"}},
-                  {"surface", "sf", StreetT::String, "auto", "Paving for every road; auto from the style and class.", {"auto", "asphalt", "cobble", "earth", "paving"}},
-                  {"builder", "bd", StreetT::String, "auto", "auto: terrainRoadBuild for streets laid as terrain roads, the rest here; own: all here.",
+                  {"surface", "sf", StreetT::String, "auto", "Paving for every road. auto picks it from the style and class.", {"auto", "asphalt", "cobble", "earth", "paving"}},
+                  {"builder", "bd", StreetT::String, "auto", "auto uses terrainRoadBuild for streets laid as terrain roads and builds the rest here. own builds all here.",
                    {"auto", "own"}},
                   {"name", "n", StreetT::String, nullptr, "Base name of the meshes (default the settlement's)."}},
         .run = [](const Args& a) -> json {
@@ -277,7 +277,7 @@ void registerStreetscapeCommands(ext::Context& ctx)
             out["builderNote"] = terrainRoads.empty() ? "settlement mesher: " + why
                                                       : std::to_string(terrainRoads.size()) + " streets built by terrainRoadBuild, the rest here";
             if (!terrainRoads.empty() && !net.lines.empty())
-                log::warn("{}: {} streets built by terrainRoadBuild; junctions they meet are patched here without crosswalks", cmd, terrainRoads.size());
+                log::warn("{}: {} streets built by terrainRoadBuild. Junctions they meet are patched here without crosswalks", cmd, terrainRoads.size());
 
             RoadMeshes m = roadMeshes(r.layout, net, r.ground, o);
             const std::string base = a.get<std::string>("name", streetBaseName(r));
@@ -312,17 +312,17 @@ void registerStreetscapeCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementFurniture",
-        .doc = "Places street furniture: along every road from its road profile's set (lamps, street trees, benches, bins, "
-               "hydrants; lanterns in medieval styles), signals on each approach of signalised junctions, stop and yield "
-               "signs by junction control, a street-name sign at each junction, and squares furnished (medieval: a well, market "
-               "stalls and carts; modern: benches, trees, and bollards along the main streets), trees in parks (the park set, "
-               "parkTree on a grid of its spacing) and behind houses (the yard set, yardTree: more often the wider the house is "
-               "against its spacing). Every placement has a stable id that survives unrelated edits.\n\n"
-               "Sets are data: sets= replaces a profile's rules, {profile: [{kind, spacing, where, sides, minWidth}]} with "
-               "where kerb, back, verge, median or edge and sides both, alternate, right or left. realize=True places a "
-               "Set Dressing library asset for each kind in assets= (lamp defaults to Road/StreetLight) through its place "
-               "command; kinds without an asset are listed in missingAssets. store=True keeps sets= with the settlement and "
-               "engineAssets= names the engine asset per kind (default /Game/Settlement/Furniture/SM_<Kind>): the layout's "
+        .doc = "Places street furniture. Every road gets its road profile's set (lamps, street trees, benches, bins, "
+               "hydrants, or lanterns in medieval styles). Signals go on each approach of signalised junctions, stop and yield "
+               "signs by junction control, and a street-name sign at each junction. Medieval squares get a well, market "
+               "stalls and carts. Modern squares get benches and trees, with bollards along the main streets. Trees go in parks (the "
+               "park set, parkTree on a grid of its spacing) and behind houses (the yard set, yardTree, more often the wider the "
+               "house is against its spacing). Every placement has a stable id that unrelated edits don't change.\n\n"
+               "Use sets= to replace a profile's rules, as {profile: [{kind, spacing, where, sides, minWidth}]}. In it, "
+               "where is kerb, back, verge, median or edge and sides is both, alternate, right or left. With realize=True it places "
+               "a Set Dressing library asset for each kind in assets= (lamp defaults to Road/StreetLight) through its place "
+               "command. Kinds without an asset are listed in missingAssets. With store=True the settlement stores sets=. Use "
+               "engineAssets= to name the engine asset per kind (default /Game/Settlement/Furniture/SM_<Kind>). The layout's "
                "placements, which exports and Send to Unreal read, use both. Returns counts by kind and by profile, the "
                "sets used and the placements.",
         .positionalDoc = "settlement mesh or its modifier",
@@ -332,9 +332,9 @@ void registerStreetscapeCommands(ext::Context& ctx)
                   {"assets", "as", StreetT::Any, nullptr, "{kind: library asset id} for realize."},
                   {"limit", "lm", StreetT::Int, int64_t(2000), "Most placements returned in the list (counts cover all).", {}, {}, 0.0},
                   {"store", "sr", StreetT::Bool, false, "Keep sets= with the settlement, so its placements (exports, Send to Unreal) use them."},
-                  {"engineAssets", "ea", StreetT::Any, nullptr, "{kind: engine asset path} the settlement's placements use, kept with it."},
+                  {"engineAssets", "ea", StreetT::Any, nullptr, "{kind: engine asset path} the settlement's placements use. The settlement stores it."},
                   {"slots", "sl", StreetT::Bool, true,
-                   "Write the placements as slots (<mesh>_FurnitureSlots; not with kinds=), drawn in the viewport and swapped by slot rules (lamp.street, "
+                   "Write the placements as slots (<mesh>_FurnitureSlots, not with kinds=). The viewport draws them and slot rules swap them (lamp.street, "
                    "tree.street, sign.street, sign.traffic, furniture.*)."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -414,7 +414,7 @@ void registerStreetscapeCommands(ext::Context& ctx)
             if (a.get<bool>("realize", false))
             {
                 if (!ops::find("place"))
-                    throw CommandError(std::string(cmd) + ": realize needs the place command; load the Set Dressing (Stagehand) extension");
+                    throw CommandError(std::string(cmd) + ": realize needs the place command. Load the Set Dressing (Stagehand) extension");
                 json assets = {{"lamp", "Road/StreetLight"}};
                 if (a.has("assets"))
                 {
@@ -449,7 +449,7 @@ void registerStreetscapeCommands(ext::Context& ctx)
                 out["missingAssets"] = missing;
                 out["failedAssets"] = failed;
                 if (!missing.empty())
-                    log::warn("{}: no library asset for {} kinds (assets= names them); their placements are data only", cmd, missing.size());
+                    log::warn("{}: no library asset for {} kinds (assets= names them), so their placements are data only", cmd, missing.size());
             }
             return out;
         },
@@ -460,16 +460,16 @@ void registerStreetscapeCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementNames",
-        .doc = "Street and district names. Every street through its junctions has one name from the naming culture "
-               "(oldEnglish, latin, french, spanish, usGrid with numbered streets and avenues, sector codes), stable by the "
-               "ids of the streets in it; districts are the quarters between arterials. culture= sets the settlement's "
-               "culture (default from its style); district= with name= renames a district. Street names change with "
+        .doc = "Street and district names. Every street through its junctions has one name, stable by the ids of the "
+               "streets in it. Naming cultures are oldEnglish, latin, french, spanish, usGrid with numbered streets and avenues, "
+               "or sector codes. Districts are the quarters between arterials. Use culture= to set the settlement's "
+               "culture (default from its style). district= with name= renames a district. Street names change with "
                "settlementEditStreet(name=). Names save with the scene and go out in settlementExport. Returns the culture, "
                "every street's name by stable id and the districts (id, name, area, center, outline in cm).",
         .positionalDoc = "settlement mesh or its modifier",
-        .flags = {{"culture", "cu", StreetT::String, nullptr, "Naming culture; empty for the style's.", {"oldEnglish", "latin", "french", "spanish", "usGrid", "sector", "mexican", ""}},
+        .flags = {{"culture", "cu", StreetT::String, nullptr, "Naming culture. Leave empty for the style's.", {"oldEnglish", "latin", "french", "spanish", "usGrid", "sector", "mexican", ""}},
                   {"district", "d", StreetT::Int, nullptr, "A district's id, with name=."},
-                  {"name", "n", StreetT::String, nullptr, "The district's new name; empty gives it back to the culture."}},
+                  {"name", "n", StreetT::String, nullptr, "The district's new name. Empty goes back to the culture's."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
 
@@ -526,12 +526,12 @@ void registerStreetscapeCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementLanes",
-        .doc = "The lane graph a traffic system reads: lanes per road per direction, pedestrian lanes on sidewalks and "
-               "footpaths, links for the movements junctions allow (through, left, right, U-turns at dead ends, corners, "
-               "crosswalks, unmarked crossings) with each signalised movement's phase, and bus and tram routes. checks: per "
-               "mode the strongly connected components, lanes that cannot reach an exit and exits that cannot be reached, "
-               "conflicting greens (protected movements of one phase that cross or merge), unphased approaches and "
-               "unreachable transit routes; ok when all are empty. Changes nothing.",
+        .doc = "Returns the lane graph a traffic system reads. It has lanes per road per direction, and pedestrian lanes on "
+               "sidewalks and footpaths. Links are the movements junctions allow (through, left, right, U-turns at dead ends, corners, "
+               "crosswalks, unmarked crossings) with each signalised movement's phase. Bus and tram routes are included. In checks, "
+               "each mode has its strongly connected components, lanes that cannot reach an exit and exits that cannot be reached. "
+               "It also lists conflicting greens (protected movements of one phase that cross or merge), unphased approaches and "
+               "unreachable transit routes, and is ok when all are empty. Changes nothing.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = laneFlags(),
         .undoable = false,
@@ -552,9 +552,9 @@ void registerStreetscapeCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementTransit",
-        .doc = "Bus and tram routes through the lane graph: buses along arterials and collectors, trams on the arterials' "
-               "inner lanes, each between two districts across the centre, out and back, with stops by spacing named by "
-               "their street. Each route says whether it is reachable (every lane leads to the next, and its far end leads "
+        .doc = "Bus and tram routes through the lane graph. Buses run along arterials and collectors, and trams on the arterials' "
+               "inner lanes. Each route goes between two districts across the centre and back. Its stops are placed by "
+               "spacing and named by their street. Each route says whether it is reachable (every lane leads to the next, and its far end leads "
                "back to the start) and notes any fallback (a bus route that had to use minor streets). Changes nothing.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = laneFlags(),

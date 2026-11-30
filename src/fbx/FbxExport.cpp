@@ -1566,7 +1566,7 @@ void Gather::buildMorphs()
         MeshPtr input = std::get<MeshPtr>(graph.value({bs, DeformerNode::kInMesh, -1}));
         if (!input || input->pointCapacity() != e.mesh->pointCapacity())
         {
-            out.warnings.push_back(std::format("{}: the points change after the morph; morph targets not exported", e.name));
+            out.warnings.push_back(std::format("{}: the points change after the morph, so morph targets are not exported", e.name));
             continue;
         }
         // Anything between the morph and what is exported moves points the deltas don't know about.
@@ -1575,7 +1575,7 @@ void Gather::buildMorphs()
         for (auto it = std::find(stack.begin(), stack.end(), bs) + 1; it < stack.end() && *it != stop; ++it)
             if (const auto* m = static_cast<const ModifierNode*>(graph.node(*it)); m->as<bool>(m->enabledAttr) && modifiers::exportEnabled(*m))
             {
-                out.warnings.push_back(std::format("{}: {} sits after the morph; its effect is baked into the base at the current pose",
+                out.warnings.push_back(std::format("{}: {} is after the morph, so its effect is baked into the base at the current pose",
                                                    e.name, m->name()));
                 break;
             }
@@ -1687,7 +1687,7 @@ void Gather::applyBindPose()
                 if (!slot)
                     slot = c.bindWorld;
                 else if (!nearMat(*slot, c.bindWorld, 1e-5))
-                    out.warnings.push_back(std::format("{}: bound in different poses by different skins; using the first",
+                    out.warnings.push_back(std::format("{}: bound in different poses by different skins, so the first is used",
                                                        out.nodes[size_t(c.joint)].name));
             }
     for (size_t i = 0; i < out.nodes.size(); ++i)
@@ -1949,7 +1949,7 @@ std::optional<ExportTake> Gather::sampleRange(const std::string& name, double st
     for (size_t i : cached)
         if (take.meshPoints[i].size() != take.times.size())
         {
-            out.warnings.push_back(std::format("{}: its point count changes over the range; its point cache is not exported", out.nodes[i].name));
+            out.warnings.push_back(std::format("{}: its point count changes over the range, so its point cache is not exported", out.nodes[i].name));
             take.meshPoints[i].clear();
         }
     for (const auto& [i, bs] : morphed)
@@ -2160,7 +2160,7 @@ ExportScene gatherExport(scene::Graph& graph, const std::vector<scene::NodeId>& 
         std::string list;
         for (const std::string& n : g.weightedNonDeform)
             list += (list.empty() ? "" : ", ") + n;
-        out.warnings.push_back(std::format("{} non-deform joint(s) carry skin weights and were exported: {}", g.weightedNonDeform.size(), list));
+        out.warnings.push_back(std::format("{} non-deform joint(s) have skin weights and were exported: {}", g.weightedNonDeform.size(), list));
     }
     g.buildSkins();
     g.applyBindPose();

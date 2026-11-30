@@ -49,17 +49,17 @@ void registerMlDeformerCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "exportMLDeformer",
-        .doc = "Training data for an Unreal ML Deformer: a range-of-motion take (or the given take), the skinned mesh as a skeletal "
-               "FBX (its non-linear skinning fitted to linear weights), the take as an animation FBX and the full deformer stack over it "
-               "as an Alembic geometry cache. When connected to Unreal it imports all three and creates the ML Deformer asset on them; "
-               "training stays a click in the ML Deformer editor. Returns {files, take, frames, assets}.",
+        .doc = "Training data for an Unreal ML Deformer. It uses a range-of-motion take (or the given take). The skinned mesh is a skeletal "
+               "FBX (its non-linear skinning fitted to linear weights), with the take as an animation FBX and the full deformer stack over it "
+               "as an Alembic geometry cache. When connected to Unreal it imports all three and creates the ML Deformer asset on them. "
+               "You start the training in the ML Deformer editor. Returns {files, take, frames, assets}.",
         .positionalDoc = "mesh",
-        .flags = {{"take", "", T::String, nullptr, "Take to train on; by default a new range-of-motion take is made."},
+        .flags = {{"take", "", T::String, nullptr, "Take to train on. By default a new range-of-motion take is made."},
                   {"poses", "", T::Int, 400, "Random range-of-motion poses (with sweep poses first when sweep is on).", {}, {}, 0.0},
                   {"angle", "", T::Float, 45.0, "Degrees each joint turns either way in the range of motion.", {}, {}, 0.0, 180.0},
                   {"sweep", "", T::Bool, true, "Range of motion starts with one joint, one axis at a time."},
                   {"seed", "", T::Int, 1, "Seed of the random poses."},
-                  {"folder", "fo", T::String, nullptr, "Where the files go; relative paths are under the workspace. Default the Unreal cache folder."},
+                  {"folder", "fo", T::String, nullptr, "Where the files go. Relative paths are under the workspace. Default the Unreal cache folder."},
                   {"contentPath", "cp", T::String, nullptr, "Unreal folder for the assets, like /Game/Characters/Hero/MLDeformer."},
                   {"send", "", T::Bool, true, "Import into the connected Unreal editor and create the ML Deformer asset."},
                   {"save", "", T::Bool, true, "Save the Unreal assets afterwards."}},
@@ -135,7 +135,7 @@ void registerMlDeformerCommands()
                 return out;
             if (!Link::get().connected())
             {
-                log::warn("exportMLDeformer: not connected to Unreal; wrote the training files to {}", folder.generic_string());
+                log::warn("exportMLDeformer: not connected to Unreal, so it only wrote the training files to {}", folder.generic_string());
                 out["sent"] = false;
                 return out;
             }

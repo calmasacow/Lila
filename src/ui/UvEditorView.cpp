@@ -141,7 +141,7 @@ void UvView::packShown()
     uv::PackResult r = uv::packMeshes(targets, mMeshes.empty() ? std::string() : mMeshes.front().set, p);
     if (!r.ok)
     {
-        log::warn("UV Editor: Pack Preview could not pack the shown islands; showing the real uvs");
+        log::warn("UV Editor: Pack Preview could not pack the shown islands, so it shows the real uvs");
         mPackFailed = true;
         return;
     }

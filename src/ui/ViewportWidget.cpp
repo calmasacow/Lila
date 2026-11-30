@@ -779,7 +779,7 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
     {
         static bool warned = false;
         if (!std::exchange(warned, true))
-            log::warn("viewport: the overlay passed {} vertices in one frame; the rest is not drawn until there is less of it", OverlayPainter::kMaxVertices);
+            log::warn("viewport: the overlay passed {} vertices in one frame. The rest is not drawn until there is less of it", OverlayPainter::kMaxVertices);
         painter.cappedNote(QPointF(12, height() - 16));
     }
     // The ground grid is edge-on in side views, so they get a grid in the view plane through the origin instead.

@@ -540,9 +540,9 @@ void registerCommands(ext::Context& ctx)
                "and edited in the Node Editor. The settings that matter (pieces, seed, impact, roughness, strength, blast, "
                "start frame) show on the modifier and can be keyed. The pieces touching the ground are anchored, so a wall "
                "stands until the impact. Several meshes break together in one simulation (their pieces hit each other) on a new "
-               "Destruction mesh, with the originals hidden; add explosions with addExplosion. Colliders are meshes the pieces hit that "
+               "Destruction mesh, with the originals hidden. Add explosions with addExplosion. Colliders are meshes the pieces hit that "
                "never move or break. damage makes a damaged prop with no simulation (cracked, missing, chipped or collapsed), for "
-               "level dressing; freezeDestruction then turns any of these into static meshes with collision. Returns the modifiers.",
+               "level dressing. freezeDestruction then turns any of these into static meshes with collision. Returns the modifiers.",
         .positionalDoc = "meshes (default the selection)",
         .flags = {{"material", "m", AT::String, "concrete", "How it cracks.", {"concrete", "glass", "wood"}},
                   {"impact", "i", AT::Vec3, nullptr, "Where it's hit, world space cm. Default: the centre of the mesh."},
@@ -553,7 +553,7 @@ void registerCommands(ext::Context& ctx)
                   {"simulate", "", AT::Bool, true, "Simulate the pieces; False only fractures."},
                   {"damage", "d", AT::String, "none",
                    "Damage it without simulating: cracked (standing, cracks showing, some pieces slipped), missing (chunks gone "
-                   "around the impact), chipped (edges and corners knocked off) or collapsed (the part around the impact gives way "
+                   "around the impact), chipped (edges and corners knocked off) or collapsed (the part around the impact collapses "
                    "and what it held falls and settles).",
                    {"none", "cracked", "missing", "chipped", "collapsed"}},
                   {"amount", "", AT::Float, 0.3, "With damage: how much is damaged, 0 to 1.", {}, {}, 0.0, 1.0},
@@ -599,9 +599,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "addExplosion",
-        .doc = "Set off an explosion in a destruction: on its frame, pieces within the radius are thrown outward, hardest at the "
+        .doc = "Set off an explosion in a destruction. On its frame, pieces within the radius are thrown outward, hardest at the "
                "centre. Add as many as you like, at different places and frames. A mesh not yet cracked finer near an explosion "
-               "gets smaller pieces around the first one that reaches it. Invisible: add your own flash or smoke. Returns the "
+               "gets smaller pieces around the first one that reaches it. It is invisible, so add your own flash or smoke. Returns the "
                "explosion's node in the destruction's group.",
         .positionalDoc = "destruction (default the selection)",
         .flags = {{"position", "p", AT::Vec3, nullptr, "Its centre, world space cm."},
@@ -662,12 +662,12 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "collapse",
-        .doc = "Make part of a destruction give way from one side to the other, like ground failing under structural damage. "
-               "Its pieces hold still until the failure reaches them, rumble harder as it nears, then come loose and fall; "
-               "anything standing on them falls too. The floor under it is lowered by depth so there's somewhere to fall. "
+        .doc = "Make part of a destruction collapse from one side to the other, like ground failing under structural damage. "
+               "Its pieces don't move until the failure gets near, then rumble harder as it nears and come loose and fall. "
+               "Anything standing on them falls too. The floor under it is lowered by depth so there's somewhere to fall. "
                "Running it again on the same part changes the settings. Returns the Collapse node.",
         .positionalDoc = "destruction (default the selection)",
-        .flags = {{"part", "", AT::String, nullptr, "Which of the destruction's meshes gives way. Default: the one breakApart was run on."},
+        .flags = {{"part", "", AT::String, nullptr, "Which of the destruction's meshes collapses. Default: the one breakApart was run on."},
                   {"start", "s", AT::Float, nullptr, "Frame the first pieces fall. Default: the current frame."},
                   {"duration", "d", AT::Float, 60.0, "Frames for the failure to cross to the far side.", {}, {}, 0.0},
                   {"direction", "dir", AT::Vec3, nullptr, "Which way the failure travels (world space). Default: +X."},
@@ -724,9 +724,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "addDebris",
-        .doc = "Throw off small chunks and dust where a destruction breaks: chunks (more for harder breaks) settle on the ground "
-               "and the pieces and join the result as instances of a few shared rock shapes; dust points are on the Debris node's "
-               "dust output for Niagara. A rigid vertex animation bake leaves the chunks out; freezeDestruction(debris='only') turns them "
+        .doc = "Throw off small chunks and dust where a destruction breaks. Harder breaks make more chunks, which settle on the "
+               "ground and the pieces as instances of a few shared rock shapes. Dust points are on the Debris node's "
+               "dust output for Niagara. A rigid vertex animation bake leaves the chunks out. freezeDestruction(debris='only') turns them "
                "into their own group of instanced meshes to send alongside. Running it again changes the settings. Returns the Debris node.",
         .positionalDoc = "destruction (default the selection)",
         .flags = {{"amount", "a", AT::Float, 4.0, "Chunks per break, on average.", {}, {}, 0.0, 1000.0},
@@ -778,9 +778,9 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "exportBreaks",
         .doc = "Write where and when each piece of a destruction broke off, to time sounds and effects in Unreal.\n\n"
-               "One row per broken link, by frame: Frame, Time (seconds), X, Y, Z (cm, in the axis profile's space), Impulse "
+               "There is one row per broken link, by frame: Frame, Time (seconds), X, Y, Z (cm, in the axis profile's space), Impulse "
                "(N s) and the two pieces (PieceB -1 for the ground). A .csv imports into Unreal as a Data Table (the first "
-               "column is the row name); a .json is a list of objects. Returns {path, breaks}.",
+               "column is the row name). A .json is a list of objects. Returns {path, breaks}.",
         .positionalDoc = "mesh or its destruction modifier (default the selection)",
         .flags = {{"path", "p", AT::String, nullptr, "The .csv or .json file."},
                   {"end", "e", AT::Int, nullptr, "Last frame. Default: the end of the playback range."},
@@ -834,7 +834,7 @@ void registerCommands(ext::Context& ctx)
         .positionalDoc = "mesh (default the selection)",
         .flags = {{"count", "c", AT::Int, 4, "How many variations.", {}, {}, 1.0, 1000.0},
                   {"seed", "s", AT::Int, nullptr, "First seed. Default: the one after the modifier's own."},
-                  {"folder", "fo", AT::String, "destruction", "Output folder; relative paths are under the workspace."},
+                  {"folder", "fo", AT::String, "destruction", "Output folder. Relative paths are under the workspace."},
                   {"start", "st", AT::Float, nullptr, "First frame. Default: the playback range."},
                   {"end", "e", AT::Float, nullptr, "Last frame."}},
         .run = [](const Args& a) -> json {

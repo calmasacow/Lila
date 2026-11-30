@@ -523,7 +523,7 @@ const std::vector<Item>& items()
         {"georeference", "Georeference", "Where the cursor and the selected object are on the Earth: projected grid coordinates and latitude, longitude and height, from the scene's georeference.",
          {{"cursor", "Cursor"}, {"selection", "Selection"}, {"projected", "Projected"}, {"geographic", "Latitude and Longitude"}}},
         {"viewAxis", "View Axis", "The axis triad in the bottom-left corner."},
-        {"viewCube", "View Cube", "A cube in the top-right corner turning with the view; click a face to look at that side."},
+        {"viewCube", "View Cube", "A cube in the top-right corner that turns with the view. Click a face to look at that side."},
         {"viewSwitcher", "View Switcher", "Persp, Front, Side and Top buttons under the view cube, with the scene's cameras. Click the current view again for its opposite side."},
         {"originAxis", "Origin Axis", "The world axes drawn at the origin."},
     };

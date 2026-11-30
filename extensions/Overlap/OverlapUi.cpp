@@ -228,7 +228,7 @@ QWidget* controls(NodeId id, QWidget* parent = nullptr)
         runCommand("simulate", {{"args", {name()}}, {"frame", sim::frameOf(lila::scene::Graph::current().time())}});
     });
     button("Record", "Record\nBake to a new additive animation layer", [name] { runCommand("recordSimulation", {{"args", {name()}}}); });
-    button("Clear Cache", "Clear Cache\nThrow the cache away; the next frame simulates from the start", [name] { runCommand("clearSimCache", {{"args", {name()}}}); });
+    button("Clear Cache", "Clear Cache\nThrow the cache away. The next frame simulates from the start", [name] { runCommand("clearSimCache", {{"args", {name()}}}); });
     v->addLayout(row);
     v->addWidget(status);
     refresh();
@@ -318,7 +318,7 @@ void registerUi(ext::Context& ctx)
     actions::add(ctx, {.id = "overlap.create", .label = "Add Overlap Chains", .category = cat,
                        .doc = "Overlap (procedural secondary motion) on chains from the selected joints.", .command = "createOverlap"});
     actions::add(ctx, {.id = "overlap.addCollider", .label = "Add Overlap Collider", .category = cat,
-                       .doc = "A sphere or capsule the Overlap chains stay out of, parented to the selection.", .command = "createOverlapCollider"});
+                       .doc = "Makes a sphere or capsule that Overlap chains collide with, parented to the selection.", .command = "createOverlapCollider"});
     actions::add(ctx, {.id = "overlap.addJoint", .label = "Overlap Joint Settings", .category = cat,
                        .doc = "Per-joint Overlap settings (keyable pin, delay) for the selected joints.", .command = "addOverlapJoint"});
     actions::add(ctx, {.id = "overlap.simulate", .label = "Simulate Overlap", .category = cat,

@@ -314,7 +314,7 @@ json socketParams(scene::Graph& g, const scene::Node& prop, const json& list)
             return out;
         }
     }
-    log::warn("Unreal sync: {} attaches to {}, but no skeletal mapping sends its skeleton; map the character to make the socket",
+    log::warn("Unreal sync: {} attaches to {}, but no skeletal mapping sends its skeleton. Map the character to make the socket",
               prop.path(), joint);
     return nullptr;
 }
@@ -597,7 +597,7 @@ void adoptWorkspaceMappings()
     if (adopted > 0)
     {
         io::markModified();
-        log::info("Unreal: {} mapping(s) moved from the workspace into this scene; save to keep them", adopted);
+        log::info("Unreal: {} mapping(s) moved from the workspace into this scene. Save to keep them", adopted);
     }
 }
 
@@ -1218,7 +1218,7 @@ int syncMappings(bool force, const std::vector<std::string>& only, bool unrealCh
                 scope.setStatus("Unreal: sending spline " + node);
                 json features = Link::get().status().value("features", json::array());
                 if (!features.is_array() || std::ranges::find(features, json(kSplineFeature)) == features.end())
-                    mainq::post([node] { log::error("Unreal sync: {} not sent: the LilaLink plugin predates splines; rebuild it from Lila's ue/LilaLink", node); });
+                    mainq::post([node] { log::error("Unreal sync: {} not sent: the LilaLink plugin predates splines. Rebuild it from Lila's ue/LilaLink", node); });
                 else
                 {
                     RpcResult r = client->call("setSpline", job.spline, importCallOptions());

@@ -1098,7 +1098,7 @@ bool TopologyTool::wheel(QWheelEvent* e, const ViewInfo& view)
         return false;
     if (!rec->live)
     {
-        log::warn("Topology: {} #{} was edited by hand, so its counts are fixed; delete and redraw it to change them", topoConstructLabel(rec->kind), rec->id);
+        log::warn("Topology: {} #{} was edited by hand, so its counts are fixed. Delete and redraw it to change them", topoConstructLabel(rec->kind), rec->id);
         return true;
     }
     mWheelId = id;
@@ -1741,15 +1741,15 @@ std::string sessionRetopoName()
 void registerTopologyActions()
 {
     static const char* docs[] = {
-        "Draw guides on the reference to plan the edge flow; auto regions follow them.",
-        "Fill a closed shape, or the space between a stroke and the retopo border, with a live quad patch; click a border to fill its hole.",
-        "Sketch a band of quads along a path, the brush setting its width; its knots stay as handles.",
-        "Draw strokes and bridge them into quads; a stroke from a border extrudes it, one along a border bridges to it.",
+        "Draw guides on the reference to plan the edge flow. Auto regions follow them.",
+        "Fill a closed shape, or the space between a stroke and the retopo border, with a live quad patch. Click a border to fill its hole.",
+        "Sketch a band of quads along a path. The brush sets its width, and its knots stay as handles.",
+        "Draw strokes and bridge them into quads. A stroke from a border extrudes it, and one along a border bridges to it.",
         "Drag lines across a limb: each makes a ring round the reference, bridged to the last.",
-        "Paint part of the reference and auto retopologise it, stitched to the retopo faces around it.",
+        "Paint part of the reference and auto retopologise it. It is stitched to the retopo faces around it.",
         "Drag across retopo faces to place handles, then move, scale and turn them to reshape that area.",
-        "Physics relax: drag a vertex and its neighbours follow like cloth on the surface; drag elsewhere to relax under the brush.",
-        "Click an open border, such as a cylinder's end, to cap it with a live quad grid; wheel over the cap cycles its layouts.",
+        "Physics relax: drag a vertex and its neighbours follow like cloth on the surface. Drag elsewhere to relax under the brush.",
+        "Click an open border, such as a cylinder's end, to cap it with a live quad grid. Wheel over the cap cycles its layouts.",
     };
     for (int i = 0; i < int(TopoMode::Count); ++i)
     {

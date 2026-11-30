@@ -341,7 +341,7 @@ void Importer::evaluateWithBlender()
     const fs::path blender = findBlender(opts.blenderPath);
     if (blender.empty())
     {
-        r.warnings.push_back("Evaluate with Blender: no Blender found; set blenderPath");
+        r.warnings.push_back("Evaluate with Blender: no Blender found. Set blenderPath");
         return;
     }
     std::error_code ec;

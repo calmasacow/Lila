@@ -43,7 +43,7 @@ std::shared_ptr<RpcClient> connected(const char* command, const char* feature)
     }
     const json features = Link::get().status().value("features", json::array());
     if (!features.is_array() || std::ranges::find(features, json(feature)) == features.end())
-        throw CommandError(std::string(command) + ": the LilaLink plugin predates it; rebuild it from Lila's ue/LilaLink");
+        throw CommandError(std::string(command) + ": the LilaLink plugin predates it. Rebuild it from Lila's ue/LilaLink");
     std::shared_ptr<RpcClient> client = Link::get().client();
     if (!client)
         throw CommandError("not connected to Unreal");
@@ -129,9 +129,9 @@ void registerSkySendCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "unrealSendSky",
-        .doc = "Send the scene's sky to Unreal's open level: the sky atmosphere as a SkyAtmosphere (Unreal's own model, settings "
-               "unchanged), a SkyLight capturing it in real time, the sun as its atmosphere sun light, and the active post "
-               "process's height fog as an ExponentialHeightFog with volumetric fog. Each is made when the level has none. "
+        .doc = "Send the scene's sky to Unreal's open level. The sky atmosphere becomes a SkyAtmosphere (Unreal's own model, settings "
+               "unchanged) with a SkyLight that captures it in real time. The sun becomes its atmosphere sun light, and the active post "
+               "process's height fog becomes an ExponentialHeightFog with volumetric fog. Each is made when the level has none. "
                "Returns what was set.",
         .flags = {{"sun", "s", T::Bool, true, "Place the sun light too, marked as the atmosphere's sun."},
                   {"fog", "f", T::Bool, true, "Send the height fog too."}},
@@ -157,9 +157,9 @@ void registerSkySendCommands()
 
     ops::registerCommand({
         .name = "unrealSendVolumes",
-        .doc = "Send meshes with a volume material to Unreal's open level: each grid written as OpenVDB, imported as a Sparse Volume "
-               "Texture and shown by a Heterogeneous Volume with a material instance of M_LilaVolume (built on MF_LilaVolume, which "
-               "your own Volume materials can use). With no objects, the selected volumes, else every volume in the scene. Needs the "
+        .doc = "Send meshes with a volume material to Unreal's open level. Each grid is written as OpenVDB, imported as a Sparse Volume "
+               "Texture and shown by a Heterogeneous Volume. Its material is an instance of M_LilaVolume (built on MF_LilaVolume, which "
+               "your own Volume materials can use). With no objects, sends the selected volumes, else every volume in the scene. Needs the "
                "NanoVDB extension. Returns "
                "one entry per volume.",
         .positionalDoc = "objects",

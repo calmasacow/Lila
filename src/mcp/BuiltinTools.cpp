@@ -140,7 +140,7 @@ void registerBuiltinTools()
     s.addTool({
         .name = "get_log",
         .description = "Recent log lines (info, warnings, errors, script output). `since` is a sequence number from a "
-                       "previous call; the reply ends with the latest one.",
+                       "previous call. The reply ends with the latest one.",
         .inputSchema = {{"type", "object"},
                         {"properties", {{"since", {{"type", "integer"}}}, {"max", {{"type", "integer"}}}}}},
         .run = [](const json& args) {
@@ -158,9 +158,9 @@ void registerBuiltinTools()
 
     s.addTool({
         .name = "scene_summary",
-        .description = "The scene at a glance: transform hierarchy with types, non-default translate/rotate/scale, visibility and "
-                       "selection; per mesh its face/quad/tri/ngon and triangle counts, world bounding box, symmetry, smooth preview, "
-                       "open borders, shells, modifiers and materials; then the component mode and selection.",
+        .description = "The scene at a glance. It lists the transform hierarchy with types, non-default translate/rotate/scale, visibility "
+                       "and selection. Each mesh has its face/quad/tri/ngon and triangle counts, world bounding box, symmetry and smooth "
+                       "preview. It also has its open borders, shells, modifiers and materials. Last are the component mode and selection.",
         .inputSchema = {{"type", "object"}, {"properties", json::object()}},
         .run = [](const json&) {
             scene::Graph& g = scene::Graph::current();
@@ -181,9 +181,9 @@ void registerBuiltinTools()
 
     s.addTool({
         .name = "mesh_info",
-        .description = "Topology and health of one mesh: points, edges, faces, triangles, tri/quad/ngon face counts, open border "
-                       "edges and loops, non-manifold edges, shells, closed, bounds, symmetry, modifiers, material slots. Check "
-                       "this after edits: a clean low-poly prop is closed, single-shell (unless intended) and mostly quads.",
+        .description = "Topology and health of one mesh: points, edges, faces, triangles and tri/quad/ngon face counts. It also has "
+                       "open border edges and loops, non-manifold edges, shells, closed, bounds, symmetry, modifiers and material "
+                       "slots. Check this after edits. A clean low-poly prop is closed, single-shell (unless intended) and mostly quads.",
         .inputSchema = {{"type", "object"},
                         {"properties", {{"mesh", {{"type", "string"}, {"description", "Mesh name (default: the selected one)."}}}}}},
         .run = [](const json& args) {
@@ -196,9 +196,9 @@ void registerBuiltinTools()
 
     s.addTool({
         .name = "mesh_check",
-        .description = "Pass/fail validation of a model in a few lines: connected shells (each with its world box, largest first), open "
-                       "borders, non-manifold edges/vertices, zero-area faces, counts, symmetry drift, and how to fix each issue. Run it "
-                       "after each block of edits and before reporting done: a character should be ONE shell, closed and manifold.",
+        .description = "Pass/fail validation of a model in a few lines. It checks connected shells (each with its world box, largest first), "
+                       "open borders, non-manifold edges/vertices and zero-area faces. It also gives counts, symmetry drift, and how to "
+                       "fix each issue. Run it after each block of edits and before reporting done. A character should be ONE shell, closed and manifold.",
         .inputSchema = {{"type", "object"},
                         {"properties",
                          {{"mesh", {{"type", "string"}, {"description", "Mesh name (default: the selected one)."}}},

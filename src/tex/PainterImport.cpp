@@ -1294,13 +1294,13 @@ void registerPainterCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "texImportPainterSmartMaterials",
-        .doc = "Convert Substance 3D Painter smart materials (.spsm), smart masks (.spmsk) and brush presets (.sppr), or folders of them: "
-               "smart materials and masks as .lilasmart beside their embedded images, brush presets into Imported in your brushes. "
-               "Painter's generators, noises and filters become their nearest Lila nodes and brush tips the nearest library alpha; "
-               "custom Substance graphs and painted strokes can't come across. Returns per file {file, materials, brushes, approximated, "
+        .doc = "Convert Substance 3D Painter smart materials (.spsm), smart masks (.spmsk) and brush presets (.sppr), or folders of them. "
+               "Smart materials and masks go to .lilasmart beside their embedded images, and brush presets to Imported in your brushes. "
+               "Painter's generators, noises and filters become their nearest Lila nodes and brush tips the nearest library alpha. "
+               "Custom Substance graphs and painted strokes can't be converted. Returns per file {file, materials, brushes, approximated, "
                "dropped, error}.",
         .positionalDoc = "file|folder [file|folder...]",
-        .flags = {{"folder", "", T::String, nullptr, "Where they go; your smart materials folder by default."},
+        .flags = {{"folder", "", T::String, nullptr, "Where they go. Defaults to your smart materials folder."},
                   {"brushFolder", "", T::String, nullptr, "Where brush presets go; Imported in your brushes folder by default."},
                   {"overwrite", "", T::Bool, true, "Replace ones of the same name there."}},
         .undoable = false,

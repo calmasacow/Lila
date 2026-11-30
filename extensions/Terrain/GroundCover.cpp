@@ -198,7 +198,7 @@ CoverSpec CoverSpec::fromJson(const json& j)
         std::vector<std::vector<Term>> any;
         readWhen(rj.value("when", json()), r.terms, any, r.biomes, r.name, &r.layers);
         if (!any.empty())
-            throw std::runtime_error(r.name + ": when is one {input: range} object; use another rule for an alternative");
+            throw std::runtime_error(r.name + ": when is one {input: range} object. Use another rule for an alternative");
         if (rj.contains("scale"))
         {
             const json& sc = rj["scale"];

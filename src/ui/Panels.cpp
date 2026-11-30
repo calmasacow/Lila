@@ -256,7 +256,7 @@ void registerPanelActions()
                   .python = "lila.ui.run_action(\"window.displayLayers\")"});
     registerDisplayLayerActions();
     actions::add({.id = "window.undoHistory", .label = "Undo History", .category = "Windows", .run = [] { toggleDockByName(kUndoHistoryDock); },
-                  .doc = "Lists the undo steps; click one to undo or redo to it.",
+                  .doc = "Lists the undo steps. Click one to undo or redo to it.",
                   .python = "lila.ui.run_action(\"window.undoHistory\")"});
 }
 } // namespace lila::ui

@@ -263,9 +263,9 @@ std::vector<MaterialSlot> importMaterials(scene::Graph& graph, const cgltf_data&
                 if (!lead)
                     lead = v;
                 else if (texcoordOf(*v) != texcoordOf(*lead))
-                    r.warnings.push_back(std::format("material '{}': textures read different UV sets; all use set {}", wanted, texcoordOf(*lead)));
+                    r.warnings.push_back(std::format("material '{}': textures read different UV sets, so all use set {}", wanted, texcoordOf(*lead)));
                 else if (!nearMat3(transformOf(*v), transformOf(*lead)))
-                    r.warnings.push_back(std::format("material '{}': textures have different KHR_texture_transform; the {} one is baked into the UVs",
+                    r.warnings.push_back(std::format("material '{}': textures have different KHR_texture_transform, so the {} one is baked into the UVs",
                                                      wanted, lead == views[0] ? "base color" : "first texture's"));
             }
         if (lead)
@@ -328,7 +328,7 @@ std::vector<MaterialSlot> importMaterials(scene::Graph& graph, const cgltf_data&
             set(kMetallic, 0.0);
             set(kRoughness, std::clamp(1.0 - double(sg.glossiness_factor), 0.0, 1.0));
             r.warnings.push_back(std::format("material '{}': KHR_materials_pbrSpecularGlossiness converted to metallic-roughness (diffuse, 1 - "
-                                             "glossiness); its specular-glossiness texture is not kept",
+                                             "glossiness). Its specular-glossiness texture is not kept",
                                              name));
         }
         std::string baseMap;
@@ -718,7 +718,7 @@ json materialJson(const MaterialSnapshot& m, TextureSink& textures, const Export
     }
     const double peak = std::max({emissive.r, emissive.g, emissive.b});
     if (unlit && (peak > 0.0 || !m.emissiveMap.empty()))
-        warnings.push_back(std::format("material '{}': KHR_materials_unlit has no emissive; it is left out", m.name));
+        warnings.push_back(std::format("material '{}': KHR_materials_unlit has no emissive, so it is left out", m.name));
     else if (peak > 0.0)
     {
         const double strength = std::max(1.0, peak);

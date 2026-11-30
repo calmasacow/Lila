@@ -256,14 +256,14 @@ void registerBuiltins()
          .open = {.command = "openScene"}});
     add({.id = "maya",
          .label = "Maya scenes",
-         .doc = "Maya ASCII and binary scenes, read without Maya. Opening one starts an untitled scene; saving it makes the .lila.",
+         .doc = "Maya ASCII and binary scenes, read without Maya. Opening one starts an untitled scene, and saving it makes the .lila.",
          .extensions = {".ma", ".mb"},
          .open = {.command = "mayaOpen", .flags = {{"force", true}}},
          .import = {.command = "mayaImport"}});
     add({.id = "blender",
          .label = "Blender scenes",
-         .doc = "Blender .blend files, read without Blender: objects, collections, meshes, materials, cameras, lights, curves, armatures, "
-                "shape keys, animation and the modifiers Lila has. Opening one starts an untitled scene; saving it makes the .lila.",
+         .doc = "Blender .blend files, read without Blender. Reads objects, collections, meshes, materials, cameras and lights. Also "
+                "reads curves, armatures, shape keys, animation and the modifiers Lila has. Opening one starts an untitled scene, and saving it makes the .lila.",
          .extensions = {".blend"},
          .open = {.command = "blendOpen", .flags = {{"force", true}}},
          .import = {.command = "blendImport"}});
@@ -276,8 +276,8 @@ void registerBuiltins()
          .priority = 1});
     add({.id = "gltf",
          .label = "glTF",
-         .doc = "Khronos glTF 2.0, JSON .gltf and binary .glb: meshes, skeletons, skin weights, morph targets, animation, cameras and "
-                "PBR materials with their textures. Converts to and from glTF's Y-up metres.",
+         .doc = "Khronos glTF 2.0, JSON .gltf and binary .glb. Contents: meshes, skeletons, skin weights, morph targets, animation, cameras "
+                "and PBR materials with their textures. Converts to and from glTF's Y-up metres.",
          .extensions = {".gltf", ".glb"},
          .import = {.command = "importGltf"},
          .exportSelection = {.command = "exportGltf"}});
@@ -302,12 +302,12 @@ void registerBuiltins()
          .exportSelection = {.command = "exportStl"}});
     add({.id = "ifc",
          .label = "IFC",
-         .doc = "IFC building models: elements as meshes, the spatial structure as groups, property sets as attributes, placed by IfcMapConversion.",
+         .doc = "IFC building models: elements as meshes, the spatial structure as groups, property sets as attributes. IfcMapConversion places them.",
          .extensions = {".ifc"},
          .import = {.command = "importIfc"}});
     add({.id = "pointCloud",
          .label = "Point Cloud",
-         .doc = "LAS, LAZ and E57 scans as streamed point clouds, placed by their CRS.",
+         .doc = "LAS, LAZ and E57 scans as streamed point clouds. Their CRS places them.",
          .extensions = {".las", ".laz", ".e57"},
          .import = {.command = "importPointCloud"}});
     add({.id = "ply",

@@ -38,7 +38,7 @@ std::shared_ptr<link::RpcClient> connectedClient(const std::string& command)
     }
     const json features = link::Link::get().status().value("features", json::array());
     if (std::find(features.begin(), features.end(), json("plume")) == features.end())
-        throw CommandError(command + ": the LilaLink plugin predates Plume; rebuild it from Lila's ue/LilaLink");
+        throw CommandError(command + ": the LilaLink plugin predates Plume. Rebuild it from Lila's ue/LilaLink");
     std::shared_ptr<link::RpcClient> client = link::Link::get().client();
     if (!client)
         throw CommandError(command + ": Unreal is not connected");
@@ -74,8 +74,8 @@ void registerLink(ext::Context& ctx)
         .doc = "Send a Plume domain's frames to the connected Unreal level: an animated Sparse Volume Texture on a Heterogeneous Volume, "
                "with MF_LilaPlume for your own materials and an instance of M_LilaPlume. Simulates as needed.",
         .positionalDoc = "domain (default the selection)",
-        .flags = {{"start", "s", T::Int, nullptr, "First frame; default the domain's start frame."},
-                  {"end", "e", T::Int, nullptr, "Last frame; default start + 59."},
+        .flags = {{"start", "s", T::Int, nullptr, "First frame. Default is the domain's start frame."},
+                  {"end", "e", T::Int, nullptr, "Last frame. Default start + 59."},
                   {"folder", "f", T::String, "/Game/Lila/Plume", "Content folder."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -164,8 +164,8 @@ void registerLink(ext::Context& ctx)
         .doc = "Render a Plume domain's flipbook and send it to Unreal: the sheets, MF_LilaFlipbookMotion for your own materials, and an "
                "instance of M_LilaPlumeFlipbook for a Niagara sprite.",
         .positionalDoc = "domain (default the selection)",
-        .flags = {{"start", "s", T::Int, nullptr, "First frame; default the domain's start frame."},
-                  {"end", "e", T::Int, nullptr, "Last frame; default start + 31."},
+        .flags = {{"start", "s", T::Int, nullptr, "First frame. Default is the domain's start frame."},
+                  {"end", "e", T::Int, nullptr, "Last frame. Default start + 31."},
                   {"cellSize", "cs", T::Int, 256, "Pixels per frame.", {}, {}, 16.0, 2048.0},
                   {"loop", "l", T::Int, 0, "Frames at the end crossfaded into the start, so it loops.", {}, {}, 0.0},
                   {"folder", "f", T::String, "/Game/Lila/Plume", "Content folder."}},

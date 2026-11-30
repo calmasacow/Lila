@@ -128,7 +128,7 @@ GenResult genPatch(const PatchSpec& s, const GenContext& ctx)
                 }
         if (best < 0)
         {
-            r.error = "the border has an odd number of edges, so it can't be filled with quads; add or remove one";
+            r.error = "the border has an odd number of edges, so it can't be filled with quads. Add or remove one";
             return r;
         }
         ++counts[best];
@@ -803,7 +803,7 @@ GenResult generateRegion(const RegionSpec& s, const GenContext& ctx)
     }
     if (s.referenceFaces != ctx.surfaceMesh->numFaces())
     {
-        r.error = "the reference has changed since the region was marked; mark it again";
+        r.error = "the reference has changed since the region was marked. Mark it again";
         return r;
     }
     geo::Mesh source = regionMesh(*ctx.surfaceMesh, s.faces);
@@ -821,7 +821,7 @@ GenResult generateRegion(const RegionSpec& s, const GenContext& ctx)
     constexpr double kMaxFaces = 50000.0;
     if (double estimate = area / (edge * edge); estimate > kMaxFaces)
     {
-        r.error = "about " + std::to_string(int64_t(estimate)) + " faces is over the region limit of 50000; lower Faces or raise Edge Length";
+        r.error = "about " + std::to_string(int64_t(estimate)) + " faces is over the region limit of 50000. Lower Faces or raise Edge Length";
         return r;
     }
     QuadRemeshOptions o;
@@ -866,7 +866,7 @@ GenResult generateRegion(const RegionSpec& s, const GenContext& ctx)
     }
     if (s.border.size() >= 3 && !stitchToLoop(q.mesh, s.border, o.targetEdgeLength * 1.5))
     {
-        r.error = "couldn't join the region to the border around it; try an edge length closer to the border's";
+        r.error = "couldn't join the region to the border around it. Try an edge length closer to the border's";
         return r;
     }
     q.mesh.compact();

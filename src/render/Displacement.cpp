@@ -240,7 +240,7 @@ bool Kernel::init(VulkanContext& vk)
     vkDestroyShaderModule(vk.device, module, nullptr);
     if (!pipeline)
     {
-        log::warn("render: the displacement kernel was rejected; displacement preview is off");
+        log::warn("render: the displacement kernel was rejected, so displacement preview is off");
         destroy(vk);
         return false;
     }

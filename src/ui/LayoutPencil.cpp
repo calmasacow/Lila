@@ -297,7 +297,7 @@ public:
 
         mMode = new controls::Segmented(this);
         mMode->add("Lines", {}, "Lines: draw, redraw and shape panel lines.", 0);
-        mMode->add("Plates", {}, "Plates: turn the panels into plates; click a panel to give it its own height.", 1);
+        mMode->add("Plates", {}, "Plates: turn the panels into plates. Click a panel to give it its own height.", 1);
         mMode->add("Fasteners", {}, "Fasteners: rivets, bolts and screws along the lines or in panel corners.", 2);
         mMode->add("Patterns", {}, "Patterns: hex, squares, diamond plate and more pressed into the panels.", 3);
         connect(mMode, &controls::Segmented::picked, this, [this](int id) {
@@ -481,7 +481,7 @@ public:
         sf->addRow("Length", mSpokeLength);
         mSpokeBias = controls::valueField(0.0, 10.0, 2, QString(), mSpokeBox);
         mSpokeBias->setObjectName("spokeBias");
-        mSpokeBias->setToolTip("Corner Bias: how strongly spokes crowd toward the loop's corners; 0 spaces them evenly.");
+        mSpokeBias->setToolTip("Corner Bias: how strongly spokes crowd toward the loop's corners. 0 spaces them evenly.");
         setSpinDefault(mSpokeBias, 1.0);
         connect(mSpokeBias, &QDoubleSpinBox::valueChanged, this, [this](double v) {
             if (mSyncing)
@@ -550,11 +550,11 @@ public:
         };
         field("gap", "Gap", 0.0, "Gap: space between plates along every line.");
         field("thickness", "Thickness", 0.0, "Thickness: how far each plate stands up from the surface.");
-        field("elevation", "Elevation", -1e4, "Elevation: moves every plate's base out from the surface first; negative sinks it.");
+        field("elevation", "Elevation", -1e4, "Elevation: moves every plate's base out from the surface first. Negative sinks it.");
         field("bevel", "Bevel", 0.0, "Bevel: width of the rounded top edge.");
-        field("lipWidth", "Lip", 0.0, "Lip: width of a raised rim inside each plate's edge; 0 for none.");
+        field("lipWidth", "Lip", 0.0, "Lip: width of a raised rim inside each plate's edge. 0 for none.");
         mKeepBase = new QCheckBox("Keep Mesh Under", mPlatesForm);
-        mKeepBase->setToolTip("Keep Mesh Under: plates sit on the mesh (armour over a body) instead of replacing it.");
+        mKeepBase->setToolTip("Keep Mesh Under: plates go on the mesh (armour over a body) instead of replacing it.");
         connect(mKeepBase, &QCheckBox::toggled, this, [this](bool on) { setPlatesAttr("keepBase", on); });
         form->addRow(mKeepBase);
         bv->addWidget(mPlatesForm);
@@ -649,7 +649,7 @@ public:
         field("height", "Height", 0.0, "Height: how far the head stands up.");
         field("spacing", "Spacing", 0.05, "Spacing: distance between fasteners along a line.");
         field("inset", "Inset", 0.0, "Inset: distance from the line, or from the corner.");
-        field("recess", "Recess", 0.0, "Recess: depth of a round dip pressed under each head; 0 for none. Needs a dense mesh.");
+        field("recess", "Recess", 0.0, "Recess: depth of a round dip pressed under each head. 0 for none. Needs a dense mesh.");
         mFastenerSet = new QComboBox(mFastenersForm);
         mFastenerSet->setToolTip("Lines: which line set the fasteners follow.");
         connect(mFastenerSet, &QComboBox::activated, this, [this](int i) {
@@ -687,7 +687,7 @@ public:
         nv->addWidget(hint);
         auto* add = new QToolButton(mNoPattern);
         add->setText("Add Pattern");
-        add->setToolTip("Add Pattern: a hex pattern pressed into every panel; pick another pattern or only some panels after.");
+        add->setToolTip("Add Pattern: a hex pattern pressed into every panel. Pick another pattern or only some panels after.");
         add->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         connect(add, &QToolButton::clicked, this, [] {
             const Target t = currentTarget();
@@ -717,7 +717,7 @@ public:
             mPatternFields.push_back({attr, f});
         };
         field("scale", "Scale", 0.01, 1e4, "cm", "Scale: size of one cell.");
-        field("depth", "Depth", -1e4, 1e4, "cm", "Depth: how far the pattern presses in; negative raises it.");
+        field("depth", "Depth", -1e4, 1e4, "cm", "Depth: how far the pattern presses in. Negative raises it.");
         field("width", "Width", 0.01, 0.9, "", "Width: line width or feature size, as a fraction of a cell.");
         field("rotation", "Rotation", -360.0, 360.0, QString::fromUtf8("\u00b0"), "Rotation: turn of the pattern.");
         field("margin", "Margin", 0.0, 1e4, "cm", "Margin: the pattern fades out this far from the lines.");
@@ -1852,7 +1852,7 @@ void registerLayoutPencil()
                   .label = "Plates",
                   .category = "Mesh",
                   .run = [] { layoutPencil::startPencil(layoutPencil::Mode::Plates); },
-                  .doc = "Turn the panels drawn with the Layout Pencil into thick, bevelled plates split by gaps (Panel Loops); click a panel "
+                  .doc = "Turn the panels drawn with the Layout Pencil into thick, bevelled plates split by gaps (Panel Loops). Click a panel "
                          "to raise, sink, thicken or hide it.",
                   .python = "lila.ui.run_action(\"layout.plates\")",
                   .icon = "layers-subtract",
@@ -1875,7 +1875,7 @@ void registerLayoutPencil()
                   .category = "Mesh",
                   .run = [] { layoutPencil::startPencil(layoutPencil::Mode::Patterns); },
                   .doc = "Press hex, squares, diamond plate, slots, dots or grille patterns into the panels drawn with the Layout Pencil, "
-                         "following each panel; every panel or only the ones you click.",
+                         "following each panel. Press them into every panel or only the ones you click.",
                   .python = "lila.ui.run_action(\"layout.patterns\")",
                   .icon = "grid-pattern",
                   .keywords = patternWords});

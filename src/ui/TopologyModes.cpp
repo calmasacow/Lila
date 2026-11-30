@@ -334,7 +334,7 @@ void TopologyTool::fillLoopAt(Index edge, const ViewInfo&)
         loop.pop_back();
     if (loop.size() % 2 != 0)
     {
-        log::warn("Cap: the border has {} edges; quads need an even count, so add or remove one point on it", loop.size());
+        log::warn("Cap: the border has {} edges. Quads need an even count, so add or remove one point on it", loop.size());
         return;
     }
     // Four sides, opposite ones equal, so a round ring caps with an even grid rather than a sliver along one side.

@@ -150,9 +150,9 @@ std::shared_ptr<Session> requireSession(const char* cmd)
 {
     std::shared_ptr<Session> s = activeRef();
     if (!s)
-        throw CommandError(std::string(cmd) + ": not in sculpt mode; run sculptEnter first");
+        throw CommandError(std::string(cmd) + ": not in sculpt mode. Run sculptEnter first");
     if (!graph().node(s->node))
-        throw CommandError(std::string(cmd) + ": the sculpted mesh no longer exists; run sculptCancel");
+        throw CommandError(std::string(cmd) + ": the sculpted mesh no longer exists. Run sculptCancel");
     return s;
 }
 
@@ -538,7 +538,7 @@ std::shared_ptr<Session> openSession(Node& n, int startLevels)
                 s = sessionAt(*s, stack, st->level, base->positions(), layersOf(s->sculpt), s->detail);
             return s;
         }
-        log::warn("sculptEnter: {} changed topology since its {} sculpt levels were stored; they no longer fit and were removed",
+        log::warn("sculptEnter: {} changed topology since its {} sculpt levels were stored. They no longer fit and were removed",
                   n.path(), st->levels);
         clearStored(n);
     }
@@ -709,8 +709,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "sculptEnter",
-        .doc = "Enter sculpt mode on a mesh: strokes sculpt the mesh itself. Levels stored by an earlier sculptExit come back, "
-               "at the level the mesh is at; edits made to the mesh since that keep its topology carry into them. levels adds "
+        .doc = "Enter sculpt mode on a mesh. Strokes sculpt the mesh itself. Levels stored by an earlier sculptExit come back, "
+               "at the level the mesh is at. Edits made to the mesh since that keep its topology apply to them too. levels adds "
                "that many subdivision levels to a mesh without any. Returns {mesh, level, levels, points, faces}.",
         .positionalDoc = "mesh",
         .flags = {{"levels", "", T::Int, 0, "Subdivision levels to add to a mesh without stored levels, 0 to 6.", {}, {}, 0.0, double(kMaxLevels)}},
@@ -743,7 +743,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "sculptExit",
         .doc = "Leave sculpt mode. The mesh stays at the level being sculpted, and every level is stored on it for the next "
-               "sculptEnter (sculptDeleteLevels removes them). Polypaint lands on the mesh's polypaint color set. Returns "
+               "sculptEnter (sculptDeleteLevels removes them). Polypaint goes to the mesh's polypaint color set. Returns "
                "{mesh, level, levels}.",
         .run = [](const Args&) -> json {
             std::shared_ptr<Session> s = requireSession("sculptExit");
@@ -777,11 +777,11 @@ void registerCommands()
     ops::registerCommand({
         .name = "sculptDuplicate",
         .doc = "Copy the mesh at a sculpt level as a new mesh beside it in the outliner, with its materials, transform and "
-               "modifiers but no levels of its own. Without hide, the copy is selected and sculpt mode ends; with hide, the "
-               "copy is hidden and sculpting carries on. Returns {mesh, level}.",
+               "modifiers but no levels of its own. Without hide, the copy is selected and sculpt mode ends. With hide, the "
+               "copy is hidden and sculpting continues. Returns {mesh, level}.",
         .flags = {{"level", "", T::Int, -1, "The level to copy; -1 for the one being sculpted.", {}, {}, -1.0, double(kMaxLevels)},
                   {"hide", "", T::Bool, false, "Hide the copy and stay in sculpt mode."},
-                  {"name", "", T::String, "", "Name for the copy; default <mesh>_level<N>."}},
+                  {"name", "", T::String, "", "Name for the copy. Default: <mesh>_level<N>."}},
         .run = [](const Args& a) -> json {
             std::shared_ptr<Session> s = requireSession("sculptDuplicate");
             const int want = a.get<int>("level");
@@ -826,8 +826,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "sculptStroke",
-        .doc = "One brush stroke on the sculpt: dabs is a list of {center, normal, radius, pressure, opacity, flow, view, "
-               "delta, direction} in world space (only center is required; opacity defaults to pressure). Honours the mask, "
+        .doc = "Make one brush stroke on the sculpt. dabs is a list of {center, normal, radius, pressure, opacity, flow, view, "
+               "delta, direction} in world space (only center is required, and opacity defaults to pressure). Honours the mask, "
                "frozen points and the mesh's symmetry, mirrored exactly. Returns {points} changed.",
         .flags = {{"brush", "", T::String, "draw", "draw, clayStrips, inflate, grab, smooth, flatten, pinch, crease, scrape, damStandard, "
                                                      "trimDynamic, polish, fold, mask, relax, freeze, paint, fill, clay, layer, blob, magnify, planar, snakeHook, "
@@ -836,9 +836,9 @@ void registerCommands()
                   {"color", "", T::List, json::array({1.0, 1.0, 1.0}), "Paint color, linear [r, g, b]."},
                   {"falloff", "", T::String, "smooth", "Falloff: smooth, sphere, root, sharp, linear, constant, bell, or a soft select preset name."},
                   {"strength", "", T::Float, 0.5, "0 to 1.", {}, {}, 0.0, 1.0},
-                  {"invert", "", T::Bool, false, "Dig, unmask, unfreeze or magnify instead; grab moves only along the surface normal."},
+                  {"invert", "", T::Bool, false, "Dig, unmask, unfreeze or magnify instead. Grab moves only along the surface normal."},
                   {"blur", "", T::Bool, false, "Paint and mask: blur the color or mask under the brush instead of laying it down."},
-                  {"keepVolume", "", T::Bool, true, "Smooth: keep the form's volume; off averages points, which also flattens it."},
+                  {"keepVolume", "", T::Bool, true, "Smooth: keep the form's volume. When off, points are averaged, which also flattens it."},
                   {"pinchDepth", "", T::Float, 1.0, "Pinch: how far it presses the surface in, 0 for none."},
                   {"frontFacesOnly", "", T::Bool, false, "Leave points facing away from the view."},
                   {"radialCount", "", T::Int, 1, "Copies of every dab turned evenly about an object axis; 1 is off.", {}, {}, 1.0, 64.0},
@@ -997,8 +997,8 @@ void registerCommands()
             std::vector<Index> coarseOf;
             std::optional<geo::Mesh> cage = reconstructCage(fine, coarseOf);
             if (!cage)
-                throw CommandError("sculptReconstruct: level 0 of " + n.path() + " isn't a subdivided mesh: it needs all quads, "
-                                   "laid out the way a subdivision lays them out");
+                throw CommandError("sculptReconstruct: level 0 of " + n.path() + " isn't a subdivided mesh: it needs all quads "
+                                   "in the layout a subdivision gives them");
             geo::SubdivideOptions o = s->stack->opts;
             o.levels = oldTop + 1;
             std::shared_ptr<const SubdStack> stack = buildSubdStack(*cage, o);
@@ -1045,7 +1045,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "sculptRemesh",
         .doc = "Replace the sculpt with an even voxel remesh of its finest level, free of the mesh's topology, as level 0 "
-               "with no levels above. Polypaint carries over; UVs, the mask and freeze don't. Returns {level, levels, points, faces}.",
+               "with no levels above. Polypaint is kept, but UVs, the mask and freeze aren't. Returns {level, levels, points, faces}.",
         .flags = {{"resolution", "", T::Int, 192, "Voxels along the longest side.", {}, {}, 16.0, 2048.0}},
         .run = [](const Args& a) -> json {
             std::shared_ptr<Session> s = requireSession("sculptRemesh");
@@ -1054,7 +1054,7 @@ void registerCommands()
             vo.resolution = std::clamp(a.get<int>("resolution"), 16, 2048);
             geo::Mesh remeshed = retopo::voxelRemesh(top->sculpt.mesh(), vo);
             if (remeshed.numFaces() == 0)
-                throw CommandError("sculptRemesh: the remesh came out empty; raise resolution");
+                throw CommandError("sculptRemesh: the remesh came out empty. Raise resolution");
             LevelLayers layers;
             if (top->sculpt.painted())
                 layers.color = sampleColors(top->sculpt, remeshed);
@@ -1076,7 +1076,7 @@ void registerCommands()
             {
                 Node& n = meshArg(name, "sculptDeleteLevels");
                 if (std::shared_ptr<Session> s = activeRef(); s && s->node == n.id())
-                    throw CommandError("sculptDeleteLevels: " + n.path() + " is being sculpted; use sculptDeleteHigher and sculptDeleteLower");
+                    throw CommandError("sculptDeleteLevels: " + n.path() + " is being sculpted. Use sculptDeleteHigher and sculptDeleteLower");
                 if (n.type().attrIndex(kFinestAttr) < 0)
                     continue;
                 clearStored(n);

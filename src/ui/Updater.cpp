@@ -398,7 +398,7 @@ void failDownload(const QString& why, bool keepPart)
         return;
     QString text = why;
     if (kept > 0)
-        text += QString("\n\nThe %1 already downloaded is kept; the next try resumes from there.").arg(megabytes(kept));
+        text += QString("\n\nThe %1 already downloaded is kept. The next try resumes from there.").arg(megabytes(kept));
     QMessageBox::warning(win, "Update", text + "\n\nYou can also get the update from the release page.");
 }
 
@@ -605,7 +605,7 @@ void offer(QWidget* window, const Release& r)
     if (now)
         now->setToolTip("Downloads the update, then closes Lila, installs it and reopens Lila.");
     if (onClose)
-        onClose->setToolTip("Downloads the update in the background; it installs the next time you close Lila.");
+        onClose->setToolTip("Downloads the update in the background. It installs the next time you close Lila.");
     QPushButton* page = r.page.empty() ? nullptr : box.addButton("Open Release Page", QMessageBox::ActionRole);
     QPushButton* skip = box.addButton("Skip This Version", QMessageBox::RejectRole);
     QPushButton* later = box.addButton("Later", QMessageBox::RejectRole);
@@ -647,7 +647,7 @@ void checkAfterUpdate(QWidget* window)
     checkInstallAsync([win](std::vector<std::string> changed) {
         if (changed.empty())
         {
-            log::info("Lila {} installed; all files match the release", std::string(version::number()));
+            log::info("Lila {} installed. All files match the release", std::string(version::number()));
             return;
         }
         log::warn("Lila {} installed, but {} files differ from the release: {}", std::string(version::number()), changed.size(),
@@ -863,7 +863,7 @@ bool confirmQuit(QWidget* window)
     box.setWindowTitle("Update");
     box.setIcon(QMessageBox::Question);
     box.setText(QString("Lila %1 is still downloading (%2%).").arg(versionOf(d)).arg(percent(d)));
-    box.setInformativeText("Lila can close and install it when the download finishes. Quitting keeps what is downloaded; the next try resumes from there.");
+    box.setInformativeText("Lila can close and install it when the download finishes. Quitting keeps what is downloaded. The next try resumes from there.");
     QPushButton* wait = box.addButton("Install When Downloaded", QMessageBox::AcceptRole);
     QPushButton* quit = box.addButton("Quit Without Updating", QMessageBox::DestructiveRole);
     box.addButton(QMessageBox::Cancel);

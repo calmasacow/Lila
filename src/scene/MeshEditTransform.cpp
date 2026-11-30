@@ -996,14 +996,14 @@ void registerMeshEditTransformCommands()
     ops::registerCommand({
         .name = "moveComponents",
         .doc = "Move the selected components by an offset in world space, or with normal= push each point along its own vertex normal "
-               "(a face selection uses only the selected faces' normals, so the region inflates as a whole). uvn= also slides each point "
-               "along its own surface tangents: U follows the uv0 u direction where the mesh has uvs (in edge mode, the selected edges), "
-               "else the world axis least aligned with the selection's normal, and V completes the frame. Curve points use the curve's frame: "
-               "U its tangent (a handle's own direction), N across it within its plane, V out of the plane.",
+               "(a face selection uses only the selected faces' normals, so the region inflates as a whole). Give uvn= to also slide each "
+               "point along its own surface tangents. U follows the uv0 u direction where the mesh has uvs (in edge mode, the selected "
+               "edges), else the world axis least aligned with the selection's normal. V completes the frame. Curve points use the curve's "
+               "frame, where U is its tangent (a handle's own direction), N is across it within its plane and V is out of the plane.",
         .flags = {{"by", "", T::Vec3, nullptr, "Offset, cm."},
                   {"normal", "", T::Float, nullptr, "Distance along the vertex normals, cm."},
                   {"uvn", "", T::Vec3, nullptr, "Distances along each point's own U tangent, V tangent and normal, cm."},
-                  nodeFlag({"onto", "", T::List, nullptr, "Meshes whose surface each moved point then lands on, at its closest point."}, "mesh")},
+                  nodeFlag({"onto", "", T::List, nullptr, "Meshes each moved point is then snapped to, at the closest point on their surface."}, "mesh")},
         .run = [](const Args& a) -> json {
             if (int(a.has("by")) + int(a.has("normal")) + int(a.has("uvn")) != 1)
                 throw CommandError("moveComponents: give one of by=, normal= or uvn=");
@@ -1036,7 +1036,7 @@ void registerMeshEditTransformCommands()
         .doc = "Slide the selected edges along the edges beside them, or in vertex mode each selected vertex along one of its own "
                "edges, without changing the surface's shape. A face selection slides its border. Follows the mesh's symmetry.",
         .flags = {{"amount", "", T::Float, 0.5, "How far, -1 to 1: a fraction of each rail, the sign picking the side.", {}, {}, -1.0, 1.0},
-                  {"direction", "", T::Vec3, nullptr, "World direction the positive side leans toward; picks each vertex's edge in vertex mode (required there)."},
+                  {"direction", "", T::Vec3, nullptr, "World direction the positive side leans toward. Picks each vertex's edge in vertex mode (required there)."},
                   {"even", "", T::Bool, false, "Slide every point the same distance (amount times the shortest rail) instead of the same fraction."}},
         .run = [](const Args& a) -> json {
             SlideOptions o;
@@ -1054,7 +1054,7 @@ void registerMeshEditTransformCommands()
 
     ops::registerCommand({
         .name = "rotateComponents",
-        .doc = "Rotate the selected components about a world pivot (default: their centre; with symmetry, a pair clear of the mirror plane turns about each side's own centre). Degrees, XYZ order.",
+        .doc = "Rotate the selected components about a world pivot (default: their centre). With symmetry, a pair clear of the mirror plane turns about each side's own centre. Degrees, XYZ order.",
         .flags = {{"by", "", T::Vec3, nullptr, "Rotation, degrees."}, {"pivot", "", T::Vec3, nullptr, "World pivot."}},
         .run = [](const Args& a) -> json {
             if (!a.has("by"))
@@ -1069,7 +1069,7 @@ void registerMeshEditTransformCommands()
 
     ops::registerCommand({
         .name = "scaleComponents",
-        .doc = "Scale the selected components about a world pivot (default: their centre; with symmetry, a pair clear of the mirror plane scales about each side's own centre).",
+        .doc = "Scale the selected components about a world pivot (default: their centre). With symmetry, a pair clear of the mirror plane scales about each side's own centre.",
         .flags = {{"by", "", T::Vec3, nullptr, "Factor per axis: the world axes, or the axes orient= turns them to."},
                   {"pivot", "", T::Vec3, nullptr, "World pivot."},
                   {"orient", "", T::Vec3, nullptr, "Rotation of the scale axes from the world axes, degrees, XYZ order."}},

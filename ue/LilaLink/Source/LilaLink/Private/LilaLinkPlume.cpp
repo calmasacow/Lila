@@ -471,7 +471,7 @@ TSharedPtr<FJsonValue> PlacePlume(const TSharedPtr<FJsonObject>& Params, FString
 	Created.AddUnique(Instance->GetPathName());
 	if (Num(Params, TEXT("anisotropy"), 0.0) != 0.0)
 	{
-		Warnings.Add(TEXT("Heterogeneous Volumes scatter evenly in every direction; anisotropy is not applied"));
+		Warnings.Add(TEXT("Heterogeneous Volumes scatter evenly in every direction, so anisotropy is not applied"));
 	}
 
 	const FScopedTransaction Transaction(LOCTEXT("PlacePlume", "Lila Plume"));
@@ -623,13 +623,13 @@ void BuildMotionFunction(UMaterialFunction* Function, UTexture* Black, UTexture*
 	UMaterialExpression* Rows = G.ScalarInput(TEXT("Rows"), 8.0f, Play, TEXT("Rows of the sheet."));
 	UMaterialExpression* Frames = G.ScalarInput(TEXT("Frames"), 0.0f, Play, TEXT("Frames that play; 0 plays every cell."));
 	UMaterialExpression* Fps = G.ScalarInput(TEXT("FPS"), 30.0f, Play, TEXT("Frames per second, when Phase is below 0."));
-	UMaterialExpression* Phase = G.ScalarInput(TEXT("Phase"), -1.0f, Play, TEXT("0 to 1 plays the sheet once; below 0 loops over time at FPS."));
+	UMaterialExpression* Phase = G.ScalarInput(TEXT("Phase"), -1.0f, Play, TEXT("0 to 1 plays the sheet once. Below 0 loops over time at FPS."));
 	UMaterialExpression* Motion = G.ScalarInput(TEXT("MotionScale"), 0.0f, Play, TEXT("The motion sheet's scale, in cells; 0 crossfades without motion."));
 	UMaterialExpression* Glow = G.ScalarInput(TEXT("EmissiveIntensity"), 1.0f, Play, TEXT("Multiplies the emissive sheet."));
 	auto* UV0 = G.New<UMaterialExpressionTextureCoordinate>(-1600);
 	UMaterialExpression* Uvs = G.Input(TEXT("UVs"), FunctionInput_Vector2, UV0, TEXT("UVs of one frame, 0 to 1; UV channel 0 when unconnected."));
 	UMaterialExpression* Clock = G.Make(UMaterialExpressionTime::StaticClass(), -1600);
-	UMaterialExpression* Time = G.Input(TEXT("Time"), FunctionInput_Scalar, Clock, TEXT("Seconds; the game's time when unconnected."));
+	UMaterialExpression* Time = G.Input(TEXT("Time"), FunctionInput_Scalar, Clock, TEXT("Seconds. The game's time when unconnected."));
 
 	const TCHAR* Code = TEXT(R"(
 float fbCount = max(Frames > 0.5 ? Frames : Columns * Rows, 1.0);

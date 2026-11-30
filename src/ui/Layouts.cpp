@@ -243,7 +243,7 @@ std::string invalidReason(const std::string& name)
     if (name.empty())
         return "a layout needs a name";
     if (name == kReserved)
-        return "\"main\" is the window's own saved layout; pick another name";
+        return "\"main\" is the window's own saved layout. Pick another name";
     if (name.front() == '.' || name.front() == ' ' || name.back() == ' ' || name.back() == '.')
         return "a layout name can't start or end with a space or a dot";
     for (char c : name)
@@ -319,7 +319,7 @@ void rename(const std::string& from, const std::string& to)
     if (!e)
         throw CommandError("no layout named \"" + from + "\"");
     if (e->origin == Origin::BuiltIn || e->origin == Origin::Extension)
-        throw CommandError("\"" + from + "\" is built in; save it under a new name instead");
+        throw CommandError("\"" + from + "\" is built in. Save it under a new name instead");
     if (from == to)
         return;
     if (std::optional<Entry> clash = find(to); clash && clash->origin != Origin::BuiltIn && clash->origin != Origin::Extension)
@@ -416,7 +416,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "deleteLayout",
-        .doc = "Delete a saved layout (the workspace copy first, when both exist). Built-ins can't be deleted; deleting a "
+        .doc = "Delete a saved layout (the workspace copy first, when both exist). Built-ins can't be deleted. Deleting a "
                "saved layout that shadows one brings the built-in back.",
         .positionalDoc = "name",
         .flags = {nameFlag},

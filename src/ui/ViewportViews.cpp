@@ -159,7 +159,7 @@ bool ViewportWidget::beginCameraEdit()
         if (double now = nowMs(); now - mLockedWarnMs > 1500.0)
         {
             mLockedWarnMs = now;
-            log::warn("Camera '{}' is locked; unlock it (locked attribute) to move it through the view.", n->path());
+            log::warn("Camera '{}' is locked. Unlock it (locked attribute) to move it through the view.", n->path());
         }
         return false;
     }
@@ -197,7 +197,7 @@ void ViewportWidget::previewCameraEdit()
             if (double ms = nowMs(); ms - mLockedWarnMs > 1500.0)
             {
                 mLockedWarnMs = ms;
-                log::warn("Camera '{}' is driven by a constraint or connection, so the view can't move it; look through a free camera or "
+                log::warn("Camera '{}' is driven by a constraint or connection, so the view can't move it. Look through a free camera or "
                           "the perspective view instead.",
                           n->path());
             }

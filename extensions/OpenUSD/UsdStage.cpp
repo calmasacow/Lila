@@ -1322,7 +1322,7 @@ void compose(Stage& s, Graph& g, const SdfLayerRefPtr& carry, std::vector<std::s
         else
         {
             if (samePath(want, file))
-                throw CommandError(n.name() + ": the edit layer can't be the source file itself; pick a .usda of its own or one of its sublayers");
+                throw CommandError(n.name() + ": the edit layer can't be the source file itself. Pick a .usda of its own or one of its sublayers");
             s.mode = Stage::Mode::File;
             std::error_code ec;
             s.edit = fs::exists(want, ec) ? SdfLayer::FindOrOpen(utf8(want)) : SdfLayer::CreateNew(utf8(want));
@@ -4309,7 +4309,7 @@ json reloadOne(Stage& s, Graph& g, bool all)
         if (l == s.edit && l->IsDirty())
         {
             if (!all)
-                warnings.push_back("the edit layer changed on disk while it has unsaved edits; it was not read again");
+                warnings.push_back("the edit layer changed on disk while it has unsaved edits, so it was not read again");
             continue;
         }
         if (l->Reload(true))
@@ -5033,7 +5033,7 @@ void sceneOpened()
                 for (const SdfLayerHandle& l : changed)
                     l->Reload(false);
             }
-            log::info("{}: its USD files changed since the scene was saved; reloading", g.node(id)->name());
+            log::info("{}: its USD files changed since the scene was saved, so it is reloading", g.node(id)->name());
             rebuild(s, g, SdfPath::AbsoluteRootPath(), true, warnings);
             s.full = true;
             rebaseline(s, g, {SdfPath::AbsoluteRootPath()}, {}, warnings);

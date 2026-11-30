@@ -531,7 +531,7 @@ struct ModeButton
     const char* tip;
 };
 constexpr std::array<ModeButton, 4> kModes = {{
-    {Mode::Paint, "brush", "Paint", "Paint the zone's region; on density layers, its weight. Ctrl erases."},
+    {Mode::Paint, "brush", "Paint", "Paint the zone's region, or its weight on density layers. Ctrl erases."},
     {Mode::Erase, "eraser", "Erase", "Erase the zone's painted region."},
     {Mode::Draw, "polygon", "Draw", "Click an outline; Enter or double-click closes it. Backspace removes the last point."},
     {Mode::Pick, "click", "Pick", "Click to read every layer here and make the zone under the cursor current."},
@@ -1266,7 +1266,7 @@ public:
         mZoneBox = new QWidget(this);
         auto* zf = panelkit::form(mZoneBox);
         mName = new QLineEdit(mZoneBox);
-        mName->setToolTip("Name; clear it to generate one");
+        mName->setToolTip("Name. Clear it to generate one");
         connect(mName, &QLineEdit::editingFinished, this, [this] {
             if (mFilling)
                 return;
@@ -1593,7 +1593,7 @@ void registerZoneUi(ext::Context& ctx)
          .label = "Check Zones",
          .category = "Open World",
          .run = runCheck,
-         .doc = "Find gaps in must-cover layers, overlaps in exclusive ones and zones without a region or name; marked on the map.",
+         .doc = "Find gaps in must-cover layers, overlaps in exclusive ones and zones without a region or name. They are marked on the map.",
          .python = "zoneCheck()",
          .icon = "list-check"});
     add({.id = "openworld.zoneOverlay",

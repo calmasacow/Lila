@@ -327,8 +327,8 @@ void registerLockCommands()
                               "Sets the modifier's " + std::string(f) + " when it has one."});
     ops::registerCommand({
         .name = "groomAddStyle",
-        .doc = "Adds a lock style to a groom's graph, between its guides and its locks: split, clump, curl, wave, frizz, noise, "
-               "length, cut or flyaways. The strands follow the styled locks. Returns the new graph node's name.",
+        .doc = "Adds a lock style to a groom's graph, between its guides and its locks. Styles: split, clump, curl, wave, frizz, "
+               "noise, length, cut and flyaways. The strands follow the styled locks. Returns the new graph node's name.",
         .positionalDoc = "groom",
         .flags = styleFlags,
         .run = [](const Args& a) -> json {
@@ -359,8 +359,8 @@ void registerLockCommands()
 
     ops::registerCommand({
         .name = "groomStack",
-        .doc = "Lists a groom's lock styles in order, or changes them: move one to a position, toggle it on or off, remove it, or "
-               "set its params. Returns the styles as [{node, style, enabled}, ...].",
+        .doc = "Lists a groom's lock styles in order, or changes them. You can move one to a position, toggle it on or off, or "
+               "remove it. You can also set its params. Returns the styles as [{node, style, enabled}, ...].",
         .positionalDoc = "groom",
         .flags = {{"edit", "e", T::String, "list", "What to do.", {"list", "move", "toggle", "remove", "set"}},
                   {"node", "", T::String, nullptr, "The style to move, toggle, remove or set."},
@@ -401,8 +401,8 @@ void registerLockCommands()
 
     ops::registerCommand({
         .name = "groomDraw",
-        .doc = "Adds locks along a stroke to a groom's guides: points from the root, world space; the root snaps to the scalp. "
-               "shape draws a lock, a braid (three strands), a rope (two) or a ringlet. pressure (0 to 1 per point) sets the "
+        .doc = "Adds locks along a stroke to a groom's guides. The points go from the root, in world space, and the root snaps to the scalp. "
+               "Use shape to draw a lock, a braid (three strands), a rope (two) or a ringlet. pressure (0 to 1 per point) sets the "
                "width along it. Returns the new guides' ids.",
         .positionalDoc = "groom",
         .flags = {{"points", "pt", T::List, nullptr, "[[x, y, z], ...] from root to tip, world space."},
@@ -412,7 +412,7 @@ void registerLockCommands()
                   {"period", "", T::Float, 4.0, "Length of one turn of a braid, rope or ringlet, cm.", {}, {}, 0.01},
                   {"width", "w", T::Float, 1.0, "Width of the new locks relative to the groom's.", {}, {}, 0.0},
                   {"thickness", "th", T::Float, 1.0, "Thickness of the new locks relative to the groom's.", {}, {}, 0.0},
-                  {"profile", "", T::String, nullptr, "Cross-section of the new locks; default the groom's.", profiles},
+                  {"profile", "", T::String, nullptr, "Cross-section of the new locks. Defaults to the groom's.", profiles},
                   {"snapRoot", "", T::Bool, true, "Move the root onto the scalp."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -502,11 +502,11 @@ void registerLockCommands()
                "line between two. Returns the new guides' ids.",
         .positionalDoc = "groom",
         .flags = {{"preset", "p", T::String, "ponytail", "The preset.", presets},
-                  {"at", "", T::Vec3, nullptr, "Ponytail and bun: where it gathers; bangs: one end of the fringe. World space."},
+                  {"at", "", T::Vec3, nullptr, "Where a ponytail or bun gathers, or one end of the fringe for bangs. World space."},
                   {"to", "", T::Vec3, nullptr, "Bangs: the other end of the fringe."},
                   {"count", "c", T::Int, 16, "Locks.", {}, {}, 1.0, 4096.0},
                   {"length", "l", T::Float, 20.0, "Length, cm.", {}, {}, 0.0},
-                  {"radius", "r", T::Float, 6.0, "Ponytail: how far roots spread from the gather point; bun: its size, cm.", {}, {}, 0.0},
+                  {"radius", "r", T::Float, 6.0, "How far a ponytail's roots spread from the gather point, or a bun's size, cm.", {}, {}, 0.0},
                   {"down", "", T::Vec3, json::array({0.0, -1.0, 0.0}), "Which way hair falls, world space."},
                   {"seed", "", T::Int, 1, "Random seed."}},
         .run = [](const Args& a) -> json {
@@ -625,7 +625,7 @@ void registerLockCommands()
     });
 
     std::vector<FlagDef> shellFlags = attrFlags("groomShell");
-    shellFlags.push_back({"name", "n", T::String, nullptr, "Mesh name; default <groom>Shell."});
+    shellFlags.push_back({"name", "n", T::String, nullptr, "Mesh name. Defaults to <groom>Shell."});
     shellFlags.push_back({"quads", "q", T::Int, 0, "Also quad remesh the shell (quadRemesh) to about this many faces; 0 leaves it as it is.", {}, {}, 0.0, 1000000.0});
     ops::registerCommand({
         .name = "groomShell",

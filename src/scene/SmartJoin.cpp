@@ -46,7 +46,7 @@ void registerSmartJoinCommands()
                   {"offsetU", "", T::Float, 0.0, "Slides the hole across the body (cm)."},
                   {"offsetV", "", T::Float, 0.0, "Slides the hole across the body (cm)."},
                   {"limbLoop", "", T::Int, -1, "Limb loop to bridge from: -1 auto, else 0 for the nearest loop facing the body, 1 the next...", {}, {}, -1.0},
-                  {"deleteBuried", "", T::Bool, true, "Delete the limb beyond the loop; off keeps it as a separate shell."},
+                  {"deleteBuried", "", T::Bool, true, "Delete the limb beyond the loop. Off keeps it as a separate shell."},
                   {"relax", "", T::Int, 0, "Smoothing passes over the bridge and hole ring.", {}, {}, 0.0, 100.0},
                   {"trimMargin", "", T::Float, 0.25, "How far outside the body a trim loop goes, as a fraction of the limb radius.", {}, {}, 0.0},
                   {"keepOriginals", "", T::Bool, false, "Hide the input meshes instead of deleting them."},

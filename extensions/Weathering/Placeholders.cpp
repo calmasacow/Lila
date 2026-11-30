@@ -205,9 +205,9 @@ void registerPlaceholderCommands(ext::Context& ctx)
     buildPlaceholders(false);
     ctx.registerCommand({
         .name = "weatheringPlaceholders",
-        .doc = "Write Weathering's placeholder pieces (rubble, planks, plants, leaves, roof sheets, tiles, frames, insulators, "
-               "rooftop units, in realistic and toon versions) into the library's placeholder tier, where every preset finds them "
-               "until you tag your own assets with the same roles. Built on first use; force=True rebuilds. Returns dir, built "
+        .doc = "Write Weathering's placeholder pieces into the library's placeholder tier. Presets use them until you tag your own "
+               "assets with the same roles. The pieces (rubble, planks, plants, leaves, roof sheets, tiles, frames, "
+               "insulators, rooftop units) have realistic and toon versions. They are made on first use. force=True rebuilds them. Returns dir, built "
                "and assets (ids).",
         .flags = {{"force", "f", ArgType::Bool, false, "Rebuild even when they are up to date."}},
         .undoable = false,

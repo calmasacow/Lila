@@ -71,7 +71,7 @@ NB_MODULE(_lila, m)
 
     m.def("execute", [](const std::string& name, nb::dict call, bool echo) {
         if (!lila::mainq::isMainThread())
-            throw lila::CommandError("lila.ops." + name + " was called from a worker thread; commands run on the main thread only "
+            throw lila::CommandError("lila.ops." + name + " was called from a worker thread, but commands run on the main thread only "
                                                          "(lila.tasks.call_on_main runs code there)");
         json c = toJson(call);
         json result = lila::ops::execute(name, c, echo ? lila::CallSource::UI : lila::CallSource::Script);
@@ -149,7 +149,7 @@ NB_MODULE(_lila, m)
             if (lila::mainq::isMainThread())
                 lila::mainq::drain();
         },
-        "Runs what post_to_main queued, now. Main thread only; does nothing elsewhere.");
+        "Runs what post_to_main queued, now. Main thread only. Does nothing elsewhere.");
 
     // A scope only while the with-block runs, so Python's garbage collection can't unbalance the nesting.
     struct PyProgress

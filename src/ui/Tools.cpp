@@ -198,7 +198,7 @@ void registerActions()
                       .doc = doc,
                       .python = std::string("lila.ui.set_tool(\"") + name(t) + "\")"});
     };
-    tool("tool.select", "Select Tool", Tool::Select, "Click or drag a marquee to select, with no manipulator.");
+    tool("tool.select", "Select Tool", Tool::Select, "Click or drag a marquee to select. The manipulator is hidden.");
     tool("tool.move", "Move Tool", Tool::Move, "Drag the arrows, planes or center to move the selection.");
     tool("tool.rotate", "Rotate Tool", Tool::Rotate, "Drag the rings to rotate the selection, or the outer ring to turn it in screen space.");
     tool("tool.scale", "Scale Tool", Tool::Scale, "Drag the handles to scale the selection along an axis, a plane or uniformly from the center.");
@@ -213,9 +213,9 @@ void registerActions()
                       const bool tap = std::chrono::steady_clock::now() - gPivotKeyDown < kPivotTapTime;
                       setPivotEdit(tap && !gPivotKeyWasOn);
                   },
-                  .doc = "Release half of the pivot key: after a hold it returns the manipulator to moving the object; after a tap it leaves pivot editing toggled."});
+                  .doc = "Release half of the pivot key. After a hold it returns the manipulator to moving the object. After a tap it leaves pivot editing toggled."});
     actions::add({.id = "tool.cloneDragOn", .label = "Clone Drag (hold)", .category = "Tools", .run = [] { setCloneDrag(true); },
-                  .doc = "While held, dragging a manipulator handle duplicates the selected objects and moves the copies; on faces and edges it extrudes them and moves the extruded ones.",
+                  .doc = "While held, dragging a manipulator handle duplicates the selected objects and moves the copies. On faces and edges it extrudes them and moves the extruded ones.",
                   .keywords = {"extrude drag", "shift extrude", "duplicate drag", "alt drag"}});
     actions::add({.id = "tool.cloneDragOff", .label = "End Clone Drag", .category = "Tools", .run = [] { setCloneDrag(false); },
                   .doc = "Returns manipulator drags to moving the selected objects themselves."});

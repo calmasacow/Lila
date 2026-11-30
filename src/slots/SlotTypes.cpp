@@ -40,13 +40,13 @@ void registerShippedTypes()
     const std::vector<SlotType> shipped = {
         type("prop", "Prop", {100, 100, 100}, A::Ground, "box", {}, "Any placed part without a more specific type."),
 
-        type("door", "Door", {100, 220, 10}, A::Wall, "door", {"opening", "facade"}, "A door in a wall; origin at the sill centre, +Z out."),
+        type("door", "Door", {100, 220, 10}, A::Wall, "door", {"opening", "facade"}, "A door in a wall, with its origin at the sill centre, +Z out."),
         type("door.shop", "Shop door", {120, 240, 10}, A::Wall, "door", {"opening", "facade", "commercial"}, "A shopfront entrance."),
         type("door.house", "House door", {95, 210, 10}, A::Wall, "door", {"opening", "facade", "residential"}, "A front or back door of a home."),
         type("door.garage", "Garage door", {250, 220, 10}, A::Wall, "panel", {"opening", "facade"}, "A roller or swing garage door."),
         type("door.service", "Service door", {100, 210, 10}, A::Wall, "door", {"opening", "facade"}, "A back-of-house or utility door."),
 
-        type("window", "Window", {100, 140, 15}, A::Wall, "window", {"opening", "facade"}, "A window in a wall; origin at the sill centre."),
+        type("window", "Window", {100, 140, 15}, A::Wall, "window", {"opening", "facade"}, "A window in a wall, with its origin at the sill centre."),
         type("window.residential", "Residential window", {100, 140, 15}, A::Wall, "window", {"opening", "facade", "residential"}, "A home's window."),
         type("window.shop", "Shop window", {250, 220, 15}, A::Wall, "window", {"opening", "facade", "commercial"}, "A shopfront display window."),
 
@@ -103,7 +103,7 @@ void registerSetType()
     scene::NodeType t{.name = kSetType,
                       .base = transform,
                       .dag = true,
-                      .doc = "Slots a generator wrote (doors, signs, lamps, trees), drawn as their resolved payloads: rules and "
+                      .doc = "Slots a generator wrote (doors, signs, lamps, trees). They show their resolved payloads. Rules and "
                              "overrides from the Slots panel swap what each one shows without regenerating.",
                       .icon = "layout-grid-add",
                       .create = transform->create};

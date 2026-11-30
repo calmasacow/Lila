@@ -135,9 +135,9 @@ void RetopoDrawTool::activate()
     qApp->installEventFilter(mFilter.get());
     cursorBadges::add({kMergeBadge, "arrow-merge", [this](const ViewportState&) { return merging(); }, "Vertex merges on release"});
     refresh();
-    log::info("Retopo Draw on {} into {}: click dots, Shift-click to fill or place an angle-snapped dot, Ctrl-drag loops, "
-              "Tab-drag extends (Shift: whole loop, Ctrl: up to the extrude angle), Shift-drag relaxes, drag moves a vertex, edge or face, "
-              "Ctrl+MMB-drag moves a loop, Ctrl+Shift-click deletes, Esc exits",
+    log::info("Retopo Draw on {} into {}: click dots, Shift-click to fill or place an angle-snapped dot. Ctrl-drag loops, "
+              "Tab-drag extends (with Shift a whole loop, with Ctrl up to the extrude angle). Shift-drag relaxes, drag moves a vertex, edge "
+              "or face. Ctrl+MMB-drag moves a loop, Ctrl+Shift-click deletes, Esc exits",
               mRefMesh ? scene::Graph::current().node(mReference)->path() : std::string("(no reference)"), mRetopoName);
 }
 
@@ -1626,9 +1626,9 @@ void registerRetopoActions()
             viewportTools::set(std::make_unique<RetopoDrawTool>(t->reference, t->retopo));
         },
         nullptr,
-        "Draw a new quad mesh over the selected reference, or resume on a selected retopo mesh: click dots, Shift-click to fill "
-        "(or, with nothing to fill, place a dot on an angle-snapped line), "
-        "Ctrl-drag loops, Tab-drag extends (Tab+Shift: whole loop, Tab+Ctrl: up to the extrude angle), Shift-drag relaxes, drag moves a vertex, edge or face, "
+        "Draw a new quad mesh over the selected reference, or resume on a selected retopo mesh. Click dots, Shift-click to fill "
+        "(or place a dot on an angle-snapped line when there is nothing to fill). "
+        "Ctrl-drag loops, Tab-drag extends (with Shift a whole loop, with Ctrl up to the extrude angle). Shift-drag relaxes, drag moves a vertex, edge or face. "
         "Ctrl+MMB-drag moves an edge loop, Ctrl+Shift-click deletes. Esc or Q/W/E/R exits.",
         "lila.ui.run_action(\"retopo.draw\")",
     });

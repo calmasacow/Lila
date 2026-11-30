@@ -891,7 +891,7 @@ void Outliner::addSetRows()
         f.setItalic(referenced);
         item->setFont(0, f);
         item->setToolTip(0, QString::fromStdString(std::string(quick ? "Quick select set" : "Object set") +
-                                                   "\nClick to select its members; drop rows on it to add them."));
+                                                   "\nClick to select its members. Drop rows on it to add them."));
         for (const std::string& m : scene::objectSets::format(g, scene::objectSets::members(g, s->id())))
         {
             auto* row = new QTreeWidgetItem(item);

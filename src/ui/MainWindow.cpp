@@ -141,7 +141,7 @@ void MainWindow::registerPanels()
                  .place = [this](QDockWidget* shelf) {
                      shelf->setFeatures(shelf->features() & ~QDockWidget::DockWidgetVerticalTitleBar);
                      QWidget* grip = ShelfPanel::dockTitleBar(shelf);
-                     grip->setToolTip("Drag to move the shelf; right-click to collapse, float or close it");
+                     grip->setToolTip("Drag to move the shelf. Right-click to collapse, float or close it.");
                      grip->setContextMenuPolicy(Qt::CustomContextMenu);
                      connect(grip, &QWidget::customContextMenuRequested, this, [this, shelf, grip](const QPoint& at) {
                          QMenu menu;

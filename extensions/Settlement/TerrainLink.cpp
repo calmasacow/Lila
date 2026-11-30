@@ -76,7 +76,7 @@ json merged(json base, const json& more)
 json terrainCall(const char* name, const std::string& terrain, json flags, const std::string& cmd)
 {
     if (!ops::find(name))
-        throw CommandError(cmd + ": the Terrain command " + name + " is not available; load the Terrain extension");
+        throw CommandError(cmd + ": the Terrain command " + name + " is not available. Load the Terrain extension");
     flags["args"] = json::array({terrain});
     return ops::execute(name, flags);
 }
@@ -159,7 +159,7 @@ std::string terrainOf(const Rebuilt& r, const Args& a, const std::string& cmd)
     if (terrain.empty())
         throw CommandError(cmd + ": give terrain= (the settlement stands on flat ground)");
     if (!isTerrainGround(terrain))
-        throw CommandError(cmd + ": '" + terrain + "' is not a Terrain (terrainInfo does not know it); on mesh and flat grounds the "
+        throw CommandError(cmd + ": '" + terrain + "' is not a Terrain (terrainInfo does not know it). On mesh and flat grounds the "
                                                    "settlement conforms to the ground itself");
     return terrain;
 }
@@ -178,7 +178,7 @@ struct TerrainWay
 TerrainWay routeTerrain(const std::string& terrain, Vec2 a, Vec2 b, double maxGrade, const std::string& cmd)
 {
     if (!ops::find("terrainRoute"))
-        throw CommandError(cmd + ": the Terrain command terrainRoute is not available; load the Terrain extension");
+        throw CommandError(cmd + ": the Terrain command terrainRoute is not available. Load the Terrain extension");
     TerrainWay w;
     try
     {
@@ -537,7 +537,7 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
     const std::string terrain = terrainOf(r, a, cmd);
     for (const char* need : {"terrainAddRoad", "terrainStampPad", "terrainStampRegion", "terrainStamps", "terrainRoads", "terrainDirtyRegions", "terrainBatch"})
         if (!ops::find(need))
-            throw CommandError(cmd + ": the Terrain command " + std::string(need) + " is not available; load the Terrain extension");
+            throw CommandError(cmd + ": the Terrain command " + std::string(need) + " is not available. Load the Terrain extension");
 
     json out = json::object();
     if (a.get<bool>("replan", true) && edits.contains("plan") && !edits["plan"].is_null())
@@ -1315,12 +1315,12 @@ void registerTerrainCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "settlementGrade",
         .doc = "Shapes a Terrain under the settlement through the terrain contract. Streets go as terrain roads (terrainAddRoad, "
-               "in roadLayer): cross-section from their road profile (lanes, lane width, sidewalk, kerb), the class's steepest "
-               "grade, banking from the design speed, cut and fill, and bridge or tunnel spans where their edges are flagged "
-               "(or an arterial crosses water); junctions where three or more main roads meet become roundabouts "
-               "(terrainAddRoundabout). Lots become building pads (padMode), squares flat paved region stamps, and water the "
-               "settlement builds goes in too: canals and moats as carved channels, quays down both banks (terrainStampQuay), "
-               "rivers as terrain rivers (terrainAddRiver). Everything is keyed by the settlement and the part's stable id: "
+               "in roadLayer). They get their cross-section from their road profile (lanes, lane width, sidewalk, kerb), the class's "
+               "steepest grade, banking from the design speed, and cut and fill. They span bridges or tunnels where their edges are "
+               "flagged (or an arterial crosses water). Junctions where three or more main roads meet become roundabouts "
+               "(terrainAddRoundabout). Lots become building pads (padMode) and squares become flat paved region stamps. Water the "
+               "settlement builds goes in too, with canals and moats as carved channels, quays down both banks (terrainStampQuay) "
+               "and rivers as terrain rivers (terrainAddRiver). Parts are keyed by the settlement and their stable id, so "
                "grading again sends only what changed and removes what is gone. With replan, a pinned plan first catches up "
                "with terrain changes (settlementReplan). Grading pins the plan at the graded terrain, so the settlement no "
                "longer moves when the ground under it changes until it is re-planned. Needs the Terrain extension. Returns "
@@ -1350,10 +1350,10 @@ void registerTerrainCommands(ext::Context& ctx)
         .name = "settlementReplan",
         .doc = "Brings a settlement on a Terrain up to the terrain under it. The first time (or with full=True, or after the "
                "settlement's own inputs changed) it routes its main roads with terrainRoute and pins the plan. After that it "
-               "asks terrainDirtyRegions what changed since the plan's revision and re-plans only there: blocks touching a "
-               "changed region are laid out again (with new ids), every other block keeps its id, lots and envelopes exactly, "
-               "and main roads crossing a changed region are routed again. Returns the mode (full, dirty or unchanged) and why, "
-               "the regions, blocks kept, dropped and new, street edges removed and added, the routes and the revision.",
+               "asks terrainDirtyRegions what changed since the plan's revision and re-plans only there. Blocks touching a "
+               "changed region are laid out again (with new ids) and main roads crossing one are routed again. Every other block "
+               "keeps its id, lots and envelopes exactly. Returns the mode (full, dirty or unchanged) and why, and the regions. Also "
+               "returns the blocks kept, dropped and new, street edges removed and added, the routes and the revision.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"terrain", "tr", LinkT::String, nullptr, "The terrain (default the settlement's ground)."},
                   {"routes", "ro", LinkT::Bool, true, "Route main roads with terrainRoute."},
@@ -1381,12 +1381,13 @@ void registerTerrainCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementExplain",
-        .doc = "Why a part of a settlement is where it is, as reasons an agent can read: id='centre' (the market square, its "
-               "ground and water, the site it was chosen as), 'site' (every siting term with its value, weight and why, for "
-               "settlements placed by settlementRegion), a street id or 'street:<id>' (its class and the rule that laid it: "
-               "main road to a gate or attractor, routed by terrainRoute or Settlement's own router, grown or grid street, lane "
-               "through a large block; bridges; its steepest grade against the class's limit), 'lot:<id>' and 'landmark:<id>' "
-               "(why it has its use, its envelope), 'block:<id>'. Changes nothing.",
+        .doc = "Explains why a part of a settlement is where it is, as reasons an agent can read. id='centre' gives the market "
+               "square, its ground and water, and the site it was chosen as. 'site' gives every siting term with its value, weight "
+               "and why, for settlements placed by settlementRegion. A street id or 'street:<id>' gives its class, its bridges, its "
+               "steepest grade against the class's limit and the rule that laid it. The rule can be a main road to a gate or "
+               "attractor (by terrainRoute or Settlement's own router), a grown or grid street, or a lane through a large block. "
+               "'lot:<id>' and 'landmark:<id>' give why it has its use, and its envelope. 'block:<id>' works too. The scene isn't "
+               "changed.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"id", "i", LinkT::String, "centre", "centre, site, a street id, street:<id>, lot:<id>, landmark:<id> or block:<id>."}},
         .undoable = false,
@@ -1417,13 +1418,13 @@ void registerTerrainCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "settlementCheck",
         .doc = "Runs the settlement's verification checks and lists what fails, each with its check, severity, id (lot:<id>, "
-               "street:<id>, junction:<n>, mode:<vehicles|people>) and where: frontage (a built lot with no street), overlap "
-               "(lots sharing ground), grade (a street steeper than its class allows, bridges excepted), water (a street "
-               "through water without a bridge), envelope (outside its lot's setbacks), foundation (a building's base above "
-               "the ground under it), lanes (a mode's lane graph not strongly connected), phases (signal phases letting "
-               "crossing approaches go together), realName (a street, district, building, business or place name that matches "
-               "a real name an import replaced, or for businesses a real brand). report=True also lists them in the Validation panel on the settlement's "
-               "mesh. Returns ok, counts per check, the issues, warnings (checks that could not run) and the plan state.",
+               "street:<id>, junction:<n>, mode:<vehicles|people>) and where. The layout checks are frontage (a built lot with no "
+               "street), overlap (lots sharing ground) and grade (a street steeper than its class allows, bridges excepted). Then "
+               "come water (a street through water without a bridge), envelope (outside its lot's setbacks) and foundation (a "
+               "building's base above the ground under it). The traffic checks are lanes (a mode's lane graph not strongly "
+               "connected) and phases (signal phases letting crossing approaches go together). The last is realName (a street, "
+               "district, building, business or place name that matches a real name an import replaced, or for businesses a real "
+               "brand). With report=True they are also listed in the Validation panel on the settlement's mesh. Returns ok, counts per check, the issues, warnings (checks that could not run) and the plan state.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"report", "rp", LinkT::Bool, false, "Also report the issues in the Validation panel (replacing this check's earlier ones)."}},
         .undoable = false,

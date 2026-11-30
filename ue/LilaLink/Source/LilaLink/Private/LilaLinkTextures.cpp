@@ -386,7 +386,7 @@ bool AssignToMesh(const FString& MeshPath, FName Slot, UMaterialInterface* Mater
 	}
 	else
 	{
-		OutWarnings.Add(FString::Printf(TEXT("%s is not a static or skeletal mesh in this project; its slot %s was left as is"), *MeshPath, *Slot.ToString()));
+		OutWarnings.Add(FString::Printf(TEXT("%s is not a static or skeletal mesh in this project, so its slot %s was left as is"), *MeshPath, *Slot.ToString()));
 		return false;
 	}
 	OutWarnings.Add(FString::Printf(TEXT("%s has no material slot %s"), *MeshPath, *Slot.ToString()));
@@ -442,7 +442,7 @@ void ImportTextures(const TSharedPtr<FJsonObject>& Params, const FLilaLinkCallRe
 		ParseInstances(Params, Instances);
 		if (!Parent)
 		{
-			Errors.Add(FString::Printf(TEXT("No parent material at '%s'; no instances were made"), *ParentPath));
+			Errors.Add(FString::Printf(TEXT("No parent material at '%s', so no instances were made"), *ParentPath));
 		}
 		for (const FInstanceRequest& R : Instances)
 		{

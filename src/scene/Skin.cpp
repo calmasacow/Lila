@@ -1232,7 +1232,7 @@ int influenceCap(int requested)
     int ceiling = PrefStore::get().value<int>("general", "/rig/maxInfluences", 8);
     if (ceiling > 0 && requested > ceiling)
     {
-        log::warn("maxInfluences {} is above the scene limit {} (pref rig/maxInfluences); using {}", requested, ceiling, ceiling);
+        log::warn("maxInfluences {} is above the scene limit {} (pref rig/maxInfluences), so {} is used", requested, ceiling, ceiling);
         return ceiling;
     }
     return std::max(1, requested);
@@ -1290,7 +1290,7 @@ void registerSkinCommandsImpl()
         .name = "skinCluster",
         .doc = "Bind a mesh to joints. Give the joints and the mesh in any order (or select them). With "
                "bindTo=\"hierarchy\" every joint below the given ones is an influence too. Weights start from "
-               "closest-bone distance; method=\"heatmap\" also ignores bones hidden behind the surface and smooths. "
+               "closest-bone distance. method=\"heatmap\" also ignores bones hidden behind the surface and smooths. "
                "Returns the skinCluster.",
         .positionalDoc = "joints..., mesh",
         .flags = {
@@ -1383,12 +1383,12 @@ void registerSkinCommandsImpl()
 
     ops::registerCommand({
         .name = "skinPercent",
-        .doc = "Set exact weights: transformValue=[[joint, weight], ...] on the given (or selected) vertices; the "
+        .doc = "Set exact weights: transformValue=[[joint, weight], ...] on the given (or selected) vertices. The "
                "other unlocked influences rescale to fill the rest. Without transformValue returns "
                "[{point, weights: {joint: w}}].",
         .positionalDoc = "mesh",
         .flags = {
-            {"vertices", "v", T::List, nullptr, "Point ids; defaults to the selected vertices."},
+            {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices."},
             {"transformValue", "tv", T::Any, nullptr, "[[joint, weight], ...] or {joint: weight}"},
             {"normalize", "nrm", T::Bool, true, "Rescale the other influences so each point sums to 1."},
         },
@@ -1466,7 +1466,7 @@ void registerSkinCommandsImpl()
     ops::registerCommand({
         .name = "copySkinWeights",
         .doc = "Copy weights from one skinned mesh to another by closest surface point (or point id). Influences match "
-               "by joint name; missing ones are added to the destination.",
+               "by joint name, and missing ones are added to the destination.",
         .positionalDoc = "source, destination",
         .flags = {{"surfaceAssociation", "sa", T::String, "closestPoint", "closestPoint | pointIndex"}},
         .run = [](const Args& a) -> json {
@@ -1615,7 +1615,7 @@ void registerSkinCommandsImpl()
         .name = "normalizeWeights",
         .doc = "Make each point's weights sum to 1 (locked influences keep their values). Defaults to every point.",
         .positionalDoc = "mesh",
-        .flags = {{"vertices", "v", T::List, nullptr, "Point ids; defaults to the selected vertices, else all."}},
+        .flags = {{"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
 
@@ -1641,7 +1641,7 @@ void registerSkinCommandsImpl()
         .positionalDoc = "mesh",
         .flags = {
             {"threshold", "t", T::Float, 0.01, "Smallest weight kept.", {}, {}, 0.0, 1.0},
-            {"vertices", "v", T::List, nullptr, "Point ids; defaults to the selected vertices, else all."},
+            {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."},
         },
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -1724,7 +1724,7 @@ void registerSkinCommandsImpl()
 
     ops::registerCommand({
         .name = "unbindSkin",
-        .doc = "Remove a mesh's skinCluster and its influence links; the mesh returns to its bind shape.",
+        .doc = "Remove a mesh's skinCluster and its influence links. The mesh returns to its bind shape.",
         .positionalDoc = "mesh",
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -1745,7 +1745,7 @@ void registerSkinCommandsImpl()
 
     ops::registerCommand({
         .name = "addInfluence",
-        .doc = "Add joints to a skinCluster with zero weight; their current pose becomes their bind pose.",
+        .doc = "Add joints to a skinCluster with zero weight. Their current pose becomes their bind pose.",
         .positionalDoc = "mesh, joints...",
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -1770,7 +1770,7 @@ void registerSkinCommandsImpl()
 
     ops::registerCommand({
         .name = "removeInfluence",
-        .doc = "Remove joints from a skinCluster; their weight goes to the remaining influences.",
+        .doc = "Remove joints from a skinCluster. Their weight goes to the remaining influences.",
         .positionalDoc = "mesh, joints...",
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -1894,7 +1894,7 @@ void registerSkinTypes()
     NodeType sc;
     sc.name = "skinCluster";
     sc.icon = "topology-star";
-    sc.doc = "Deforms the mesh by its bound joints, each point following its joint weights. Made by Bind Skin; paint the "
+    sc.doc = "Deforms the mesh by its bound joints, each point following its joint weights. Made by Bind Skin. Paint the "
              "weights to shape how it bends.";
     sc.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
@@ -1904,8 +1904,8 @@ void registerSkinTypes()
          .doc = "Blend between the bind shape (0) and the skinned shape (1).", .minValue = 0.0, .maxValue = 1.0},
         {.name = "skinningMethod", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable,
          .enumNames = {"linear", "dualQuaternion", "centresOfRotation", "directDeltaMush"},
-         .doc = "Unreal skins linearly; dual quaternion keeps volume at twists; centres of rotation keeps volume without dual "
-                "quaternion bulges; direct delta mush smooths like a delta mush in one pass. The last three export as linear "
+         .doc = "Unreal skins linearly. Dual quaternion keeps volume at twists. Centres of rotation keeps volume without dual "
+ "quaternion bulges. Direct delta mush smooths like a delta mush in one pass. The last three export as linear "
                 "weights fitted to them (bakeSkinWeights)."},
         {.name = "normalizeWeights", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
          .doc = "Divide by each point's weight sum when skinning."},
@@ -1919,7 +1919,7 @@ void registerSkinTypes()
          .doc = "The last skinInfluence link."},
         {.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden},
         {.name = "ddmIterations", .type = PlugType::Int, .defaultValue = int64_t(20), .flags = AttrInput | AttrStorable,
-         .doc = "Direct delta mush: smoothing passes; more spreads the smoothing further.", .minValue = 0.0},
+         .doc = "Direct delta mush smoothing passes. More spreads the smoothing further.", .minValue = 0.0},
         {.name = "ddmSmoothStep", .type = PlugType::Float, .defaultValue = 0.5, .flags = AttrInput | AttrStorable,
          .doc = "Direct delta mush: how far each pass moves toward the neighbours, 0 to 1.", .minValue = 0.0, .maxValue = 1.0},
         {.name = "corSigma", .type = PlugType::Float, .defaultValue = 0.1, .flags = AttrInput | AttrStorable,

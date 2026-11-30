@@ -4,7 +4,7 @@
   "type": "wrangle",
   "label": "Wrangle",
   "category": "Utility",
-  "doc": "Runs Slang code per texel over several inputs and writes several outputs. Colour inputs a to d and gray inputs e to h are sampled at any uv with a.sample(uv); the values x, y, z and w are p.x to p.w; texel() is one texel in uv. Assign the outputs color, color2, gray and gray2 (they start black); don't return. Editing the code recompiles; the values don't.",
+  "doc": "Runs Slang code per texel over several inputs and writes several outputs. Colour inputs a to d and gray inputs e to h are sampled at any uv with a.sample(uv). The values x, y, z and w are p.x to p.w. texel() is one texel in uv. Assign the outputs color, color2, gray and gray2 (they start black). Don't return. Editing the code recompiles it, but changing the values doesn't.",
   "keywords": ["code", "script", "expression", "cop", "vex", "houdini", "pixel processor", "shader"],
   "inputs": [
     {"id": "a", "type": "color", "default": [0.5, 0.5, 0.5, 1]},

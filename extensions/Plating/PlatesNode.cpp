@@ -139,10 +139,10 @@ bool registerNodes(ext::Context& ctx)
          .doc = "The panel layout the plates follow (a panelLayoutModifier's outLayout)."},
         param("gap", PlugType::Float, 0.3, "Gap between plates along every line, cm.", 0.0),
         param("thickness", PlugType::Float, 1.0, "How far each plate stands up from the surface, cm.", 0.0),
-        param("elevation", PlugType::Float, 0.0, "Moves each plate's base out along the surface first, cm; negative sinks it."),
+        param("elevation", PlugType::Float, 0.0, "Moves each plate's base out along the surface first, cm. Negative sinks it."),
         param("bevel", PlugType::Float, 0.15, "Bevel round each plate's top edge, cm.", 0.0),
         param("bevelSegments", PlugType::Int, int64_t(2), "Segments across the bevel.", 1.0, 8.0),
-        param("lipWidth", PlugType::Float, 0.0, "Width of a raised rim inside each plate's edge, cm; 0 for none.", 0.0),
+        param("lipWidth", PlugType::Float, 0.0, "Width of a raised rim inside each plate's edge, cm. 0 for none.", 0.0),
         param("lipDepth", PlugType::Float, 0.2, "How far the plate's middle sinks below its rim, cm.", 0.0),
         param("closed", PlugType::Bool, true, "Close each plate underneath so it is a solid."),
         param("keepBase", PlugType::Bool, false, "Keep the mesh under the plates (armour over a body) instead of only the plates."),
@@ -160,8 +160,8 @@ void registerCommands(ext::Context& ctx)
     using T = ArgType;
     ctx.registerCommand({
         .name = "plates",
-        .doc = "Turn each mesh's Panel Layout into plates: every panel a thick plate, split by a gap along the lines, bevelled, kept live "
-               "as the layout changes. The lines that divide plates are best in a line set whose output is None. Returns the plates "
+        .doc = "Turn each mesh's Panel Layout into plates. Every panel becomes a thick, bevelled plate with a gap along the lines, and "
+               "the plates update as the layout changes. The lines that divide plates are best in a line set whose output is None. Returns the plates "
                "modifiers.",
         .positionalDoc = "meshes",
         .flags = {{"gap", "", T::Float, nullptr, "Gap between plates, cm.", {}, {}, 0.0},
@@ -180,7 +180,7 @@ void registerCommands(ext::Context& ctx)
                     continue;
                 Node* lay = layout::findLayoutNode(g, mesh->id());
                 if (!lay)
-                    throw CommandError("plates: " + mesh->name() + " has no panel layout; draw one with the Layout Pencil first");
+                    throw CommandError("plates: " + mesh->name() + " has no panel layout. Draw one with the Layout Pencil first");
                 json params = json::object();
                 for (const char* k : {"gap", "thickness", "elevation", "bevel", "lipWidth", "keepBase"})
                     if (a.has(k))

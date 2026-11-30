@@ -1508,7 +1508,7 @@ void registerGroomUi()
                   .label = "Draw Hair",
                   .category = "Groom",
                   .run = [] { viewportTools::activate("groom.drawHair"); },
-                  .doc = "Draws locks, braids, ropes and ringlets on the scalp with pen pressure as width, parts the hair, and places "
+                  .doc = "Draws locks, braids, ropes and ringlets on the scalp with pen pressure as width. It can also part the hair and place "
                          "ponytails, buns and bangs. Select a groom, or a mesh to start one on it.",
                   .python = "lila.ui.run_action(\"groom.drawHair\")"});
     actions::add({.id = "groom.create",
@@ -1596,8 +1596,8 @@ void registerGroomUi()
     actions::add({.id = "groom.sendToUnreal",
                   .label = "Send Groom to Unreal",
                   .category = "Groom",
-                  .doc = "Sends the selected groom to the connected Unreal editor as a groom asset with its guides and M_LilaHair, built on "
-                         "MF_LilaHair. Sending again reimports the same asset.",
+                  .doc = "Sends the selected groom to the connected Unreal editor as a groom asset with its guides and M_LilaHair (based on "
+                         "MF_LilaHair). Sending again reimports the same asset.",
                   .python = ops::toPython("unrealSendGroom", json::object()),
                   .command = "unrealSendGroom",
                   .call = json::object(),
@@ -1605,7 +1605,7 @@ void registerGroomUi()
     actions::add({.id = "groom.cards",
                   .label = "Hair Cards Preset",
                   .category = "Groom",
-                  .doc = "Gives the selected groom a Cards node set from a hero, mid or low preset; outCards holds the cards.",
+                  .doc = "Gives the selected groom a Cards node set from a hero, mid or low preset. outCards has the cards.",
                   .python = ops::toPython("groomCards", {{"lod", "mid"}}),
                   .command = "groomCards",
                   .call = json::object(),
@@ -1619,7 +1619,7 @@ void registerGroomUi()
                           if (!folder.isEmpty())
                               actions::runWithOptions("groomBakeCards", {{"folder", folder.toStdString()}});
                       },
-                  .doc = "Bakes the selected groom's cards into texture maps and an atlas in a folder; the cards keep their cells from it.",
+                  .doc = "Bakes the selected groom's cards into texture maps and an atlas in a folder. The cards keep their cells from it.",
                   .python = ops::toPython("groomBakeCards", {{"folder", "cards"}}),
                   .keywords = {"cards", "bake", "atlas", "textures", "groom"}});
 }

@@ -315,7 +315,7 @@ std::string messageFor(Check c, const CheckResult& r, double minWallMm)
     switch (c)
     {
     case Check::Holes: return std::format("{} {} (open borders)", r.count, r.count == 1 ? "hole" : "holes");
-    case Check::Shells: return std::format("{} separate shells; slicers print each as its own part", r.count);
+    case Check::Shells: return std::format("{} separate shells. Slicers print each as its own part", r.count);
     case Check::ThinWalls: return std::format("{} points under the {:.2f} mm minimum wall", r.count, minWallMm);
     default: return std::format("{} {}", r.count, checkLabel(c));
     }
@@ -827,8 +827,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "printCheck",
-        .doc = "Check meshes (default the selection) for printing: non-manifold edges and points, holes, flipped and zero-area faces, "
-               "self-intersections, separate shells and walls under the minimum. Each problem becomes an issue on the mesh whose "
+        .doc = "Check meshes (default the selection) for printing. Finds non-manifold edges and points, holes, and flipped and "
+               "zero-area faces. Also finds self-intersections, separate shells and walls under the minimum. Each problem becomes an issue on the mesh whose "
                "click selects its components and whose Fix repairs it where a fix exists. Returns the counts per mesh.",
         .positionalDoc = "meshes",
         .flags = checkFlags,
@@ -856,8 +856,8 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "printAnalyze",
         .doc = "Colour meshes by wall thickness (red under the minimum, green from three times it) or by overhang (red where faces lean "
-               "past the support angle from vertical), as a colour set shown unlit with a legend in the viewport. mode='off' removes "
-               "the colours. Returns per mesh the thinnest wall in mm, or the overhanging faces and support area in cm2.",
+               "past the support angle from vertical). The colours are a colour set shown unlit with a legend in the viewport. "
+               "mode='off' removes the colours. Returns per mesh the thinnest wall in mm, or the overhanging faces and support area in cm2.",
         .positionalDoc = "meshes",
         .flags = {{"mode", "", T::String, "thickness", "What to show.", {"thickness", "overhang", "off"}},
                   {"minWall", "", T::Float, -1.0, "Thickness map: the minimum wall, mm; -1 takes the printer's."},
@@ -868,8 +868,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "printInfo",
-        .doc = "Real-world size (mm, width x depth x height), volume (cm3), area, watertightness, shells and support area of meshes, and "
-               "whether they fit the printer chosen in Preferences > Print.",
+        .doc = "Real-world size (mm, width x depth x height), volume (cm3), area, watertightness, shells and support area of meshes. "
+               "Also whether they fit the printer chosen in Preferences > Print.",
         .positionalDoc = "meshes",
         .undoable = false,
         .run = [](const Args& a) -> json { return info(a); },
@@ -911,7 +911,7 @@ void registerCommands(ext::Context& ctx)
                "else at the lowest point. Goes through the wall into the cavity unless depth is set.",
         .positionalDoc = "mesh",
         .flags = {{"position", "", T::Vec3, nullptr, "World point on or near the surface."},
-                  {"normal", "", T::Vec3, nullptr, "Outward direction to drill against; default the surface's."},
+                  {"normal", "", T::Vec3, nullptr, "Outward direction to drill against. Defaults to the surface's."},
                   {"radius", "", T::Float, 2.5, "mm.", {}, {}, 0.01},
                   {"depth", "", T::Float, 0.0, "mm; 0 goes through into the cavity.", {}, {}, 0.0}},
         .run = [](const Args& a) -> json { return drainHoleCmd(a); },
@@ -922,8 +922,8 @@ void registerCommands(ext::Context& ctx)
         .doc = "Cut a closed mesh by a plane into two capped parts (<name>Top and <name>Bottom), with registration pegs on the lower part "
                "and matching holes, widened by the tolerance, in the upper. Hides the original. Returns the parts.",
         .positionalDoc = "mesh",
-        .flags = {{"point", "", T::Vec3, nullptr, "World point on the plane; default the bounds centre."},
-                  {"normal", "", T::Vec3, nullptr, "Plane normal, toward the top part; default up."},
+        .flags = {{"point", "", T::Vec3, nullptr, "World point on the plane. Defaults to the bounds centre."},
+                  {"normal", "", T::Vec3, nullptr, "Plane normal, toward the top part. Defaults to up."},
                   {"pegs", "", T::Int, 1, "Pegs along the cut; 0 for none.", {}, {}, 0.0, 8.0},
                   {"pegRadius", "", T::Float, 2.5, "mm.", {}, {}, 0.01},
                   {"pegLength", "", T::Float, 6.0, "How far a peg stands out of the cut, mm.", {}, {}, 0.01},
@@ -962,7 +962,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.add(dx::validators(), "validator", kSource,
             dx::Validator{"Meshes being prepared for print (ones a Print command or 3MF import has worked on): closed, manifold, consistently "
-                          "wound, no self-intersections, walls above the printer's minimum.",
+                          "wound and free of self-intersections, with walls above the printer's minimum.",
                           [] {
                               Graph& g = Graph::current();
                               std::vector<Node*> nodes;

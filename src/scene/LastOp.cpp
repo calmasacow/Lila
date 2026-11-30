@@ -530,7 +530,7 @@ void makeNonDestructive()
                   {"direction", direction == "negative" ? 1 : direction == "both" ? 2 : 0},
                   {"weld", value("weld")}};
         if (value("space") == "world")
-            throw CommandError("makeNonDestructive: the Mirror modifier mirrors in object space; use Pivot or Bounding Box");
+            throw CommandError("makeNonDestructive: the Mirror modifier mirrors in object space. Use Pivot or Bounding Box");
     }
     else if (kind == "subdivision")
         params = {{"levels", value("levels")}};

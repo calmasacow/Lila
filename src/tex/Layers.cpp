@@ -662,7 +662,7 @@ private:
                 subLink(s, {patName, "out"}, spn, "pattern");
             }
             else
-                mWarnings.push_back(l.id + ": the scatter has no pattern image; it scatters the splatter's own shape");
+                mWarnings.push_back(l.id + ": the scatter has no pattern image, so it scatters the splatter's own shape");
             const json maps = sc.value("maps", json::object());
             for (const Channel* c : outs)
             {

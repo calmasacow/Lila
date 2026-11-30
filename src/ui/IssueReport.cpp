@@ -629,8 +629,8 @@ public:
         mDriverOutdated = o.has_value();
         if (!o)
             return note;
-        controls::setWarning(note, QString("Your %1 driver (%2) is %3 updates behind. If this is a drawing or rendering problem, update it first; "
-                                           "it often fixes these.")
+        controls::setWarning(note, QString("Your %1 driver (%2) is %3 updates behind. If this is a drawing or rendering problem, update it first. "
+                                           "It often fixes these.")
                                        .arg(QString::fromStdString(o->gpu), QString::fromStdString(o->installed))
                                        .arg(o->behind));
         auto* download = new QPushButton(icon("download"), "Download Driver", note);

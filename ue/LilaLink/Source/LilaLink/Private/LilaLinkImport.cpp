@@ -493,7 +493,7 @@ bool StartInterchangeImport(const FImportRequest& R, UObject* Existing, const FL
 	UE::Interchange::FScopedSourceData Source(R.File);
 	if (!Manager.CanTranslateSourceData(Source.GetSourceData()))
 	{
-		UE_LOG(LogLilaLink, Log, TEXT("Interchange cannot read %s; using the FBX factory"), *R.File);
+		UE_LOG(LogLilaLink, Log, TEXT("Interchange cannot read %s, so using the FBX factory"), *R.File);
 		return false;
 	}
 
@@ -554,7 +554,7 @@ bool StartInterchangeImport(const FImportRequest& R, UObject* Existing, const FL
 		CollectResults(Job->Result.ToSharedRef(), Job->Outcome);
 		if (Job->Outcome.Assets.IsEmpty() && Job->Outcome.Errors.IsEmpty())
 		{
-			Job->Outcome.Errors.Add(TEXT("Interchange imported nothing; see LogInterchange in the editor log"));
+			Job->Outcome.Errors.Add(TEXT("Interchange imported nothing. See LogInterchange in the editor log"));
 		}
 		FinishImport(Job->Request, Job->Outcome, Job->Call.ToSharedRef());
 		return false;
@@ -629,7 +629,7 @@ void ImportWithFbxFactory(const FImportRequest& R, FImportOutcome& Out)
 	}
 	if (Out.Assets.IsEmpty())
 	{
-		Out.Errors.Add(TEXT("FBX import produced no assets; see the editor log"));
+		Out.Errors.Add(TEXT("FBX import produced no assets. See the editor log"));
 	}
 }
 
@@ -646,7 +646,7 @@ void ImportGeometryCache(const FImportRequest& R, FImportOutcome& Out)
 	UClass* FactoryClass = FindObject<UClass>(nullptr, TEXT("/Script/AlembicImporter.AlembicImportFactory"));
 	if (!FactoryClass)
 	{
-		Out.Errors.Add(TEXT("Geometry caches need the Alembic Importer plugin; enable it in this project"));
+		Out.Errors.Add(TEXT("Geometry caches need the Alembic Importer plugin. Enable it in this project"));
 		return;
 	}
 	UAbcImportSettings* Settings = NewObject<UAbcImportSettings>(GetTransientPackage());
@@ -687,7 +687,7 @@ void ImportGeometryCache(const FImportRequest& R, FImportOutcome& Out)
 		}
 		else
 		{
-			Out.Errors.Add(TEXT("Alembic import produced no Geometry Cache; see the AlembicImporter messages in the editor log"));
+			Out.Errors.Add(TEXT("Alembic import produced no Geometry Cache. See the AlembicImporter messages in the editor log"));
 		}
 	}
 }
@@ -700,7 +700,7 @@ void ReimportWithManager(const FImportRequest& R, UObject* Existing, FImportOutc
 	FReimportManager* Manager = FReimportManager::Instance();
 	if (!Manager->CanReimport(Existing))
 	{
-		Out.Errors.Add(FString::Printf(TEXT("%s has no import source to reimport from; pass options.existing=\"replace\""), *Existing->GetPathName()));
+		Out.Errors.Add(FString::Printf(TEXT("%s has no import source to reimport from. Pass options.existing=\"replace\""), *Existing->GetPathName()));
 		return;
 	}
 	Manager->UpdateReimportPaths(Existing, {R.File});
@@ -710,7 +710,7 @@ void ReimportWithManager(const FImportRequest& R, UObject* Existing, FImportOutc
 	}
 	else
 	{
-		Out.Errors.Add(FString::Printf(TEXT("Reimport of %s failed; see the editor log"), *Existing->GetPathName()));
+		Out.Errors.Add(FString::Printf(TEXT("Reimport of %s failed. See the editor log"), *Existing->GetPathName()));
 	}
 }
 
@@ -868,7 +868,7 @@ void ApplySocket(const FImportRequest& Request, FImportOutcome& Outcome)
 	}
 	if (!Mesh)
 	{
-		Outcome.Warnings.Add(FString::Printf(TEXT("No skeletal mesh %s for socket %s yet; send the character, then this prop again"),
+		Outcome.Warnings.Add(FString::Printf(TEXT("No skeletal mesh %s for socket %s yet. Send the character, then this prop again"),
 			*Request.SocketMesh, *Request.SocketName.ToString()));
 		return;
 	}

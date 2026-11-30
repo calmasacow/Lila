@@ -51,7 +51,7 @@ void bundleNodes()
         .type = "SeparateBundle",
         .label = "Separate Bundle",
         .category = "Utilities",
-        .doc = "Unpacks a bundle's values by name. An item the bundle lacks reads as its type's default; one of another type is "
+        .doc = "Unpacks a bundle's values by name. An item the bundle lacks reads as its type's default. One of another type is "
                "converted where it can be.",
         .dynamicSockets =
             [](const Group&, const GNode& n) {

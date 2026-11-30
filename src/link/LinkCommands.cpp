@@ -50,12 +50,13 @@ std::vector<FlagDef> importFlags()
     return {
         {"contentPath", "cp", T::String, nullptr, "Destination asset, like /Game/Props/SM_Crate."},
         {"kind", "k", T::String, "static",
-         "static | skeletal | animation | meshSequence (a static mesh per frame, <contentPath>_000...) | geometryCache (one Alembic "
-         "Geometry Cache) | vertexAnimation (a static mesh playing Vertex Animation Textures through a generated material) | spline (a "
-         "curve as an actor of spline components or landscape splines; unrealMap only, no contentPath)"},
+         "static | skeletal | animation | meshSequence | geometryCache | vertexAnimation | spline. A meshSequence is a static mesh per "
+         "frame (<contentPath>_000...) and a geometryCache is one Alembic Geometry Cache. A vertexAnimation is a static mesh playing "
+         "Vertex Animation Textures through a generated material. A spline is a curve as an actor of spline components or landscape "
+         "splines (unrealMap only, without contentPath)"},
         {"skeleton", "sk", T::String, nullptr, "Skeleton asset to reuse, like /Game/Chars/SK_Hero_Skeleton."},
         {"facing", "fc", T::String, nullptr,
-         "skeletal and animation: x keeps the character facing +X as modelled; y turns it to face +Y, Epic's mannequin convention "
+         "skeletal and animation: x keeps the character facing +X as modelled, and y turns it to face +Y, Epic's mannequin convention "
          "(default the unreal pref /facing, x). Mesh and animations of one skeleton need the same value."},
         {"importMaterials", "im", T::Bool, nullptr, "Create the materials Unreal does not have yet (default on)."},
         {"materialFolder", "mf", T::String, nullptr,
@@ -65,7 +66,7 @@ std::vector<FlagDef> importFlags()
         {"combineMeshes", "cm", T::Bool, nullptr, "Merge every mesh into one static mesh (default on)."},
         {"autoCollision", "ac", T::Bool, nullptr, "Generate simple collision when there is no UCX_ mesh (default off)."},
         {"collision", "col", T::String, nullptr,
-         "static: the asset's collision, replacing what the import made: none, box, convex (auto convex decomposition), "
+         "For static, the asset's collision, replacing what the import made: none, box, convex (auto convex decomposition), "
          "complexAsSimple (the render mesh) or ucx (only the file's UCX_ meshes). Unset, autoCollision decides.",
          {"none", "box", "convex", "complexAsSimple", "ucx"}},
         {"generateLightmapUVs", "glu", T::Bool, nullptr, "Let Unreal build a lightmap UV channel (default off)."},
@@ -224,12 +225,12 @@ void registerCommands()
     });
 
     std::vector<FlagDef> importCmdFlags = importFlags();
-    importCmdFlags.push_back({"file", "f", T::String, nullptr, "File to import; or pass it positionally."});
+    importCmdFlags.push_back({"file", "f", T::String, nullptr, "File to import. You can also pass it positionally."});
     importCmdFlags.push_back({"wait", "w", T::Bool, false, "Block until Unreal finishes and return its reply."});
     ops::registerCommand({
         .name = "unrealImport",
         .doc = "Import (or reimport) a file into the connected Unreal project. Connects first if needed. Returns "
-               "{assets, warnings, errors} with wait=True; otherwise queues it and logs the result.",
+               "{assets, warnings, errors} with wait=True. Otherwise it queues the import and logs the result.",
         .positionalDoc = "file",
         .flags = importCmdFlags,
         .undoable = false,
@@ -271,13 +272,13 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "unrealMap",
-        .doc = "Map a node to an Unreal asset so saving the scene re-exports and reimports it. Stored on the "
-               "node in the scene: it follows renames, goes with deletes and duplicates don't inherit it. Static and "
+        .doc = "Map a node to an Unreal asset so saving the scene re-exports and reimports it. It is stored on the "
+               "node in the scene, so it follows renames and goes with deletes. Duplicates don't inherit it. Static and "
                "skeletal mappings need a mesh under the node. Replaces any existing mapping for the node. An object set maps its "
-               "members as one asset, exported together where they sit. kind meshSequence sends an animated mesh "
-               "as a static mesh per frame (<contentPath>_000, ...; reimported in place, frames past the end deleted) and "
-               "can point a Niagara mesh renderer at them; geometryCache sends it as one Alembic Geometry Cache; "
-               "vertexAnimation bakes it to Vertex Animation Textures and sends the rest mesh, the textures and a material "
+               "members as one asset, exported together where they are. Kind meshSequence sends an animated mesh "
+               "as a static mesh per frame (<contentPath>_000, ..., reimported in place, frames past the end deleted) and "
+               "can point a Niagara mesh renderer at them. Kind geometryCache sends it as one Alembic Geometry Cache. "
+               "Kind vertexAnimation bakes it to Vertex Animation Textures and sends the rest mesh, the textures and a material "
                "instance that plays them (sequence for the range, vat for the bake).",
         .positionalDoc = "node",
         .flags = [] {
@@ -302,7 +303,7 @@ void registerCommands()
                 throw CommandError("unrealMap: kind spline maps curves; " + target->path() + " is not one");
             if ((kind == "static" || kind == "skeletal") && !scene::objectSets::isSet(*target) &&
                 seq::meshNodes(scene::Graph::current(), {target->id()}).empty())
-                throw CommandError("unrealMap: " + target->path() + " has no mesh under it; map the meshes or the group holding them");
+                throw CommandError("unrealMap: " + target->path() + " has no mesh under it. Map the meshes or the group holding them");
             if (a.has("sequence") && !a.flags["sequence"].is_object())
                 throw CommandError("unrealMap: sequence must be a dict, like {\"start\": 32, \"end\": 58, \"scale\": 0.1}");
             if (a.has("vat") && !a.flags["vat"].is_object())
@@ -383,8 +384,8 @@ void registerCommands()
         .positionalDoc = "nodes (default every mapping)",
         .flags = {{"unrealCheck", "uc", T::Bool, true, "Refuse skeletons that fail unrealCheck (sampled over the range). False sends anyway."},
                   {"validate", "va", T::Bool, true,
-                   "Run the validators first: an issue blocking unrealSync, \"unreal\" or \"*\" on a mapped node stops the sync; "
-                   "others are logged."}},
+                   "Run the validators first. An issue blocking unrealSync, \"unreal\" or \"*\" on a mapped node stops the sync. "
+                   "Others are logged."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             std::vector<std::string> only;
@@ -419,17 +420,17 @@ void registerCommands()
                "atlases and a material instance of LilaLink's imposter material, which blends the three "
                "views nearest the camera. Returns {files, contentPath}, plus Unreal's {assets, warnings, errors} with wait=True.",
         .positionalDoc = "group node",
-        .flags = {{"contentPath", "", T::String, nullptr, "The card mesh in Unreal; defaults to /Game/Lila/Imposters/SM_<name>."},
-                  {"folder", "", T::String, nullptr, "Where to write the bake; defaults to imposters/ next to the scene."},
-                  {"name", "", T::String, nullptr, "File base name; defaults to the mesh's."},
-                  {"modifier", "", T::String, nullptr, "The modifier to evaluate when several meshes run the group; defaults to the first."},
+        .flags = {{"contentPath", "", T::String, nullptr, "The card mesh in Unreal. Defaults to /Game/Lila/Imposters/SM_<name>."},
+                  {"folder", "", T::String, nullptr, "Where to write the bake. Defaults to imposters/ next to the scene."},
+                  {"name", "", T::String, nullptr, "File base name. Defaults to the mesh's."},
+                  {"modifier", "", T::String, nullptr, "The modifier to evaluate when several meshes run the group. Defaults to the first."},
                   {"wait", "w", T::Bool, false, "Block until Unreal finishes and return its reply."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             std::shared_ptr<RpcClient> client = requireClient();
             json features = Link::get().status().value("features", json::array());
             if (!features.is_array() || std::ranges::find(features, json("imposters")) == features.end())
-                throw CommandError("gnSendImposter: the LilaLink plugin predates imposters; rebuild it from Lila's ue/LilaLink");
+                throw CommandError("gnSendImposter: the LilaLink plugin predates imposters. Rebuild it from Lila's ue/LilaLink");
             json call = {{"args", a.positional}};
             for (const char* f : {"folder", "name", "modifier"})
                 if (a.has(f))
@@ -518,8 +519,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "unrealAssetInfo",
-        .doc = "An Unreal asset's class, material slots, LODs, vertex and triangle counts, Nanite and collision (simple shape "
-               "count, complexAsSimple), as {ok, ...} or {ok: False, error}.",
+        .doc = "Returns an Unreal asset's class, material slots, LODs and Nanite. Also returns its vertex and triangle counts and "
+               "collision (simple shape count, complexAsSimple). The result is {ok, ...} or {ok: False, error}.",
         .positionalDoc = "asset path (/Game/Lila/Instances/SM_Wall)",
         .undoable = false,
         .run = [](const Args& a) -> json {

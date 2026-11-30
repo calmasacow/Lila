@@ -172,9 +172,9 @@ gn::NodeDecl readNode()
         .category = "Volume",
         .doc = "A float or vec3 grid from a NanoVDB file (.nvdb) as a volume: level sets as signed distances, fog volumes as densities, vec3 "
                "grids as vectors. Read whole over the grid's active voxels.",
-        .sockets = {.inputs = {{.id = "path", .type = T::String, .defaultValue = "", .doc = "The .nvdb file; relative paths are against the scene. #### or $F4 becomes the frame."},
-                               {.id = "frame", .type = T::Int, .defaultValue = 1, .doc = "Frame of a file sequence; wire Scene Time's frame here to play it."},
-                               {.id = "grid", .type = T::String, .defaultValue = "", .doc = "Grid name; empty reads the first."}},
+        .sockets = {.inputs = {{.id = "path", .type = T::String, .defaultValue = "", .doc = "The .nvdb file. Relative paths are against the scene. #### or $F4 becomes the frame."},
+                               {.id = "frame", .type = T::Int, .defaultValue = 1, .doc = "Frame of a file sequence. Wire Scene Time's frame here to play it."},
+                               {.id = "grid", .type = T::String, .defaultValue = "", .doc = "Grid name. Empty reads the first."}},
                     .outputs = {{.id = "volume", .type = T::Geometry}}},
         .exec =
             [](gn::ExecContext& c) {

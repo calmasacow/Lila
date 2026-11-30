@@ -669,7 +669,7 @@ void registerCommands()
         .positionalDoc = "nodes",
         .flags = {{"space", "sp", T::Any, nullptr, "'world', a node name, or a list of them."},
                   {"maintainOffset", "mo", T::Bool, true,
-                   "Start each space where the parent is now, so adding and switching there change nothing; off uses the "
+                   "Start each space where the parent is now, so adding and switching there change nothing. Off uses the "
                    "target's own frame (the origin for world)."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -705,8 +705,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "removeSpace",
-        .doc = "Remove one of a node's spaces. Frames spent in it switch to the parent keeping the world pose; the last "
-               "space removed takes the spaceSwitch and the space channel with it. Returns the node's spaces.",
+        .doc = "Remove one of a node's spaces. Frames spent in it switch to the parent keeping the world pose. Removing the last "
+               "space also removes the spaceSwitch and the space channel. Returns the node's spaces.",
         .positionalDoc = "nodes",
         .flags = {{"space", "sp", T::Any, nullptr, "Space name or index (not 0, the parent)."}},
         .run = [](const Args& a) -> json {
@@ -751,7 +751,7 @@ void registerCommands()
                   {"time", "t", T::Float, nullptr, "Seconds. Default: the current time."},
                   {"range", "r", T::List, nullptr, "(start, end) seconds to switch over."},
                   {"bake", "b", T::Bool, false, "With range: key every frame, so even the motion between keys is unchanged."},
-                  {"preserve", "pr", T::String, "world", "world: keep the world pose; none: only change the space.", {"world", "none"}},
+                  {"preserve", "pr", T::String, "world", "world: keep the world pose. none: only change the space.", {"world", "none"}},
                   {"key", "k", T::Bool, nullptr, "Key rather than set. Default: when the node is animated."},
                   {"hold", "h", T::Bool, true, "Key the old space and pose a frame before (and after a range) so the rest of the animation keeps its pose."}},
         .run = [](const Args& a) -> json {

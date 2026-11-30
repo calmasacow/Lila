@@ -149,7 +149,7 @@ UTexture* ImportTexture(const FString& File, const FString& Folder, ETextureUse 
 	}
 	if (!FPaths::FileExists(File))
 	{
-		OutWarnings.Add(FString::Printf(TEXT("Texture %s not found; the material is made without it"), *File));
+		OutWarnings.Add(FString::Printf(TEXT("Texture %s not found, so the material is made without it"), *File));
 		return nullptr;
 	}
 
@@ -579,9 +579,9 @@ FStylisedInputs StylisedInputs(LilaLink::FFunctionGraph& G)
 	Out.Base = G.Input(TEXT("BaseColor"), FunctionInput_Vector3, BaseLerp,
 		TEXT("The surface colour. Unconnected: BaseColor, or BaseColorMap when UseBaseColorMap is 1."));
 	Out.Normal = G.Input(TEXT("Normal"), FunctionInput_Vector3, G.New<UMaterialExpressionVertexNormalWS>(-1500),
-		TEXT("World-space normal; the vertex normal when unconnected."));
+		TEXT("World-space normal. Uses the vertex normal when unconnected."));
 	Out.Light = G.Input(TEXT("LightDirection"), FunctionInput_Vector3, Light,
-		TEXT("World-space direction to the light; the sky atmosphere's sun when unconnected."));
+		TEXT("World-space direction to the light. Uses the sky atmosphere's sun when unconnected."));
 	Out.Fallback = G.VectorInput(TEXT("FallbackLightDirection"), FLinearColor(0.3f, 0.3f, 0.9f), TEXT(""),
 		TEXT("Used when LightDirection is zero, as it is with no sky atmosphere light."));
 	return Out;
@@ -910,7 +910,7 @@ UMaterialInterface* Resolve(FName Slot, const FMaterialRequest& R, FProjectMater
 		{
 			Paths.Add(M.PackageName.ToString());
 		}
-		OutWarnings.Add(FString::Printf(TEXT("Slot %s: %d materials named %s (%s); put the one to use in %s"), *Slot.ToString(), Matches.Num(), *Name,
+		OutWarnings.Add(FString::Printf(TEXT("Slot %s: %d materials named %s (%s). Put the one to use in %s"), *Slot.ToString(), Matches.Num(), *Name,
 			*FString::Join(Paths, TEXT(", ")), *R.MaterialFolder));
 		OutHow = TEXT("ambiguous");
 		return UMaterial::GetDefaultMaterial(MD_Surface);

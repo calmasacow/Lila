@@ -262,7 +262,7 @@ void registerCommands(ext::Context& ctx)
         .name = "physicsBody",
         .doc = "Set how meshes take part in physics: role, material, shape. Makes or edits a stagehandBody child under each.\n\n"
                "Meshes without one are static colliders, except the ones a command moves. material= fills density, friction "
-               "and bounce from a preset; give those flags too to override. Returns the body node of each mesh.",
+               "and bounce from a preset. Give those flags too to override it.Returns the body node of each mesh.",
         .positionalDoc = "meshes (default the selection)",
         .flags = {{"role", "r", T::String, nullptr, "dynamic, static, kinematic or off.", roles},
                   {"material", "m", T::String, nullptr, "Preset for density, friction and bounce.", mats},
@@ -324,7 +324,7 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "settle",
         .doc = "Let meshes fall and come to rest under gravity, against everything around them, and keep where they end up.\n\n"
-               "The targets move, so do meshes with a dynamic physicsBody; every other visible mesh nearby is hit but stays put. "
+               "The targets move, and so do meshes with a dynamic physicsBody. Other visible meshes nearby are hit but don't move. "
                "One undo step. Returns per mover how far it moved and turned, whether it came to rest, how deep it overlaps "
                "anything (cm) and what it rests on, then seconds simulated and atRest for the whole run.",
         .positionalDoc = "meshes to settle (default the selection)",
@@ -437,7 +437,7 @@ void registerCommands(ext::Context& ctx)
         .name = "sweep",
         .doc = "Sweep meshes along a stroke like a broom, or gather them toward a point, then let them settle: push litter into "
                "a corner, herd scattered books into a heap.\n\n"
-               "Only the targets (and dynamic bodies) move; the broom carries whatever is within radius of it as it travels "
+               "Only the targets (and dynamic bodies) move. The broom pushes whatever is within radius of it as it travels "
                "the stroke at speed. One undo step. Returns the same report as settle.",
         .positionalDoc = "meshes (default the selection)",
         .flags = sweepFlags,
@@ -493,7 +493,7 @@ void registerCommands(ext::Context& ctx)
     std::vector<FlagDef> dropFlags = worldFlags();
     dropFlags.insert(dropFlags.begin(), {{"height", "h", T::Float, 0.0, "Lift this far first, cm."},
                                          nodeFlag({"onto", "on", T::String, nullptr, "Drop onto this mesh: moved above its top first (at= picks where)."}, "mesh"),
-                                         {"at", "", T::List, nullptr, "With onto=, the world [x, y, z] to drop over; y is ignored."},
+                                         {"at", "", T::List, nullptr, "With onto=, the world [x, y, z] to drop over. y is ignored."},
                                          {"spin", "sn", T::Float, 0.0, "Random turn given before the drop, degrees, so a row of drops lands varied.", {}, {}, 0.0},
                                          {"seed", "s", T::Int, int64_t(1), "Seed for spin."}});
     ctx.registerCommand({
@@ -560,7 +560,7 @@ void registerCommands(ext::Context& ctx)
                                            {"duration", "du", T::Float, 1.0, "How long the shaking lasts, seconds.", {}, {}, 0.0}});
     ctx.registerCommand({
         .name = "shake",
-        .doc = "Shake a mesh (a shelf, a table) so what rests on it shuffles, slides and falls, then settles; the shaken mesh "
+        .doc = "Shake a mesh (a shelf, a table) so what rests on it shuffles, slides and falls, then settles. The shaken mesh "
                "ends where it started.\n\n"
                "What moves: movable=, else what touches it (chained) and is smaller than it. One undo step. Returns the same "
                "report as settle.",

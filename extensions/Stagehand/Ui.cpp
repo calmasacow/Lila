@@ -537,12 +537,12 @@ void registerUi(ext::Context& ctx)
         const char* doc;
     };
     const ToolAction tools[] = {
-        {"stagehand.tool.grab", "stagehand.menu.grab", "Grab with Physics", Mode::Grab, "Carry selected things through the scene; they collide, fall and knock others over."},
-        {"stagehand.tool.push", "stagehand.menu.push", "Push Tool", Mode::Push, "Drag a direction on a thing and let go to shove it; neighbours it hits react."},
+        {"stagehand.tool.grab", "stagehand.menu.grab", "Grab with Physics", Mode::Grab, "Drag selected things through the scene, and they collide, fall and knock others over."},
+        {"stagehand.tool.push", "stagehand.menu.push", "Push Tool", Mode::Push, "Drag a direction on a thing and let go to shove it. Neighbours it hits react."},
         {"stagehand.tool.wiggle", "stagehand.menu.wiggle", "Wiggle Brush", Mode::Wiggle, "Hold over things to jostle them into a natural, slightly messy rest."},
         {"stagehand.tool.drop", "stagehand.menu.drop", "Drop Tool", Mode::Drop, "Lift things and let them fall where they would land."},
         {"stagehand.tool.shake", "stagehand.menu.shake", "Shake Tool", Mode::Shake, "Click a shelf or table to shake what rests on it."},
-        {"stagehand.tool.sweep", "stagehand.menu.sweep", "Sweep Brush", Mode::Sweep, "Drag to broom things along the stroke; hold Shift to gather them under the brush."},
+        {"stagehand.tool.sweep", "stagehand.menu.sweep", "Sweep Brush", Mode::Sweep, "Drag to broom things along the stroke. Hold Shift to gather them under the brush."},
     };
     for (const ToolAction& t : tools)
     {

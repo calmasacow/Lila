@@ -773,9 +773,9 @@ bool registerTypes(ext::Context& ctx)
         boolean("enabled", true, "Simulate. Off, every joint follows its animation."),
         string("root", "The character's root joint, the frame of the character-root space. Empty: the top joint above the first chain."),
         whole("startFrame", 0, "Frame the simulation starts from, at rest on the animation."),
-        limited(whole("substeps", 2, "Simulation steps per frame. More is more accurate; the result never depends on playback."), 1.0, 64.0),
+        limited(whole("substeps", 2, "Simulation steps per frame. More is more accurate. The result never depends on playback."), 1.0, 64.0),
         choice("space", 1, {"world", "characterRoot", "parent"},
-               "Frame the deviation lives in: world, the character root (travel doesn't drag the chains) or each joint's parent."),
+               "Frame the deviation is measured in: world, the character root (travel doesn't drag the chains) or each joint's parent."),
         vector3("gravity", {0.0, -980.0, 0.0}, "Gravity, cm/s^2, scaled by each chain's gravity scale."),
         vector3("windDirection", {1.0, 0.0, 0.0}, "Wind direction, world space."),
         limited(number("windStrength", 0.0, "Wind acceleration, cm/s^2, scaled by each chain's wind scale."), 0.0),
@@ -794,8 +794,8 @@ bool registerTypes(ext::Context& ctx)
         limited(number("squashScale", 1.0, "Multiplies every chain's squash and stretch."), 0.0),
         boolean("preview", true, "Draw the simulated chains in the viewport, simulating as the time changes."),
         string(sim::kRecordingsAttr, "Layers recorded from this simulation, muted while it samples its inputs.", hidden),
-        string("carrier", "Carried motion: a transform (saddle, seat) whose space the chains simulate in, overriding space."),
-        limited(number("carrierInertia", 1.0, "Share of the carrier's acceleration the chains feel: 1 like the world, 0 carried rigidly."), 0.0),
+        string("carrier", "A transform (saddle, seat) whose space the chains simulate in. It overrides space."),
+        limited(number("carrierInertia", 1.0, "Share of the carrier's acceleration the chains feel. 1 is like the world, 0 moves them rigidly with it."), 0.0),
     };
 
     NodeType chain{.name = kChainType,
@@ -810,7 +810,7 @@ bool registerTypes(ext::Context& ctx)
         boolean("enabled", true, "Simulate this chain."),
         limited(number("bias", 0.0, "Where the motion concentrates: 0 even, +1 fades out toward the root, -1 toward the tip."), -1.0, 1.0),
         limited(number("falloff", 1.0, "Shape of the bias: 1 linear, above 1 holds the strong end longer."), 0.01),
-        limited(number("tipStiffness", 1.0, "Stiffness multiplier at the tip; damping follows so the bounce stays the same."), 0.01),
+        limited(number("tipStiffness", 1.0, "Stiffness multiplier at the tip. Damping follows so the bounce stays the same."), 0.01),
         limited(number("tipExaggeration", 1.0, "Exaggeration multiplier at the tip, for a whip that grows to the end."), 0.0),
         boolean("distribute", true, "The settings are the whole chain's motion, not every joint's: shares are normalised."),
         limited(number("translationWeight", 1.0, "How much of the positional deviation is applied."), 0.0, 1.0),
@@ -832,7 +832,7 @@ bool registerTypes(ext::Context& ctx)
         limited(number("squashReference", 10.0, "Deviation that reaches the full squash, cm."), 0.0),
         limited(number("squashSmoothing", 0.08, "Seconds the stretch takes to follow the deviation."), 0.0),
         limited(number("squashRestAdapt", 0.5, "Seconds a deviation holds before it counts as the new neutral. 0 measures from the animation."), 0.0),
-        choice("stretchAxis", 0, {"auto", "x", "y", "z"}, "Axis the joint stretches along; auto points at its first child."),
+        choice("stretchAxis", 0, {"auto", "x", "y", "z"}, "Axis the joint stretches along. auto points at its first child."),
         boolean("preserveVolume", true, "Thin the other axes as the joint stretches."),
         limited(number("squashMin", 0.6, "Smallest scale along the axis."), 0.01, 1.0),
         limited(number("squashMax", 1.8, "Largest scale along the axis."), 1.0),
@@ -853,7 +853,7 @@ bool registerTypes(ext::Context& ctx)
         string("joint", "The joint these settings apply to."),
         boolean("enabled", true, "Simulate this joint. Off, it follows its animation."),
         limited(number("pin", 0.0, "Pin the joint to its animation: 1 holds it exactly, 0 lets it overlap freely. Keyable.", AttrKeyable), 0.0, 1.0),
-        limited(number("delay", -1.0, "Frames this joint's rotation lags its animation; negative uses the chain's."), -1.0),
+        limited(number("delay", -1.0, "Frames this joint's rotation lags its animation. Negative uses the chain's."), -1.0),
         limited(number("stiffnessScale", 1.0, "Multiplies the chain's stiffness here."), 0.0),
         limited(number("exaggerationScale", 1.0, "Multiplies the chain's exaggeration here."), 0.0),
     };
@@ -975,7 +975,7 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "createOverlapCollider",
         .doc = "Make an Overlap collider (sphere or capsule), parented to a node so it follows it. Returns its name.",
-        .positionalDoc = "parent (default the first selected node; none for world)",
+        .positionalDoc = "parent (default the first selected node, or none for world)",
         .flags = {
             {"shape", "sh", T::String, "sphere", "sphere | capsule", {"sphere", "capsule"}},
             {"radius", "r", T::Float, 5.0, "Radius, cm.", {}, {}, 0.0},
@@ -1020,7 +1020,7 @@ void registerCommands(ext::Context& ctx)
                 const std::string name = g.node(j)->name();
                 NodeId o = overlapFor(g, topJoint(g, j));
                 if (!o)
-                    throw CommandError("addOverlapJoint: " + g.path(j) + " has no Overlap; run createOverlap first");
+                    throw CommandError("addOverlapJoint: " + g.path(j) + " has no Overlap. RuncreateOverlap first");
                 NodeId settings = kNoNode;
                 for (NodeId s : descendantsOfType(g, o, kJointType))
                     if (named(g, text(*g.node(s), "joint")) == g.node(j))

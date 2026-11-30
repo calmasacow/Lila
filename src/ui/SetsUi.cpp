@@ -290,7 +290,7 @@ void registerActions(QWidget* dialogParent)
                   .python = "lila.ops.createSet(name=\"pickMe\", quickSelect=True)"});
     actions::add({.id = "window.quickSelectSets", .label = "Quick Select Sets", .category = "Windows",
                   .run = [] { panels::toggle(kQuickSelectSetsDock); },
-                  .doc = "Lists the quick select sets: click one to select its members; create, edit, rename or delete them.",
+                  .doc = "Lists the quick select sets. Click one to select its members. You can also create, edit, rename or delete them.",
                   .python = "lila.ui.run_action(\"window.quickSelectSets\")"});
 }
 
