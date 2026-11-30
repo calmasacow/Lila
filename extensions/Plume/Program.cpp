@@ -31,7 +31,7 @@ namespace
 {
 using gn::GNode;
 using gn::Group;
-using T = gn::SocketType;
+using SocketKind = gn::SocketType;
 
 constexpr int kHeaderSlots = 3;
 
@@ -516,29 +516,29 @@ PVoronoi pVoronoi(float4 coord, int n, int feature, int metric, bool normalized,
 struct Expr
 {
     std::string code;
-    T type = T::Float;
+    SocketKind type = SocketKind::Float;
 };
 
-std::string convert(const Expr& e, T to)
+std::string convert(const Expr& e, SocketKind to)
 {
     if (e.type == to)
         return e.code;
-    const bool fromVector = e.type == T::Vector, toVector = to == T::Vector;
+    const bool fromVector = e.type == SocketKind::Vector, toVector = to == SocketKind::Vector;
     if (toVector)
-        return e.type == T::Bool ? "((" + e.code + ") ? float3(1.0, 1.0, 1.0) : float3(0.0, 0.0, 0.0))" : "float3(" + e.code + ", " + e.code + ", " + e.code + ")";
+        return e.type == SocketKind::Bool ? "((" + e.code + ") ? float3(1.0, 1.0, 1.0) : float3(0.0, 0.0, 0.0))" : "float3(" + e.code + ", " + e.code + ", " + e.code + ")";
     if (fromVector)
     {
         const std::string mean = "dot(" + e.code + ", float3(0.333333, 0.333333, 0.333333))";
-        return to == T::Bool ? "(length(" + e.code + ") > 0.0)" : mean;
+        return to == SocketKind::Bool ? "(length(" + e.code + ") > 0.0)" : mean;
     }
-    if (to == T::Bool)
+    if (to == SocketKind::Bool)
         return "((" + e.code + ") > 0.0)";
-    if (e.type == T::Bool)
+    if (e.type == SocketKind::Bool)
         return "((" + e.code + ") ? 1.0 : 0.0)";
-    return to == T::Int ? "trunc(" + e.code + ")" : e.code;
+    return to == SocketKind::Int ? "trunc(" + e.code + ")" : e.code;
 }
 
-const char* slangType(T t) { return t == T::Vector ? "float3" : t == T::Bool ? "bool" : "float"; }
+const char* slangType(SocketKind t) { return t == SocketKind::Vector ? "float3" : t == SocketKind::Bool ? "bool" : "float"; }
 
 /** A group being compiled, and for a nested one the call site its inputs come from. */
 struct Scope
@@ -692,8 +692,8 @@ private:
 
     void sink(const Scope& s, const GNode& n)
     {
-        auto f = [&](const char* id) { return convert(input(s, n, id), T::Float); };
-        auto v = [&](const char* id) { return convert(input(s, n, id), T::Vector); };
+        auto f = [&](const char* id) { return convert(input(s, n, id), SocketKind::Float); };
+        auto v = [&](const char* id) { return convert(input(s, n, id), SocketKind::Vector); };
         auto mask = [&] {
             const std::string name = "m" + std::to_string(++mCounter);
             line("float " + name + " = clamp(" + f("mask") + ", 0.0, 1.0);");
@@ -783,7 +783,7 @@ private:
     }
 
     /** A literal as a uniform, one per node input however many stages read it. */
-    Expr literal(const std::string& key, T type, const json& j)
+    Expr literal(const std::string& key, SocketKind type, const json& j)
     {
         glm::vec4 v(0.0f);
         if (j.is_array())
@@ -797,7 +797,7 @@ private:
         if (it == mLiterals.end())
             it = mLiterals.emplace(key, slot(v)).first;
         const std::string u = "gU[" + it->second + "]";
-        return {type == T::Vector ? u + ".xyz" : type == T::Bool ? "(" + u + ".x > 0.0)" : u + ".x", type};
+        return {type == SocketKind::Vector ? u + ".xyz" : type == SocketKind::Bool ? "(" + u + ".x > 0.0)" : u + ".x", type};
     }
 
     /** A node input: what is linked in, the implicit position, or its value. */
@@ -809,7 +809,7 @@ private:
         const gn::Sockets sockets = d->socketsFor(*s.group, n);
         const int i = sockets.inputIndex(id);
         if (i < 0)
-            return {"0.0", T::Float};
+            return {"0.0", SocketKind::Float};
         const gn::SocketDecl& sock = sockets.inputs[size_t(i)];
         const std::vector<gn::GLink> links = s.group->linksInto(n.name, id);
         if (!links.empty())
@@ -817,14 +817,14 @@ private:
             const GNode* from = s.group->node(links.front().fromNode);
             if (!from)
                 fail(s, n, "a wire into " + std::string(id) + " comes from nowhere");
-            return {convert(output(s, *from, links.front().fromSocket), sock.type == T::Int ? T::Float : sock.type), sock.type == T::Int ? T::Float : sock.type};
+            return {convert(output(s, *from, links.front().fromSocket), sock.type == SocketKind::Int ? SocketKind::Float : sock.type), sock.type == SocketKind::Int ? SocketKind::Float : sock.type};
         }
         if (sock.implicit == gn::Implicit::Position)
-            return {"P", T::Vector};
-        if (sock.type != T::Float && sock.type != T::Int && sock.type != T::Vector && sock.type != T::Bool)
+            return {"P", SocketKind::Vector};
+        if (sock.type != SocketKind::Float && sock.type != SocketKind::Int && sock.type != SocketKind::Vector && sock.type != SocketKind::Bool)
             fail(s, n, "input " + std::string(id) + " isn't a number or a vector");
         const json value = n.values.contains(id) ? n.values[id] : sock.defaultValue;
-        return literal(s.path + n.name + "." + id, sock.type == T::Int ? T::Float : sock.type, value);
+        return literal(s.path + n.name + "." + id, sock.type == SocketKind::Int ? SocketKind::Float : sock.type, value);
     }
 
     Expr output(const Scope& s, const GNode& n, const std::string& id)
@@ -847,24 +847,24 @@ private:
 
     Expr expression(const Scope& s, const GNode& n, const std::string& id)
     {
-        auto f = [&](const char* i) { return convert(input(s, n, i), T::Float); };
-        auto v = [&](const char* i) { return convert(input(s, n, i), T::Vector); };
-        auto b = [&](const char* i) { return convert(input(s, n, i), T::Bool); };
+        auto f = [&](const char* i) { return convert(input(s, n, i), SocketKind::Float); };
+        auto v = [&](const char* i) { return convert(input(s, n, i), SocketKind::Vector); };
+        auto b = [&](const char* i) { return convert(input(s, n, i), SocketKind::Bool); };
         const std::string& t = n.type;
         if (n.muted || t == "Reroute")
         {
             const gn::NodeDecl* d = gn::findDecl(t);
             const gn::Sockets sockets = d ? d->socketsFor(*s.group, n) : gn::Sockets{};
             for (const gn::SocketDecl& in : sockets.inputs)
-                if (in.type != T::Geometry && in.type != T::String)
+                if (in.type != SocketKind::Geometry && in.type != SocketKind::String)
                     return input(s, n, in.id.c_str());
-            return {"0.0", T::Float};
+            return {"0.0", SocketKind::Float};
         }
         if (t == "GroupInput")
             return groupInput(s, n, id);
         if (t == gn::kGroupNodeDeclType)
         {
-            Expr out{"0.0", T::Float};
+            Expr out{"0.0", SocketKind::Float};
             nested(s, n, [&](const Scope& inner) {
                 if (const GNode* o = inner.group->firstOfType("GroupOutput"))
                     out = input(inner, *o, id.c_str());
@@ -874,29 +874,29 @@ private:
         if (t == "PlumeFields")
         {
             if (id == "position")
-                return {"P", T::Vector};
+                return {"P", SocketKind::Vector};
             if (id == "velocity")
-                return {"gArena[count + cell].xyz", T::Vector};
+                return {"gArena[count + cell].xyz", SocketKind::Vector};
             if (id == "speed")
-                return {"length(gArena[count + cell].xyz)", T::Float};
+                return {"length(gArena[count + cell].xyz)", SocketKind::Float};
             if (id == "age")
-                return {"pTime()", T::Float};
-            return {"gArena[cell][" + std::to_string(channelOf(id)) + "]", T::Float};
+                return {"pTime()", SocketKind::Float};
+            return {"gArena[cell][" + std::to_string(channelOf(id)) + "]", SocketKind::Float};
         }
         if (t == "PlumeCustomGrid")
-            return {"gArena[2u * count + cell][" + std::to_string(customSlot(s, n, prop(n, "name"))) + "]", T::Float};
+            return {"gArena[2u * count + cell][" + std::to_string(customSlot(s, n, prop(n, "name"))) + "]", SocketKind::Float};
         if (t == "PlumeSample")
         {
             const std::string grid = prop(n, "grid"), at = v("position");
             if (id == "gradient")
-                return {"pGradient(" + blockOf(s, n, grid) + ", " + at + ")", T::Vector};
+                return {"pGradient(" + blockOf(s, n, grid) + ", " + at + ")", SocketKind::Vector};
             if (id == "curl")
-                return {"pCurl(" + at + ")", T::Vector};
+                return {"pCurl(" + at + ")", SocketKind::Vector};
             if (id == "velocity")
-                return {"pAt(1, " + at + ").xyz", T::Vector};
+                return {"pAt(1, " + at + ").xyz", SocketKind::Vector};
             const std::string where = blockOf(s, n, grid);
             const size_t comma = where.find(',');
-            return {"pAt(" + where.substr(0, comma) + ", " + at + ")[" + where.substr(comma + 2) + "]", T::Float};
+            return {"pAt(" + where.substr(0, comma) + ", " + at + ")[" + where.substr(comma + 2) + "]", SocketKind::Float};
         }
         if (t == "PlumeShape")
         {
@@ -904,27 +904,27 @@ private:
             const std::string d = kind == "box"        ? "pBox(" + q + ", " + v("size") + " * 0.5)"
                                   : kind == "cylinder" ? "pCylinder(" + q + ", " + f("radius") + ", " + f("height") + ")"
                                                        : "(length(" + q + ") - " + f("radius") + ")";
-            return id == "distance" ? Expr{d, T::Float} : Expr{"pSoft(" + d + ", " + f("softness") + ")", T::Float};
+            return id == "distance" ? Expr{d, SocketKind::Float} : Expr{"pSoft(" + d + ", " + f("softness") + ")", SocketKind::Float};
         }
         if (t == "PlumeMesh")
         {
             const std::string d = "pAt(3u, " + v("position") + ")[" + std::to_string(meshSlot(s, n)) + "]";
-            return id == "distance" ? Expr{d, T::Float} : Expr{"pSoft(" + d + ", " + f("softness") + ")", T::Float};
+            return id == "distance" ? Expr{d, SocketKind::Float} : Expr{"pSoft(" + d + ", " + f("softness") + ")", SocketKind::Float};
         }
         if (t == "PlumeObject")
             return object(s, n, id);
         if (t == "PlumeCurve")
             return curve(s, n, f("value"));
         if (t == "PlumeCurlNoise")
-            return {"pCurlNoise(" + v("position") + " * " + f("scale") + ", pTime() * " + f("speed") + ")", T::Vector};
+            return {"pCurlNoise(" + v("position") + " * " + f("scale") + ", pTime() * " + f("speed") + ")", SocketKind::Vector};
         if (t == "Position")
-            return {"P", T::Vector};
+            return {"P", SocketKind::Vector};
         if (t == "SceneTime")
-            return {id == "frame" ? "pFrame()" : "pTime()", T::Float};
+            return {id == "frame" ? "pFrame()" : "pTime()", SocketKind::Float};
         if (t == "Value" || t == "Vector" || t == "Integer" || t == "Boolean")
             return input(s, n, "value");
         if (t == "Math")
-            return {math(s, n), T::Float};
+            return {math(s, n), SocketKind::Float};
         if (t == "VectorMath")
             return vectorMath(s, n);
         if (t == "Compare")
@@ -935,11 +935,11 @@ private:
             const std::string x = vec ? (equal ? "length(" + v("a") + " - " + v("b") + ")" : "length(" + v("a") + ")") : f("a");
             const std::string y = vec ? (equal ? std::string("0.0") : "length(" + v("b") + ")") : f("b");
             if (op == "equal")
-                return {"(abs(" + x + " - " + y + ") <= " + f("epsilon") + ")", T::Bool};
+                return {"(abs(" + x + " - " + y + ") <= " + f("epsilon") + ")", SocketKind::Bool};
             if (op == "notEqual")
-                return {"(abs(" + x + " - " + y + ") > " + f("epsilon") + ")", T::Bool};
+                return {"(abs(" + x + " - " + y + ") > " + f("epsilon") + ")", SocketKind::Bool};
             const char* sym = op == "lessThan" ? "<" : op == "lessEqual" ? "<=" : op == "greaterEqual" ? ">=" : ">";
-            return {"(" + x + " " + sym + " " + y + ")", T::Bool};
+            return {"(" + x + " " + sym + " " + y + ")", SocketKind::Bool};
         }
         if (t == "BooleanMath")
         {
@@ -948,7 +948,7 @@ private:
                                                               {"nand", "!(" + x + " && " + y + ")"}, {"nor", "!(" + x + " || " + y + ")"}, {"xnor", x + " == " + y},
                                                               {"xor", x + " != " + y},       {"imply", "!" + x + " || " + y}};
             auto it = forms.find(op);
-            return {"(" + (it != forms.end() ? it->second : x + " && !" + y) + ")", T::Bool};
+            return {"(" + (it != forms.end() ? it->second : x + " && !" + y) + ")", SocketKind::Bool};
         }
         if (t == "MapRange")
         {
@@ -956,35 +956,35 @@ private:
             const char* k = kind == "stepped" ? "1" : kind == "smoothstep" ? "2" : kind == "smootherstep" ? "3" : "0";
             return {"mRange(" + f("value") + ", " + f("fromMin") + ", " + f("fromMax") + ", " + f("toMin") + ", " + f("toMax") + ", " + f("steps") + ", " + k + ", " +
                         (prop(n, "clamp") != "false" ? "true" : "false") + ")",
-                    T::Float};
+                    SocketKind::Float};
         }
         if (t == "Clamp")
             return {prop(n, "clampType") == "range" ? "min(max(" + f("value") + ", min(" + f("min") + ", " + f("max") + ")), max(" + f("min") + ", " + f("max") + "))"
                                                     : "min(max(" + f("value") + ", " + f("min") + "), " + f("max") + ")",
-                    T::Float};
+                    SocketKind::Float};
         if (t == "Mix")
         {
             const std::string kind = prop(n, "dataType");
             if (kind != "float" && kind != "vector")
                 fail(s, n, "only float and vector mix here");
             const std::string k = prop(n, "clampFactor") != "false" ? "clamp(" + f("factor") + ", 0.0, 1.0)" : f("factor");
-            return kind == "vector" ? Expr{"lerp(" + v("a") + ", " + v("b") + ", " + k + ")", T::Vector} : Expr{"lerp(" + f("a") + ", " + f("b") + ", " + k + ")", T::Float};
+            return kind == "vector" ? Expr{"lerp(" + v("a") + ", " + v("b") + ", " + k + ")", SocketKind::Vector} : Expr{"lerp(" + f("a") + ", " + f("b") + ", " + k + ")", SocketKind::Float};
         }
         if (t == "Switch")
         {
             const std::string kind = prop(n, "type");
             if (kind == "vector")
-                return {"(" + b("switch") + " ? " + v("true") + " : " + v("false") + ")", T::Vector};
+                return {"(" + b("switch") + " ? " + v("true") + " : " + v("false") + ")", SocketKind::Vector};
             if (kind == "bool")
-                return {"(" + b("switch") + " ? " + b("true") + " : " + b("false") + ")", T::Bool};
+                return {"(" + b("switch") + " ? " + b("true") + " : " + b("false") + ")", SocketKind::Bool};
             if (kind == "float" || kind == "int")
-                return {"(" + b("switch") + " ? " + f("true") + " : " + f("false") + ")", T::Float};
+                return {"(" + b("switch") + " ? " + f("true") + " : " + f("false") + ")", SocketKind::Float};
             fail(s, n, "it switches numbers and vectors here");
         }
         if (t == "CombineXYZ")
-            return {"float3(" + f("x") + ", " + f("y") + ", " + f("z") + ")", T::Vector};
+            return {"float3(" + f("x") + ", " + f("y") + ", " + f("z") + ")", SocketKind::Vector};
         if (t == "SeparateXYZ")
-            return {"(" + v("vector") + ")." + id, T::Float};
+            return {"(" + v("vector") + ")." + id, SocketKind::Float};
         if (t == "NoiseTexture")
         {
             const std::string dims = prop(n, "dimensions");
@@ -992,12 +992,12 @@ private:
             const std::string rest = f("detail") + ", " + f("roughness") + ", " + f("lacunarity") + ", " + f("distortion") + ")";
             const auto channels = [&](const std::string& fn, const std::string& type, const std::string& at) -> Expr {
                 if (id == "fac")
-                    return {fn + "(" + at + ", " + rest, T::Float};
+                    return {fn + "(" + at + ", " + rest, SocketKind::Float};
                 const std::string tail = type == "float4" ? ", 0.0)" : ")";
                 std::string out = "float3(";
                 for (const char* shift : {"0.0, 0.0, 0.0", "31.7, 5.1, 9.3", "63.4, 17.9, 71.3"})
                     out += std::string(out.back() == '(' ? "" : ", ") + fn + "(" + at + " + " + type + "(" + shift + tail + ", " + rest;
-                return {out + ")", T::Vector};
+                return {out + ")", SocketKind::Vector};
             };
             if (dims == "4D")
                 return channels("pFbm4", "float4", "(float4(" + v("vector") + ", " + f("w") + ") * " + scale + ")");
@@ -1012,13 +1012,13 @@ private:
 
     Expr voronoi(const Scope& s, const GNode& n, const std::string& id)
     {
-        auto f = [&](const char* i) { return convert(input(s, n, i), T::Float); };
+        auto f = [&](const char* i) { return convert(input(s, n, i), SocketKind::Float); };
         const std::string dims = prop(n, "dimensions"), feature = prop(n, "feature"), metric = prop(n, "distance"), key = s.path + n.name + ":voronoi";
         std::string& cells = mVoronoi[key];
         if (cells.empty() || !mMemo.contains(key))
         {
             const std::string scale = f("scale");
-            const auto vec = [&] { return convert(input(s, n, "vector"), T::Vector); };
+            const auto vec = [&] { return convert(input(s, n, "vector"), SocketKind::Vector); };
             const std::string at = dims == "1D"   ? "float4(" + f("w") + ", 0.0, 0.0, 0.0)"
                                    : dims == "2D" ? "float4((" + vec() + ").xy, 0.0, 0.0)"
                                    : dims == "4D" ? "float4(" + vec() + ", " + f("w") + ")" : "float4(" + vec() + ", 0.0)";
@@ -1031,13 +1031,13 @@ private:
             cells = "cells" + std::to_string(++mCounter);
             call.replace(call.find('$'), 1, cells);
             line(call + ", " + scale + ");");
-            mMemo[key] = {cells, T::Float};
+            mMemo[key] = {cells, SocketKind::Float};
         }
         if (id == "position")
-            return {cells + ".position.xyz", T::Vector};
+            return {cells + ".position.xyz", SocketKind::Vector};
         if (id == "w")
-            return {dims == "1D" ? cells + ".position.x" : cells + ".position.w", T::Float};
-        return id == "color" ? Expr{cells + ".color", T::Vector} : Expr{cells + ".distance", T::Float};
+            return {dims == "1D" ? cells + ".position.x" : cells + ".position.w", SocketKind::Float};
+        return id == "color" ? Expr{cells + ".color", SocketKind::Vector} : Expr{cells + ".distance", SocketKind::Float};
     }
 
     std::string blockOf(const Scope& s, const GNode& n, const std::string& grid)
@@ -1071,9 +1071,9 @@ private:
                     value = json::array({x.x, x.y, x.z});
                 }
             }
-        if (in->type != T::Float && in->type != T::Int && in->type != T::Bool && in->type != T::Vector)
+        if (in->type != SocketKind::Float && in->type != SocketKind::Int && in->type != SocketKind::Bool && in->type != SocketKind::Vector)
             fail(s, n, "input " + id + " isn't a number or a vector");
-        return literal("input." + id, in->type == T::Int ? T::Float : in->type, value);
+        return literal("input." + id, in->type == SocketKind::Int ? SocketKind::Float : in->type, value);
     }
 
     /** A scene object's frame: the point in its space, and its centre in the domain's. */
@@ -1101,11 +1101,11 @@ private:
         }
         const int base = std::stoi(it->second);
         if (id == "center")
-            return {"gU[" + std::to_string(base + 3) + "].xyz", T::Vector};
+            return {"gU[" + std::to_string(base + 3) + "].xyz", SocketKind::Vector};
         std::string rows;
         for (int r = 0; r < 3; ++r)
-            rows += (r ? ", " : "") + ("dot(gU[" + std::to_string(base + r) + "], float4(" + convert(input(s, n, "position"), T::Vector) + ", 1.0))");
-        return {"float3(" + rows + ")", T::Vector};
+            rows += (r ? ", " : "") + ("dot(gU[" + std::to_string(base + r) + "], float4(" + convert(input(s, n, "position"), SocketKind::Vector) + ", 1.0))");
+        return {"float3(" + rows + ")", SocketKind::Vector};
     }
 
     Expr curve(const Scope& s, const GNode& n, const std::string& x)
@@ -1146,13 +1146,13 @@ private:
             }
             it = mLiterals.emplace(key, first).first;
         }
-        return {"pCurve(" + it->second + "u, " + x + ")", T::Float};
+        return {"pCurve(" + it->second + "u, " + x + ")", SocketKind::Float};
     }
 
     std::string math(const Scope& s, const GNode& n)
     {
         const std::string op = prop(n, "operation");
-        auto f = [&](const char* i) { return "(" + convert(input(s, n, i), T::Float) + ")"; };
+        auto f = [&](const char* i) { return "(" + convert(input(s, n, i), SocketKind::Float) + ")"; };
         const std::map<std::string, std::string> forms = {
             {"add", "$a + $b"}, {"subtract", "$a - $b"}, {"multiply", "$a * $b"}, {"divide", "mDiv($a, $b)"}, {"multiplyAdd", "$a * $b + $c"},
             {"power", "mPow($a, $b)"}, {"logarithm", "mLog($a, $b)"}, {"sqrt", "sqrt(max($a, 0.0))"}, {"inverseSqrt", "($a > 0.0 ? 1.0 / sqrt($a) : 0.0)"},
@@ -1188,7 +1188,7 @@ private:
     Expr vectorMath(const Scope& s, const GNode& n)
     {
         const std::string op = prop(n, "operation");
-        auto v = [&](const char* i) { return "(" + convert(input(s, n, i), T::Vector) + ")"; };
+        auto v = [&](const char* i) { return "(" + convert(input(s, n, i), SocketKind::Vector) + ")"; };
         auto each = [](const char* fn, const char* args) {
             std::string out = "float3(";
             for (const char* ch : {".x", ".y", ".z"})
@@ -1208,13 +1208,13 @@ private:
             {"tangent", "tan($a)"}};
         const std::map<std::string, std::string> scalars = {{"dot", "dot($a, $b)"}, {"distance", "length($a - $b)"}, {"length", "length($a)"}};
         if (op == "scale")
-            return {"(" + v("a") + " * (" + convert(input(s, n, "scale"), T::Float) + "))", T::Vector};
+            return {"(" + v("a") + " * (" + convert(input(s, n, "scale"), SocketKind::Float) + "))", SocketKind::Vector};
         if (auto it = scalars.find(op); it != scalars.end())
-            return {"(" + fill(it->second, v) + ")", T::Float};
+            return {"(" + fill(it->second, v) + ")", SocketKind::Float};
         auto it = vectors.find(op);
         if (it == vectors.end())
             fail(s, n, "a Plume graph can't run the " + op + " operation");
-        return {"(" + fill(it->second, v) + ")", T::Vector};
+        return {"(" + fill(it->second, v) + ")", SocketKind::Vector};
     }
 
     scene::Graph& mG;

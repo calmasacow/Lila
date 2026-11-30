@@ -12,19 +12,18 @@ namespace plume
 {
 namespace
 {
-using T = gn::SocketType;
-using json = nlohmann::json;
+using SocketKind = gn::SocketType;
 
 gn::SocketDecl number(const char* id, double value, const char* doc = "", std::optional<double> min = {}, std::optional<double> max = {})
 {
-    return {.id = id, .type = T::Float, .defaultValue = value, .field = true, .doc = doc, .min = min, .max = max};
+    return {.id = id, .type = SocketKind::Float, .defaultValue = value, .field = true, .doc = doc, .min = min, .max = max};
 }
-gn::SocketDecl vector(const char* id, json value, const char* doc = "") { return {.id = id, .type = T::Vector, .defaultValue = std::move(value), .field = true, .doc = doc}; }
+gn::SocketDecl vector(const char* id, json value, const char* doc = "") { return {.id = id, .type = SocketKind::Vector, .defaultValue = std::move(value), .field = true, .doc = doc}; }
 gn::SocketDecl position(const char* doc = "Domain space, cm; the voxel's own position when nothing is wired in.")
 {
-    return {.id = "position", .type = T::Vector, .defaultValue = nullptr, .field = true, .implicit = gn::Implicit::Position, .doc = doc};
+    return {.id = "position", .type = SocketKind::Vector, .defaultValue = nullptr, .field = true, .implicit = gn::Implicit::Position, .doc = doc};
 }
-gn::SocketDecl out(const char* id, T type, const char* doc = "") { return {.id = id, .type = type, .field = true, .doc = doc}; }
+gn::SocketDecl out(const char* id, SocketKind type, const char* doc = "") { return {.id = id, .type = type, .field = true, .doc = doc}; }
 gn::PropDecl prop(const char* id, std::vector<std::string> options, const char* value, const char* doc = "") { return {id, std::move(options), value, doc}; }
 
 const json kZero = json::array({0, 0, 0});
@@ -44,18 +43,18 @@ void registerGraphNodes(ext::Context& ctx)
     add(ctx, {.type = "PlumeFields",
               .label = "Plume Fields",
               .doc = "The gas at each voxel, as it was when the stage began. Age is seconds since the simulation started.",
-              .sockets = {.outputs = {out("density", T::Float), out("temperature", T::Float), out("fuel", T::Float), out("flame", T::Float), out("velocity", T::Vector, "cm/s."),
-                                      out("speed", T::Float, "cm/s."), out("position", T::Vector, "Domain space, cm."), out("age", T::Float, "Seconds.")}}});
+              .sockets = {.outputs = {out("density", SocketKind::Float), out("temperature", SocketKind::Float), out("fuel", SocketKind::Float), out("flame", SocketKind::Float), out("velocity", SocketKind::Vector, "cm/s."),
+                                      out("speed", SocketKind::Float, "cm/s."), out("position", SocketKind::Vector, "Domain space, cm."), out("age", SocketKind::Float, "Seconds.")}}});
     add(ctx, {.type = "PlumeCustomGrid",
               .label = "Plume Custom Grid",
               .doc = "A grid of your own, written by Plume Set or a wrangle. A graph holds up to four.",
               .props = {prop("name", {}, "dust", "Grid name.")},
-              .sockets = {.outputs = {out("value", T::Float)}}});
+              .sockets = {.outputs = {out("value", SocketKind::Float)}}});
     add(ctx, {.type = "PlumeSample",
               .label = "Plume Sample",
               .doc = "A grid somewhere else: its value and gradient at a position, and the flow's velocity and curl there.",
               .props = {prop("grid", {"density", "temperature", "fuel", "flame", "custom"}, "density"), prop("name", {}, "dust", "The custom grid.")},
-              .sockets = {.inputs = {position()}, .outputs = {out("value", T::Float), out("gradient", T::Vector, "Per cm."), out("velocity", T::Vector), out("curl", T::Vector)}}});
+              .sockets = {.inputs = {position()}, .outputs = {out("value", SocketKind::Float), out("gradient", SocketKind::Vector, "Per cm."), out("velocity", SocketKind::Vector), out("curl", SocketKind::Vector)}}});
     add(ctx, {.type = "PlumeShape",
               .label = "Plume Shape",
               .doc = "A soft mask: 1 inside, 0 outside. Wire Plume Object's position in to move it with an object.",
@@ -72,29 +71,29 @@ void registerGraphNodes(ext::Context& ctx)
                       if (kind == "cylinder")
                           s.inputs.push_back(number("height", 40.0, "cm.", 0.0));
                       s.inputs.push_back(number("softness", 5.0, "Width of its edge, cm.", 0.0));
-                      s.outputs = {out("mask", T::Float), out("distance", T::Float, "Signed, cm.")};
+                      s.outputs = {out("mask", SocketKind::Float), out("distance", SocketKind::Float, "Signed, cm.")};
                       return s;
                   }});
     add(ctx, {.type = "PlumeObject",
               .label = "Plume Object",
               .doc = "A scene object's space: positions seen from it, following its animation.",
               .props = {prop("object", {}, "", "The object.")},
-              .sockets = {.inputs = {position()}, .outputs = {out("position", T::Vector, "In the object's space."), out("center", T::Vector, "The object, in domain space.")}}});
+              .sockets = {.inputs = {position()}, .outputs = {out("position", SocketKind::Vector, "In the object's space."), out("center", SocketKind::Vector, "The object, in domain space.")}}});
     add(ctx, {.type = "PlumeMesh",
               .label = "Plume Mesh",
               .doc = "A soft mask of a closed mesh: 1 inside, 0 outside, following its animation. A graph holds up to four meshes.",
               .props = {prop("mesh", {}, "", "The mesh.")},
               .sockets = {.inputs = {position(), number("softness", 5.0, "Width of its edge, cm.", 0.0)},
-                          .outputs = {out("mask", T::Float), out("distance", T::Float, "Signed, cm; capped eight voxels from the surface.")}}});
+                          .outputs = {out("mask", SocketKind::Float), out("distance", SocketKind::Float, "Signed, cm; capped eight voxels from the surface.")}}});
     add(ctx, {.type = "PlumeCurve",
               .label = "Plume Curve",
               .doc = "Remaps 0 to 1 through a curve. Divide Age by a lifetime first for a curve over life.",
               .props = {prop("points", {}, "0 0, 0.2 1, 1 0", "x y pairs from 0 to 1."), prop("interpolation", {"linear", "smooth"}, "smooth")},
-              .sockets = {.inputs = {number("value", 0.0)}, .outputs = {out("value", T::Float)}}});
+              .sockets = {.inputs = {number("value", 0.0)}, .outputs = {out("value", SocketKind::Float)}}});
     add(ctx, {.type = "PlumeCurlNoise",
               .label = "Plume Curl Noise",
               .doc = "Swirling noise that stirs without making gas.",
-              .sockets = {.inputs = {position(), number("scale", 0.04, "Swirls per cm."), number("speed", 0.5, "Change per second.")}, .outputs = {out("vector", T::Vector)}}});
+              .sockets = {.inputs = {position(), number("scale", 0.04, "Swirls per cm."), number("speed", 0.5, "Change per second.")}, .outputs = {out("vector", SocketKind::Vector)}}});
     add(ctx, {.type = "PlumeSource",
               .label = "Plume Source",
               .doc = "Puts smoke, heat and fuel where the mask is, and can set the gas moving.",
@@ -164,8 +163,8 @@ gn::Group starterGraph(const std::string& name)
     // Exposed inputs come in here; a group without an output reads as unfinished in the Node Editor.
     node("GroupInput", "GroupInput", -760, 0);
     node("GroupOutput", "GroupOutput", 540, 0);
-    g.inputs.push_back({.name = "geometry", .type = T::Geometry});
-    g.outputs.push_back({.name = "geometry", .type = T::Geometry});
+    g.inputs.push_back({.name = "geometry", .type = SocketKind::Geometry});
+    g.outputs.push_back({.name = "geometry", .type = SocketKind::Geometry});
     g.links = {{"Shape", "mask", "Breakup", "a"}, {"Noise", "fac", "Breakup", "b"}, {"Breakup", "value", "Source", "mask"},
                {"Curl", "vector", "Strength", "a"}, {"Strength", "vector", "Stir", "acceleration"}, {"Fields", "temperature", "Stir", "mask"}, {"GroupInput", "geometry", "GroupOutput", "geometry"}};
     return g;
