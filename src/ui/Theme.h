@@ -55,9 +55,9 @@ inline constexpr const char* kTelemetryUsagePref = "/telemetry/usage";
 inline constexpr const char* kTelemetryCrashPref = "/telemetry/crashReports";
 /**
  * The first-run setup: theme, viewport quality and telemetry, application modal until Continue, which is the only
- * way out.
+ * way out. True when the choice needs a restart.
  */
-LILA_UI_API void runFirstRunSetup(QWidget* parent);
+LILA_UI_API bool runFirstRunSetup(QWidget* parent);
 /**
  * Asks once what to do with crash reports: send automatically (preselected), ask each time, or never. Does nothing
  * once the user has answered, or where the studio or the environment has decided.

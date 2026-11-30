@@ -6,6 +6,7 @@
 #include "ui/CreditsDialog.h"
 #include "ui/DocsUi.h"
 #include "ui/FileDialog.h"
+#include "ui/BasicRenderer.h"
 #include "ui/GpuDriverCheck.h"
 #include "ui/HeightfieldDisplay.h"
 #include "ui/LicensesDialog.h"
@@ -643,6 +644,7 @@ void MainWindow::buildStatusBar()
     statusBar()->addPermanentWidget(prefs);
     progressui::install(this);
     gpuDriver::install(this);
+    basicRenderer::install(this);
 }
 
 void MainWindow::refreshWorkspaceLabel()

@@ -32,6 +32,7 @@
 #include "ui/ViewportDisplay.h"
 #include "ui/ViewportHud.h"
 #include "ui/ViewportLayout.h"
+#include "ui/BasicRenderer.h"
 #include "ui/ViewportRenderers.h"
 #include "ui/ViewportTool.h"
 #include "ui/ViewportToolbar.h"
@@ -1514,6 +1515,7 @@ void ViewportHeader::fillRendererMenu(QMenu* s)
             connect(s->addAction("Renderer Settings..."), &QAction::triggered, this, [this] { hdrShowRendererSettings(this, mView->hudPanel()); });
         }
     }
+    basicRenderer::addMenuItem(s);
 }
 
 void ViewportHeader::fillCameraMenu(QMenu* m)

@@ -3,6 +3,7 @@
 #include "core/Paths.h"
 #include "core/PrefStore.h"
 #include "render/Renderer.h"
+#include "ui/BasicRenderer.h"
 #include "ui/DocsUi.h"
 #include "ui/Telemetry.h"
 #include "ui/ThemeModel.h"
@@ -382,6 +383,8 @@ bool monotoneRamp(const themes::Theme& t)
     return true;
 }
 
+/** On the theme chooser: whether the Basic renderer is the picked quality. */
+constexpr const char* kBasicPicked = "basicPicked";
 bool gFirstRun = false;
 /** The resolved theme last pushed into the palette, to skip prefs changes that leave it alone. */
 std::string gApplied;
@@ -972,24 +975,32 @@ QWidget* makeThemeChooser(QWidget* parent)
         vd::Quality quality;
         const char* name;
         const char* detail;
+        bool basic = false;
     };
     const Option options[] = {
         {vd::Quality::Best, "Best quality", "Accurate ambient occlusion, 8x antialiasing and shadows."},
         {vd::Quality::Balanced, "Balanced", "Faster ambient occlusion that also darkens reflections, temporal antialiasing (refines when the view stops) and shadows."},
         {vd::Quality::Fastest, "Fastest", "No ambient occlusion, antialiasing or shadows. For laptops and integrated graphics."},
+        {vd::Quality::Fastest, "Basic", "Also no ray tracing, post effects or volumes. For older graphics and drivers that crash. Switch any time from the viewport's Renderer menu.", true},
     };
+    const bool basicFirst = basicRenderer::recommended();
+    box->setProperty(kBasicPicked, basicFirst);
     auto* group = new QButtonGroup(box);
     for (const Option& o : options)
     {
         QString label = o.name;
-        if (o.quality == recommended)
+        const bool suggested = o.basic ? basicFirst : !basicFirst && o.quality == recommended;
+        if (suggested)
             label += gpu.empty() ? QString(" (recommended)") : QString(" (recommended for %1)").arg(QString::fromStdString(gpu));
         auto* radio = new QRadioButton(label, box);
-        radio->setChecked(o.quality == recommended);
+        radio->setChecked(suggested);
+        radio->setObjectName(o.basic ? "qualityBasic" : "");
         group->addButton(radio);
-        QObject::connect(radio, &QRadioButton::toggled, radio, [q = o.quality](bool on) {
-            if (on)
-                vd::applyQuality(q);
+        QObject::connect(radio, &QRadioButton::toggled, radio, [box, q = o.quality, basic = o.basic](bool on) {
+            if (!on)
+                return;
+            vd::applyQuality(q);
+            box->setProperty(kBasicPicked, basic);
         });
         auto* detail = new QLabel(o.detail, box);
         detail->setForegroundRole(QPalette::PlaceholderText);
@@ -1101,7 +1112,7 @@ QWidget* makeTelemetryChoice(QWidget* parent, bool crashChoice)
 }
 } // namespace
 
-void runFirstRunSetup(QWidget* parent)
+bool runFirstRunSetup(QWidget* parent)
 {
     // Usage statistics start ticked here, where they are seen; everywhere else an unset pref means off.
     if (PrefStore::get().value("general", kTelemetryUsagePref).is_null())
@@ -1112,7 +1123,8 @@ void runFirstRunSetup(QWidget* parent)
     dlg.setWindowModality(Qt::ApplicationModal);
     auto* layout = new QVBoxLayout(&dlg);
     layout->setContentsMargins(20, 16, 20, 14);
-    layout->addWidget(makeThemeChooser(&dlg));
+    QWidget* chooser = makeThemeChooser(&dlg);
+    layout->addWidget(chooser);
     layout->addSpacing(12);
     layout->addWidget(makeTelemetryChoice(&dlg, false));
     layout->addSpacing(8);
@@ -1121,8 +1133,18 @@ void runFirstRunSetup(QWidget* parent)
     go->setDefault(true);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     layout->addWidget(buttons);
+    auto basicPicked = [chooser] { return chooser->property(kBasicPicked).toBool(); };
+    auto labelGo = [go, basicPicked] { go->setText(basicRenderer::needsRestart(basicPicked()) ? "Continue and Restart" : "Continue"); };
+    for (QRadioButton* radio : chooser->findChildren<QRadioButton*>())
+        QObject::connect(radio, &QRadioButton::toggled, go, labelGo);
+    labelGo();
     dlg.exec();
     setThemeChooserDone();
+    // Basic left by a driver crash stays automatic, so a new driver brings the full renderer back.
+    if (!basicRenderer::needsRestart(basicPicked()))
+        return false;
+    basicRenderer::choose(basicPicked());
+    return true;
 }
 
 void askCrashReportsOnce(QWidget* parent)

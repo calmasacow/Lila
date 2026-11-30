@@ -486,6 +486,8 @@ bool canTrace()
 /** Why the path-traced view is off on this machine, for messages. */
 QString cantTraceReason()
 {
+    if (render::Renderer::get().gpuInfo().basic)
+        return "Path Traced is off in the Basic renderer";
     return driverCrashed() ? "Path Traced is off: the GPU driver crashed building it. Update the driver to try again"
                            : "Path Traced needs a GPU with ray tracing";
 }
@@ -499,6 +501,22 @@ void drawPathTrace(render::FrameState& s, OverlayPainter& painter, const ViewInf
         const QString text = cantTraceReason() + ": showing the shaded view";
         painter.label(QPointF(view.width * 0.5 - OverlayPainter::textWidth(text) * 0.5, 40.0), text, {1.0f, 0.75f, 0.35f, 1.0f});
     }
+}
+
+/** Says why a scene's volumes aren't drawn. */
+void drawVolumesNotice(render::FrameState& s, OverlayPainter& painter, const ViewInfo& view)
+{
+    if (s.volumes.empty() || s.externalScene)
+        return;
+    QString text;
+    if (render::Renderer::get().gpuInfo().basic)
+        text = "Volumes are off in the Basic renderer";
+    else if (const std::string outcome = render::driverGuard::outcome(render::kVolumesGuard); outcome == "blocked")
+        text = "Volumes are off: the GPU driver crashed building them. Update the driver to try again";
+    else if (outcome == "failed")
+        text = "Volumes are off: the GPU driver could not build them";
+    if (!text.isEmpty())
+        painter.label(QPointF(view.width * 0.5 - OverlayPainter::textWidth(text) * 0.5, 64.0), text, {1.0f, 0.75f, 0.35f, 1.0f});
 }
 
 json pathTraceState()
@@ -543,6 +561,7 @@ void registerPathTrace()
         .examples = {"pathTracedView(enable=True)", "pathTracedView(bounces=8, samples=4096)"},
     });
     viewportHooks::addDrawer("lila.pathTracedView", drawPathTrace);
+    viewportHooks::addDrawer("lila.volumesNotice", drawVolumesNotice);
 }
 
 void registerPathTraceActions()
