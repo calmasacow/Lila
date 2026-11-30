@@ -14,8 +14,8 @@ using json = nlohmann::json;
 
 namespace
 {
-json run(const char* name, json call = json::object()) { return ops::execute(name, call); }
-json args(std::initializer_list<json> a) { return {{"args", json(a)}}; }
+json runGraph(const char* name, json call = json::object()) { return ops::execute(name, call); }
+json graphArgs(std::initializer_list<json> a) { return {{"args", json(a)}}; }
 
 /** A small domain with no emitters and an empty graph, so only the graph acts. */
 struct Bench
@@ -26,8 +26,8 @@ struct Bench
     {
         if (!ops::find("plumeCreateGraph"))
             REQUIRE(extensions::ExtensionManager::get().load(LILA_TEST_PLUME_PACKAGE) == "Plume");
-        run("newScene");
-        json made = run("plumeCreate", {{"preset", "smoke"}, {"name", "Plume"}});
+        runGraph("newScene");
+        json made = runGraph("plumeCreate", {{"preset", "smoke"}, {"name", "Plume"}});
         domain = made["domain"];
         set(made["emitters"][0].get<std::string>() + ".enabled", false);
         set(domain + ".size", json::array({128, 128, 128}));
@@ -36,25 +36,25 @@ struct Bench
         set(domain + ".device", "cpu");
         set(domain + ".turbulence", 0.0);
         set(domain + ".vorticity", 0.0);
-        run("gnCreateGroup", args({graph}));
+        runGraph("gnCreateGroup", graphArgs({graph}));
         set(domain + ".graph", graph);
     }
-    static void set(const std::string& plug, json v) { run("setAttr", args({plug, std::move(v)})); }
-    void value(const std::string& socket, json v) { run("gnSetValue", args({graph, socket, std::move(v)})); }
+    static void set(const std::string& plug, json v) { runGraph("setAttr", graphArgs({plug, std::move(v)})); }
+    void value(const std::string& socket, json v) { runGraph("gnSetValue", graphArgs({graph, socket, std::move(v)})); }
     std::string add(const char* type, json values = json::object())
     {
-        const std::string n = run("gnAddNode", args({graph, type}));
+        const std::string n = runGraph("gnAddNode", graphArgs({graph, type}));
         for (const auto& [k, v] : values.items())
             value(n + "." + k, v);
         return n;
     }
-    void link(const std::string& from, const std::string& to) { run("gnConnect", args({graph, from, to})); }
-    json frame(int f) { return run("plumeInfo", {{"args", {domain}}, {"frame", f}})["frame"]; }
+    void link(const std::string& from, const std::string& to) { runGraph("gnConnect", graphArgs({graph, from, to})); }
+    json frame(int f) { return runGraph("plumeInfo", {{"args", {domain}}, {"frame", f}})["frame"]; }
     std::string failure(int f)
     {
         try
         {
-            run("plumeSimulate", {{"args", {domain}}, {"frame", f}});
+            runGraph("plumeSimulate", {{"args", {domain}}, {"frame", f}});
             return {};
         }
         catch (const std::exception& e)
@@ -69,7 +69,7 @@ TEST_CASE("plume graph: the starter graph emits and follows its values")
 {
     Bench b;
     Bench::set(b.domain + ".graph", "");
-    b.graph = run("plumeCreateGraph", args({b.domain})).get<std::string>();
+    b.graph = runGraph("plumeCreateGraph", graphArgs({b.domain})).get<std::string>();
     const double before = b.frame(4)["totalDensity"];
     CHECK(before > 0.0);
     b.value("Source.smoke", 3.0);
@@ -161,10 +161,10 @@ TEST_CASE("plume graph: a wrangle writes grids and velocity, and its errors name
 TEST_CASE("plume graph: group inputs read the domain's attribute of their name")
 {
     Bench b;
-    run("gnAddInput", args({b.graph, "amount", "float"}));
+    runGraph("gnAddInput", graphArgs({b.graph, "amount", "float"}));
     const std::string source = b.add("PlumeSource", {{"temperature", 0.0}});
     b.link("GroupInput.amount", source + ".smoke");
-    run("addAttr", {{"args", {b.domain}}, {"longName", "amount"}, {"attributeType", "double"}});
+    runGraph("addAttr", {{"args", {b.domain}}, {"longName", "amount"}, {"attributeType", "double"}});
     Bench::set(b.domain + ".amount", 0.75);
     CHECK(b.frame(1)["peakDensity"].get<double>() == doctest::Approx(0.75).epsilon(0.02));
 }
@@ -211,7 +211,7 @@ TEST_CASE("plume: solo silences the other sources of its kind")
 {
     Bench b;
     Bench::set(b.domain + ".graph", "");
-    const std::string e1 = run("plumeAddEmitter", {{"args", {b.domain}}})[0], e2 = run("plumeAddEmitter", {{"args", {b.domain}}})[0];
+    const std::string e1 = runGraph("plumeAddEmitter", {{"args", {b.domain}}})[0], e2 = runGraph("plumeAddEmitter", {{"args", {b.domain}}})[0];
     Bench::set(e1 + ".translate", json::array({-40, 30, 0}));
     Bench::set(e2 + ".translate", json::array({40, 30, 0}));
     CHECK(std::abs(b.frame(1)["centre"][0].get<double>()) < 6.0);
@@ -222,7 +222,7 @@ TEST_CASE("plume: solo silences the other sources of its kind")
 TEST_CASE("plume graph: a mesh mask fills the mesh and follows it")
 {
     Bench b;
-    const std::string box = run("polyCube", {{"name", "Solid"}, {"width", 32.0}, {"height", 32.0}, {"depth", 32.0}})[0];
+    const std::string box = runGraph("polyCube", {{"name", "Solid"}, {"width", 32.0}, {"height", 32.0}, {"depth", 32.0}})[0];
     Bench::set(box + ".translate", json::array({0, 64, 0}));
     const std::string mesh = b.add("PlumeMesh", {{"mesh", box}, {"softness", 0.1}});
     const std::string source = b.add("PlumeSource", {{"smoke", 2.0}, {"temperature", 0.0}});

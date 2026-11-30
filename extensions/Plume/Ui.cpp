@@ -22,7 +22,7 @@ namespace plume
 {
 namespace
 {
-void run(const char* name, const json& call)
+void runFromMenu(const char* name, const json& call)
 {
     try
     {
@@ -74,7 +74,7 @@ QWidget* controlsFor(NodeId id)
         b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         QObject::connect(b, &QToolButton::clicked, w, [id, command] {
             if (Graph::current().node(id))
-                run(command, {{"args", {Graph::current().path(id)}}});
+                runFromMenu(command, {{"args", {Graph::current().path(id)}}});
         });
         row->addWidget(b);
     };
