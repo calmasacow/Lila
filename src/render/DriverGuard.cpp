@@ -23,6 +23,13 @@ std::string gKey;
 std::string gDriver;
 std::map<std::string, bool, std::less<>> gBlocked;
 std::map<std::string, bool, std::less<>> gBuilt;
+std::map<std::string, std::string, std::less<>> gContent;
+
+std::string keyFor(std::string_view what)
+{
+    auto it = gContent.find(what);
+    return it == gContent.end() ? gKey : gKey + " content " + it->second;
+}
 
 fs::path dir() { return paths::userConfigDir() / "gpu-guard"; }
 
@@ -76,13 +83,13 @@ bool check(std::string_view what)
         if (!running(std::stoul("0" + readLine(building, 1))))
         {
             fs::rename(building, blockedFile, ec);
-            if (!ec && key == gKey)
-                log::warn("render: the GPU driver crashed building {} last time; it stays off on this GPU until the driver changes", what);
+            if (!ec && key == keyFor(what))
+                log::warn("render: the GPU driver crashed building {} last time; it stays off on this GPU until the driver or shader changes", what);
         }
     }
     if (!fs::exists(blockedFile, ec))
         return false;
-    if (readLine(blockedFile, 0) == gKey)
+    if (readLine(blockedFile, 0) == keyFor(what))
         return true;
     fs::remove(blockedFile, ec);
     return false;
@@ -100,6 +107,14 @@ std::string device()
 {
     std::lock_guard lock(gMutex);
     return gKey;
+}
+
+void setContent(std::string_view what, std::string content)
+{
+    std::lock_guard lock(gMutex);
+    gContent.insert_or_assign(std::string(what), std::move(content));
+    if (auto it = gBlocked.find(what); it != gBlocked.end())
+        gBlocked.erase(it);
 }
 
 void setDriver(std::string driver)
@@ -149,7 +164,7 @@ void begin(std::string_view what)
     std::error_code ec;
     fs::create_directories(dir(), ec);
     std::ofstream out(dir() / (std::string(what) + ".building"), std::ios::trunc);
-    out << gKey << '\n' << ownPid() << '\n';
+    out << keyFor(what) << '\n' << ownPid() << '\n';
 }
 
 void end(std::string_view what)

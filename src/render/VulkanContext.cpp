@@ -8,6 +8,7 @@
 #include "core/Paths.h"
 #include "core/Profile.h"
 #include "io/Recovery.h"
+#include "render/Compute.h"
 #include "render/DriverGuard.h"
 
 #include <algorithm>
@@ -118,6 +119,7 @@ void recordDeviceForCrashes(VkPhysicalDevice physical, const VkPhysicalDevicePro
     crash::setContext("gpu", "name", p.deviceName);
     crash::setContext("gpu", "ids", ids);
     driverGuard::setDevice(std::string(ids) + " driver " + std::to_string(p.driverVersion) + " " + driver.driverInfo);
+    driverGuard::setContent(kPathTracerGuard, std::format("{:016x}", compute::spirvHash(compute::loadSpirv("pathtrace.spv"))));
     driverGuard::setDriver(std::string(driver.driverName) + " " + driver.driverInfo);
     crash::setContext("gpu", "driver", std::string(driver.driverName) + " " + driver.driverInfo);
     crash::setContext("gpu", "driverVersion.raw", std::to_string(p.driverVersion));

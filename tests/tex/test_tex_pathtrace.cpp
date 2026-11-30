@@ -378,5 +378,12 @@ TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, unt
     driverGuard::setDevice("test gpu driver 1");
     CHECK_FALSE(driverGuard::blocked(what));
 
+    driverGuard::setContent(what, "shader 1");
+    driverGuard::begin(what);
+    driverGuard::setDevice("test gpu driver 1");
+    CHECK(driverGuard::blocked(what));
+    driverGuard::setContent(what, "shader 2");
+    CHECK_FALSE(driverGuard::blocked(what));
+
     driverGuard::setDevice(saved);
 }

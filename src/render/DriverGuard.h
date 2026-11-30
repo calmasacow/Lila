@@ -9,7 +9,7 @@
  * Remembers GPU work that crashed inside the driver, so a crash that would repeat on every launch (a shader compiler
  * fault on one driver, say) happens once. A marker file is written before the work and removed after it; a marker
  * left behind by a dead process means that work crashed, and it stays blocked on this GPU, driver version and
- * driver shader compiler until one changes. Markers live in the user config dir under gpu-guard.
+ * driver shader compiler until one changes, or the work's own content does. Markers live in the user config dir under gpu-guard.
  */
 namespace lila::render
 {
@@ -23,6 +23,9 @@ namespace lila::render::driverGuard
 LILA_UI_API void setDevice(std::string key);
 LILA_UI_API std::string device();
 
+/** Identifies what `what` builds (its shader's hash), so a block also ends when that changes. Call before blocked(). */
+LILA_UI_API void setContent(std::string_view what, std::string content);
+
 /** The driver's name, version and shader compiler, for usage statistics. Empty until the device is chosen. */
 LILA_UI_API void setDriver(std::string driver);
 LILA_UI_API std::string driver();
@@ -31,7 +34,7 @@ LILA_UI_API std::string driver();
 LILA_UI_API void setOutcome(std::string_view what, bool built);
 LILA_UI_API std::string outcome(std::string_view what);
 
-/** True when `what` crashed the driver on this GPU and driver version, in this run's start-up check or an earlier one. */
+/** True when `what` crashed the driver on this GPU and driver with this content, in this run's start-up check or an earlier one. */
 LILA_UI_API bool blocked(std::string_view what);
 
 /** Marks `what` as in progress; a crash before end() blocks it for the next launch. */
