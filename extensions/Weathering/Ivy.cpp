@@ -1032,7 +1032,7 @@ void registerCommands(ext::Context& ctx)
                "Returns {mesh, contentPath, materials, warnings}.",
         .positionalDoc = "ivy node or its mesh",
         .flags = {{"contentPath", "cp", T::String, nullptr, "The static mesh asset, like /Game/Weathering/SM_WallIvy (default /Game/LilaLink/Ivy/SM_<mesh>)."},
-                  {"nanite", "na", T::Bool, false, "Build Nanite data (Nanite foliage on UE 5.7+)."},
+                  {"nanite", "na", T::Bool, false, "Build Nanite data (Nanite foliage on UE 5.8)."},
                   {"material", "mt", T::String, "generate", "generate (M_LilaIvy instances on every slot), none (keep the import's), or a parent material to instance."},
                   {"windStrength", "ws", T::Float, 1.0, "Wind sway on the generated instances, 0 for none.", {}, {}, 0.0}},
         .undoable = false,

@@ -822,7 +822,7 @@ json runCliffKit(const Args& a)
     out["mesh"] = g.find(name)->path();
     out["region"] = r["name"];
     out["kit"] = pieces;
-    // Export: HISM through unrealPlaceInstances, or a Nanite Assembly (UE 5.7+) built from the same placements.
+    // Export: HISM through unrealPlaceInstances, or a Nanite Assembly (UE 5.8) built from the same placements.
     const std::string send = a.get<std::string>("send", "none");
     if (send == "hism")
         out["unreal"] = ops::execute("unrealPlaceInstances", {{"args", {g.find(name)->path()}}, {"mode", "hism"}});
@@ -967,7 +967,7 @@ void writeTileFbx(const Tile& tile, const fs::path& file, const std::string& nam
 
 /**
  * Sends one cliff kit: hism through unrealPlaceInstances, or assembly: its pieces imported with Nanite and one Nanite
- * Assembly (USD, UE 5.7+) drawing every fitted piece, placed as a single actor.
+ * Assembly (USD, UE 5.8) drawing every fitted piece, placed as a single actor.
  */
 json sendKit(Graph& g, const json& entry, const std::string& kitAs, const std::string& id, const std::string& content, const std::string& hlod,
              const std::function<json(const char*, const json&)>& call, const std::string& cmd)
@@ -1403,7 +1403,7 @@ void registerCliffCommands(ext::Context& ctx)
                "past maxPenetration are dropped, and gaps wider than gap cm get smaller pieces. Kit pieces stand on their "
                "base with their face toward +Z. Live: a mesh <terrain>_<region>_Kit of instances (piece, filler) that follows "
                "the terrain and the pieces. saveAssembly= keeps the kit as a named assembly, assembly= reuses one. send='hism' "
-               "sends it as HISM instances, send='assembly' as a Nanite Assembly (UE 5.7+, r.Nanite.AllowAssemblies=1). "
+               "sends it as HISM instances, send='assembly' as a Nanite Assembly (UE 5.8, r.Nanite.AllowAssemblies=1). "
                "Returns placed, fillers, rejectedFloating, rejectedPenetrating and coverage (of the region's outline).",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"region", "r", T::String, nullptr, "The cliff region ('cliff_1' or 'region:cliff_1')."},
