@@ -2392,7 +2392,7 @@ struct Renderer::Impl
         else
         {
             if (!warnedSlots)
-                log::warn("render: more than {} material textures; the rest draw blank", bindlessCapacity);
+                log::warn("render: more than {} material textures, so the rest draw blank", bindlessCapacity);
             warnedSlots = true;
             return;
         }
@@ -2837,7 +2837,7 @@ struct Renderer::Impl
         if (handle >= kNoHandle)
         {
             if (!warnedTable)
-                log::warn("render: too many material maps in one frame; some draw without textures");
+                log::warn("render: too many material maps in one frame, so some draw without textures");
             warnedTable = true;
             frameTable.resize(handle);
             return it->second = kNoHandle;
@@ -3704,7 +3704,7 @@ struct Renderer::Impl
         if (!displaceKernel.valid() && !displaceKernel.init(vk))
         {
             displaceUnavailable = true;
-            log::warn("render: the displacement kernel is unavailable; displaced meshes draw undisplaced");
+            log::warn("render: the displacement kernel is unavailable, so displaced meshes draw undisplaced");
             return;
         }
         bool wrote = false;
@@ -4089,7 +4089,7 @@ struct Renderer::Impl
             if (vkAllocateDescriptorSets(vk.device, &ai, &set) != VK_SUCCESS)
             {
                 if (!warnedPool)
-                    log::warn("render: out of material descriptor sets; some materials draw without textures");
+                    log::warn("render: out of material descriptor sets, so some materials draw without textures");
                 warnedPool = true;
                 std::array<uint64_t, kMaterialBindings> fallback = {kWhiteSrgbKey, kFlatNormalKey, kWhiteLinearKey, kWhiteSrgbKey, kWhiteLinearKey};
                 auto fb = materialSets.find(fallback);
@@ -6573,12 +6573,12 @@ struct Renderer::Impl
         if (!linesOk)
         {
             trisDrawn = 0;
-            reportLines(std::format("{} MB of lines in one frame, more than {} MB; lines and overlay are not drawn", lineBytes >> 20, kMaxLineBytes >> 20));
+            reportLines(std::format("{} MB of lines in one frame, more than {} MB. Lines and overlay are not drawn", lineBytes >> 20, kMaxLineBytes >> 20));
         }
         else if (lineBytes + trisDrawn * sizeof(OverlayVertex) > kMaxLineBytes)
         {
             trisDrawn = (kMaxLineBytes - lineBytes) / sizeof(OverlayVertex) / 3 * 3;
-            reportLines(std::format("{} MB of overlay in one frame, more than {} MB; the rest is not drawn", s.overlayTris.size() * sizeof(OverlayVertex) >> 20,
+            reportLines(std::format("{} MB of overlay in one frame, more than {} MB. The rest is not drawn", s.overlayTris.size() * sizeof(OverlayVertex) >> 20,
                                     kMaxLineBytes >> 20));
         }
         else
@@ -9068,7 +9068,7 @@ bool Renderer::start()
     if (!m->vk.init(validation))
         return false;
     if (m->vk.properties.limits.maxPushConstantsSize < 256)
-        log::warn("render: GPU push constant limit is {} bytes; grid may not draw", m->vk.properties.limits.maxPushConstantsSize);
+        log::warn("render: GPU push constant limit is {} bytes, so the grid may not draw", m->vk.properties.limits.maxPushConstantsSize);
     {
         driverGuard::Scope guard(kViewportGuard, !m->vk.basic);
         m->initDescriptors();

@@ -240,7 +240,7 @@ void MainWindow::startup(const std::vector<io::recovery::Session>& stale, bool s
     if (!interactive)
     {
         if (!candidates.empty() || !crashReport.empty())
-            log::info("recovery: {} recoverable scene(s) kept, no dialog in a non-interactive run; File > Recovered Scenes opens them",
+            log::info("recovery: {} recoverable scene(s) kept without a dialog (non-interactive run). File > Recovered Scenes opens them",
                       candidates.size());
         candidates.clear();
         crashReport.clear();
@@ -458,7 +458,7 @@ void MainWindow::exportWebViewer()
     try
     {
         ops::execute("exportWebViewer", {{"args", {dir.toStdString()}}}, CallSource::UI);
-        statusBar()->showMessage("Web viewer written to " + dir + " (upload the folder; index.html needs a web server)", 8000);
+        statusBar()->showMessage("Web viewer written to " + dir + " (upload the folder, because index.html needs a web server)", 8000);
     }
     catch (const CommandError& e)
     {

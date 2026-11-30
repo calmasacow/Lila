@@ -1026,7 +1026,7 @@ void ViewportHeader::buildCamera()
         const scene::Node* n = scene::Graph::current().node(mView->lookThroughCamera());
         if (!n)
         {
-            log::info("{} is a built-in view; there is no camera node to select.", mView->viewName());
+            log::info("{} is a built-in view, so there is no camera node to select.", mView->viewName());
             return;
         }
         try
@@ -1239,7 +1239,7 @@ void ViewportHeader::fillSnapMenu(QMenu* m)
     QAction* abs = m->addAction("Snap to World Grid");
     abs->setCheckable(true);
     abs->setChecked(PrefStore::get().value<bool>("general", absKey, false));
-    abs->setToolTip("Move increments land on multiples of the increment instead of stepping from where the drag started");
+    abs->setToolTip("Moves snap to multiples of the increment instead of stepping from where the drag started");
     connect(abs, &QAction::triggered, this, [absKey](bool on) { PrefStore::get().set("general", absKey, on); });
 
     m->addSection("Snap To");

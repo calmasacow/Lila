@@ -259,7 +259,7 @@ bool VulkanContext::init(bool validation)
 
     if (volkInitialize() != VK_SUCCESS)
     {
-        log::error("vulkan: no Vulkan loader found; update the GPU driver");
+        log::error("vulkan: no Vulkan loader found. Update the GPU driver");
         return false;
     }
 
@@ -333,7 +333,7 @@ bool VulkanContext::init(bool validation)
     }
     if (!physical)
     {
-        log::error("vulkan: no GPU with Vulkan 1.3 and the features Lila needs; update the GPU driver");
+        log::error("vulkan: no GPU with Vulkan 1.3 and the features Lila needs. Update the GPU driver");
         return false;
     }
     deviceName = properties.deviceName;
@@ -525,7 +525,7 @@ bool VulkanContext::init(bool validation)
         if (diskPipelineCache && pendingIsStale(path))
         {
             if (std::filesystem::remove(path, ec))
-                log::warn("vulkan: the last run stopped while using the pipeline cache, so it was cleared; viewport shaders rebuild this run");
+                log::warn("vulkan: the last run stopped while using the pipeline cache, so it was cleared. Viewport shaders rebuild this run");
             else
             {
                 touch(disabledPath(path));
@@ -592,7 +592,7 @@ void VulkanContext::savePipelineCache()
     {
         diskPipelineCache = false;
         std::filesystem::remove(path, ec);
-        log::warn("vulkan: the graphics driver crashed saving the pipeline cache; it was cleared and is off until restart");
+        log::warn("vulkan: the graphics driver crashed saving the pipeline cache. It was cleared and is off until restart");
         return;
     }
     if (r != VK_SUCCESS || size == 0)

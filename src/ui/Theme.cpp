@@ -1075,7 +1075,7 @@ QWidget* makeTelemetryChoice(QWidget* parent, bool crashChoice)
         layout->addLayout(row);
     }
 
-    auto* about = new QLabel("Optional, sent with usage statistics:", box);
+    auto* about = new QLabel("Optional. Sent with usage statistics:", box);
     about->setContentsMargins(0, 6, 0, 0);
     layout->addWidget(about);
     auto* form = new QFormLayout;

@@ -836,8 +836,8 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         numberField(viewport, "Ground shadow", "/viewport/groundShadow", 0.5, 0.0, 1.0, 0.05);
         toggleField(viewport, "Ambient occlusion", "/viewport/ao/enabled", true);
         choiceField(viewport, "AO method", "/viewport/ao/mode",
-               {{"Accurate: darkens ambient light only", "accurate"}, {"Fast: darkens the whole surface, no extra geometry pass", "fast"},
-                {"Ray traced: against the scene itself, no halos (RTX-class GPUs)", "raytraced"}},
+               {{"Accurate: darkens ambient light only", "accurate"}, {"Fast: darkens the whole surface without an extra geometry pass", "fast"},
+                {"Ray traced: against the scene itself, halo-free (RTX-class GPUs)", "raytraced"}},
                "accurate");
         numberField(viewport, "AO radius (cm)", "/viewport/ao/radius", 30.0, 0.1, 10000.0, 1.0, 1);
         numberField(viewport, "AO intensity", "/viewport/ao/intensity", 1.0, 0.0, 4.0, 0.1);
@@ -1160,7 +1160,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         toggleField(script, "Fix all on save", fk::fixAllOnSave, d.fixAllOnSave);
         tip("Applies ruff's safe fixes, such as removing unused imports.");
         toggleField(script, "Format on paste", fk::onPaste, d.onPaste);
-        tip("Formats the statements the pasted text lands in.");
+        tip("Formats the statements you paste into.");
         toggleField(script, "Format on type", fk::onType, d.onType);
         tip("Formats a statement once it is complete: on Enter at the end of a line, or on typing the bracket or colon that ends it.");
         toggleField(script, "Format on focus loss", fk::onFocusLoss, d.onFocusLoss);

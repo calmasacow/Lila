@@ -529,9 +529,9 @@ void registerPathTrace()
 {
     ops::registerCommand({
         .name = "pathTracedView",
-        .doc = "Show every viewport path traced: light bounces through the scene (environment, lights, materials and texture sets) "
-               "and the image refines while nothing changes, starting over on any camera, scene or paint change. Needs a GPU with "
-               "ray tracing; without one the views stay shaded and say so. With no flags, reports the settings. Returns "
+        .doc = "Show every viewport path traced. Light bounces through the scene (environment, lights, materials and texture sets) "
+               "and the image refines until a camera, scene or paint change starts it over. Needs a GPU with "
+               "ray tracing. Without one the views stay shaded and say so. With no flags, reports the settings. Returns "
                "{enabled, bounces, samples, denoise, supported}.",
         .flags =
             {
@@ -586,7 +586,7 @@ void registerPathTraceActions()
                   .label = "Path Traced Denoise",
                   .category = "Display",
                   .run = [] { ops::execute("pathTracedView", {{"denoise", !pathTraceSettings().denoise}}, CallSource::UI); },
-                  .doc = "Smooth the path-traced view's early noise; it fades out as samples come in.",
+                  .doc = "Smooth the path-traced view's early noise. The smoothing fades out as samples come in.",
                   .python = "pathTracedView(denoise=False)",
                   .checked = [] { return pathTraceSettings().denoise; },
                   .keywords = {"noise", "denoiser"}});
@@ -625,7 +625,7 @@ void registerShadingChannelActions()
                           }
                           ops::execute("texAddShadingChannels", {{"args", {set}}}, CallSource::UI);
                       },
-                  .doc = "Give the current texture set sheen, coat, subsurface, anisotropy, transmission, IOR and specular channels: paint or "
+                  .doc = "Give the current texture set sheen, coat, subsurface, anisotropy, transmission, IOR and specular channels. Paint or "
                          "fill them like any other, and the viewport and exports use them.",
                   .python = "texAddShadingChannels(\"RockTex\")",
                   .icon = "layers-subtract",
