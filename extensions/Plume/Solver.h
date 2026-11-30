@@ -5,7 +5,9 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -129,9 +131,33 @@ struct Params
     size_t cells() const { return size_t(dims.x) * dims.y * dims.z; }
 };
 
+/** Where in a step a graph's nodes run. */
+enum class Stage : uint8_t
+{
+    Solids,
+    Emit,
+    Advect,
+    Burn,
+    Forces,
+    Dissipate,
+};
+inline constexpr int kStageCount = 6;
+
+struct Program;
+struct ProgramValues;
+struct State;
+
 /** What the scene puts in for one step. */
 struct Inputs
 {
+    /** The domain's graph, when it has one, and its values this frame (Program.h). */
+    std::shared_ptr<const Program> program;
+    std::shared_ptr<const ProgramValues> values;
+    /** Custom grids the flow carries. */
+    std::array<bool, 4> carried{};
+    /** Runs a stage of the graph on a CPU state; the CPU backend sets it. */
+    std::function<void(Stage, State&)> graph;
+
     std::vector<Emitter> emitters;
     std::vector<Collider> colliders;
     std::vector<Force> forces;
@@ -144,6 +170,7 @@ struct State
     std::vector<float> density, temperature, fuel, flame;
     std::vector<float> u, v, w; // faces normal to X ((nx+1) * ny * nz), Y and Z
     std::vector<uint8_t> solid;
+    std::vector<std::vector<float>> custom; // a graph's own grids
     std::vector<float> pressure; // kept between steps as the next solve's first guess
     double seconds = 0.0;
     int64_t steps = 0;
@@ -179,7 +206,9 @@ namespace stages
 {
 void markSolids(const Params& p, const Inputs& in, State& s);
 void emit(const Params& p, const Inputs& in, State& s, double dt);
-void advect(const Params& p, State& s, double dt);
+void advect(const Params& p, State& s, double dt, const std::array<bool, 4>& carried = {});
+/** Adds cell accelerations to the faces between them. */
+void accelerate(State& s, const std::vector<glm::vec3>& accel, double dt);
 /** Burns fuel; writes the expansion (target divergence, per second) per cell into expansion. */
 void burn(const Params& p, State& s, double dt, std::vector<float>& expansion);
 void forces(const Params& p, const Inputs& in, State& s, double dt);

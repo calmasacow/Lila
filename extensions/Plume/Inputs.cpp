@@ -1,6 +1,7 @@
 // Sampling the scene into solver inputs: the domain's settings and its emitters, colliders and forces in domain space.
 
 #include "Plume.h"
+#include "Program.h"
 
 #include <lila/GeometryNodes.h>
 #include <lila/Graph.h>
@@ -12,7 +13,10 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <map>
+#include <tbb/parallel_for.h>
+#include <tuple>
 #include <mutex>
 
 using namespace lila;
@@ -35,18 +39,18 @@ glm::dmat4 worldOf(const Node& n) { return n.as<glm::dmat4>(Transform::kWorldMat
 double averageScale(const glm::dmat4& m) { return std::cbrt(std::max(std::abs(glm::determinant(glm::dmat3(m))), 1e-18)); }
 
 /** Narrow-band signed distance of a mesh in its own space, kept while the mesh snapshot and voxel size stay. */
-std::shared_ptr<const Sdf> meshSdf(const MeshPtr& mesh, double voxel)
+std::shared_ptr<const Sdf> meshSdf(const MeshPtr& mesh, double voxel, int band = 3)
 {
     static std::mutex mutex;
-    static std::map<std::pair<const geo::Mesh*, int64_t>, std::pair<std::weak_ptr<const geo::Mesh>, std::shared_ptr<const Sdf>>> cache;
-    const auto key = std::make_pair(mesh.get(), int64_t(std::llround(voxel * 1000.0)));
+    static std::map<std::tuple<const geo::Mesh*, int64_t, int>, std::pair<std::weak_ptr<const geo::Mesh>, std::shared_ptr<const Sdf>>> cache;
+    const auto key = std::make_tuple(static_cast<const geo::Mesh*>(mesh.get()), int64_t(std::llround(voxel * 1000.0)), band);
     {
         std::lock_guard lock(mutex);
         std::erase_if(cache, [](const auto& e) { return e.second.first.expired(); });
         if (auto it = cache.find(key); it != cache.end())
             return it->second.second;
     }
-    gn::Volume v = gn::meshToSdf(*mesh, voxel, 3);
+    gn::Volume v = gn::meshToSdf(*mesh, voxel, band);
     auto sdf = std::make_shared<Sdf>();
     sdf->dims = v.dims;
     sdf->worldToIndex = glm::inverse(v.indexToWorld);
@@ -55,6 +59,70 @@ std::shared_ptr<const Sdf> meshSdf(const MeshPtr& mesh, double voxel)
     std::lock_guard lock(mutex);
     cache[key] = {mesh, sdf};
     return sdf;
+}
+
+/** Calls f with each node of a group and of the groups inside it. */
+void eachNode(const gn::Group& group, const std::function<void(const gn::GNode&)>& f)
+{
+    for (const gn::GNode& n : group.nodes)
+        f(n);
+    for (const auto& [name, inner] : group.subgroups)
+        eachNode(gn::Group::fromJson(inner), f);
+}
+
+/** Distance to each mesh at every voxel centre, kept while the meshes, their placement and the grid stay. */
+std::shared_ptr<const std::vector<glm::vec4>> meshField(Graph& g, const std::vector<std::string>& meshes, const glm::dmat4& domainWorld, const Params& p, uint64_t& hash)
+{
+    struct Placed
+    {
+        std::shared_ptr<const Sdf> sdf;
+        glm::dmat4 toMesh;
+        double scale;
+    };
+    std::vector<Placed> placed;
+    Hasher h;
+    h.add(p.dims);
+    h.add(p.voxel);
+    h.add(p.origin);
+    for (const std::string& path : meshes)
+    {
+        const Node* n = g.find(path);
+        const MeshPtr mesh = n && n->type().isA("mesh") ? n->as<MeshPtr>(MeshNode::kOutMesh) : nullptr;
+        if (!mesh || mesh->numPoints() == 0)
+            throw std::invalid_argument("plume: the graph's mesh " + path + " is empty");
+        Placed m;
+        m.toMesh = glm::inverse(worldOf(*n)) * domainWorld;
+        m.scale = averageScale(glm::inverse(m.toMesh));
+        m.sdf = meshSdf(mesh, std::max(p.voxel / std::max(m.scale, 1e-9), 1e-3), 8);
+        h.add(reinterpret_cast<uintptr_t>(mesh.get()));
+        h.add(m.toMesh);
+        placed.push_back(std::move(m));
+    }
+    hash = h.h;
+    static std::mutex mutex;
+    static std::vector<std::pair<uint64_t, std::shared_ptr<const std::vector<glm::vec4>>>> recent;
+    {
+        std::lock_guard lock(mutex);
+        for (const auto& [key, field] : recent)
+            if (key == h.h)
+                return field;
+    }
+    auto field = std::make_shared<std::vector<glm::vec4>>(size_t(p.dims.x) * p.dims.y * p.dims.z, glm::vec4(1e6f));
+    tbb::parallel_for(0, p.dims.z, [&](int k) {
+        size_t at = size_t(k) * p.dims.x * p.dims.y;
+        for (int j = 0; j < p.dims.y; ++j)
+            for (int i = 0; i < p.dims.x; ++i, ++at)
+            {
+                const glm::dvec4 x(p.origin + (glm::dvec3(i, j, k) + 0.5) * p.voxel, 1.0);
+                for (size_t m = 0; m < placed.size(); ++m)
+                    (*field)[at][int(m)] = float(placed[m].sdf->sample(glm::dvec3(placed[m].toMesh * x)) * placed[m].scale);
+            }
+    });
+    std::lock_guard lock(mutex);
+    recent.emplace_back(h.h, field);
+    if (recent.size() > 4)
+        recent.erase(recent.begin());
+    return field;
 }
 
 MeshPtr meshOf(Graph& g, const std::string& name, const Node*& node)
@@ -119,6 +187,18 @@ std::vector<NodeId> inputNodes(Graph& g, NodeId domain)
                 if (const Node* m = g.find(str(*n, "mesh")))
                     out.push_back(m->id());
         }
+    // The objects its graph follows.
+    if (const Node* d = g.node(domain))
+        if (const Node* groupNode = gn::findGroupNode(g, str(*d, "graph")))
+        {
+            out.push_back(groupNode->id());
+            eachNode(gn::readGroup(*groupNode), [&](const gn::GNode& n) {
+                const char* names = n.type == "PlumeObject" ? "object" : n.type == "PlumeMesh" ? "mesh" : nullptr;
+                if (names && n.values.contains(names) && n.values[names].is_string())
+                    if (const Node* o = g.find(n.values[names].get<std::string>()))
+                        out.push_back(o->id());
+            });
+        }
     return out;
 }
 
@@ -175,13 +255,23 @@ FrameInputs sampleInputs(Graph& g, NodeId domainId, int64_t frame)
                      p.expansion, p.flameDecay, p.flameGain, double(p.seed), double(fi.substeps), fi.dt, double(whole(*d, "startFrame"))})
         h.add(v);
 
+    // Solo: when any source of a kind is soloed, only those count.
+    bool soloed = false;
+    const auto active = [&](const Node& n) { return flag(n, "enabled") && (!soloed || flag(n, "solo")); };
+    const auto begin = [&](const char* array) {
+        soloed = false;
+        for (NodeId id : connected(g, domainId, array))
+            if (const Node* n = g.node(id); n && flag(*n, "enabled") && flag(*n, "solo"))
+                soloed = true;
+    };
     const double seconds = double(frame) / fps();
     int index = 0;
+    begin("emitters");
     for (NodeId id : connected(g, domainId, "emitters"))
     {
         const Node* n = g.node(id);
         ++index;
-        if (!n || !n->type().isA(kEmitterType) || !flag(*n, "enabled"))
+        if (!n || !n->type().isA(kEmitterType) || !active(*n))
             continue;
         Emitter e;
         if (!regionOf(g, *n, W, p.voxel, e.region, h))
@@ -213,19 +303,21 @@ FrameInputs sampleInputs(Graph& g, NodeId domainId, int64_t frame)
         fi.emitterWorld.push_back(glm::dvec3(worldOf(*n)[3]));
         fi.inherit.push_back(num(*n, "inheritVelocity"));
     }
+    begin("colliders");
     for (NodeId id : connected(g, domainId, "colliders"))
     {
         const Node* n = g.node(id);
-        if (!n || !n->type().isA(kColliderType) || !flag(*n, "enabled"))
+        if (!n || !n->type().isA(kColliderType) || !active(*n))
             continue;
         Collider c;
         if (regionOf(g, *n, W, p.voxel, c.region, h))
             fi.inputs.colliders.push_back(std::move(c));
     }
+    begin("forces");
     for (NodeId id : connected(g, domainId, "forces"))
     {
         const Node* n = g.node(id);
-        if (!n || !n->type().isA(kForceType) || !flag(*n, "enabled"))
+        if (!n || !n->type().isA(kForceType) || !active(*n))
             continue;
         Force f;
         const glm::dmat4 toDomain = glm::inverse(W) * worldOf(*n);
@@ -242,6 +334,29 @@ FrameInputs sampleInputs(Graph& g, NodeId domainId, int64_t frame)
                          double(f.seed)})
             h.add(v);
         fi.inputs.forces.push_back(f);
+    }
+    if (const std::string graph = str(*d, "graph"); !graph.empty())
+    {
+        const Node* groupNode = gn::findGroupNode(g, graph);
+        if (!groupNode)
+            throw std::invalid_argument("plume: no graph named '" + graph + "'");
+        auto values = std::make_shared<ProgramValues>();
+        std::shared_ptr<const Program> program = compileGraph(g, gn::readGroup(*groupNode), d, *values);
+        if (!program->empty())
+        {
+            values->frame = frame;
+            h.add(program->hash);
+            h.add(values->hash);
+            if (!program->meshes.empty())
+            {
+                uint64_t meshes = 0;
+                values->meshField = meshField(g, program->meshes, W, p, meshes);
+                h.add(meshes);
+            }
+            fi.inputs.carried = program->carried;
+            fi.inputs.program = std::move(program);
+            fi.inputs.values = std::move(values);
+        }
     }
     fi.hash = h.h;
     return fi;

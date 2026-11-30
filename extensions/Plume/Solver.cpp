@@ -502,6 +502,7 @@ void State::reset(const glm::ivec3& d)
     temperature.assign(n, 0.0f);
     fuel.assign(n, 0.0f);
     flame.assign(n, 0.0f);
+    custom.clear();
     pressure.assign(n, 0.0f);
     solid.assign(n, 0);
     u.assign(size_t(d.x + 1) * d.y * d.z, 0.0f);
@@ -710,7 +711,7 @@ void emit(const Params& p, const Inputs& in, State& s, double dt)
     }
 }
 
-void advect(const Params& p, State& s, double dt)
+void advect(const Params& p, State& s, double dt, const std::array<bool, 4>& carried)
 {
     const ivec3 d = s.dims;
     const Velocity vel = velocityOf(s);
@@ -794,6 +795,9 @@ void advect(const Params& p, State& s, double dt)
     scalar(s.temperature);
     scalar(s.fuel);
     scalar(s.flame);
+    for (size_t c = 0; c < s.custom.size() && c < carried.size(); ++c)
+        if (carried[c] && s.custom[c].size() == s.density.size())
+            scalar(s.custom[c]);
     s.u.swap(nu);
     s.v.swap(nv);
     s.w.swap(nw);
@@ -944,6 +948,29 @@ void forces(const Params& p, const Inputs& in, State& s, double dt)
                 f += (wind.z - f) * windBlend;
             }
     });
+}
+
+void accelerate(State& s, const std::vector<glm::vec3>& accel, double dt)
+{
+    const ivec3 d = s.dims;
+    const float half = float(dt) * 0.5f;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        std::vector<float>& f = axis == 0 ? s.u : axis == 1 ? s.v : s.w;
+        ivec3 n = d;
+        n[axis] += 1;
+        forSlices(n.z, [&](int k) {
+            for (int j = 0; j < n.y; ++j)
+                for (int i = 0; i < n.x; ++i)
+                {
+                    ivec3 c(i, j, k), below = c;
+                    below[axis] -= 1;
+                    c = glm::clamp(c, ivec3(0), d - 1);
+                    below = glm::clamp(below, ivec3(0), d - 1);
+                    f[size_t(i) + size_t(n.x) * (size_t(j) + size_t(n.y) * k)] += half * (accel[s.cell(c.x, c.y, c.z)][axis] + accel[s.cell(below.x, below.y, below.z)][axis]);
+                }
+        });
+    }
 }
 
 /** Faces against walls and solids take the wall's velocity: zero, or the collider's. */
@@ -1103,13 +1130,23 @@ void step(const Params& p, const Inputs& in, State& s, double dt)
     if (s.dims != p.dims)
         s.reset(p.dims);
     std::vector<float> expansion;
+    const auto graph = [&](Stage stage) {
+        if (in.graph)
+            in.graph(stage, s);
+    };
     stages::markSolids(p, in, s);
+    graph(Stage::Solids);
     stages::emit(p, in, s, dt);
-    stages::advect(p, s, dt);
+    graph(Stage::Emit);
+    stages::advect(p, s, dt, in.carried);
+    graph(Stage::Advect);
     stages::burn(p, s, dt, expansion);
+    graph(Stage::Burn);
     stages::forces(p, in, s, dt);
+    graph(Stage::Forces);
     stages::project(p, in, s, expansion);
     stages::dissipate(p, s, dt);
+    graph(Stage::Dissipate);
     s.seconds += dt;
     ++s.steps;
 }

@@ -197,3 +197,41 @@ TEST_CASE("plume: Plume Volume brings a simulated frame into geometry nodes")
     json sheet = run("gnSpreadsheet", {{"args", {box}}, {"component", "volume"}, {"domain", "grid"}});
     CHECK(sheet["rows"] == 1);
 }
+
+TEST_CASE("plume: an export uses a transform set the moment before")
+{
+    load();
+    const std::string d = smallSmoke();
+    const auto dir = std::filesystem::temp_directory_path() / "lila_plume_test_world";
+    auto centreOf = [&](const char* name) {
+        run("plumeExportVDB", {{"args", {d}}, {"path", (dir / (std::string(name) + ".####.vdb")).string()}, {"start", 4}, {"end", 4}});
+        run("setAttr", args({d + ".translate", json::array({0, 0, 0})}));
+        run("setAttr", args({d + ".cacheFiles", (dir / (std::string(name) + ".####.vdb")).string()}));
+        run("setAttr", args({d + ".source", 1}));
+        json c = run("plumeInfo", {{"args", {d}}, {"frame", 4}})["frame"]["centre"];
+        run("setAttr", args({d + ".source", 0}));
+        return c;
+    };
+    // The grid moves under a still emitter, by whole voxels: the smoke stays where it is in the world.
+    const json still = centreOf("still");
+    run("setAttr", args({d + ".translate", json::array({16, 0, 24})}));
+    const json moved = centreOf("moved");
+    for (int a = 0; a < 3; ++a)
+        CHECK(std::abs(moved[a].get<double>() - still[a].get<double>()) < 2.0); // the voxels differ, so not exactly
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("plume: a selected mesh emits only when asked")
+{
+    load();
+    run("newScene");
+    const std::string cube = run("polyCube")[0];
+    run("select", args({cube}));
+    json made = run("plumeCreate", {{"preset", "smoke"}});
+    CHECK(run("getAttr", args({made["emitters"][0].get<std::string>() + ".mesh"})) == "");
+    run("select", args({cube}));
+    made = run("plumeCreate", {{"preset", "smoke"}, {"fromSelection", true}});
+    CHECK(run("getAttr", args({made["emitters"][0].get<std::string>() + ".mesh"})) != "");
+    run("select", {{"clear", true}});
+    CHECK_THROWS(run("plumeCreate", {{"preset", "smoke"}, {"fromSelection", true}}));
+}

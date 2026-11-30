@@ -82,6 +82,8 @@ void registerLink(ext::Context& ctx)
             Graph& g = Graph::current();
             const NodeId id = domainNamed(g, a, "unrealSendPlume");
             connectedClient("unrealSendPlume");
+            // A transform set a moment ago reaches the world matrix only when the graph evaluates.
+            g.evaluate();
             const Node& n = *g.node(id);
             const glm::dmat4 world = n.as<glm::dmat4>(Transform::kWorldMatrix);
             const int64_t start = a.has("start") ? a.get<int64_t>("start") : whole(n, "startFrame");
@@ -92,7 +94,7 @@ void registerLink(ext::Context& ctx)
             // Every frame lies on one lattice of voxels; a file sequence's is its first frame's.
             glm::dmat4 lattice(0.0);
             bool found = false;
-            glm::ivec3 lo(INT32_MAX), hi(INT32_MIN);
+            glm::ivec3 hi(1);
             json files = json::array();
             std::vector<std::shared_ptr<const Frame>> frames;
             progress::Scope scope("Plume to Unreal", double(end - start + 1) * 2.0);
@@ -108,7 +110,6 @@ void registerLink(ext::Context& ctx)
                         throw CommandError("unrealSendPlume: frame " + std::to_string(f) + "'s file has a different voxel grid from the first");
                     lattice = frame->lattice();
                     found = true;
-                    lo = glm::min(lo, frame->indexToDomain ? frame->lo : glm::ivec3(0));
                     hi = glm::max(hi, frame->indexToDomain ? frame->lo + frame->size : frame->dims);
                 }
                 frames.push_back(std::move(frame));
@@ -132,6 +133,7 @@ void registerLink(ext::Context& ctx)
                 files.push_back(paths::toUtf8(file));
                 scope.step();
             }
+            // The receiver places voxel (0, 0, 0)'s corner from these and takes each file's own offset from there.
             const glm::dmat4 toWorld = world * lattice;
             const Look look = lookOf(n);
             const glm::vec3 albedo = look.smokeColor * (1.0f - look.absorption);
@@ -143,9 +145,9 @@ void registerLink(ext::Context& ctx)
                          {"folder", a.get<std::string>("folder", "/Game/Lila/Plume")},
                          {"name", n.name()},
                          {"label", n.path()},
-                         {"centre", ueVec(glm::dvec3(toWorld * glm::dvec4(glm::dvec3(lo + hi - 1) * 0.5, 1.0)))},
+                         {"centre", ueVec(glm::dvec3(toWorld * glm::dvec4(glm::dvec3(hi - 1) * 0.5, 1.0)))},
                          {"axes", json::array({ueVec(glm::dvec3(toWorld[0])), ueVec(glm::dvec3(toWorld[1])), ueVec(glm::dvec3(toWorld[2]))})},
-                         {"resolution", {hi.x - lo.x, hi.y - lo.y, hi.z - lo.z}},
+                         {"resolution", {hi.x, hi.y, hi.z}},
                          {"densityScale", look.smokeDensity},
                          {"scatterColor", rgb(albedo)},
                          {"absorptionColor", rgb(glm::vec3(1.0f) - albedo)},

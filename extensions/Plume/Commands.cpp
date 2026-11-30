@@ -195,21 +195,36 @@ void registerCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "plumeCreate",
-        .doc = "Make a Plume domain (smoke, fire and explosion simulation) with an emitter, from a preset. With meshes "
-               "selected, they become the emitters. Returns the domain and its sources.",
+        .doc = "Make a Plume domain (smoke, fire and explosion simulation) with an emitter, from a preset, at "
+               "the world origin or from the selected meshes. Returns the domain and its sources.",
         .flags = {{"preset", "p", T::String, "smoke", "Starting setup.", presetIds()},
                   {"name", "n", T::String, "plume1", "Domain name."},
-                  {"voxelSize", "vs", T::Float, nullptr, "Voxel size, cm; the preset's when left out.", {}, {}, 0.1}},
+                  {"voxelSize", "vs", T::Float, nullptr, "Voxel size, cm; the preset's when left out.", {}, {}, 0.1},
+                  {"position", "pos", T::Vec3, nullptr, "World position of the domain's floor."},
+                  {"fromSelection", "fs", T::Bool, false, "Emit from the selected meshes instead of the preset's own shape."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             const Preset* p = findPreset(a.get<std::string>("preset", "smoke"));
             if (!p)
                 throw CommandError("plumeCreate: no preset '" + a.get<std::string>("preset", "") + "'");
-            const std::vector<NodeId> meshes = selectedMeshes(g);
+            std::vector<NodeId> meshes;
+            if (a.get<bool>("fromSelection", false))
+            {
+                meshes = selectedMeshes(g);
+                if (meshes.empty())
+                    throw CommandError("plumeCreate: select the meshes to emit from");
+            }
             const std::string name = a.get<std::string>("name", "plume1");
             // A group moves the domain and its sources together.
             const NodeId group = g.createNode(*types::find("transform"), name + "_grp")->id();
             const NodeId domain = g.createNode(*types::find(kDomainType), name, group)->id();
+            if (a.has("position"))
+                {
+                const auto at = a.get<std::vector<double>>("position");
+                if (at.size() != 3)
+                    throw CommandError("plumeCreate: position is x, y, z");
+                setValue(g, group, "translate", glm::dvec3(at[0], at[1], at[2]));
+            }
             json out = applyPreset(g, domain, *p, meshes.empty());
             for (NodeId m : meshes)
             {
@@ -448,6 +463,7 @@ void registerCommands(ext::Context& ctx)
             const int64_t start = a.has("start") ? a.get<int64_t>("start") : whole(n, "startFrame");
             const int64_t end = a.has("end") ? a.get<int64_t>("end") : playbackEnd();
             const VdbGrids names{str(n, "densityGrid"), str(n, "temperatureGrid"), str(n, "flameGrid"), str(n, "velocityGrid")};
+            g.evaluate();
             const bool local = a.get<std::string>("space", "world") == "domain";
             const glm::dmat4 world = local ? glm::dmat4(1.0) : n.as<glm::dmat4>(Transform::kWorldMatrix);
             json files = json::array();

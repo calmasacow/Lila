@@ -183,6 +183,7 @@ float encodeSrgb(float x)
 
 json renderFlipbook(Graph& g, NodeId id, const fs::path& base, const FlipbookOptions& o)
 {
+    g.evaluate();
     const Node& n = *g.node(id);
     const int64_t total = o.end - o.start + 1;
     if (total < 1)

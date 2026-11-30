@@ -246,6 +246,7 @@ bool registerTypes(ext::Context& ctx)
         text("temperatureGrid", "temperature", "Temperature grid in the files."),
         text("flameGrid", "flames", "Flame grid in the files (EmberGen: flames, Houdini: flame or heat)."),
         text("velocityGrid", "vel", "Velocity grid in the files."),
+        text("graph", "", "Node graph that shapes the simulation, made and edited from the Plume toolkit."),
         sources("emitters", "Emitters feeding this domain."),
         sources("colliders", "Colliders in this domain."),
         sources("forces", "Forces acting in this domain."),
@@ -260,6 +261,7 @@ bool registerTypes(ext::Context& ctx)
     emitter.ownAttrs = shapeAttrs("emitter");
     for (AttrDef a : std::vector<AttrDef>{
              boolean("enabled", true, "Emit."),
+             boolean("solo", false, "Only the soloed emitters emit."),
              choice("mode", 0, {"set", "add"}, "Set raises the domain to these values inside the shape; add pours them in per second."),
              limited(keyable("smoke", 1.0, "Smoke density."), 0.0),
              limited(keyable("fuel", 0.0, "Fuel: burns where it is hot enough, making flame, heat, soot and expansion."), 0.0),
@@ -289,6 +291,7 @@ bool registerTypes(ext::Context& ctx)
                       .create = transform->create};
     collider.ownAttrs = shapeAttrs("collider");
     collider.ownAttrs.push_back(boolean("enabled", true, "Collide."));
+    collider.ownAttrs.push_back(boolean("solo", false, "Only the soloed colliders collide."));
     collider.ownAttrs.push_back(outPlug());
 
     NodeType force{.name = kForceType,
@@ -299,6 +302,7 @@ bool registerTypes(ext::Context& ctx)
                    .create = transform->create};
     force.ownAttrs = {
         boolean("enabled", true, "Act."),
+        boolean("solo", false, "Only the soloed forces act."),
         choice("kind", 0, {"directional", "radial", "vortex", "turbulence"},
                "Along the node's Y axis, out from its centre (negative strength pulls in), around its Y axis, or curl-noise stirring."),
         keyable("strength", 200.0, "Acceleration, cm/s^2."),

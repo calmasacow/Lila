@@ -28,6 +28,7 @@ public class LilaLink : ModuleRules
 			"MaterialEditor",
 			"Niagara",
 			"NiagaraCore",
+			"NiagaraEditor",
 			"AlembicLibrary",
 			"GeometryCache",
 			"Landscape",

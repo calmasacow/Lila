@@ -2,6 +2,7 @@
 // that catches up to the current time, and validation that drops frames whose inputs changed.
 
 #include "Plume.h"
+#include "Program.h"
 
 #include <lila/Anim.h>
 #include <lila/Events.h>
@@ -130,7 +131,17 @@ class CpuBackend final : public Backend
 public:
     const char* name() const override { return "CPU"; }
     void reset(const Params& p) override { mState.reset(p.dims); }
-    void step(const Params& p, const Inputs& in, double dt) override { plume::step(p, in, mState, dt); }
+    void step(const Params& p, const Inputs& in, double dt) override
+    {
+        if (!in.program || !in.values)
+        {
+            plume::step(p, in, mState, dt);
+            return;
+        }
+        Inputs with = in;
+        with.graph = [&](Stage stage, State& s) { runStageCpu(*in.program, *in.values, stage, p, s, dt); };
+        plume::step(p, with, mState, dt);
+    }
     void read(std::vector<float>& density, std::vector<float>& temperature, std::vector<float>& flame, std::vector<glm::vec3>& velocity) override
     {
         density = mState.density;
@@ -667,6 +678,9 @@ std::shared_ptr<const Frame> frameAt(Graph& g, NodeId id, int64_t frame)
     if (Source(whole(*n, "source")) == Source::Files)
         return fileFrame(*n, frame);
     std::shared_ptr<Domain> dom = domainFor(id);
+    // An edit since the frame was simulated may have changed it.
+    if (dom->dirty.exchange(false))
+        validate(g, id, *dom);
     {
         std::lock_guard lock(dom->mutex);
         if (auto it = dom->frames.find(frame); it != dom->frames.end())

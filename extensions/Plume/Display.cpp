@@ -250,6 +250,15 @@ void drawForce(ui::drawOverrides::DrawContext& c)
     }
 }
 
+bool guidesShown(const ui::ViewInfo& view) { return ui::viewOverlays::shown(kGuidesOverlay, view.camera); }
+
+/** A shape's drawer, silent in views that hide the guides. */
+template <void (*Draw)(ui::drawOverrides::DrawContext&)> void guide(ui::drawOverrides::DrawContext& c)
+{
+    if (guidesShown(c.view))
+        Draw(c);
+}
+
 std::optional<double> pickNear(const ui::drawOverrides::PickContext& c, double worldRadius)
 {
     const glm::dvec3 centre(c.world[3]);
@@ -270,16 +279,20 @@ std::optional<double> pickNear(const ui::drawOverrides::PickContext& c, double w
 void registerDisplay(ext::Context& ctx)
 {
     ctx.add(ui::volumeDisplay::providers(), "volumeProviders", "plume", ui::volumeDisplay::Provider{.collect = collect});
-    ui::drawOverrides::add(ctx, {.id = "plume.domain", .nodeType = kDomainType, .draw = drawDomain, .bounds = [](const Node& n) {
+    ui::viewOverlays::add(ctx, {.id = kGuidesOverlay,
+                                .label = "Plume Guides",
+                                .doc = "The boxes and shapes of Plume domains, emitters, colliders and forces. The effects stay.",
+                                .keywords = {"plume", "domain", "box", "bounds", "emitter", "wireframe"}});
+    ui::drawOverrides::add(ctx, {.id = "plume.domain", .nodeType = kDomainType, .draw = guide<drawDomain>, .bounds = [](const Node& n) {
                                  const Box b = domainBox(n);
                                  return std::optional(std::pair(b.lo, b.hi));
                              }});
-    ui::drawOverrides::add(ctx, {.id = "plume.emitter", .nodeType = kEmitterType, .draw = drawEmitter,
-                             .pick = [](const ui::drawOverrides::PickContext& c) { return pickNear(c, num(c.node, "radius")); }});
-    ui::drawOverrides::add(ctx, {.id = "plume.collider", .nodeType = kColliderType, .draw = drawCollider,
-                             .pick = [](const ui::drawOverrides::PickContext& c) { return pickNear(c, num(c.node, "radius")); }});
-    ui::drawOverrides::add(ctx, {.id = "plume.force", .nodeType = kForceType, .draw = drawForce,
-                             .pick = [](const ui::drawOverrides::PickContext& c) { return pickNear(c, 10.0); }});
+    ui::drawOverrides::add(ctx, {.id = "plume.emitter", .nodeType = kEmitterType, .draw = guide<drawEmitter>,
+                             .pick = [](const ui::drawOverrides::PickContext& c) { return guidesShown(c.view) ? pickNear(c, num(c.node, "radius")) : std::nullopt; }});
+    ui::drawOverrides::add(ctx, {.id = "plume.collider", .nodeType = kColliderType, .draw = guide<drawCollider>,
+                             .pick = [](const ui::drawOverrides::PickContext& c) { return guidesShown(c.view) ? pickNear(c, num(c.node, "radius")) : std::nullopt; }});
+    ui::drawOverrides::add(ctx, {.id = "plume.force", .nodeType = kForceType, .draw = guide<drawForce>,
+                             .pick = [](const ui::drawOverrides::PickContext& c) { return guidesShown(c.view) ? pickNear(c, 10.0) : std::nullopt; }});
     ctx.track("plume:drawn", [] {
         std::lock_guard lock(gDrawnMutex);
         gDrawn.clear();

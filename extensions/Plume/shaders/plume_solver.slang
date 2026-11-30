@@ -56,6 +56,7 @@ struct Scene
     ColliderG* colliders;
     ForceG* forces;
     float* cellVel; // xyz per cell, for readback
+    float* custom[4]; // a graph's own grids
     int4 dims;       // xyz, w unused
     float4 origin;   // xyz domain corner, w voxel
     float4 up;       // xyz, w dt
@@ -665,7 +666,8 @@ void faceAccelCS(uint3 tid: SV_DispatchThreadID)
     float* field = axis == 0 ? s->u : (axis == 1 ? s->v : s->w);
     uint idx = cellIndex(c, n);
     float f = field[idx] + s->up.w * a;
-    field[idx] = f + (s->wind[axis] - f) * s->wind.w;
+    // k.y: a graph's acceleration alone; the wind has had its turn.
+    field[idx] = pc.k.y != 0 ? f : f + (s->wind[axis] - f) * s->wind.w;
 }
 
 // Projection -------------------------------------------------------------------------------------------------------
@@ -940,6 +942,51 @@ void gradientCS(uint3 tid: SV_DispatchThreadID)
         return;
     float* field = axis == 0 ? s->u : (axis == 1 ? s->v : s->w);
     field[cellIndex(c, n)] -= (pb - pa) / s->origin.w;
+}
+
+// A graph's stage reads and writes float4s: scalars, then velocity and solid, then custom grids. a = that buffer.
+
+[shader("compute")]
+[numthreads(4, 4, 4)]
+void packGraphCS(uint3 tid: SV_DispatchThreadID)
+{
+    Scene* s = pc.scene;
+    int3 c = int3(tid);
+    int3 d = s->dims.xyz;
+    if (any(c >= d))
+        return;
+    uint i = cellIndex(c, d), n = uint(d.x * d.y * d.z);
+    float4* out = (float4*)pc.a;
+    out[i] = float4(s->density[i], s->temperature[i], s->fuel[i], s->flame[i]);
+    out[n + i] = float4(cellVelocity(s, c), s->solid[i] != 0 ? 1.0 : 0.0);
+    out[2 * n + i] = float4(s->custom[0][i], s->custom[1][i], s->custom[2][i], s->custom[3][i]);
+}
+
+[shader("compute")]
+[numthreads(4, 4, 4)]
+void unpackGraphCS(uint3 tid: SV_DispatchThreadID)
+{
+    Scene* s = pc.scene;
+    int3 c = int3(tid);
+    int3 d = s->dims.xyz;
+    if (any(c >= d))
+        return;
+    uint i = cellIndex(c, d), n = uint(d.x * d.y * d.z);
+    float4* got = (float4*)pc.a;
+    float4 v = got[n + i];
+    uint solid = v.w >= 0.5 ? 1 : 0;
+    float4 sc = solid != 0 ? float4(0.0) : got[i];
+    s->solid[i] = solid;
+    s->density[i] = sc.x;
+    s->temperature[i] = sc.y;
+    s->fuel[i] = sc.z;
+    s->flame[i] = sc.w;
+    s->accel[i * 3] = v.x;
+    s->accel[i * 3 + 1] = v.y;
+    s->accel[i * 3 + 2] = v.z;
+    float4 cu = got[2 * n + i];
+    for (int k = 0; k < 4; ++k)
+        s->custom[k][i] = cu[k];
 }
 
 // Dissipation ------------------------------------------------------------------------------------------------------

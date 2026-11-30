@@ -2,6 +2,7 @@
 // The buffers keep the state between steps; frames are read back for the cache.
 
 #include "Plume.h"
+#include "Program.h"
 
 #include <lila/GpuCompute.h>
 #include <lila/Log.h>
@@ -10,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <stdexcept>
 
 using namespace lila;
@@ -48,6 +50,13 @@ enum Buf
     BSlices,
     BTotalBefore,
     BTotalAfter,
+    BCustom0,
+    BCustom1,
+    BCustom2,
+    BCustom3,
+    BGraphIn,
+    BGraphOut,
+    BGraphU,
     BPhi0,  // then per level: phi, f, r, solid
 };
 
@@ -81,12 +90,14 @@ enum Kernel
     KCellVelocity,
     KSumRows,
     KCapTotal,
+    KPackGraph,
+    KUnpackGraph,
     KernelCount,
 };
 constexpr const char* kEntries[KernelCount] = {"markSolidsCS", "emitCS", "emitVelocityCS", "advectHatCS", "advectCorrectCS", "clampCopyCS",
                                                "burnCS", "curlCS", "accelCS", "faceAccelCS", "wallFacesCS", "divergenceCS", "smoothCS",
                                                "residualCS", "restrictCS", "restrictSolidCS", "prolongCS", "gradientCS", "dissipateCS", "cellVelocityCS",
-                                               "sumRowsCS", "capTotalCS"};
+                                               "sumRowsCS", "capTotalCS", "packGraphCS", "unpackGraphCS"};
 
 struct EmitterG
 {
@@ -114,12 +125,13 @@ static_assert(sizeof(ForceG) == 64);
 struct SceneG
 {
     uint64_t density, temperature, fuel, flame, u, v, w, solid, accel, curl, curlLen, expansion, emitters, colliders, forces, cellVel;
+    uint64_t custom[4];
     glm::ivec4 dims;
     glm::vec4 origin, up, wind, p0, p1, p2, p3, decay, decay2;
     glm::uvec4 counts, seed;
     glm::vec4 colliderVel;
 };
-static_assert(sizeof(SceneG) == 128 + 13 * 16);
+static_assert(sizeof(SceneG) == 160 + 13 * 16);
 struct Push
 {
     uint64_t scene = 0, a = 0, b = 0, c = 0, d = 0, pad0 = 0;
@@ -179,6 +191,12 @@ public:
                 r.fill(BSolid, 0);
                 for (int b : {BAccel, BCurl})
                     r.buffer(b, cells() * 12);
+                for (int b : {BCustom0, BCustom1, BCustom2, BCustom3})
+                {
+                    // Grids no graph uses still need an address.
+                    r.buffer(b, cells() * 4);
+                    r.fill(b, 0);
+                }
                 for (int b : {BCurlLen, BExpansion, BCellVel})
                     r.buffer(b, b == BCellVel ? cells() * 12 : cells() * 4);
                 for (size_t l = 0; l < mLevels.size(); ++l)
@@ -288,11 +306,28 @@ public:
         const bool mac = p.advection == Advection::MacCormack;
         const bool vorticity = p.vorticity > 0.0;
 
+        // Compiled before the run, so a graph that doesn't compile fails here with its message.
+        std::array<std::string, kStageCount> graphFiles;
+        std::array<int, kStageCount> graphKernels{};
+        std::vector<glm::vec4> graphU;
+        if (in.program && in.values)
+        {
+            graphU = uniformsOf(*in.values, p, mSeconds, dt);
+            for (int st = 0; st < kStageCount; ++st)
+                if (const StageCode& code = in.program->stages[size_t(st)]; !code.source.empty())
+                {
+                    graphFiles[size_t(st)] = stageSpirvFile(code);
+                    graphKernels[size_t(st)] = mGraphKernels.try_emplace(code.hash, KernelCount + int(mGraphKernels.size())).first->second;
+                }
+        }
+
         std::string err;
         const bool ok = mSession.run(
             [&](gpu::Recorder& r) {
                 for (int k = 0; k < KernelCount; ++k)
                     r.kernel(k, "plume_solver.spv", kEntries[k], sizeof(Push));
+                for (int c = 0; c < 4; ++c)
+                    s.custom[c] = r.address(BCustom0 + c);
                 s.density = r.address(BDensity);
                 s.temperature = r.address(BTemperature);
                 s.fuel = r.address(BFuel);
@@ -329,6 +364,16 @@ public:
                     r.upload(BForces, forces.data(), forces.size() * sizeof(ForceG));
                 if (!blob.empty())
                     r.upload(BBlob, blob.data(), blob.size() * 4);
+                if (!graphU.empty())
+                {
+                    const auto& field = in.values->meshField;
+                    r.buffer(BGraphIn, cells() * (field ? 64 : 48));
+                    if (field)
+                        r.upload(BGraphIn, field->data(), field->size() * sizeof(glm::vec4), cells() * 48);
+                    r.buffer(BGraphOut, cells() * 48);
+                    r.buffer(BGraphU, graphU.size() * sizeof(glm::vec4));
+                    r.upload(BGraphU, graphU.data(), graphU.size() * sizeof(glm::vec4));
+                }
                 r.barrier();
                 const uint64_t scene = r.address(BScene);
 
@@ -339,10 +384,40 @@ public:
                     r.barrier();
                 };
 
+                const auto graph = [&](Stage stage) {
+                    const std::string& file = graphFiles[size_t(stage)];
+                    if (file.empty())
+                        return;
+                    const gpu::Slot slots[] = {{0, gpu::SlotKind::Uniform}, {1}, {2}, {3}};
+                    const int kernel = graphKernels[size_t(stage)];
+                    r.boundKernel(kernel, file.c_str(), "texMain", slots);
+                    Push pack;
+                    pack.a = r.address(BGraphIn);
+                    go(KPackGraph, d, pack);
+                    const gpu::Bind binds[] = {{1, BGraphU}, {2, BGraphIn}, {3, BGraphOut}};
+                    const uint32_t groups = uint32_t((cells() + 63) / 64);
+                    r.dispatchBound(kernel, binds, std::min(groups, 65535u), (groups + 65534) / 65535);
+                    r.barrier();
+                    Push unpack;
+                    unpack.a = r.address(BGraphOut);
+                    go(KUnpackGraph, d, unpack);
+                    if (!in.program->stages[size_t(stage)].writesVelocity)
+                        return;
+                    for (int axis = 0; axis < 3; ++axis)
+                    {
+                        Push push;
+                        push.k = {uint32_t(axis), 1u, 0u, 0u};
+                        glm::ivec3 n = d;
+                        n[axis] += 1;
+                        go(KFaceAccel, n, push);
+                    }
+                };
+
                 {
                     Push push;
                     go(KMarkSolids, d, push);
                 }
+                graph(Stage::Solids);
                 for (size_t i = 0; i < emitters.size(); ++i)
                 {
                     Push push;
@@ -356,6 +431,7 @@ public:
                         go(KEmitVelocity, boxes[i].n, pv);
                     }
                 }
+                graph(Stage::Emit);
                 // Advect: every field reads the velocity of the step's start, so results go to side buffers first.
                 auto advect = [&](int src, const glm::ivec3& n, const glm::vec3& offset, bool scalar, int out) {
                     Push push;
@@ -405,7 +481,11 @@ public:
                         r.barrier();
                     }
                 };
-                for (int b : {BDensity, BTemperature, BFuel, BFlame})
+                std::vector<int> scalars = {BDensity, BTemperature, BFuel, BFlame};
+                for (int c = 0; c < 4; ++c)
+                    if (in.carried[size_t(c)])
+                        scalars.push_back(BCustom0 + c);
+                for (int b : scalars)
                 {
                     total(b, BTotalBefore);
                     advect(b, d, glm::vec3(0.5f), true, b);
@@ -422,10 +502,12 @@ public:
                 r.copy(BNewW, BW, size_t(d.x) * d.y * (d.z + 1) * 4);
                 r.barrier();
 
+                graph(Stage::Advect);
                 {
                     Push push;
                     go(KBurn, d, push);
                 }
+                graph(Stage::Burn);
                 if (vorticity)
                 {
                     Push push;
@@ -444,6 +526,7 @@ public:
                     n[axis] += 1;
                     go(KFaceAccel, n, push);
                 }
+                graph(Stage::Forces);
                 for (int axis = 0; axis < 3; ++axis)
                 {
                     Push push;
@@ -471,6 +554,7 @@ public:
                     Push push;
                     go(KDissipate, d + 1, push);
                 }
+                graph(Stage::Dissipate);
             },
             &err);
         if (!ok)
@@ -610,6 +694,7 @@ private:
     glm::ivec3 mDims{0};
     std::vector<glm::ivec3> mLevels;
     std::vector<float> mSpacing;
+    std::map<uint64_t, int> mGraphKernels; // a stage's code to its kernel id
     double mSeconds = 0.0;
     float mVoxel = 1.0f;
 };

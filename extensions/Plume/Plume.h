@@ -16,6 +16,11 @@
 #include <string>
 #include <vector>
 
+namespace lila::ui
+{
+struct ViewInfo;
+}
+
 namespace plume
 {
 using json = nlohmann::json;
@@ -26,6 +31,9 @@ inline constexpr const char* kColliderType = "plumeCollider";
 inline constexpr const char* kForceType = "plumeForce";
 /** The output plug sources connect from, into the domain's emitters, colliders or forces array. */
 inline constexpr const char* kOutAttr = "outPlume";
+
+/** The view overlay of the wire shapes of domains and sources. */
+inline constexpr const char* kGuidesOverlay = "plume.guides";
 
 /** Prefs (file "general"). */
 inline constexpr const char* kCacheMbPref = "/plume/cacheMB";
@@ -58,6 +66,10 @@ std::string str(const lila::scene::Node& n, const char* name);
 int attrIndex(const lila::scene::Node& n, const char* name);
 
 bool isDomain(const lila::scene::Node& n);
+/** Plays the timeline from the domain's first frame. */
+void playFromStart(const lila::scene::Node& domain);
+/** Runs plumeCreate as the UI does: the effect ends up framed and playing. A drop's view reframes only when the box isn't all in it. */
+void addEffect(nlohmann::json call, const lila::ui::ViewInfo* dropView = nullptr);
 /** Sources connected into a domain's array attr ("emitters", "colliders", "forces"), in element order. */
 std::vector<lila::scene::NodeId> connected(lila::scene::Graph& g, lila::scene::NodeId domain, const char* array);
 /** The domains a source feeds. */
@@ -242,6 +254,8 @@ void applyAttrs(lila::scene::Graph& g, lila::scene::NodeId node, const json& att
 
 bool registerTypes(lila::ext::Context& ctx);
 void registerCommands(lila::ext::Context& ctx);
+void registerGraphCommands(lila::ext::Context& ctx);
+void registerToolkit(lila::ext::Context& ctx);
 void registerDisplay(lila::ext::Context& ctx);
 void registerUi(lila::ext::Context& ctx);
 void registerLink(lila::ext::Context& ctx);

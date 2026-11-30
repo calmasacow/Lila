@@ -36,6 +36,12 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Misc/Paths.h"
+#include "NiagaraEditorUtilities.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraScript.h"
+#include "NiagaraSpriteRendererProperties.h"
+#include "NiagaraSystem.h"
+#include "NiagaraSystemFactoryNew.h"
 #include "OpenVDBImportOptions.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ScopedTransaction.h"
@@ -51,7 +57,7 @@ namespace
 {
 constexpr int32 PlumeVersion = 1;
 const TCHAR* PlumeTag = TEXT("Lila Plume v");
-constexpr int32 MotionVersion = 1;
+constexpr int32 MotionVersion = 2;
 const TCHAR* MotionTag = TEXT("Lila Flipbook Motion v");
 const TCHAR* DefaultFolder = TEXT("/Game/Lila/Plume");
 
@@ -684,46 +690,144 @@ return lerp(Texture2DSampleGrad(ColorTex, ColorTexSampler, fbUvA, fbDx, fbDy),
 void BuildFlipbookMaterial(UMaterial* Material, UMaterialFunction* Function, TArray<FString>& OutWarnings)
 {
 	Material->MaterialDomain = MD_Surface;
-	Material->BlendMode = BLEND_Translucent;
+	// Premultiplied: a flame with no smoke around it has no opacity and must still add its light.
+	Material->BlendMode = BLEND_AlphaComposite;
 	Material->SetShadingModel(MSM_DefaultLit);
 	Material->TranslucencyLightingMode = TLM_VolumetricDirectional;
 	Material->SetUsageByFlag(MATUSAGE_NiagaraSprites, true);
 	UMaterialExpressionMaterialFunctionCall* Call = ResetToFunctionCall(Material, Function);
 	auto Make = [Material](UClass* Class, int32 X, int32 Y) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class, X, Y); };
-	bool bWired = ConnectFunctionOutputs(Call, {{TEXT("Emissive"), MP_EmissiveColor}, {TEXT("Normal"), MP_Normal}});
+	bool bWired = ConnectFunctionOutputs(Call, {{TEXT("Normal"), MP_Normal}});
 	auto Connect = [&bWired](UMaterialExpression* From, const TCHAR* Output, UMaterialExpression* To, const TCHAR* Input) {
 		bWired &= UMaterialEditingLibrary::ConnectMaterialExpressions(From, Output, To, Input);
 	};
 	Connect(Make(UMaterialExpressionParticleRelativeTime::StaticClass(), -900, 0), TEXT(""), Call, TEXT("Phase"));
 	UMaterialExpression* Particle = Make(UMaterialExpressionParticleColor::StaticClass(), -300, 200);
 	auto* Tint = Cast<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass(), 0, 0));
-	Tint->Code = TEXT("OpacityOut = A * PA;\nreturn C * PC;");
+	Tint->Code = TEXT("OpacityOut = A * PA * F;\nGlowOut = E * PC * PA * F;\nreturn C * PC * OpacityOut;");
 	Tint->OutputType = CMOT_Float3;
 	Tint->Inputs.Reset();
-	for (const TCHAR* Input : {TEXT("C"), TEXT("A"), TEXT("PC"), TEXT("PA")})
+	for (const TCHAR* Input : {TEXT("C"), TEXT("A"), TEXT("PC"), TEXT("PA"), TEXT("E"), TEXT("F")})
 	{
 		Tint->Inputs.AddDefaulted_GetRef().InputName = Input;
 	}
-	Tint->AdditionalOutputs = {ExtraOutput(TEXT("OpacityOut"), CMOT_Float1)};
+	Tint->AdditionalOutputs = {ExtraOutput(TEXT("OpacityOut"), CMOT_Float1), ExtraOutput(TEXT("GlowOut"), CMOT_Float3)};
 	Tint->RebuildOutputs();
 	Connect(Call, TEXT("Color"), Tint, TEXT("C"));
 	Connect(Call, TEXT("Alpha"), Tint, TEXT("A"));
+	Connect(Call, TEXT("Emissive"), Tint, TEXT("E"));
 	Connect(Particle, TEXT("RGB"), Tint, TEXT("PC"));
 	Connect(Particle, TEXT("A"), Tint, TEXT("PA"));
-	auto* Fade = Cast<UMaterialExpressionDepthFade>(Make(UMaterialExpressionDepthFade::StaticClass(), 250, 150));
-	auto* Distance = Cast<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass(), 0, 300));
+	auto* Fade = Cast<UMaterialExpressionDepthFade>(Make(UMaterialExpressionDepthFade::StaticClass(), -300, 400));
+	auto* Distance = Cast<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass(), -550, 450));
 	Distance->ParameterName = TEXT("SoftDistance");
 	Distance->DefaultValue = 50.0f;
-	Fade->InOpacity.Connect(1, Tint);
 	Fade->FadeDistance.Connect(0, Distance);
+	Connect(Fade, TEXT(""), Tint, TEXT("F"));
 	bWired &= UMaterialEditingLibrary::ConnectMaterialProperty(Tint, TEXT("return"), MP_BaseColor);
-	bWired &= UMaterialEditingLibrary::ConnectMaterialProperty(Fade, TEXT(""), MP_Opacity);
+	bWired &= UMaterialEditingLibrary::ConnectMaterialProperty(Tint, TEXT("OpacityOut"), MP_Opacity);
+	bWired &= UMaterialEditingLibrary::ConnectMaterialProperty(Tint, TEXT("GlowOut"), MP_EmissiveColor);
 	if (!bWired)
 	{
 		OutWarnings.Add(TEXT("Could not wire all of M_LilaPlumeFlipbook"));
 	}
 	Material->PostEditChange();
 	Material->MarkPackageDirty();
+}
+
+/** Sets a module's float or vector2 constant wherever the emitter's scripts keep it. False when none of them has it. */
+bool SetModuleConstant(UNiagaraSystem* System, FVersionedNiagaraEmitterData* Data, const FString& Suffix, const FVector2f& Value)
+{
+	bool bSet = false;
+	TArray<UNiagaraScript*> Scripts;
+	Data->GetScripts(Scripts, false);
+	Scripts.Add(System->GetSystemSpawnScript());
+	Scripts.Add(System->GetSystemUpdateScript());
+	for (UNiagaraScript* Script : Scripts)
+	{
+		TArray<FNiagaraVariable> Variables;
+		Script->RapidIterationParameters.GetParameters(Variables);
+		for (const FNiagaraVariable& V : Variables)
+		{
+			if (!V.GetName().ToString().EndsWith(Suffix, ESearchCase::IgnoreCase))
+			{
+				continue;
+			}
+			if (V.GetType() == FNiagaraTypeDefinition::GetFloatDef())
+			{
+				bSet |= Script->RapidIterationParameters.SetParameterValue(Value.X, V);
+			}
+			else if (V.GetType() == FNiagaraTypeDefinition::GetVec2Def())
+			{
+				bSet |= Script->RapidIterationParameters.SetParameterValue(Value, V);
+			}
+		}
+	}
+	return bSet;
+}
+
+/** NS_<name>: one looping sprite as wide as the effect, living as long as the sheet plays. Left alone when it exists. */
+UNiagaraSystem* FlipbookSystem(const FString& Folder, const FString& Name, UMaterialInterface* Material, double Width, double Seconds,
+	TArray<FString>& Created, TArray<FString>& Warnings)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkPlume::FlipbookSystem);
+
+	const FString AssetName = TEXT("NS_") + Name;
+	if (UNiagaraSystem* Existing = AssetAt<UNiagaraSystem>(Folder, AssetName))
+	{
+		return Existing;
+	}
+	UNiagaraEmitter* Template = LoadObject<UNiagaraEmitter>(nullptr, TEXT("/Niagara/DefaultAssets/Templates/Emitters/SingleLoopingParticle.SingleLoopingParticle"));
+	if (!Template)
+	{
+		Warnings.Add(TEXT("Niagara's SingleLoopingParticle template is missing, so no system was made"));
+		return nullptr;
+	}
+	UPackage* Package = CreatePackage(*(Folder / AssetName));
+	UNiagaraSystem* System = NewObject<UNiagaraSystem>(Package, *AssetName, RF_Public | RF_Standalone | RF_Transactional);
+	UNiagaraSystemFactoryNew::InitializeSystem(System, true);
+	FNiagaraEditorUtilities::AddEmitterToSystem(*System, *Template, Template->GetExposedVersion().VersionGuid);
+	FVersionedNiagaraEmitterData* Data = System->GetNumEmitters() > 0 ? System->GetEmitterHandle(0).GetEmitterData() : nullptr;
+	if (!Data)
+	{
+		Warnings.Add(TEXT("Niagara added no emitter to ") + AssetName);
+		return nullptr;
+	}
+	bool bSprite = false;
+	for (UNiagaraRendererProperties* Renderer : Data->GetRenderers())
+	{
+		if (UNiagaraSpriteRendererProperties* Sprite = Cast<UNiagaraSpriteRendererProperties>(Renderer))
+		{
+			Sprite->Material = Material;
+			bSprite = true;
+		}
+	}
+	if (!bSprite)
+	{
+		Warnings.Add(TEXT("The template emitter has no sprite renderer"));
+	}
+	// Both ends of the template's random lifetime, and no pause before it loops.
+	const FVector2f Life = FVector2f(float(Seconds));
+	const bool bLife = SetModuleConstant(System, Data, TEXT("InitializeParticle.Lifetime Min"), Life)
+		&& SetModuleConstant(System, Data, TEXT("InitializeParticle.Lifetime Max"), Life);
+	SetModuleConstant(System, Data, TEXT("EmitterState.Loop Delay"), FVector2f::ZeroVector);
+	if (!bLife)
+	{
+		Warnings.Add(TEXT("Set the particle lifetime yourself: ") + FString::SanitizeFloat(Seconds) + TEXT(" s"));
+	}
+	const FVector2f Size = FVector2f(float(Width));
+	if (!SetModuleConstant(System, Data, TEXT("InitializeParticle.Uniform Sprite Size"), Size)
+		&& !SetModuleConstant(System, Data, TEXT("InitializeParticle.Sprite Size"), Size))
+	{
+		Warnings.Add(TEXT("Set the sprite size yourself: ") + FString::SanitizeFloat(Width) + TEXT(" cm"));
+	}
+	SetModuleConstant(System, Data, TEXT("EmitterState.Loop Duration"), FVector2f(float(Seconds)));
+	System->RequestCompile(true);
+	System->WaitForCompilationComplete();
+	FAssetRegistryModule::AssetCreated(System);
+	System->MarkPackageDirty();
+	Created.AddUnique(System->GetPathName());
+	return System;
 }
 
 TSharedPtr<FJsonValue> PlumeFlipbook(const TSharedPtr<FJsonObject>& Params, FString& OutError)
@@ -812,9 +916,13 @@ TSharedPtr<FJsonValue> PlumeFlipbook(const TSharedPtr<FJsonObject>& Params, FStr
 	Scalar(TEXT("Frames"), Num(Params, TEXT("frames"), Columns * Rows));
 	Scalar(TEXT("FPS"), Num(Params, TEXT("frameRate"), 30.0));
 	Scalar(TEXT("MotionScale"), Imported.Contains(TEXT("motion")) ? Num(Params, TEXT("motionScale"), 0.0) : 0.0);
+	Scalar(TEXT("EmissiveIntensity"), Num(Params, TEXT("emissiveScale"), 1.0));
 	Instance->PostEditChange();
 	Instance->MarkPackageDirty();
 	Created.AddUnique(Instance->GetPathName());
+	const double Frames = Num(Params, TEXT("frames"), Columns * Rows);
+	const UNiagaraSystem* System = FlipbookSystem(Folder, Name, Instance, Num(Params, TEXT("worldWidth"), 100.0),
+		FMath::Max(Frames / FMath::Max(Num(Params, TEXT("frameRate"), 30.0), 1.0), 0.01), Created, Warnings);
 
 	TArray<FString> SaveErrors;
 	SaveAssetPaths(Created, SaveErrors);
@@ -826,6 +934,10 @@ TSharedPtr<FJsonValue> PlumeFlipbook(const TSharedPtr<FJsonObject>& Params, FStr
 	TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
 	Out->SetStringField(TEXT("material"), Instance->GetPathName());
 	Out->SetStringField(TEXT("function"), Pair.Function->GetPathName());
+	if (System)
+	{
+		Out->SetStringField(TEXT("system"), System->GetPathName());
+	}
 	Out->SetObjectField(TEXT("textures"), Paths);
 	Out->SetField(TEXT("warnings"), Strings(Warnings));
 	return MakeShared<FJsonValueObject>(Out);

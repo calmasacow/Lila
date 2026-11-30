@@ -101,10 +101,13 @@ void registerUi(ext::Context& ctx)
     for (const Preset& p : presets())
     {
         const std::string id = "plume.create." + p.id;
-        actions::add(ctx, {.id = id, .label = p.label, .category = "Create", .run = [preset = p.id] { run("plumeCreate", {{"preset", preset}}); },
+        actions::add(ctx, {.id = id, .label = p.label, .category = "Create", .run = [preset = p.id] { addEffect({{"preset", preset}}); },
                            .doc = p.doc, .python = "plumeCreate(preset='" + p.id + "')", .keywords = words});
         item(id);
     }
+    actions::add(ctx, {.id = "plume.fromSelection", .label = "From Selected Meshes", .category = "Create", .run = [] { addEffect({{"fromSelection", true}}); },
+                       .doc = "A Plume domain emitting from the selected meshes.", .python = "plumeCreate(fromSelection=True)", .icon = "flame", .keywords = words});
+    item("plume.fromSelection");
     gap("plume.menu.sep1");
     struct Entry
     {
@@ -127,6 +130,8 @@ void registerUi(ext::Context& ctx)
         actions::add(ctx, {.id = e.id, .label = e.label, .category = "Create", .doc = e.doc, .command = e.command, .keywords = words});
         item(e.id);
     }
+    gap("plume.menu.sep3");
+    item("window.plumeToolkit");
     attributeEditor::addSection(ctx, kDomainType, "Simulation", [](NodeId id) { return controlsFor(id); });
 }
 } // namespace plume
