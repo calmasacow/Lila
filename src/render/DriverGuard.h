@@ -23,6 +23,14 @@ namespace lila::render::driverGuard
 LILA_UI_API void setDevice(std::string key);
 LILA_UI_API std::string device();
 
+/** The driver's name, version and shader compiler, for usage statistics. Empty until the device is chosen. */
+LILA_UI_API void setDriver(std::string driver);
+LILA_UI_API std::string driver();
+
+/** What became of `what` this run: "built", "failed", "blocked", or empty when it wasn't attempted. */
+LILA_UI_API void setOutcome(std::string_view what, bool built);
+LILA_UI_API std::string outcome(std::string_view what);
+
 /** True when `what` crashed the driver on this GPU and driver version, in this run's start-up check or an earlier one. */
 LILA_UI_API bool blocked(std::string_view what);
 

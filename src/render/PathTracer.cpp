@@ -221,6 +221,7 @@ bool PathTracer::init(VulkanContext& vk, VkDescriptorSetLayout bindlessLayout)
         m->trace = compute::computePipeline(vk, m->layout, module, "traceCS");
         m->resolve = compute::computePipeline(vk, m->layout, module, "resolveCS");
         driverGuard::end(kPathTracerGuard);
+        driverGuard::setOutcome(kPathTracerGuard, m->trace && m->resolve);
     }
     if (module)
         vkDestroyShaderModule(vk.device, module, nullptr);

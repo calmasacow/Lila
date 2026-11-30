@@ -23,7 +23,7 @@ class QWidget;
  * wait in queue.json and go out as one batch: at startup, every half hour, and on exit with a short wait. Sending
  * fails silently; an event is dropped after kMaxAttempts failed sends. Nothing is sent from lilabatch.
  *
- * Collected: version, OS, GPU, RAM and display count, locale, install channel, command counts (built-in commands by
+ * Collected: version, OS, GPU and driver, whether the path tracer built, RAM and display count, locale, install channel, command counts (built-in commands by
  * name, others as a total), active minutes, crashes, Unreal link use, and the optional onboarding answers. Never file
  * names, paths, scene content or usernames.
  */
@@ -85,6 +85,8 @@ struct Session
     std::map<std::string, int> sources; // "ui", "python", "mcp"
     int unrealCalls = 0;
     std::vector<std::string> unrealVersions;
+    std::string gpuDriver;  // name, version and shader compiler
+    std::string pathTracer; // "built", "failed", "blocked", or empty when not attempted
 
     json toJson() const;
     static Session fromJson(const json& j);

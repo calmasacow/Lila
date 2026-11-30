@@ -118,6 +118,7 @@ void recordDeviceForCrashes(VkPhysicalDevice physical, const VkPhysicalDevicePro
     crash::setContext("gpu", "name", p.deviceName);
     crash::setContext("gpu", "ids", ids);
     driverGuard::setDevice(std::string(ids) + " driver " + std::to_string(p.driverVersion) + " " + driver.driverInfo);
+    driverGuard::setDriver(std::string(driver.driverName) + " " + driver.driverInfo);
     crash::setContext("gpu", "driver", std::string(driver.driverName) + " " + driver.driverInfo);
     crash::setContext("gpu", "driverVersion.raw", std::to_string(p.driverVersion));
     crash::setContext("gpu", "vulkan.api", vkVersion(p.apiVersion));

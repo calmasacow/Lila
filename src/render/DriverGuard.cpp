@@ -20,7 +20,9 @@ namespace
 {
 std::mutex gMutex;
 std::string gKey;
+std::string gDriver;
 std::map<std::string, bool, std::less<>> gBlocked;
+std::map<std::string, bool, std::less<>> gBuilt;
 
 fs::path dir() { return paths::userConfigDir() / "gpu-guard"; }
 
@@ -98,6 +100,34 @@ std::string device()
 {
     std::lock_guard lock(gMutex);
     return gKey;
+}
+
+void setDriver(std::string driver)
+{
+    std::lock_guard lock(gMutex);
+    gDriver = std::move(driver);
+}
+
+std::string driver()
+{
+    std::lock_guard lock(gMutex);
+    return gDriver;
+}
+
+void setOutcome(std::string_view what, bool built)
+{
+    std::lock_guard lock(gMutex);
+    gBuilt.insert_or_assign(std::string(what), built);
+}
+
+std::string outcome(std::string_view what)
+{
+    {
+        std::lock_guard lock(gMutex);
+        if (auto it = gBuilt.find(what); it != gBuilt.end())
+            return it->second ? "built" : "failed";
+    }
+    return blocked(what) ? "blocked" : "";
 }
 
 bool blocked(std::string_view what)
