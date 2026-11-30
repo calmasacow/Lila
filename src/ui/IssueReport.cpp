@@ -5,7 +5,10 @@
 #include "core/PrefStore.h"
 #include "core/Version.h"
 #include "render/Renderer.h"
+#include "ui/Controls.h"
 #include "ui/FileDialog.h"
+#include "ui/GpuDriverCheck.h"
+#include "ui/Icons.h"
 #include "ui/PerfTrace.h"
 #include "ui/SupportBundle.h"
 #include "ui/ViewportToast.h"
@@ -450,6 +453,7 @@ public:
     {
         setAttribute(Qt::WA_DeleteOnClose);
         auto* layout = new QVBoxLayout(this);
+        layout->addWidget(mDriverNote = buildDriverNote());
         mForm = new QFormLayout;
         mKind = new QComboBox(this);
         for (const Kind& k : kinds())
@@ -613,6 +617,26 @@ public:
     {
         const QString kind = mKind->currentData().toString();
         setWindowTitle(kind == "Request" ? "Request a Feature" : kind == "Question" ? "Ask a Question" : "Report a Bug");
+        if (mDriverNote)
+            mDriverNote->setVisible(mDriverOutdated && kind != "Request" && kind != "Question");
+    }
+
+    /** An old GPU driver causes many drawing bugs, so a report about one starts by saying so. */
+    QWidget* buildDriverNote()
+    {
+        QWidget* note = controls::warningBanner(this);
+        const std::optional<gpuDriver::Outdated> o = gpuDriver::outdated();
+        mDriverOutdated = o.has_value();
+        if (!o)
+            return note;
+        controls::setWarning(note, QString("Your %1 driver (%2) is %3 updates behind. If this is a drawing or rendering problem, update it first; "
+                                           "it often fixes these.")
+                                       .arg(QString::fromStdString(o->gpu), QString::fromStdString(o->installed))
+                                       .arg(o->behind));
+        auto* download = new QPushButton(icon("download"), "Download Driver", note);
+        connect(download, &QPushButton::clicked, this, [o = *o] { gpuDriver::openDownload(o); });
+        static_cast<QBoxLayout*>(note->layout())->addWidget(download, 0, Qt::AlignVCenter);
+        return note;
     }
 
     /** Switches to a Crash report about `dir`. */
@@ -652,6 +676,9 @@ private:
     }
 
     const Kind& kind() const { return kindById(mKind->currentData().toString()); }
+
+    QWidget* mDriverNote = nullptr;
+    bool mDriverOutdated = false;
 
     QString answer(const char* key) const
     {

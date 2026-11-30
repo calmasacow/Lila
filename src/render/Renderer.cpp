@@ -9253,6 +9253,8 @@ Renderer::GpuInfo Renderer::gpuInfo() const
     info.name = m->vk.deviceName;
     info.discrete = m->vk.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
     info.rayTracing = m->vk.rayQuery;
+    info.vendorId = m->vk.properties.vendorID;
+    info.deviceId = m->vk.properties.deviceID;
     VkPhysicalDeviceMemoryProperties mem;
     vkGetPhysicalDeviceMemoryProperties(m->vk.physical, &mem);
     for (uint32_t i = 0; i < mem.memoryHeapCount; ++i)

@@ -6,6 +6,7 @@
 #include "ui/CreditsDialog.h"
 #include "ui/DocsUi.h"
 #include "ui/FileDialog.h"
+#include "ui/GpuDriverCheck.h"
 #include "ui/HeightfieldDisplay.h"
 #include "ui/LicensesDialog.h"
 #include "ui/MenuSets.h"
@@ -397,7 +398,7 @@ void MainWindow::buildMenus()
     addSubmenu("Help", "Docs Topics", [](QMenu* m) { docs::attachTopicsMenu(m); });
     menus::addActions("Help", {"help.hotkeyCheatSheet", "viewport.toggleKeys", "help.updateDocs", "#Search", "window.searchMenus", "window.searchScene", "window.searchTearOffs",
                                "#Feedback", "help.reportIssue", "help.requestFeature", "help.myReports", "help.roadmap", "#Problems", "help.perfTrace", "help.supportBundle", "help.copyLastCrash",
-                               "help.crashReports", "#Setup", "help.agentSetup", "help.telemetry", "help.checkUpdates", "help.reinstall", "help.prefsFolder", "",
+                               "help.crashReports", "help.gpuDriver", "#Setup", "help.agentSetup", "help.telemetry", "help.checkUpdates", "help.reinstall", "help.prefsFolder", "",
                                "help.licenses", "help.credits", "help.about"});
 
     buildPanelMenus();
@@ -641,6 +642,7 @@ void MainWindow::buildStatusBar()
     connect(prefs, &QToolButton::clicked, this, [] { actions::run(nlohmann::json("window.preferences")); });
     statusBar()->addPermanentWidget(prefs);
     progressui::install(this);
+    gpuDriver::install(this);
 }
 
 void MainWindow::refreshWorkspaceLabel()

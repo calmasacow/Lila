@@ -73,6 +73,7 @@
 #include "ui/ExtensionUi.h"
 #include "ui/Ghosting.h"
 #include "ui/Hotkeys.h"
+#include "ui/GpuDriverCheck.h"
 #include "ui/KnifeTool.h"
 #include "ui/MainWindow.h"
 #include "ui/Manipulator.h"
@@ -172,6 +173,7 @@ void registerUi()
     registerTopologyToolkitActions();
     registerCurveToolkitActions();
     registerKnifeActions();
+    gpuDriver::registerActions();
     registerTargetWeldActions();
     registerSlideActions();
     arrayHandles::registerArrayHandles();

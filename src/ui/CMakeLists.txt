@@ -175,6 +175,7 @@ lila_module(lila_ui UI
     Presenter.cpp Presenter.h
     PreferencesDialog.cpp PreferencesDialog.h
     Telemetry.cpp Telemetry.h
+    GpuDriverCheck.cpp GpuDriverCheck.h
     SupportBundle.cpp SupportBundle.h
     IssueReport.cpp IssueReport.h
     PerfTrace.cpp PerfTrace.h
@@ -244,6 +245,9 @@ lila_module(lila_ui UI
 set_target_properties(lila_ui PROPERTIES AUTOMOC ON)
 target_link_libraries(lila_ui PUBLIC lila_scene lila_io lila_python lila_mcp lila_render lila_editor lila_vcs Qt6::Widgets)
 target_link_libraries(lila_ui PUBLIC lila_term)
+if(WIN32)
+    target_link_libraries(lila_ui PRIVATE dxgi)
+endif()
 target_link_libraries(lila_ui PUBLIC lila_layouts)
 target_link_libraries(lila_ui PUBLIC lila_uv_cmds)
 target_link_libraries(lila_ui PUBLIC lila_gn)
