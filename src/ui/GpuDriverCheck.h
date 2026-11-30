@@ -43,7 +43,10 @@ LILA_UI_API std::string displayName(const Line& line, const Version& installed);
 /** The line for a GPU: the vendor's first line whose name pattern matches the GPU's name. Null when none. */
 LILA_UI_API std::optional<Line> lineFor(const nlohmann::json& list, uint32_t vendorId, const std::string& gpuName);
 
-/** How many of the line's releases are newer than installed. */
+/**
+ * How many of the line's releases are newer than installed: the ones listed before it, or for a version the line does not
+ * list, the ones with a higher version. Releases are listed newest first.
+ */
 LILA_UI_API int releasesBehind(const Line& line, const Version& installed);
 
 /** This machine's GPU driver when it is at least `atLeast` releases behind, whatever the reminder settings say. */

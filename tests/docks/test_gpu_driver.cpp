@@ -45,6 +45,27 @@ TEST_CASE("gpu driver: the shipped list loads and every release parses")
     REQUIRE(f);
     const json list = json::parse(f, nullptr, false);
     REQUIRE(list.is_object());
+    auto lineName = [&](uint32_t vendor, const char* gpu) {
+        auto l = gpuDriver::lineFor(list, vendor, gpu);
+        return l ? l->name : std::string();
+    };
+    CHECK(lineName(0x10DE, "NVIDIA GeForce RTX 5080") == "NVIDIA GeForce Game Ready");
+    CHECK(lineName(0x10DE, "NVIDIA GeForce GTX 1660 Ti") == "NVIDIA GeForce Game Ready");
+    CHECK(lineName(0x10DE, "NVIDIA GeForce GTX 1080 Ti") == "NVIDIA GeForce GTX 700, 900 and 10 Series");
+    CHECK(lineName(0x10DE, "NVIDIA GeForce GTX 980") == "NVIDIA GeForce GTX 700, 900 and 10 Series");
+    CHECK(lineName(0x10DE, "NVIDIA RTX A4000").empty());
+    CHECK(lineName(0x1002, "AMD Radeon RX 9070 XT") == "AMD Radeon RX 7000 and newer");
+    CHECK(lineName(0x1002, "AMD Radeon(TM) RX 7900 XTX") == "AMD Radeon RX 7000 and newer");
+    CHECK(lineName(0x1002, "AMD Radeon RX 6800") == "AMD Radeon RX 5000 and 6000");
+    CHECK(lineName(0x1002, "AMD Radeon RX 580 Series").empty());
+    CHECK(lineName(0x1002, "AMD Radeon(TM) Graphics").empty());
+    CHECK(lineName(0x8086, "Intel(R) Iris(R) Xe Graphics") == "Intel 11th-14th Gen Processor Graphics");
+    CHECK(lineName(0x8086, "Intel(R) Arc(TM) B580 Graphics") == "Intel Arc Graphics");
+    CHECK(lineName(0x8086, "Intel(R) UHD Graphics 630") == "Intel 7th-10th Gen Processor Graphics");
+    // The last driver both AMD branches share is behind the older branch's releases, though its version is higher.
+    auto legacy = gpuDriver::lineFor(list, 0x1002, "AMD Radeon RX 6800");
+    CHECK(gpuDriver::releasesBehind(*legacy, *gpuDriver::parseVersion("32.0.22021.1009")) > 5);
+    CHECK(gpuDriver::releasesBehind(*legacy, *gpuDriver::parseVersion("32.0.21045.26001")) == 0);
     for (const auto& [id, vendor] : list["vendors"].items())
         for (const json& line : vendor["lines"])
         {

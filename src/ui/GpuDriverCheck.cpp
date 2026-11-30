@@ -369,6 +369,8 @@ std::string displayName(const Line& line, const Version& installed)
 
 int releasesBehind(const Line& line, const Version& installed)
 {
+    if (auto at = std::ranges::find(line.releases, installed); at != line.releases.end())
+        return int(at - line.releases.begin());
     return int(std::ranges::count_if(line.releases, [&](const Version& r) { return r > installed; }));
 }
 
