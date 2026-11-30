@@ -315,6 +315,8 @@ bool registerTypes(ext::Context& ctx)
 
     relocate::registerWorldAttrs(kDomainType, {.directions = {"wind"}});
     relocate::registerWorldAttrs(kEmitterType, {.directions = {"velocity"}});
+    relocate::registerNeutral(kColliderType);
+    relocate::registerNeutral(kForceType);
     for (NodeType* t : {&domain, &emitter, &collider, &force})
         if (!types::registerType(ctx, std::move(*t)))
             return false;
