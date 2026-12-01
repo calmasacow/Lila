@@ -918,6 +918,11 @@ double frameZoom(const char* key)
 
 void ViewportWidget::frameSelection(bool all)
 {
+    bool anyPicked = false;
+    if (scene::components::mode() != scene::ComponentMode::Object)
+        for (const auto& entry : scene::components::selected(scene::components::mode()))
+            anyPicked = anyPicked || !entry.second.empty();
+    all = all || (scene::Graph::current().selection().empty() && !anyPicked);
     const double zoom = frameZoom(all ? "/viewport/frameAll/zoomFactor" : "/viewport/frameSelected/zoomFactor");
     scene::Graph& g = scene::Graph::current();
     g.evaluate();
@@ -1029,12 +1034,18 @@ void ViewportWidget::frameSelection(bool all)
             continue;
         bool geometry = addGeometry(n);
         if (!all)
+        {
             for (scene::NodeId d : g.descendants(id))
                 if (scene::Node* dn = g.node(d); dn && dn->type().dag && scene::effectivelyVisible(g, d, inherit) && addGeometry(dn))
                 {
                     group = group || !n->type().isA("mesh");
                     geometry = true;
                 }
+        }
+        else
+            for (scene::NodeId child : g.descendants(id))
+                if (scene::Node* cn = g.node(child); !geometry && cn && cn->type().dag && scene::effectivelyVisible(g, child, inherit))
+                    geometry = addGeometry(cn);
         // Only geometry decides the framing; a bare pivot counts when nothing under it has any.
         if (!geometry)
         {

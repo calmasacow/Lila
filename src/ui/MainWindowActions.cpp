@@ -97,19 +97,15 @@ void MainWindow::registerActions()
                               mViewports->active()->escape();
                       },
                   .doc = "Stops playback, else cancels what the view is doing, else drops the object selection."});
-    actions::add({"viewport.frameSelected", "Frame Selected", "View", [this] { mViewports->active()->frameSelection(false); }, nullptr,
-                  "Moves the active view's camera to fit the selection."});
-    actions::add({"viewport.frameAll", "Frame All", "View", [this] { mViewports->active()->frameSelection(true); }, nullptr,
-                  "Moves the active view's camera to fit everything in the scene."});
+    actions::add({"viewport.frameSelected", "Frame Selected", "View", [this] { mViewports->underCursor()->frameSelection(false); }, nullptr,
+                  "Fits the selection, or everything when nothing is selected, in the view under the cursor, else the active one."});
+    actions::add({"viewport.frameAll", "Frame All", "View", [this] { mViewports->underCursor()->frameSelection(true); }, nullptr,
+                  "Fits everything in the scene in the view under the cursor, else the active one."});
     actions::add({"viewport.frameUnderCursor", "Frame Under Cursor", "View",
                   [this] {
                       if (frameUvUnderCursor())
                           return;
-                      ViewportWidget* view = mViewports->active();
-                      for (ViewportWidget* v : mViewports->views())
-                          if (v->isVisible() && v->rect().contains(v->mapFromGlobal(QCursor::pos())))
-                              view = v;
-                      view->frameUnderCursor();
+                      mViewports->underCursor()->frameUnderCursor();
                   },
                   nullptr,
                   "Centres the view on the surface under the cursor (in the UV Editor, the UV point under it), keeping its distance unless Preferences > Viewport sets it to zoom in too. From the menu, click the surface "

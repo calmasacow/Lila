@@ -11,6 +11,7 @@
 #include "ui/ViewportToolbar.h"
 #include "ui/ViewportWidget.h"
 
+#include <QApplication>
 #include <QCursor>
 #include <QEvent>
 #include <QGridLayout>
@@ -243,5 +244,13 @@ bool ViewportLayout::eventFilter(QObject* obj, QEvent* e)
         if (auto* v = qobject_cast<ViewportWidget*>(obj))
             mActive = v;
     return QWidget::eventFilter(obj, e);
+}
+ViewportWidget* ViewportLayout::underCursor() const
+{
+    QWidget* at = QApplication::widgetAt(QCursor::pos());
+    for (ViewportWidget* v : mViews)
+        if (v && v->isVisible() && at && (at == v || v->isAncestorOf(at)))
+            return v;
+    return mActive;
 }
 } // namespace lila::ui
