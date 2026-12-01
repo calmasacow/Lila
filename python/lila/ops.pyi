@@ -7134,13 +7134,18 @@ def polyIcoSphere(name: str | None = None, position: Sequence[float] | None = No
         upAxis: Direction the primitive's up points: x, y, z, -x, -y or -z; the scene up axis when left out. One of 'x', 'y', 'z', '-x', '-y', '-z'.
     """
 
-def polyInsertLoop(fraction: float | None = None, count: int | None = None, spacing: float | None = None) -> Any:
-    """Insert edge loops across the ring of the first selected edge. Several loops are centred on fraction, spacing apart.
+def polyInsertLoop(mesh: str | None = None, edge: int | None = None, mode: str | None = None, fraction: float | None = None, count: int | None = None, spacing: float | None = None, distance: float | None = None, fromEnd: bool | None = None) -> Any:
+    """Insert edge loops across the ring of the first selected edge. Several loops are centred on fraction, spacing apart. From the menu, the relative and equalDistance modes start a tool instead: drag along any edge to place one loop.
 
     Args:
+        mesh: With edge: the mesh it is on. Default: the selected or hilited mesh.
+        edge: Use this edge's ring instead of the first selected edge. Default -1.
+        mode: selected: count loops on the selected edge's ring. relative: one loop at the same fraction of every ring edge. equalDistance: one loop the same distance from one side on every ring edge. One of 'selected', 'relative', 'equalDistance'. Default 'selected'.
         fraction: Where along the ring, 0 to 1; with several loops, where their middle goes. Default 0.5.
         count: Number of loops. Default 1.
         spacing: Several loops: gap between neighbours, 1 even spacing across the edge, smaller packs them together. Default 1.0.
+        distance: equalDistance: how far from the edge's first point, in cm. Default 1.0.
+        fromEnd: equalDistance: measure from the edge's second point instead. Default False.
     """
 
 def polyInset(thickness: float | None = None, depth: float | None = None, individual: bool | None = None, clamp: bool | None = None) -> Any:
@@ -7162,7 +7167,7 @@ def polyInsetRegion(distance: float | None = None, depth: float | None = None, p
         planarAngle: Degrees a region's faces may bend and still count as flat. Default 1.0.
     """
 
-def polyKnife(mesh: str | None = None, points: Sequence[Any] | None = None, closed: bool | None = None, through: bool | None = None, eye: Sequence[float] | None = None, direction: Sequence[float] | None = None, loopEdge: int | None = None, fraction: float | None = None, deleteEdge: int | None = None, deleteLoop: bool | None = None, select: bool | None = None) -> Any:
+def polyKnife(mesh: str | None = None, points: Sequence[Any] | None = None, closed: bool | None = None, through: bool | None = None, eye: Sequence[float] | None = None, direction: Sequence[float] | None = None, loopEdge: int | None = None, fraction: float | None = None, distance: float | None = None, fromEnd: bool | None = None, deleteEdge: int | None = None, deleteLoop: bool | None = None, select: bool | None = None) -> Any:
     """Knife / multi-cut: cut a mesh along a path of points, splitting the faces between them and the edges the path crosses. Between two points the cut follows the surface under the straight screen line joining them (seen from eye= or along direction=; without either, along the points' average normal). With loopEdge= it inserts an edge loop across that edge's quad ring instead, and with deleteEdge= it dissolves that edge. Follows the mesh's symmetry. A single point on an edge inserts a vertex there. Returns the new edges.
 
     Args:
@@ -7174,6 +7179,8 @@ def polyKnife(mesh: str | None = None, points: Sequence[Any] | None = None, clos
         direction: World view direction of an orthographic view.
         loopEdge: Insert an edge loop across this edge's ring instead of cutting a path. Default -1.
         fraction: Where along loopEdge the loop crosses it, from its first point. Default 0.5.
+        distance: With loopEdge: put the loop this far (cm) from the ring's start side on every ring edge instead of at fraction, clamped to each edge. -1 uses fraction. Default -1.0.
+        fromEnd: With distance: measure from loopEdge's second point instead of its first. Default False.
         deleteEdge: Dissolve this edge, joining its two faces, instead of cutting. Default -1.
         deleteLoop: With deleteEdge, dissolve the whole edge loop through it. Default False.
         select: Select the new edges. Default True.

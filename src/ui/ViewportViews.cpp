@@ -988,6 +988,19 @@ void ViewportWidget::frameSelection(bool all)
             }
             return !pts.empty();
         }
+        if (const drawOverrides::DrawOverride* ov = drawOverrides::forType(n->type()); ov && ov->bounds)
+            if (const auto box = ov->bounds(*n))
+            {
+                const glm::dmat4 world = shownWorld(*n);
+                for (int c = 0; c < 8; ++c)
+                {
+                    const glm::dvec3 w(world * glm::dvec4((c & 1) ? box->second.x : box->first.x, (c & 2) ? box->second.y : box->first.y,
+                                                          (c & 4) ? box->second.z : box->first.z, 1.0));
+                    lo = glm::min(lo, w);
+                    hi = glm::max(hi, w);
+                }
+                return true;
+            }
         if (!n->type().isA("mesh"))
             return false;
         auto rm = renderMeshFor(n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh));

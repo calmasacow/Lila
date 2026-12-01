@@ -146,6 +146,18 @@ Box worldBounds(const std::vector<scene::NodeId>& nodes, bool selectionOnly)
         for (int i = 0; i < 8; ++i)
             box.add(glm::dvec3(w * glm::dvec4(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z, 1.0)));
     }
+    // What extensions draw without a mesh, such as a Plume domain.
+    for (scene::NodeId id : g.nodes())
+    {
+        scene::Node* n = g.node(id);
+        if (!n->type().dag || (selectionOnly && !selected.contains(id)) || !scene::effectivelyVisible(g, id, scene::inheritVisibility()))
+            continue;
+        const drawOverrides::DrawOverride* ov = drawOverrides::forType(n->type());
+        const auto b = ov && ov->bounds ? ov->bounds(*n) : std::nullopt;
+        for (int i = 0; b && i < 8; ++i)
+            box.add(glm::dvec3(n->as<glm::dmat4>(scene::Transform::kWorldMatrix) *
+                               glm::dvec4(i & 1 ? b->second.x : b->first.x, i & 2 ? b->second.y : b->first.y, i & 4 ? b->second.z : b->first.z, 1.0)));
+    }
     return box;
 }
 

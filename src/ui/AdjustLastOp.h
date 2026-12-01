@@ -42,6 +42,8 @@ private:
     void rebuild();
     void setFlag(const std::string& name, const nlohmann::json& value);
     void applyPending();
+    /** A popupToTool value was picked: undo the operation and start the command's tool instead. */
+    void handOffToTool(const std::string& flag, const nlohmann::json& value);
     /** Hides the fields whose enabledWhen the op's current values do not meet. */
     void updateRows();
 

@@ -37,8 +37,9 @@ struct EditResult
 
 using EditFn = std::function<EditResult(geo::Mesh&, const Ids& selection, const geo::SymmetryMap* symmetry)>;
 
+/** given: these meshes and components (of kind) instead of the selection. */
 json editSelected(const char* label, ComponentMode kind, const EditFn& fn, bool allowWhole = false,
-                  const std::function<bool(const Node&)>& handledWhole = nullptr);
+                  const std::function<bool(const Node&)>& handledWhole = nullptr, const std::map<NodeId, Ids>* given = nullptr);
 /** Inside an editSelected fn: the linear part of the edited mesh's world matrix, for ops that take world distances. */
 glm::dmat3 editSpace();
 

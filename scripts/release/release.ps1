@@ -10,7 +10,8 @@ param(
     [switch]$SkipTests,
     # Also upload the staged build to Steam (scripts\steam\upload.ps1).
     [switch]$Steam,
-    # The Lila-3D checkout, whose download.json the site's Download button reads. Left for you to commit and push.
+    # The Lila-3D checkout, whose download.json the site's Download button reads and whose gpu-drivers.json Lila fetches.
+    # Left for you to commit and push.
     [string]$SiteDir = "$PSScriptRoot\..\..\..\Lila-3D"
 )
 $ErrorActionPreference = "Stop"
@@ -50,12 +51,22 @@ if (-not $SkipTests) {
     if ($LASTEXITCODE -ne 0) { throw "Tests failed, full log in $BuildDir\last_test.log" }
 }
 
-& "$repo\scripts\installer\build.ps1" -Config Release -BuildDir $BuildDir -Notes $Notes
+# The list goes into the installer and the site, not the checkout, which must stay as committed. A vendor's site being down
+# keeps that vendor's releases as they were and never stops a release.
+New-Item -ItemType Directory -Force "$repo\build-installer" | Out-Null
+$drivers = "$repo\build-installer\gpu-drivers.json"
+Remove-Item $drivers -ErrorAction SilentlyContinue
+python "$repo\scripts\update_gpu_drivers.py" $drivers "$repo\resources\gpu-drivers.json" "$SiteDir\gpu-drivers.json"
+$driversStale = $LASTEXITCODE -ne 0
+if (-not (Test-Path $drivers)) { Copy-Item "$repo\resources\gpu-drivers.json" $drivers }
+
+& "$repo\scripts\installer\build.ps1" -Config Release -BuildDir $BuildDir -Notes $Notes -DriverList $drivers
 $exe = "$repo\build-installer\Lila-$version-Setup.exe"
 $manifest = "$repo\build-installer\latest.json"
 
 if ($DryRun) {
     "Dry run: built $exe and $manifest; nothing published."
+    if ($driversStale) { Write-Warning "GPU driver list: a source failed (see above)." }
     return
 }
 
@@ -90,7 +101,9 @@ if (Test-Path "$SiteDir\index.html") {
         }
     }
     [IO.File]::WriteAllText("$SiteDir\download.json", ($site | ConvertTo-Json -Depth 4) + "`n")
-    "Wrote $SiteDir\download.json: commit and push Lila-3D so the site's Download button serves $version."
+    Copy-Item $drivers "$SiteDir\gpu-drivers.json" -Force
+    "Wrote $SiteDir\download.json and gpu-drivers.json: commit and push Lila-3D so the site's Download button serves $version."
 } else {
     "No Lila-3D checkout at ${SiteDir}: the site's Download button still serves the previous version."
 }
+if ($driversStale) { Write-Warning "GPU driver list: a source failed (see above), so that vendor's releases were not updated. scripts\update_gpu_drivers.py needs a fix if its page or feed changed." }

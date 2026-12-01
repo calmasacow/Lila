@@ -16,6 +16,7 @@
 #include "ui/Theme.h"
 #include "ui/ValueReset.h"
 #include "ui/ViewportLayout.h"
+#include "ui/ViewportTool.h"
 #include "ui/ViewportWidget.h"
 
 #include <QApplication>
@@ -291,6 +292,20 @@ void LastOpEditor::applyPending()
         return;
     json flags = std::move(mPending);
     mPending = json::object();
+    if (const ops::options::Override* o = ops::options::findOverride(mCommand))
+        for (const auto& [flag, values] : o->popupToTool)
+            if (auto it = flags.find(flag); it != flags.end() && it->is_string())
+            {
+                if (std::ranges::find(values, it->get<std::string>()) != values.end())
+                {
+                    handOffToTool(flag, *it);
+                    return;
+                }
+                // Back to a plain value: the menu runs the command again, so its tool (when one is up) is done.
+                ops::options::setValue(mCommand, flag, *it);
+                if (viewportTools::active())
+                    QTimer::singleShot(0, [] { viewportTools::set(nullptr); });
+            }
     std::vector<std::string> names;
     for (auto& [k, v] : flags.items())
         names.push_back(k);
@@ -315,6 +330,33 @@ void LastOpEditor::applyPending()
         mSelfRerun = false;
         mStatus->setText(e.what());
     }
+}
+
+void LastOpEditor::handOffToTool(const std::string& flag, const json& value)
+{
+    const std::string command = mCommand;
+    ops::options::setValue(command, flag, value);
+    lo::endDrag();
+    try
+    {
+        ops::execute("undo", json::object(), CallSource::UI);
+    }
+    catch (const CommandError& e)
+    {
+        mStatus->setText(e.what());
+        return;
+    }
+    std::string action;
+    for (const Action* a : actions::all())
+        if (a->command == command && a->run)
+            action = a->id;
+    if (action.empty())
+    {
+        log::warn("{}: no action starts its tool", command);
+        return;
+    }
+    // After this event: the undo replaces the popup's operation, and the tool takes over the viewport.
+    QTimer::singleShot(0, [action] { actions::run(json(action)); });
 }
 
 namespace

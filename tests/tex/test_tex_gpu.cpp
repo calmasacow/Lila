@@ -234,6 +234,44 @@ TEST_CASE("tex gpu: every library node matches the CPU evaluator")
     CHECK(checked > 10);
 }
 
+TEST_CASE("tex gpu: Wrangle's outputs, inputs and values match the CPU evaluator")
+{
+    if (!graphGpu())
+        return;
+    const std::string code = "float2 o = texel() * 2.0;\n"
+                             "color = float4(a.sample(uv).r * p.x, b.sample(uv + o).r, c.sample(uv * 2.0).r, 1.0);\n"
+                             "for (int i = 0; i < 3; ++i) { color2.rgb += d.sample(uv + o * float(i)).rgb / 3.0; }\n"
+                             "gray = e.sample(uv) * p.y + f.sample(uv) * p.z;\n"
+                             "if (uv.x > 0.5) { gray2 = g.sample(uv); } else { gray2 = h.sample(uv) * p.w; }";
+    Graph base;
+    add(base, "N", "wrangle", {{"code", code}, {"x", 0.8}, {"y", 0.3}, {"z", 0.6}, {"w", 0.5}});
+    const std::string inputs = "abcdefgh";
+    for (size_t i = 0; i < inputs.size(); ++i)
+    {
+        const std::string src = std::string("Src") + inputs[i];
+        add(base, src, "perlin", {{"scale", 3 + int(i)}, {"seed", 5 + int(i)}});
+        link(base, src + ".out", std::string("N.") + inputs[i]);
+    }
+    PlanRequest r;
+    r.width = r.height = 64;
+    for (const char* out : {"color", "color2", "gray", "gray2"})
+        r.outputs.push_back({out, "N", out, std::string(out).starts_with("gray") ? PortType::Gray : PortType::Color, ""});
+    Plan p = buildPlan(base, r);
+    REQUIRE_MESSAGE(p.error.empty(), p.error);
+    EvalResult cpu = evaluateCpu(p), gpu = texgpu::evaluate(p);
+    for (const char* out : {"color", "color2", "gray", "gray2"})
+    {
+        CAPTURE(out);
+        const image::Image& img = cpu.outputs.at(out);
+        CHECK(maxDiff(img, gpu.outputs.at(out)) < 5e-3);
+        // Two blank images would match too.
+        float lo = 1e9f, hi = -1e9f;
+        for (size_t i = 0; i < img.rgba.size(); i += 4)
+            lo = std::min(lo, img.rgba[i]), hi = std::max(hi, img.rgba[i]);
+        CHECK(hi - lo > 0.05f);
+    }
+}
+
 TEST_CASE("tex gpu: value edits upload uniforms, create no pipelines and rerun only what they feed")
 {
     if (!graphGpu())

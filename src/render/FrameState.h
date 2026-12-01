@@ -385,6 +385,14 @@ struct VolumeDraw
     glm::vec3 absorption{0.0f};    // absorption per unit of density
     float anisotropy = 0.0f;       // Henyey-Greenstein g
     glm::vec3 emission{0.0f};      // radiance per unit of density per cm
+    /**
+     * Fire: a second grid on the same voxels, 0 to 1, glowing as a black body at heat times heatTemperature (Kelvin),
+     * brightness rising with the fourth power of that temperature. Null for none.
+     */
+    std::shared_ptr<const std::vector<float>> heat;
+    float heatTemperature = 1800.0f;
+    float heatIntensity = 1.0f;     // radiance per cm at heat 1
+    glm::vec3 heatTint{1.0f};
     uint64_t node = 0;
 };
 

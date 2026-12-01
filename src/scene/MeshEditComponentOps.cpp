@@ -264,15 +264,30 @@ void registerMeshEditComponentCommands()
 
     ops::registerCommand({
         .name = "polyInsertLoop",
-        .doc = "Insert edge loops across the ring of the first selected edge. Several loops are centred on fraction, spacing apart.",
-        .flags = {{"fraction", "", T::Float, 0.5, "Where along the ring, 0 to 1; with several loops, where their middle goes.", {}, {}, 0.0, 1.0},
+        .doc = "Insert edge loops across the ring of the first selected edge. Several loops are centred on fraction, spacing apart. "
+               "From the menu, the relative and equalDistance modes start a tool instead: drag along any edge to place one loop.",
+        .flags = {nodeFlag({"mesh", "", T::String, nullptr, "With edge: the mesh it is on. Default: the selected or hilited mesh."}, "mesh"),
+                  {"edge", "", T::Int, -1, "Use this edge's ring instead of the first selected edge.", {}, {}, -1.0},
+                  {"mode", "", T::String, "selected",
+                   "selected: count loops on the selected edge's ring. relative: one loop at the same fraction of every ring edge. "
+                   "equalDistance: one loop the same distance from one side on every ring edge.",
+                   {"selected", "relative", "equalDistance"}},
+                  {"fraction", "", T::Float, 0.5, "Where along the ring, 0 to 1; with several loops, where their middle goes.", {}, {}, 0.0, 1.0},
                   {"count", "", T::Int, 1, "Number of loops.", {}, {}, 1.0},
-                  {"spacing", "", T::Float, 1.0, "Several loops: gap between neighbours, 1 even spacing across the edge, smaller packs them together.", {}, {}, 0.0}},
+                  {"spacing", "", T::Float, 1.0, "Several loops: gap between neighbours, 1 even spacing across the edge, smaller packs them together.", {}, {}, 0.0},
+                  {"distance", "", T::Float, 1.0, "equalDistance: how far from the edge's first point, in cm.", {}, {}, 0.0},
+                  {"fromEnd", "", T::Bool, false, "equalDistance: measure from the edge's second point instead."}},
         .run = [](const Args& a) -> json {
+            std::map<NodeId, Ids> given;
+            if (const int edge = a.get<int>("edge"); edge >= 0)
+                given[meshFlag(a, "polyInsertLoop").id()] = {Index(edge)};
             return editSelected("Insert Edge Loop", K::Edge, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
                 if (sel.empty())
                     return edges({});
-                geo::EdgeLoopOptions o{a.get<double>("fraction"), std::max(1, a.get<int>("count")), a.get<double>("spacing")};
+                const std::string mode = a.get<std::string>("mode");
+                if (mode == "equalDistance")
+                    return edges(geo::knifeApply(m, geo::knifeLoopPlanAtDistance(m, sel.front(), a.get<double>("distance"), a.get<bool>("fromEnd"), s, editSpace())));
+                geo::EdgeLoopOptions o{a.get<double>("fraction"), mode == "relative" ? 1 : std::max(1, a.get<int>("count")), a.get<double>("spacing")};
                 if (!s)
                     return edges(geo::insertEdgeLoop(m, sel.front(), o));
                 // One plan for every loop and its images, so a ring that is its own image gets each mirrored spot once.
@@ -280,7 +295,7 @@ void registerMeshEditComponentCommands()
                 for (double t : geo::edgeLoopFractions(o))
                     std::ranges::copy(geo::knifeLoopPlan(m, sel.front(), t, s).segments, std::back_inserter(plan.segments));
                 return edges(geo::knifeApply(m, plan));
-            });
+            }, false, nullptr, given.empty() ? nullptr : &given);
         },
     });
 

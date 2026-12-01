@@ -742,8 +742,6 @@ void registerBuiltins()
     cmd("mesh.extrude", "Extrude", "Mesh", "polyExtrude", json::object(), "Pulls the selected faces or edges out, adding side faces.");
     cmd("mesh.inset", "Inset", "Mesh", "polyInset", json::object(), "Shrinks a new face inside each selected face, ringed by quads.");
     cmd("mesh.bevel", "Bevel", "Mesh", "polyBevel", json::object(), "Cuts the selected edges into chamfers or rounded strips, once. The Bevel modifier stays live.");
-    cmd("mesh.insertLoop", "Insert Edge Loop", "Mesh", "polyInsertLoop", json::object(),
-        "Adds edge loops across the ring of the selected edge. With several, Fraction slides the group and Spacing sets the gap.");
     cmd("mesh.splitRings", "Split Rings", "Mesh", "polySplitRings", json::object(),
         "Subdivides one way: loops across the rings of the selected edges, or across selected faces, curved to the surface.");
     cmd("mesh.offsetLoop", "Offset Edge Loop", "Mesh", "polyOffsetLoop", json::object(),
