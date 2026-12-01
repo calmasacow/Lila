@@ -11,6 +11,7 @@
 #include "core/Paths.h"
 #include "io/SceneFile.h"
 #include "io/SceneFormats.h"
+#include "geo/Mesh.h"
 #include "scene/Graph.h"
 
 #include <algorithm>
@@ -209,8 +210,19 @@ struct NoUndo
         UndoStack::get().clear();
     }
 };
+/** Points a referenced mesh's slots at the materials in its own namespace. */
+scene::PlugValue namespacedSlots(scene::PlugValue value, const std::string& ns, const std::set<std::string>& materials)
+{
+    const scene::MeshPtr* mesh = std::get_if<scene::MeshPtr>(&value);
+    if (!mesh || !*mesh || std::ranges::none_of((*mesh)->materialNames(), [&](const std::string& s) { return materials.contains(s); }))
+        return value;
+    auto copy = std::make_shared<geo::Mesh>(**mesh);
+    for (std::string& slot : copy->materialNames())
+        if (materials.contains(slot))
+            slot = prefixed(ns, slot);
+    return scene::MeshPtr(std::move(copy));
+}
 } // namespace
-
 
 json readSceneFile(const fs::path& path, std::vector<std::string>* warnings)
 {
@@ -328,6 +340,11 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
     for (size_t i = 0; i < meshItems.size(); ++i)
         meshAt[meshItems[i].second] = i;
 
+    std::set<std::string> materials;
+    for (const json& jn : member(doc, "nodes", kNoArray))
+        if (jn.value("type", "") == "material")
+            materials.insert(jn.value("name", ""));
+
     for (const json& jn : member(doc, "nodes", kNoArray))
     {
         scope.step();
@@ -411,7 +428,7 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
                     scene::FromJsonResult& r = meshValues[m->second];
                     if (!r.error.empty())
                         throw std::invalid_argument(r.error);
-                    g.setValue({n->id(), idx, -1}, std::move(r.value));
+                    g.setValue({n->id(), idx, -1}, ns.empty() ? std::move(r.value) : namespacedSlots(std::move(r.value), ns, materials));
                 }
                 else
                     g.setValue({n->id(), idx, -1}, scene::fromJson(def, value));
