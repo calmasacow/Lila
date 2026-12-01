@@ -712,6 +712,77 @@ TEST_CASE("retopo fill never covers existing faces")
     ui::viewportTools::set(nullptr);
 }
 
+TEST_CASE("retopo draw: Ctrl Shift click deletes an edge, with Alt its loop")
+{
+    setup();
+    meshNode("ref", plane());
+    auto P = [](double x, double z) { return json::array({x, 0.0, z}); };
+    for (double x : {-60.0, -20.0, 20.0})
+        for (double z : {-40.0, 0.0})
+            ops::execute("retopoDrawAddFace", {{"mesh", "retopo"}, {"reference", "ref"}, {"create", true}, {"weld", 0.5},
+                                               {"points", {P(x, z), P(x, z + 40), P(x + 40, z + 40), P(x + 40, z)}}});
+    scene::Graph& g = scene::Graph::current();
+    ui::viewportTools::set(std::make_unique<ui::RetopoDrawTool>(g.find("ref")->id(), "retopo"));
+    const ui::ViewInfo view = topView();
+    const Qt::KeyboardModifiers one = Qt::ControlModifier | Qt::ShiftModifier, loop = one | Qt::AltModifier;
+    auto click = [&](double x, double z, Qt::KeyboardModifiers mods) { drawDrag(Qt::LeftButton, px(x, -z), px(x, -z), view, mods); };
+    REQUIRE(retopoMesh().numFaces() == 6);
+
+    // A border, and the inside of a face, are no loop.
+    click(-60, -20, loop);
+    click(0, 20, loop);
+    CHECK(retopoMesh().numFaces() == 6);
+    CHECK(retopoMesh().numPoints() == 12);
+
+    // Right by a vertex still takes the edge's loop.
+    click(-20, -3, loop);
+    CHECK(retopoMesh().numFaces() == 4);
+    CHECK(retopoMesh().numPoints() == 9);
+    for (geo::Index f = 0; f < retopoMesh().faceCapacity(); ++f)
+        CHECK(retopoMesh().facePoints(f).size() == 4);
+    UndoStack::get().undo();
+    CHECK(retopoMesh().numFaces() == 6);
+
+    // One edge; Ctrl Alt there takes the face instead.
+    click(-20, -20, one);
+    CHECK(retopoMesh().numFaces() == 5);
+    UndoStack::get().undo();
+    click(-22, -20, Qt::ControlModifier | Qt::AltModifier);
+    CHECK(retopoMesh().numFaces() == 5);
+    UndoStack::get().undo();
+    CHECK(retopoMesh().numFaces() == 6);
+
+    // With symmetry the mirrored loop goes too.
+    g.setValue({g.find("retopo")->id(), scene::MeshNode::kSymmetry, -1}, int64_t(1));
+    click(-20, -20, loop);
+    CHECK(retopoMesh().numFaces() == 2);
+    CHECK(retopoMesh().numPoints() == 6);
+    ui::viewportTools::set(nullptr);
+}
+
+TEST_CASE("retopo draw: Shift during a loop drag snaps it")
+{
+    setup();
+    meshNode("ref", plane());
+    auto P = [](double x, double z) { return json::array({x, 0.0, z}); };
+    ops::execute("retopoDrawAddFace", {{"mesh", "retopo"}, {"reference", "ref"}, {"create", true},
+                                       {"points", {P(-40, -40), P(-40, 40), P(40, 40), P(40, -40)}}});
+    ui::viewportTools::set(std::make_unique<ui::RetopoDrawTool>(scene::Graph::current().find("ref")->id(), "retopo"));
+    const ui::ViewInfo view = topView();
+    const QPointF from = px(-25, -40), to = px(-13, -40);
+    ui::RetopoDrawTool* draw = ui::activeRetopoDraw();
+    QMouseEvent press(QEvent::MouseButtonPress, from, from, Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
+    draw->mousePress(&press, view);
+    QMouseEvent move(QEvent::MouseMove, to, to, Qt::NoButton, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier);
+    draw->mouseMove(&move, view);
+    QMouseEvent release(QEvent::MouseButtonRelease, to, to, Qt::LeftButton, Qt::NoButton, Qt::ControlModifier | Qt::ShiftModifier);
+    draw->mouseRelease(&release, view);
+    REQUIRE(retopoMesh().numPoints() == 6);
+    // 27 of 80 cm along is 34%, so 30%: x = -16.
+    CHECK(std::abs(retopoMesh().position(nearestPoint({-16, 0, 40})).x + 16.0) < 1e-6);
+    ui::viewportTools::set(nullptr);
+}
+
 TEST_CASE("retopo draw: an inserted loop's points can be grabbed close up")
 {
     setup();

@@ -14,6 +14,7 @@
 #include "ui/Actions.h"
 #include "ui/CursorBadges.h"
 #include "ui/GizmoMath.h"
+#include "ui/KnifeTool.h"
 #include "ui/NodeLookup.h"
 #include "ui/OptionBox.h"
 #include "ui/RetopoPolesTool.h"
@@ -137,7 +138,7 @@ void RetopoDrawTool::activate()
     refresh();
     log::info("Retopo Draw on {} into {}: click dots, Shift-click to fill or place an angle-snapped dot. Ctrl-drag loops, "
               "Tab-drag extends (with Shift a whole loop, with Ctrl up to the extrude angle). Shift-drag relaxes, drag moves a vertex, edge "
-              "or face. Ctrl+MMB-drag moves a loop, Ctrl+Shift-click deletes, Esc exits",
+              "or face. Ctrl+MMB-drag moves a loop, Ctrl+Shift-click deletes, Ctrl+Shift+Alt-click deletes a loop, Esc exits",
               mRefMesh ? scene::Graph::current().node(mReference)->path() : std::string("(no reference)"), mRetopoName);
 }
 
@@ -276,6 +277,20 @@ bool RetopoDrawTool::deleting() const
     return (m & Qt::ControlModifier) && (m & (Qt::ShiftModifier | Qt::AltModifier)) && (mDrag == Drag::None || mDrag == Drag::DeleteClick);
 }
 
+std::vector<Index> RetopoDrawTool::deleteEdgesAt(QPointF px, const ViewInfo& view) const
+{
+    // Ctrl+Alt without Shift takes the face even right by an edge.
+    if (!mRetopo || !(mMods & Qt::ShiftModifier))
+        return {};
+    const bool loop = mMods & Qt::AltModifier;
+    const Hover h = pick(px, view, loop);
+    if (h.edge == kInvalid)
+        return {};
+    std::vector<Index> edges = loop ? geo::edgeLoop(*mRetopo, h.edge) : std::vector<Index>{h.edge};
+    std::erase_if(edges, [&](Index e) { return mRetopo->isBoundaryEdge(e); });
+    return edges;
+}
+
 std::optional<QCursor> RetopoDrawTool::cursor() const
 {
     return deleting() ? std::optional<QCursor>(deleteCursor()) : std::nullopt;
@@ -367,11 +382,11 @@ std::vector<std::optional<QPointF>> RetopoDrawTool::projectPoints(const ViewInfo
     return out;
 }
 
-RetopoDrawTool::Hover RetopoDrawTool::pick(QPointF px, const ViewInfo& view) const
+RetopoDrawTool::Hover RetopoDrawTool::pick(QPointF px, const ViewInfo& view, bool edgesOnly) const
 {
     Hover h;
     double best = kPickRadiusPx;
-    for (size_t i = 0; i < mDots.size(); ++i)
+    for (size_t i = 0; !edgesOnly && i < mDots.size(); ++i)
         if (auto s = view.project(mDots[i]); s && distPx(*s, px) < best)
         {
             best = distPx(*s, px);
@@ -383,7 +398,7 @@ RetopoDrawTool::Hover RetopoDrawTool::pick(QPointF px, const ViewInfo& view) con
     auto screen = projectPoints(view);
     const bool xray = xrayReference();
     bool bestInFront = h.dot >= 0;
-    for (Index p = 0; p < m.pointCapacity(); ++p)
+    for (Index p = 0; !edgesOnly && p < m.pointCapacity(); ++p)
     {
         if (!screen[p] || distPx(*screen[p], px) >= kPickRadiusPx)
             continue;
@@ -630,6 +645,15 @@ void RetopoDrawTool::fillAt(QPointF px, const ViewInfo& view)
 
 void RetopoDrawTool::deleteAt(QPointF px, const ViewInfo& view)
 {
+    const std::vector<Index> edges = deleteEdgesAt(px, view);
+    const bool loop = (mMods & Qt::ShiftModifier) && (mMods & Qt::AltModifier);
+    if (loop || !edges.empty())
+    {
+        if (!edges.empty())
+            run("retopoDrawDelete", loop ? json{{"mesh", mRetopoName}, {"loopEdge", edges.front()}} : json{{"mesh", mRetopoName}, {"edges", edges}});
+        refresh();
+        return;
+    }
     Hover h = pick(px, view);
     if (h.dot >= 0)
     {
@@ -1002,6 +1026,8 @@ bool RetopoDrawTool::mouseMove(QMouseEvent* e, const ViewInfo& view)
         if (h.edge != kInvalid)
             mDragEdge = h.edge;
         mLoopFraction = edgeFraction(mDragEdge, e->position(), view);
+        if (mMods & Qt::ShiftModifier)
+            mLoopFraction = std::clamp(std::round(mLoopFraction / snapStepFraction()) * snapStepFraction(), 0.05, 0.95);
         break;
     }
     case Drag::Extend:
@@ -1231,6 +1257,10 @@ void RetopoDrawTool::draw(render::FrameState& s, OverlayPainter& p, const ViewIn
         Index loopEdge = mDrag == Drag::Loop ? mDragEdge : (here && mDrag == Drag::None && ctrl && !shift && !mTabDown) ? mHover.edge : kInvalid;
         if (loopEdge != kInvalid && m.edgeValid(loopEdge))
         {
+            if (mDrag == Drag::None)
+                mLoopFraction = edgeFraction(loopEdge, mCursor, view);
+            if (auto at = view.project(glm::mix(pointWorld(m.edgePoint(loopEdge, 0)), pointWorld(m.edgePoint(loopEdge, 1)), mLoopFraction)))
+                p.label(*at + QPointF(12, -10), QString("%1%").arg(mLoopFraction * 100.0, 0, 'f', 0));
             std::vector<std::pair<glm::dvec3, glm::dvec3>> segs;
             loopPreview(loopEdge, mLoopFraction, segs);
             for (auto& [a, b] : segs)
@@ -1364,10 +1394,20 @@ ToolStatus RetopoDrawTool::status(Qt::KeyboardModifiers mods) const
         st.mode = "extend";
         st.keys = {{"drag border", "extend a strip"}, {"+Shift", "whole loop"}, {"+Ctrl", "to the extrude angle"}};
     }
+    else if (mDrag == Drag::Loop)
+    {
+        st.mode = "loop";
+        st.keys = {{"+Shift", "snap"}};
+    }
+    else if (ctrl && shift && (mods & Qt::AltModifier))
+    {
+        st.mode = "delete loop";
+        st.keys = {{"click edge", "delete its loop"}};
+    }
     else if (ctrl && shift)
     {
         st.mode = "delete";
-        st.keys = {{"click", "delete face, vertex or dot"}};
+        st.keys = {{"click", "delete edge, face, vertex or dot"}, {"+Alt click edge", "delete loop"}};
     }
     else if (shift)
     {
@@ -1389,6 +1429,7 @@ ToolStatus RetopoDrawTool::status(Qt::KeyboardModifiers mods) const
                    {"drag", "move vertex, edge or face"},
                    {"Ctrl+middle-drag", "move loop"},
                    {"Ctrl+Shift-click", "delete"},
+                   {"Ctrl+Shift+Alt-click edge", "delete loop"},
                    {"Backspace", "last dot"},
                    {"Esc", "exit"}};
     }
@@ -1431,6 +1472,18 @@ void RetopoDrawTool::drawLineSnap(OverlayPainter& p, const ViewInfo& view) const
 
 void RetopoDrawTool::drawDeleteTarget(render::FrameState& s, OverlayPainter& p, const ViewInfo& view) const
 {
+    const std::vector<Index> edges = deleteEdgesAt(mCursor, view);
+    for (Index e : edges)
+    {
+        const glm::dvec3 wa = pointWorld(mRetopo->edgePoint(e, 0)), wb = pointWorld(mRetopo->edgePoint(e, 1));
+        const auto a = view.project(wa), b = view.project(wb);
+        if (!a || !b || !visible(wa, view) || !visible(wb, view))
+            continue;
+        p.line(*a, *b, 6.0f, kHandleRim);
+        p.line(*a, *b, 3.5f, kHotColor);
+    }
+    if (!edges.empty() || ((mMods & Qt::ShiftModifier) && (mMods & Qt::AltModifier)))
+        return;
     if (mHover.dot >= 0 && mHover.dot < int(mDots.size()))
     {
         if (auto sp = view.project(mDots[mHover.dot]))
@@ -1701,7 +1754,7 @@ void registerRetopoActions()
         "Draw a new quad mesh over the selected reference, or resume on a selected retopo mesh. Click dots, Shift-click to fill "
         "(or place a dot on an angle-snapped line when there is nothing to fill). "
         "Ctrl-drag loops, Tab-drag extends (with Shift a whole loop, with Ctrl up to the extrude angle). Shift-drag relaxes, drag moves a vertex, edge or face. "
-        "Ctrl+MMB-drag moves an edge loop, Ctrl+Shift-click deletes. Esc or Q/W/E/R exits.",
+        "Ctrl+MMB-drag moves an edge loop, Ctrl+Shift-click deletes and Ctrl+Shift+Alt-click deletes an edge loop. Esc or Q/W/E/R exits.",
         "lila.ui.run_action(\"retopo.draw\")",
     });
     actions::add({

@@ -57,12 +57,16 @@ double raySegmentParam(const glm::dvec3& o, const glm::dvec3& d, const glm::dvec
     return std::clamp((b * ee - c * dd) / denom, 0.0, 1.0);
 }
 
+} // namespace
+
 double snapStepFraction()
 {
     const double pct = PrefStore::get().value<double>("general", "/knife/snapStep", 10.0);
     return std::clamp(pct, 0.1, 50.0) / 100.0;
 }
 
+namespace
+{
 constexpr const char* kLoopPaletteId = "insertLoopPalette";
 constexpr int kSelectedEdge = 0, kRelative = 1, kEqualDistance = 2;
 

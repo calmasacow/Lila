@@ -8202,13 +8202,15 @@ def retopoDrawAddFace(mesh: str | None = None, points: Sequence[Any] | None = No
         create: Create the mesh if it doesn't exist (taking the reference's symmetry). Default False.
     """
 
-def retopoDrawDelete(mesh: str | None = None, faces: Sequence[Any] | None = None, points: Sequence[Any] | None = None) -> Any:
-    """Retopo Draw: delete faces and points (base mesh ids) of the retopo mesh, mirrored with symmetry.
+def retopoDrawDelete(mesh: str | None = None, faces: Sequence[Any] | None = None, points: Sequence[Any] | None = None, edges: Sequence[Any] | None = None, loopEdge: int | None = None) -> Any:
+    """Retopo Draw: delete faces and points (base mesh ids) of the retopo mesh, or dissolve edges, mirrored with symmetry.
 
     Args:
         mesh: Retopo mesh.
         faces: Face ids.
         points: Point ids.
+        edges: Ids of edges to dissolve, joining the faces on either side. Border edges stay.
+        loopEdge: Dissolve the whole edge loop through this edge. Default -1.
     """
 
 def retopoDrawInsertLoop(mesh: str | None = None, edge: int | None = None, fraction: float | None = None) -> Any:

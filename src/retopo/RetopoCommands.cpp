@@ -978,10 +978,12 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "retopoDrawDelete",
-        .doc = "Retopo Draw: delete faces and points (base mesh ids) of the retopo mesh, mirrored with symmetry.",
+        .doc = "Retopo Draw: delete faces and points (base mesh ids) of the retopo mesh, or dissolve edges, mirrored with symmetry.",
         .flags = {nodeFlag({"mesh", "", T::String, nullptr, "Retopo mesh."}, "mesh"),
                   {"faces", "", T::List, json::array(), "Face ids."},
-                  {"points", "", T::List, json::array(), "Point ids."}},
+                  {"points", "", T::List, json::array(), "Point ids."},
+                  {"edges", "", T::List, json::array(), "Ids of edges to dissolve, joining the faces on either side. Border edges stay."},
+                  {"loopEdge", "", T::Int, -1, "Dissolve the whole edge loop through this edge.", {}, {}, -1.0}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& n = retopoDrawTarget(a, "retopoDrawDelete", false);
@@ -992,6 +994,15 @@ void registerCommands()
                 map = geo::SymmetryMap::buildFor(m, *spec, symmetryTolerance(m));
             std::vector<Index> faces = a.flags["faces"].get<std::vector<Index>>();
             std::vector<Index> points = a.flags["points"].get<std::vector<Index>>();
+            std::vector<Index> dissolve = a.flags["edges"].get<std::vector<Index>>();
+            if (const int loopEdge = a.get<int>("loopEdge"); loopEdge >= 0)
+                std::ranges::copy(geo::edgeLoop(m, Index(loopEdge)), std::back_inserter(dissolve));
+            std::erase_if(dissolve, [&](Index e) { return !m.edgeValid(e); });
+            if (map)
+                dissolve = map->expandEdges(m, dissolve);
+            // Dissolving a border edge joins nothing but would still clean its points off the outline.
+            std::erase_if(dissolve, [&](Index e) { return m.isBoundaryEdge(e); });
+            geo::dissolveEdges(m, dissolve, true);
             geo::deleteFaces(m, faces, map ? &*map : nullptr);
             geo::deletePoints(m, points, map ? &*map : nullptr);
             m.compact();

@@ -31,11 +31,12 @@ namespace lila::ui
  *   Shift hover/click    preview, then fill, a quad from the four dots/vertices around the cursor; with nothing to fill,
  *                        place a dot on the line from the last dot (else the last hovered vertex) snapped to the snap angle
  *   Shift drag           relax brush (Shift wheel resizes), points slide on the surface
- *   Ctrl drag            insert an edge loop across the strip under the cursor
+ *   Ctrl drag            insert an edge loop across the strip under the cursor (Shift while dragging: the Knife's snap step)
  *   Tab drag             extend a strip of quads from a border edge
  *   Tab Shift drag       extrude the whole border loop the edge is on
  *   Tab Ctrl drag        extrude along the border until it turns more than the extrude angle (Tab Ctrl wheel adjusts)
  *   Ctrl Shift click     delete (Ctrl Alt click too) the face, vertex or dot under the cursor (highlighted while hovering)
+ *   Ctrl Shift click an edge   delete it, joining its two faces; with Alt too, its whole edge loop
  *   MMB or LMB drag      tweak a vertex or dot along the surface; dropping a vertex on another welds them; on an edge or
  *                        face, moves it along the surface (a plain LMB click there still places a dot)
  *   Ctrl MMB drag        move the edge loop through the edge under the cursor
@@ -133,11 +134,14 @@ private:
     /** Whether p is drawn and can be picked: not behind the reference, or anywhere with X-Ray Reference on. */
     bool visible(const glm::dvec3& p, const ViewInfo& view) const;
     bool behindReference(const glm::dvec3& p, const ViewInfo& view) const;
-    Hover pick(QPointF px, const ViewInfo& view) const;
+    /** The dot, vertex, edge and face under px; edgesOnly skips dots and vertices, so an edge is found right up to its ends. */
+    Hover pick(QPointF px, const ViewInfo& view, bool edgesOnly = false) const;
     glm::dvec3 pointWorld(geo::Index p) const;
 
     scene::Node* retopoNode() const;
     bool deleting() const;
+    /** The edges a delete click at px would dissolve: the loop with Ctrl Shift Alt, one edge with Ctrl Shift. Border edges never. */
+    std::vector<geo::Index> deleteEdgesAt(QPointF px, const ViewInfo& view) const;
     std::optional<Fill> findFill(QPointF px, const ViewInfo& view) const;
     bool setDots(const std::vector<glm::dvec3>& dots);
     void placeDot(QPointF px, const ViewInfo& view);
