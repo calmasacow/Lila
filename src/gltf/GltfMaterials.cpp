@@ -189,9 +189,10 @@ std::string ImageStore::path(const cgltf_image* image)
         mResult.warnings.push_back(std::format("image {} has no data", cgltf_image_index(&mData, image)));
         return out;
     }
-    std::string mime = image->mime_type ? std::string(image->mime_type) : sniffMime(data);
-    if (mime.empty())
-        mime = sniffMime(data);
+    // The bytes first: cgltf leaves JSON escapes in mimeType ("image\/png").
+    std::string mime = sniffMime(data);
+    if (mime.empty() && image->mime_type)
+        mime = image->mime_type;
     const fs::path file = mTextureDir / utf8Path(stem(image) + extensionForMime(mime));
     if (!writeFile(file, data))
     {
@@ -506,7 +507,7 @@ std::vector<MaterialSlot> importMaterials(scene::Graph& graph, const cgltf_data&
             set(kShadingModel, int64_t(ShadingModel::Unlit));
         for (const cgltf_texture_view* v : views)
             if (const cgltf_image* img = imageOf(*v); img && img->mime_type)
-                if (std::string mime = textMatch::lower(img->mime_type); mime != "image/png" && mime != "image/jpeg")
+                if (std::string mime = textMatch::lower(img->mime_type); std::erase(mime, '\\'), mime != "image/png" && mime != "image/jpeg")
                     r.warnings.push_back(std::format("material '{}': {} image {} may not display in Lila", name, mime, images.path(img)));
     }
     return out;
