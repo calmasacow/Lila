@@ -1320,7 +1320,8 @@ void FileDialog::Impl::showListMenu(const QPoint& pos)
         menu.addAction(icon("copy"), "Copy\tCtrl+C", [this] { copyToClipboard(false); });
     }
     const QString into = index.isValid() && fs->isDir(src) ? path : dir;
-    if (moves && !into.isEmpty() && QApplication::clipboard()->mimeData()->hasUrls())
+    const QMimeData* clip = QApplication::clipboard()->mimeData();
+    if (moves && !into.isEmpty() && clip && clip->hasUrls())
         menu.addAction(icon("clipboard"), "Paste\tCtrl+V", [this, into] { paste(into); });
     if (index.isValid() && edit)
         menu.addAction(icon("pencil"), "Rename\tF2", [this, index] { view->edit(index.siblingAtColumn(0)); });
