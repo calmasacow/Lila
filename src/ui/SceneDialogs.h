@@ -10,6 +10,7 @@
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QPointer>
+#include <QSet>
 
 #include <nlohmann/json.hpp>
 
@@ -136,7 +137,10 @@ private:
     bool mWelcome = false;
 };
 
-/** File > Versions: everything Lila and source control kept of the current scene. */
+/**
+ * File > Versions: everything Lila and source control kept of one scene. Opening a version leaves the dialog up, still
+ * listing that scene, and unsaved work it replaces becomes a row to come back to. Closes when another scene opens.
+ */
 class LILA_UI_API VersionsDialog : public QDialog
 {
     Q_OBJECT
@@ -144,23 +148,47 @@ class LILA_UI_API VersionsDialog : public QDialog
 public:
     struct Hooks
     {
-        /** Unsaved-changes prompt; false = cancelled. */
-        std::function<bool()> confirmDiscard;
+        /** A version replaced the scene. */
         std::function<void()> opened;
+        std::function<void(const QString& label)> restored;
     };
 
     VersionsDialog(const std::filesystem::path& scene, Hooks hooks, QWidget* parent);
+    ~VersionsDialog() override;
+
+    const std::filesystem::path& scene() const { return mScene; }
 
 private:
     void populate();
-    void addRevisions(const nlohmann::json& revisions);
-    void act(bool restore);
-    void load(const std::filesystem::path& file, bool restore, const QString& label);
+    void markRows();
+    void refreshButtons();
+    void fetchRevisions();
+    QString selectedKey() const;
+    QTreeWidgetItem* rowFor(const QString& key) const;
+    void act(const QString& key, bool restore);
+    void load(const std::filesystem::path& file, const QString& key, bool restore, const QString& label);
+    void restored(const QString& label);
+    /** Writes the open scene as an "unsaved" version when nothing on disk holds it. */
+    void keepWork();
+    bool needsKeeping() const;
+    void closeIfOtherScene();
+    void sceneSaved();
 
     std::filesystem::path mScene;
     Hooks mHooks;
     QTreeWidget* mList = nullptr;
+    QPushButton* mBack = nullptr;
     QPushButton* mOpen = nullptr;
     QPushButton* mRestore = nullptr;
+    nlohmann::json mRevisions = nlohmann::json::array();
+    /** Rows are known by their file's path, "revision:" and the revision, or "current" for work not on disk yet. */
+    QString mOpenKey;
+    /** What Go Back returns to. */
+    QString mHome;
+    /** mHome is unsaved work on the scene itself, so it comes back as that scene and not as a version. */
+    bool mHomeUnsavedInPlace = false;
+    QSet<QString> mViewed;
+    std::vector<uint64_t> mSubscriptions;
+    bool mBusy = false;
 };
 } // namespace lila::ui

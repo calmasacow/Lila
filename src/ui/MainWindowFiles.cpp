@@ -196,13 +196,24 @@ void MainWindow::incrementAndSave()
 
 void MainWindow::showVersions()
 {
-    auto* dialog = new VersionsDialog(io::currentPath(),
-                                      {[this] { return confirmDiscard(); },
-                                       [this] {
-                                           refreshSourceStatus();
-                                           mViewports->frameUnlessRestored();
-                                       }},
-                                      this);
+    // While a version is open, the list is still the one of the scene it came from.
+    const io::VersionSource& version = io::versionSource();
+    const std::filesystem::path scene = version.file.empty() ? io::currentPath() : version.scene;
+    if (auto* shown = findChild<VersionsDialog*>(); shown && shown->isVisible() && shown->scene() == scene)
+    {
+        shown->raise();
+        shown->activateWindow();
+        return;
+    }
+    auto* dialog = new VersionsDialog(
+        scene,
+        {.opened =
+             [this] {
+                 refreshSourceStatus();
+                 mViewports->frameUnlessRestored();
+             },
+         .restored = [](const QString& label) { viewportToast::showActive("Restored " + label + ". Save to keep it."); }},
+        this);
     dialog->show();
 }
 

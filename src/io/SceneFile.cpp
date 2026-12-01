@@ -72,12 +72,14 @@ struct State
     uint64_t cleanStateId = 0;
     bool untracked = false; // changed outside the undo stack, so no undo can return to the saved state
     std::optional<uint64_t> autosavedStateId; // undo state the last autosave wrote, while no untracked edit followed
+    bool openedUnsaved = false; // opened from a kept version, so unsaved even with nothing changed since
     json cleanUi = json::object(); // UI sections as of the last save/open/new, so moving a camera back undoes the change
     bool uiDirty = false;
     SceneOrigin origin;
 
     int listener = 0;
     std::string title;
+    VersionSource version;
     std::vector<std::function<void()>> callbacks;
     std::vector<std::function<void(const fs::path&)>> savedCallbacks;
 
@@ -198,7 +200,7 @@ void ensureListener()
     UndoStack::get().addListener([] {
         State& s = state();
         if (!s.loading)
-            setModified(s.untracked || s.uiDirty || UndoStack::get().stateId() != s.cleanStateId);
+            setModified(s.untracked || s.openedUnsaved || s.uiDirty || UndoStack::get().stateId() != s.cleanStateId);
     });
 }
 
@@ -370,8 +372,6 @@ nlohmann::json serializeNodes(Graph& g, const fs::path& dir, bool packed, std::v
     for (auto& [dst, src] : g.connections())
         if (std::string from = g.fullPlugName(src), to = g.fullPlugName(dst); !g.node(src.node)->transient() && !g.node(dst.node)->transient() && (&g != &Graph::current() || !refs::isBaselineConnection(from, to)))
             connections.push_back({from, to});
-
-    json selection = json::array();
     return {{"nodes", std::move(nodes)}, {"connections", std::move(connections)}};
 }
 
@@ -382,6 +382,8 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
     Graph& g = Graph::current();
     const fs::path dir = sceneDir.empty() ? paths::currentSceneDir() : sceneDir;
     json graph = serializeNodes(g, dir, packed, deferred);
+
+    json selection = json::array();
     for (NodeId id : g.selection())
         if (!g.node(id)->transient())
             selection.push_back(g.fullPath(id));
@@ -425,13 +427,13 @@ nlohmann::json serialize(const fs::path& sceneDir, bool packed)
     return serializeScene(sceneDir, packed, nullptr);
 }
 
-nlohmann::json serializeDeferred(std::vector<DeferredMesh>& meshes)
-{
 nlohmann::json serializeGraph(Graph& g)
 {
     return serializeNodes(g, {}, true, nullptr, true);
 }
 
+nlohmann::json serializeDeferred(std::vector<DeferredMesh>& meshes)
+{
     return serializeScene({}, true, &meshes);
 }
 
@@ -577,6 +579,7 @@ SceneSnapshot::SceneSnapshot()
     const State& s = state();
     mPath = s.path;
     mTitle = s.title;
+    mVersion = s.version;
     mOrigin = s.origin;
     mModified = s.modified;
     mDir = paths::currentSceneDir();
@@ -591,6 +594,7 @@ void SceneSnapshot::restore()
     State& s = state();
     setCurrentPath(mPath);
     s.title = mTitle;
+    s.version = mVersion;
     s.origin = mOrigin;
     markClean();
     if (mModified)
@@ -674,6 +678,18 @@ bool unregisterUiSection(const std::string& key)
         s.ui[key] = std::move(v);
     s.uiSections.erase(it);
     return true;
+}
+
+json uiSection(const std::string& key)
+{
+    return currentUiSection(key);
+}
+
+void loadUiSection(const std::string& key, const json& section)
+{
+    auto it = state().uiSections.find(key);
+    if (it != state().uiSections.end())
+        it->second.load(section);
 }
 
 void saveCopy(const fs::path& path)
@@ -787,6 +803,7 @@ void setCurrentPath(const fs::path& path)
     state().path = path;
     paths::setCurrentSceneDir(path.empty() ? fs::path() : path.parent_path());
     state().title.clear();
+    state().version = {};
     notify();
 }
 
@@ -821,6 +838,7 @@ void markClean()
     s.autosavedStateId.reset();
     s.cleanStateId = UndoStack::get().stateId();
     s.untracked = false;
+    s.openedUnsaved = false;
     snapshotUi();
     setModified(false);
 }
@@ -886,7 +904,7 @@ void uiChanged(const std::string& key)
     s.uiDirty = currentUiSection(key) != (s.cleanUi.is_object() ? s.cleanUi.value(key, json()) : json());
     if (s.uiDirty)
         s.autosaveDirty = true;
-    setModified(s.untracked || s.uiDirty || UndoStack::get().stateId() != s.cleanStateId);
+    setModified(s.untracked || s.openedUnsaved || s.uiDirty || UndoStack::get().stateId() != s.cleanStateId);
 }
 
 void acceptUi(const std::string& key)
@@ -941,6 +959,50 @@ void loadVersion(const fs::path& file, const fs::path& scene, bool keepPath, con
             Workspace::get().open(*ws);
     log::info("opened {} as {}", file.string(), keepPath ? scene.string() : title);
     events::send({.type = events::Event::SceneOpened, .path = scene.empty() ? file : scene});
+}
+
+const VersionSource& versionSource()
+{
+    return state().version;
+}
+
+void setVersionSource(VersionSource source)
+{
+    state().version = std::move(source);
+}
+
+bool edited()
+{
+    return state().openedUnsaved || editedSinceOpened();
+}
+
+void markOpenedUnsaved()
+{
+    markClean();
+    state().openedUnsaved = true;
+    setModified(true);
+}
+
+bool editedSinceOpened()
+{
+    return state().untracked || UndoStack::get().stateId() != state().cleanStateId;
+}
+
+fs::path keepUnsaved(const fs::path& scene)
+{
+    LILA_ZONE();
+
+    constexpr int kKeep = 10;
+    const fs::path folder = history::autosaveFolder(scene);
+    const std::string stem = history::stemFor(scene);
+    json doc = serialize({}, true);
+    doc["recovery"] = {{"kind", "unsaved"}, {"scene", scene.generic_string()}};
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    const fs::path target = history::uniqueName(folder, stem, history::timestamp(), "unsaved");
+    progress::runOnWorker([&] { writeAtomic(target, [&](const Sink& sink) { encodeFor(target, std::move(doc), sink); }, [] {}); });
+    history::prune(folder, stem, "unsaved", kKeep);
+    return target;
 }
 
 std::string displayName()
