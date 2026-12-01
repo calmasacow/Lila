@@ -130,8 +130,8 @@ void MainWindow::registerActions()
                   "interactively, lit by the viewport's HDRI, for uploading to a portfolio site.",
                   "exportWebViewer(folder, title=\"Ship\", author=\"Name\")"});
     actions::add({"file.createReference", "Create Reference...", "File", [this] { ReferenceEditor::createReferenceDialog(this); }, nullptr,
-                  "References a Lila scene or a Maya .ma / .mb file into this one under a namespace; Maya files are converted to a .lila beside them.",
-                  "createReference(path)  # or mayaReference(path) for .ma / .mb"});
+                  "References a file into this scene under a namespace: a Lila, Maya or Blender scene, or an FBX, glTF, COLLADA, OBJ, STL or PLY file. Maya files are converted to a .lila beside them.",
+                  "createReference(path)"});
     actions::add({"unreal.send", "Send to Unreal", "Unreal", [this] { sendToUnreal(); }, nullptr,
                   "Maps the selection to Unreal assets and exports it to the connected editor.",
                   "unrealMap(node, contentPath=\"/Game/Meshes/SM_Name\"); unrealSync()"});

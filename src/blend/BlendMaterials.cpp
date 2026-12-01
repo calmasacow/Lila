@@ -234,6 +234,8 @@ std::string Importer::imagePath(const View& image)
         if (target.extension().string() != ext)
             target += ext;
         std::error_code ec;
+        if (opts.keepNewerImages && fs::exists(target, ec) && fs::last_write_time(target, ec) >= fs::last_write_time(file.path(), ec))
+            return out = utf8(target);
         fs::create_directories(textureDir, ec);
         std::ofstream f(target, std::ios::binary);
         f.write(reinterpret_cast<const char*>(bytes->data), std::streamsize(size));

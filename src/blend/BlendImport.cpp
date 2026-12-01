@@ -249,7 +249,8 @@ void Importer::warnOnce(const std::string& key, const std::string& message)
 void Importer::issue(NodeId node, const std::string& message, bool warning)
 {
     const scene::Node* n = g.node(node);
-    if (!n)
+    // Issues name nodes in the open scene, which a reference's graph isn't.
+    if (!n || &g != &Graph::current())
         return;
     scene::diagnostics::Issue i;
     i.source = "blendImport";

@@ -1,9 +1,11 @@
 #include "scene/GeoSidecar.h"
+#include "scene/MeshFiles.h"
 #include "scene/MeshNodes.h"
 
 #include "ops/Command.h"
 #include "ops/Undo.h"
 #include "core/Log.h"
+#include "core/Paths.h"
 #include "core/Profile.h"
 #include "core/Progress.h"
 #include "geo/Mesh.h"
@@ -15,6 +17,7 @@
 #include "scene/AttrBuilders.h"
 #include "scene/Graph.h"
 #include "scene/LastOp.h"
+#include "scene/Materials.h"
 #include "scene/Modifiers.h"
 #include "scene/RigUtil.h"
 
@@ -249,53 +252,26 @@ json vecToJson(const glm::dvec3& v) { return json::array({v.x, v.y, v.z}); }
 uint64_t gNextPointsToken = 1;
 std::pair<uint64_t, std::vector<glm::dvec3>> gStashedPoints;
 
-/**
- * Materials an OBJ's .mtl files define (Kd as base colour, map_Kd as its texture), made for the usemtl slot names the
- * faces carry, so an OBJ comes in coloured. A material of the same name already in the scene is kept as it is.
- */
-void importObjMaterials(const std::string& objPath, const std::vector<std::string>& mtllibs)
+struct ObjMaterial
 {
-    namespace fs = std::filesystem;
-    const fs::path dir = fs::path(objPath).parent_path();
+    std::string name;
+    std::optional<glm::dvec3> baseColor; // linear
+    std::string baseColorMap;
+};
+
+/** The materials an OBJ's .mtl files define: Kd as base colour, map_Kd as its texture. */
+std::vector<ObjMaterial> readObjMaterials(const std::filesystem::path& dir, const std::vector<std::string>& mtllibs, std::vector<std::string>& warnings)
+{
+    std::vector<ObjMaterial> out;
     for (const std::string& lib : mtllibs)
     {
         std::ifstream in(dir / lib);
         if (!in)
         {
-            log::write(LogLevel::Warning, "importObj: material library " + (dir / lib).generic_string() + " not found, so faces keep plain slots");
+            warnings.push_back("material library " + (dir / lib).generic_string() + " not found, so faces keep plain slots");
             continue;
         }
-        std::string name, map;
-        std::optional<glm::dvec3> kd;
-        auto flush = [&] {
-            if (name.empty() || (!kd && map.empty()))
-                return;
-            try
-            {
-                ops::execute("materialInfo", {{"args", {name}}});
-                return;
-            }
-            catch (const std::exception&)
-            {
-            }
-            json call = {{"args", {name}}};
-            if (kd)
-            {
-                // mtl colours are display (sRGB) values; materials take linear ones.
-                const glm::dvec3 lin = glm::pow(glm::clamp(*kd, 0.0, 1.0), glm::dvec3(2.2));
-                call["baseColor"] = json::array({lin.x, lin.y, lin.z});
-            }
-            if (!map.empty())
-                call["baseColorMap"] = (dir / map).generic_string();
-            try
-            {
-                ops::execute("createMaterial", call);
-            }
-            catch (const std::exception& e)
-            {
-                log::write(LogLevel::Warning, "importObj: material " + name + ": " + e.what());
-            }
-        };
+        const size_t first = out.size();
         std::string line;
         while (std::getline(in, line))
         {
@@ -304,29 +280,84 @@ void importObjMaterials(const std::string& objPath, const std::vector<std::strin
             ss >> kw;
             if (kw == "newmtl")
             {
-                flush();
-                name.clear();
-                map.clear();
-                kd.reset();
-                ss >> name;
+                out.emplace_back();
+                ss >> out.back().name;
             }
+            else if (out.size() == first)
+                continue;
             else if (kw == "Kd")
             {
                 glm::dvec3 c(0.0);
+                // mtl colours are display (sRGB) values; materials take linear ones.
                 if (ss >> c.x >> c.y >> c.z)
-                    kd = c;
+                    out.back().baseColor = glm::pow(glm::clamp(c, 0.0, 1.0), glm::dvec3(2.2));
             }
             else if (kw == "map_Kd")
             {
+                std::string map;
                 std::getline(ss >> std::ws, map);
                 while (!map.empty() && (map.back() == '\r' || map.back() == ' '))
                     map.pop_back();
+                if (!map.empty())
+                    out.back().baseColorMap = (dir / map).generic_string();
             }
         }
-        flush();
+    }
+    std::erase_if(out, [](const ObjMaterial& m) { return m.name.empty() || (!m.baseColor && m.baseColorMap.empty()); });
+    return out;
+}
+
+/** Makes an OBJ's materials for the usemtl slots its faces carry. One already in the graph under that name is kept as it is. */
+void importObjMaterials(Graph& g, const std::filesystem::path& path, const std::vector<std::string>& mtllibs, std::vector<std::string>& warnings)
+{
+    for (const ObjMaterial& m : readObjMaterials(path.parent_path(), mtllibs, warnings))
+    {
+        if (materials::find(g, m.name))
+            continue;
+        if (!Graph::validName(m.name))
+        {
+            warnings.push_back("material " + m.name + ": invalid name");
+            continue;
+        }
+        const NodeId id = materials::create(g, m.name)->id();
+        if (m.baseColor)
+            g.setValue({id, material::kBaseColor, -1}, *m.baseColor);
+        if (!m.baseColorMap.empty())
+            g.setValue({id, material::kBaseColorMap, -1}, m.baseColorMap);
     }
 }
+
+std::vector<NodeId> addObjMeshes(Graph& g, geo::ObjReadResult& r)
+{
+    Graph::Batch batch(g);
+    std::vector<NodeId> ids;
+    for (geo::ObjObject& o : r.objects)
+    {
+        Node* n = g.createNode(*types::find("mesh"), Graph::validName(o.name) ? o.name : "Mesh", kNoNode, true);
+        g.setValue({n->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(std::move(o.mesh))));
+        ids.push_back(n->id());
+    }
+    return ids;
+}
 } // namespace
+
+namespace meshFiles
+{
+void readObj(Graph& g, const std::filesystem::path& path, std::vector<std::string>& warnings)
+{
+    LILA_ZONE();
+
+    const std::string file = paths::toUtf8(path);
+    geo::ObjReadResult r;
+    progress::runOnWorker([&] { r = geo::readObjFile(file); });
+    if (!r.ok())
+        throw std::runtime_error(r.error);
+    if (geoSidecar::find(file))
+        warnings.push_back("the georeference beside it isn't applied to a reference");
+    addObjMeshes(g, r);
+    importObjMaterials(g, path, r.mtllibs, warnings);
+}
+} // namespace meshFiles
 
 uint64_t stashPoints(std::vector<glm::dvec3> points)
 {
@@ -912,17 +943,14 @@ void registerMeshCommands()
             }
             Graph& g = Graph::current();
             Graph::Batch batch(g);
+            const std::vector<NodeId> ids = addObjMeshes(g, r);
             json names = json::array();
-            std::vector<NodeId> ids;
-            for (geo::ObjObject& o : r.objects)
-            {
-                std::string wanted = Graph::validName(o.name) ? o.name : "Mesh";
-                Node* n = g.createNode(*types::find("mesh"), wanted, kNoNode, true);
-                g.setValue({n->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(std::move(o.mesh))));
-                names.push_back(n->path());
-                ids.push_back(n->id());
-            }
-            importObjMaterials(path, r.mtllibs);
+            for (NodeId id : ids)
+                names.push_back(g.node(id)->path());
+            std::vector<std::string> warnings;
+            importObjMaterials(g, paths::fromUtf8(path), r.mtllibs, warnings);
+            for (const std::string& w : warnings)
+                log::warn("importObj: {}", w);
             g.select(ids);
             return names;
         },

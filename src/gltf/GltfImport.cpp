@@ -1503,7 +1503,7 @@ ImportResult importGltf(scene::Graph& graph, const fs::path& path, const ImportO
     im.Cinv = glm::inverse(im.C);
 
     const fs::path textureDir = opts.textureDir.empty() ? path.parent_path() / utf8Path(utf8(path.stem()) + "_textures") : opts.textureDir;
-    ImageStore images(*data, path, textureDir, r);
+    ImageStore images(*data, path, textureDir, opts.keepNewerImages, r);
     im.slots = importMaterials(graph, *data, images, opts, r);
 
     if (opts.skins && types::find("joint"))
@@ -1534,7 +1534,7 @@ ImportResult importGltf(scene::Graph& graph, const fs::path& path, const ImportO
     im.buildSkins();
     im.buildMorphs();
     // A file Lila wrote from a georeferenced scene says where its origin is.
-    if (data->asset.extras.data)
+    if (opts.georeference && data->asset.extras.data)
         if (const json extras = json::parse(std::string_view(data->asset.extras.data), nullptr, false); extras.is_object() && extras.contains("lilaGeoreference"))
             if (const auto placed = scene::georef::placeImported(graph, extras["lilaGeoreference"], std::vector<uint64_t>(r.roots.begin(), r.roots.end())))
                 r.skipped.push_back("georeference: " + *placed);

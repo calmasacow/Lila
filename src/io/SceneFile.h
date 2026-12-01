@@ -20,6 +20,11 @@ namespace lila::ext
 class Context;
 }
 
+namespace lila::scene
+{
+class Graph;
+}
+
 namespace lila::io
 {
 /**
@@ -38,6 +43,9 @@ namespace lila::io
  * arrays as packed:: binary values, which only encodeBinary takes; packed::unpackAll turns them back into plain json.
  */
 LILA_SCENE_API nlohmann::json serialize(const std::filesystem::path& sceneDir = {}, bool packed = false);
+
+/** A graph's nodes and connections as a packed document for instantiate, file paths unchanged. */
+LILA_SCENE_API nlohmann::json serializeGraph(scene::Graph& graph);
 
 /** A mesh attr serialize left as null for fillMeshes to write later, off the main thread. */
 struct DeferredMesh

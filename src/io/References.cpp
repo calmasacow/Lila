@@ -9,6 +9,7 @@
 #include "core/UninitVector.h"
 #include "core/Progress.h"
 #include "core/Paths.h"
+#include "io/FileTranslators.h"
 #include "io/SceneFile.h"
 #include "io/SceneFormats.h"
 #include "geo/Mesh.h"
@@ -210,6 +211,34 @@ struct NoUndo
         UndoStack::get().clear();
     }
 };
+/** The document of a referenced file in any format: a scene file as it is, another read into a graph of its own. */
+json readReferenced(const fs::path& path, std::vector<std::string>& warnings)
+{
+    LILA_ZONE();
+
+    const translators::FileTranslator* t = translators::forReference(path);
+    if (!t || !t->readInto)
+    {
+        json doc;
+        std::vector<std::string> w;
+        progress::runOnWorker([&] { doc = readSceneFile(path, &w); });
+        warnings.insert(warnings.end(), w.begin(), w.end());
+        return doc;
+    }
+    struct UndoOff
+    {
+        bool was = UndoStack::get().enabled();
+        UndoOff() { UndoStack::get().setEnabled(false); }
+        ~UndoOff() { UndoStack::get().setEnabled(was); }
+    } off;
+    Graph graph;
+    std::vector<std::string> w;
+    t->readInto(graph, path, w);
+    for (const std::string& s : w)
+        warnings.push_back(paths::toUtf8(path.filename()) + ": " + s);
+    return serializeGraph(graph);
+}
+
 /** Points a referenced mesh's slots at the materials in its own namespace. */
 scene::PlugValue namespacedSlots(scene::PlugValue value, const std::string& ns, const std::set<std::string>& materials)
 {
@@ -292,7 +321,7 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
             std::string nested = prefixed(ns, rec.value("namespace", p.stem().string()));
             try
             {
-                json sub = readSceneFile(p, &warnings);
+                json sub = readReferenced(p, warnings);
                 auto ids = instantiate(sub, nested, refId, p.parent_path(), warnings, depth + 1);
                 created.insert(created.end(), ids.begin(), ids.end());
                 for (const json& e : member(rec, "edits", kNoArray))
@@ -518,9 +547,7 @@ void load(Reference& r, std::vector<std::string>& warnings)
     json doc;
     {
         progress::Scope read("Reading reference " + name, 0.0, progress::None, 4.0);
-        std::vector<std::string> w;
-        progress::runOnWorker([&] { doc = readSceneFile(r.path, &w); });
-        warnings.insert(warnings.end(), w.begin(), w.end());
+        doc = readReferenced(r.path, warnings);
     }
     {
         progress::Scope build("Loading reference " + name, 0.0, progress::None, 6.0);
@@ -913,7 +940,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "createReference",
-        .doc = "Reference a scene file (.lila, .lilaa) into this one under a namespace. Returns the namespace. Clears undo.",
+        .doc = "Reference a file into this scene under a namespace: a Lila or Maya scene, or a .blend, .fbx, .gltf, .glb, .dae, .obj, .stl or .ply file. "
+               "Reloading reads the file again and keeps local edits. Returns the namespace. Clears undo.",
         .positionalDoc = "path",
         .flags = {{"namespace", "", T::String, nullptr, "Namespace. Defaults to the file name."}},
         .undoable = false,
@@ -924,6 +952,17 @@ void registerCommands()
             fs::path p = resolve(a.positional[0].get<std::string>(), sceneDir);
             if (!fs::exists(p))
                 throw CommandError("createReference: no file " + p.string());
+            const translators::FileTranslator* t = translators::forReference(p);
+            if (t && !t->referenceCommand.empty() && t->referenceCommand != "createReference")
+            {
+                json call = {{"args", {paths::toUtf8(p)}}};
+                if (a.has("namespace"))
+                    call["namespace"] = a.get<std::string>("namespace");
+                return ops::execute(t->referenceCommand, call);
+            }
+            if (!t)
+                if (const translators::FileTranslator* other = translators::forPath(translators::Op::Open, p))
+                    throw CommandError("createReference: " + other->label + " files can't be referenced. Use File > Import");
             std::vector<std::string> warnings;
             NoUndo guard;
             try

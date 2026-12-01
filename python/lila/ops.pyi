@@ -2249,7 +2249,7 @@ def createProxySet(*objects: Any, name: str | None = None, lodLevel: int | None 
     """
 
 def createReference(*objects: Any, namespace: str | None = None) -> Any:
-    """Reference a scene file (.lila, .lilaa) into this one under a namespace. Returns the namespace. Clears undo.
+    """Reference a file into this scene under a namespace: a Lila or Maya scene, or a .blend, .fbx, .gltf, .glb, .dae, .obj, .stl or .ply file. Reloading reads the file again and keeps local edits. Returns the namespace. Clears undo.
 
     Args:
         objects: path.

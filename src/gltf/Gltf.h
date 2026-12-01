@@ -51,6 +51,10 @@ struct ImportOptions
     bool materials = true;
     /** Where embedded and converted images are written; empty is <file folder>/<file stem>_textures. */
     fs::path textureDir;
+    /** Place the roots by the georeference a Lila export carries. */
+    bool georeference = true;
+    /** Leave written images that are newer than the file alone, so edits to them survive reading it again. */
+    bool keepNewerImages = false;
 };
 
 struct ImportResult

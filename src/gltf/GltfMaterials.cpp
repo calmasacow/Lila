@@ -110,8 +110,8 @@ void multiplySrgb(Pixels& p, const glm::vec3& factor)
 }
 } // namespace
 
-ImageStore::ImageStore(const cgltf_data& data, const fs::path& gltfPath, const fs::path& textureDir, ImportResult& result)
-    : mData(data), mDir(gltfPath.parent_path()), mTextureDir(textureDir), mFileStem(utf8(gltfPath.stem())), mResult(result)
+ImageStore::ImageStore(const cgltf_data& data, const fs::path& gltfPath, const fs::path& textureDir, bool keepNewer, ImportResult& result)
+    : mData(data), mDir(gltfPath.parent_path()), mTextureDir(textureDir), mGltf(gltfPath), mKeepNewer(keepNewer), mFileStem(utf8(gltfPath.stem())), mResult(result)
 {
 }
 
@@ -163,6 +163,14 @@ bool ImageStore::bytes(const cgltf_image* image, std::string& out)
     return readFile(utf8Path(path(image)), out);
 }
 
+bool ImageStore::kept(const fs::path& file) const
+{
+    std::error_code fileError, gltfError;
+    const auto written = fs::last_write_time(file, fileError);
+    const auto source = fs::last_write_time(mGltf, gltfError);
+    return mKeepNewer && !fileError && !gltfError && written >= source;
+}
+
 std::string ImageStore::path(const cgltf_image* image)
 {
     if (!image)
@@ -194,7 +202,7 @@ std::string ImageStore::path(const cgltf_image* image)
     if (mime.empty() && image->mime_type)
         mime = image->mime_type;
     const fs::path file = mTextureDir / utf8Path(stem(image) + extensionForMime(mime));
-    if (!writeFile(file, data))
+    if (!kept(file) && !writeFile(file, data))
     {
         mResult.warnings.push_back(std::format("can't write image {}", utf8(file)));
         return out;
@@ -226,6 +234,8 @@ const Pixels* ImageStore::pixels(const cgltf_image* image)
 std::string ImageStore::writePng(const std::string& stem, const Pixels& p)
 {
     const fs::path file = mTextureDir / utf8Path(stem + ".png");
+    if (kept(file))
+        return utf8(file);
     std::string png = encodePng(p);
     if (png.empty() || !writeFile(file, png))
     {

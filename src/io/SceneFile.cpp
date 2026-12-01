@@ -251,11 +251,11 @@ void collectDag(Graph& g, NodeId id, std::vector<NodeId>& out)
 
 namespace
 {
-nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector<DeferredMesh>* deferred)
+/** A graph's own nodes and connections. keepPaths writes file paths as they are instead of relative to dir. */
+nlohmann::json serializeNodes(Graph& g, const fs::path& dir, bool packed, std::vector<DeferredMesh>* deferred, bool keepPaths = false)
 {
     LILA_ZONE();
 
-    Graph& g = Graph::current();
     std::vector<NodeId> order;
     for (NodeId r : g.roots())
         collectDag(g, r, order);
@@ -311,7 +311,6 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
         if (!later[v])
             converted[v] = std::move(convertedNow[c++]);
 
-    const fs::path dir = sceneDir.empty() ? paths::currentSceneDir() : sceneDir;
     json nodes = json::array();
     size_t next = 0;
     for (size_t k = 0; k < order.size(); ++k)
@@ -325,7 +324,7 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
             if (scene::MeshPtr& mesh = later[next]; mesh)
                 deferred->push_back({nodes.size(), a.name, std::move(mesh)});
             json& v = attrs[a.name] = std::move(converted[next++]);
-            if ((a.flags & scene::AttrFile) && v.is_string())
+            if (!keepPaths && (a.flags & scene::AttrFile) && v.is_string())
                 v = paths::storedPath(paths::fromUtf8(v.get<std::string>()), dir);
         }
         json node = {{"name", n->name()}, {"type", n->type().name}};
@@ -369,10 +368,20 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
 
     json connections = json::array();
     for (auto& [dst, src] : g.connections())
-        if (std::string from = g.fullPlugName(src), to = g.fullPlugName(dst); !g.node(src.node)->transient() && !g.node(dst.node)->transient() && !refs::isBaselineConnection(from, to))
+        if (std::string from = g.fullPlugName(src), to = g.fullPlugName(dst); !g.node(src.node)->transient() && !g.node(dst.node)->transient() && (&g != &Graph::current() || !refs::isBaselineConnection(from, to)))
             connections.push_back({from, to});
 
     json selection = json::array();
+    return {{"nodes", std::move(nodes)}, {"connections", std::move(connections)}};
+}
+
+nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector<DeferredMesh>* deferred)
+{
+    LILA_ZONE();
+
+    Graph& g = Graph::current();
+    const fs::path dir = sceneDir.empty() ? paths::currentSceneDir() : sceneDir;
+    json graph = serializeNodes(g, dir, packed, deferred);
     for (NodeId id : g.selection())
         if (!g.node(id)->transient())
             selection.push_back(g.fullPath(id));
@@ -383,8 +392,8 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
         {"upAxis", PrefStore::get().value<std::string>("general", "/scene/upAxis", "y")},
         {"units", "cm"},
         {"time", g.time()},
-        {"nodes", std::move(nodes)},
-        {"connections", std::move(connections)},
+        {"nodes", std::move(graph["nodes"])},
+        {"connections", std::move(graph["connections"])},
         {"selection", std::move(selection)},
         {"playback", scene::anim::playback().toJson()},
         {"renderSettings", scene::renderSettings().toJson()},
@@ -418,6 +427,11 @@ nlohmann::json serialize(const fs::path& sceneDir, bool packed)
 
 nlohmann::json serializeDeferred(std::vector<DeferredMesh>& meshes)
 {
+nlohmann::json serializeGraph(Graph& g)
+{
+    return serializeNodes(g, {}, true, nullptr, true);
+}
+
     return serializeScene({}, true, &meshes);
 }
 

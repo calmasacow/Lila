@@ -639,6 +639,25 @@ void insert(Graph& g, Node& mod, NodeId mesh, PlugRef into)
             g.touch(id);
 }
 
+NodeId add(Graph& g, NodeId meshId, const std::string& kind, const json& params)
+{
+    Node& mesh = *g.node(instancing::root(g, meshId));
+    const NodeType* t = types::find(kind + "Modifier");
+    if (!t)
+        throw CommandError("addModifier: unknown kind '" + kind + "'");
+    Node* mod = g.createNode(*t, {}, kNoNode, true);
+    insert(g, *mod, mesh.id(), {mesh.id(), MeshNode::kInMesh, -1});
+    for (auto& [k, val] : params.items())
+    {
+        PlugRef p = g.plug(mod->path() + "." + k);
+        AttrDef def = g.attr(p);
+        if (p.component >= 0)
+            def.type = PlugType::Float;
+        g.setValue(p, fromJson(def, val));
+    }
+    return mod->id();
+}
+
 void registerCommands()
 {
     autoBevel::registerCommands();
@@ -661,24 +680,8 @@ void registerCommands()
             if (objs.empty() || !a.has("kind"))
                 throw CommandError("addModifier: give a mesh and kind=");
             Graph& g = Graph::current();
-            // On an instance it goes on the root's stack, which every member shares.
-            Node& mesh = *g.node(instancing::root(g, modifierMesh(objs.back(), "addModifier").id()));
-            const NodeType* t = types::find(a.get<std::string>("kind") + "Modifier");
-            if (!t)
-                throw CommandError("addModifier: unknown kind '" + a.get<std::string>("kind") + "'");
-
-            Node* mod = g.createNode(*t, {}, kNoNode, true);
-            insert(g, *mod, mesh.id(), {mesh.id(), MeshNode::kInMesh, -1});
-            if (a.has("params"))
-                for (auto& [k, val] : a.flags["params"].items())
-                {
-                    PlugRef p = g.plug(mod->path() + "." + k);
-                    AttrDef def = g.attr(p);
-                    if (p.component >= 0)
-                        def.type = PlugType::Float;
-                    g.setValue(p, fromJson(def, val));
-                }
-            return mod->path();
+            const NodeId mesh = modifierMesh(objs.back(), "addModifier").id();
+            return g.node(add(g, mesh, a.get<std::string>("kind"), a.has("params") ? a.flags["params"] : json::object()))->path();
         },
     });
 
