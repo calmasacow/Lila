@@ -1101,6 +1101,8 @@ void Graph::setValue(const PlugRef& p, PlugValue v)
     PlugValue old = p.component >= 0 ? PlugValue(std::get<glm::dvec3>(n->mValues[p.attr])[p.component]) : n->mValues[p.attr];
     if (old == v)
         return;
+    // First, so a listener that evaluates on the change finds the node ready for the new value.
+    n->beforeSet(*this, p, v);
     setRaw(p, v);
     std::vector<PlugValue> held;
     if (std::holds_alternative<MeshPtr>(v) || std::holds_alternative<DataPtr>(v) || std::holds_alternative<std::string>(v))
@@ -1115,6 +1117,30 @@ void Graph::setValue(const PlugRef& p, PlugValue v)
             if (auto src = source(comp); src && now != std::get<glm::dvec3>(old)[c])
                 setDriven(comp, *src, now);
         }
+}
+
+void Graph::setInputsRaw(NodeId id, const std::vector<std::pair<int, PlugValue>>& values)
+{
+    Node* n = node(id);
+    if (!n)
+        return;
+    for (const auto& [attr, v] : values)
+        n->mValues[size_t(attr)] = v;
+    markDirty(id);
+    changed(Change::Value, id);
+}
+
+void Graph::recordInputs(NodeId id)
+{
+    const Node* n = node(id);
+    if (!n || !UndoStack::get().enabled())
+        return;
+    std::vector<std::pair<int, PlugValue>> values;
+    const auto& defs = n->type().attrs;
+    for (int i = 0; i < int(defs.size()); ++i)
+        if (const uint32_t flags = defs[size_t(i)].flags; (flags & AttrInput) && (flags & AttrStorable) && !(flags & AttrArray))
+            values.emplace_back(i, n->mValues[size_t(i)]);
+    recordUndo([this, id, values] { setInputsRaw(id, values); }, [this, id, values] { setInputsRaw(id, values); });
 }
 
 bool Graph::setDriven(const PlugRef& dst, const PlugRef& src, double v)
@@ -1411,6 +1437,8 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
         const PlugValue& v = node(dst.node)->value(dst.attr);
         before = dst.component >= 0 ? PlugValue(std::get<glm::dvec3>(v)[dst.component]) : v;
     }
+    if (da.flags & AttrInherits)
+        recordInputs(dst.node);
     connectRaw(src, dst);
     if (loop)
     {
@@ -1439,6 +1467,11 @@ void Graph::disconnect(const PlugRef& dst)
     if (!src)
         return;
     PlugRef s = *src;
+    if (attr(dst).flags & AttrInherits)
+    {
+        evaluateUpstream({dst.node});
+        recordInputs(dst.node);
+    }
     disconnectRaw(dst);
     recordUndo([this, s, dst] { reconnect(s, dst); }, [this, dst] { disconnectRaw(dst); });
 }

@@ -211,6 +211,10 @@ void copyValues(Graph& g, const Node& from, Node& to)
         else if (!g.source({from.id(), i, -1}))
             g.setValue({to.id(), i, -1}, from.value(i));
     for (int i = 0; i < int(defs.size()); ++i)
+        if (defs[i].flags & AttrInherits)
+            if (const auto src = g.source({from.id(), i, -1}))
+                g.connect(*src, {to.id(), i, -1});
+    for (int i = 0; i < int(defs.size()); ++i)
     {
         if (defs[i].type != PlugType::Vec3)
         {

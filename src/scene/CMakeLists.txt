@@ -61,6 +61,7 @@ lila_module(lila_scene Scene
     FloatPrecision.cpp FloatPrecision.h
     ColorManagement.cpp ColorManagement.h
     LodGroup.cpp LodGroup.h
+    MaterialInstances.cpp
     Materials.cpp
     MathNodes.cpp MathNodes.h
     Expression.cpp Expression.h

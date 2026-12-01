@@ -4,6 +4,7 @@
 #include "core/Profile.h"
 #include "geo/Mesh.h"
 #include "scene/Graph.h"
+#include "scene/MaterialInstances.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 
@@ -453,6 +454,7 @@ void replaceWithInstance(Graph& g, NodeId src, NodeId target)
 
 void beforeDelete(Graph& g, const std::vector<NodeId>& doomed)
 {
+    materials::beforeDelete(g, doomed);
     std::set<NodeId> gone(doomed.begin(), doomed.end());
     for (NodeId id : doomed)
     {

@@ -3640,10 +3640,22 @@ void refreshMaterial(Stage& s, Graph& g, const std::string& slot)
     const UsdShadeMaterial m(s.stage->GetPrimAtPath(it->second));
     if (!m)
         return;
+    std::vector<NodeId> instances;
     if (Node* old = scene::materials::find(g, slot))
+    {
+        for (const Node* i : scene::materials::instancesOf(g, *old))
+        {
+            instances.push_back(i->id());
+            g.disconnect({i->id(), scene::material::kParentMaterial, -1});
+        }
         g.deleteNode(old->id());
+    }
     MaterialReader reader(g, resolveFile(s.source));
     const std::string made = reader.slot(m);
+    // Instances made of it in Lila follow the new one, with the overrides they have.
+    if (const Node* now = scene::materials::find(g, made))
+        for (NodeId i : instances)
+            g.connect({now->id(), scene::material::kInstanceOut, -1}, {i, scene::material::kParentMaterial, -1});
     if (made != slot)
         s.materialOrigin[made] = it->second;
 }

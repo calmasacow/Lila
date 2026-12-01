@@ -1122,6 +1122,9 @@ Copied copyNodes(const std::string& view, const std::vector<std::string>& names,
     for (const auto& [dst, src] : g.connections())
         if (copied.contains(dst.node) && copied.contains(src.node))
             links.push_back(json::array({clipName[src.node], plugPart(g, src), clipName[dst.node], plugPart(g, dst)}));
+        else if (copied.contains(dst.node) && (g.attr(dst).flags & AttrInherits))
+            // A parent that isn't copied along (a material instance's) stays the copy's parent too.
+            links.push_back(json::array({"", g.fullPlugName(src), clipName[dst.node], plugPart(g, dst)}));
     for (const std::string& group : allGroups)
     {
         json rec = {{"name", group}};
@@ -1330,7 +1333,11 @@ Pasted pasteNodes(const std::string& view, const json& clip, glm::dvec2 at, bool
                 });
         for (const json& l : clip.value("links", json::array()))
             rethrown([&] {
-                PlugRef s = g.plug(g.path(made.at(l[0].get<std::string>())) + "." + l[1].get<std::string>());
+                const std::string from = l[0].get<std::string>();
+                const std::string outside = l[1].get<std::string>();
+                if (from.empty() && !findQuiet(g, outside.substr(0, outside.find('.'))))
+                    return 0;
+                PlugRef s = g.plug(from.empty() ? outside : g.path(made.at(from)) + "." + outside);
                 PlugRef d = g.plug(g.path(made.at(l[2].get<std::string>())) + "." + l[3].get<std::string>());
                 g.connect(s, d, true);
                 return 0;
