@@ -1082,7 +1082,7 @@ public:
                 .soft(1, 8)
                 .adv(),
             ParamSpec{"guideWeight", 1.0, "How strongly each guide pulls the strands around it against its neighbours, "
-                                          "read at its root, 0 or more. It is mappable, and a number alone weighs every "
+                                          "read at its root, 0 or more (mappable, per guide). A number alone weighs every "
                                           "guide alike, so paint where guides pull more or less (Groom Tools > Paint > "
                                           "+ New Map > Guide weight). At 0 a guide shapes only strands no other guide "
                                           "reaches (2 neighbors or more)"}
