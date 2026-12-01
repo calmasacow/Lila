@@ -171,6 +171,7 @@ json textureImportParams(const json& bakeResult, const json& options, json* warn
     {
         const json overrides = options.value("parameters", json::object());
         const json meshes = options.value("meshes", json::object());
+        const json related = options.value("related", json::object());
         for (const std::string& slot : slotOrder)
         {
             json p = json::object();
@@ -188,7 +189,11 @@ json textureImportParams(const json& bakeResult, const json& options, json* warn
             for (const std::string& mesh : slotMeshes[slot])
                 if (meshes.is_object() && meshes.contains(mesh) && meshes[mesh].is_string() && !meshes[mesh].get<std::string>().empty())
                     targets.push_back(meshes[mesh]);
-            params["materials"].push_back({{"name", instanceName(slot)}, {"slot", slot}, {"parameters", p}, {"meshes", targets}});
+            json m = {{"name", instanceName(slot)}, {"slot", slot}, {"parameters", p}, {"meshes", targets}};
+            // Its own material in Unreal takes the textures, so it keeps its parent or its instances.
+            if (related.contains(slot))
+                m["material"] = related[slot];
+            params["materials"].push_back(std::move(m));
         }
     }
     return params;
@@ -252,6 +257,11 @@ void registerTextureCommands()
                 if (a.has(k))
                     options[k] = a.flags[k];
             options["meshes"] = mappedMeshes();
+            std::vector<std::string> slots;
+            for (const json& o : result.value("outputs", json::array()))
+                for (const json& m : o.value("materials", json::array()))
+                    slots.push_back(m.get<std::string>());
+            options["related"] = relatedMaterials(g, slots);
             json warnings = json::array();
             const json params = textureImportParams(result, options, &warnings);
             for (const json& w : warnings)
@@ -273,6 +283,9 @@ void registerTextureCommands()
             const json features = Link::get().status().value("features", json::array());
             if (!features.is_array() || std::ranges::find(features, json("textures")) == features.end())
                 throw CommandError("unrealSendTextures: the LilaLink plugin in this editor is too old for importTextures. Rebuild it from Lila's ue/LilaLink");
+            for (const json& m : params["materials"])
+                if (m.contains("material"))
+                    noteMaterialParents(json::array({m["material"]}));
             if (a.get<bool>("wait"))
             {
                 RpcResult r = client->call("importTextures", params, importCallOptions());

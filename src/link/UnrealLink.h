@@ -88,8 +88,22 @@ LILA_SCENE_API json importParams(const fs::path& file, const json& mapping, cons
  */
 LILA_SCENE_API json materialParams(scene::Graph& g, const std::vector<scene::NodeId>& roots);
 
-/** One slot's entry of materialParams: {name} plus the material node's values when there is one. */
+/**
+ * One slot's entry of materialParams: {name} plus the material node's values when there is one. An instance's values are
+ * the ones it ends up with, and it also has "parent" (its parent's whole entry, so the chain up to the root comes along)
+ * and "overrides" (its inputs that don't follow it). Others are "id" (the material across renames, when no other in the
+ * scene shares it), "hasInstances", "setMaps" (the maps a texture set draws, which a mesh's send leaves alone) and, on a
+ * root with instances, "unrealParent" (the materialParent pref).
+ */
 LILA_SCENE_API json materialInputs(scene::Graph& g, const std::string& slot);
+
+/** {name: materialInputs} of the named materials that have a parent or instances. */
+LILA_SCENE_API json relatedMaterials(scene::Graph& g, const std::vector<std::string>& names);
+
+/** hello feature: materials keep their parents as Material Instances. */
+inline constexpr const char* kMaterialParentsFeature = "materialParents";
+/** Warns, once per connection and material, when the connected plugin would make plain materials of these entries' instances. */
+LILA_SCENE_API void noteMaterialParents(const json& materials);
 
 /**
  * Timeouts for importAsset: the "unreal" prefs "/importTimeoutMs" (overall, default 10 min) and "/importIdleTimeoutMs"
