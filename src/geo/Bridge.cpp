@@ -151,7 +151,21 @@ bool loopsFace(const Mesh& mesh, const EdgePath& loop, const glm::dvec3& centre,
     return std::abs(glm::dot(glm::normalize(normal), glm::normalize(d))) > 0.5;
 }
 
-/** The path cut at its corners into open runs; a closed path with fewer than two corners stays whole. */
+/** Whether the path is the border of a four-sided hole, or three of its edges. */
+bool boundsQuadHole(const Mesh& mesh, const EdgePath& p)
+{
+    if (p.closed)
+        return p.edges.size() == 4;
+    if (p.edges.size() != 3)
+        return false;
+    const Index e = mesh.findEdge(p.points.front(), p.points.back());
+    return e != kInvalid && mesh.isBoundaryEdge(e);
+}
+
+/**
+ * The path cut at its corners into open runs; a closed path with fewer than two corners stays whole. Every point of a
+ * four-sided hole is a corner, however blunt.
+ */
 std::vector<EdgePath> splitAtCorners(const Mesh& mesh, const EdgePath& p)
 {
     // Sharper than an octagon's turn, so rounded borders stay whole.
@@ -162,9 +176,10 @@ std::vector<EdgePath> splitAtCorners(const Mesh& mesh, const EdgePath& p)
         const double len = glm::length(d);
         return len > 1e-12 ? d / len : d;
     };
+    const bool quad = boundsQuadHole(mesh, p);
     std::vector<size_t> corners;
     for (size_t i = p.closed ? 0 : 1; i < (p.closed ? np : np - 1); ++i)
-        if (glm::dot(dir((i + ne - 1) % ne), dir(i)) < cosCorner)
+        if (quad || glm::dot(dir((i + ne - 1) % ne), dir(i)) < cosCorner)
             corners.push_back(i);
     if (p.closed && corners.size() < 2)
         return {p};
@@ -194,8 +209,9 @@ std::vector<EdgePath> splitAtCorners(const Mesh& mesh, const EdgePath& p)
 using PathPair = std::pair<EdgePath, EdgePath>;
 
 /**
- * The two runs of one border to bridge: with four or more runs, the longest opposite pair, matching lengths first and
- * nearest after; with two or three (a sliver between two curves, a triangle), the two longest, sharing a corner.
+ * The two runs of one border to bridge: with four or more runs (three on an open border), the longest opposite pair,
+ * matching lengths first and nearest after; with two or three round a closed border (a sliver between two curves, a
+ * triangle), the two longest, sharing a corner.
  */
 std::optional<PathPair> sidesToBridge(const Mesh& mesh, const EdgePath& p)
 {
@@ -210,7 +226,7 @@ std::optional<PathPair> sidesToBridge(const Mesh& mesh, const EdgePath& p)
     for (size_t i = 0; i < n; ++i)
         for (size_t j = i + 1; j < n; ++j)
         {
-            if (n >= 4 && adjacent(i, j))
+            if (n >= (p.closed ? 4 : 3) && adjacent(i, j))
                 continue;
             const size_t li = runs[i].edges.size(), lj = runs[j].edges.size();
             const double d = glm::distance(pathCentre(mesh, runs[i]), pathCentre(mesh, runs[j]));
