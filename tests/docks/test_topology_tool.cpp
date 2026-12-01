@@ -678,6 +678,40 @@ void drawDrag(Qt::MouseButton button, QPointF from, QPointF to, const ui::ViewIn
 }
 } // namespace
 
+TEST_CASE("retopo fill never covers existing faces")
+{
+    setup();
+    meshNode("ref", plane());
+    // A slanted quad, a strip under it and an arm to the right, leaving a V-shaped gap (screen pixels of a top view).
+    auto P = [](double x, double y) { return json::array({x - 100.0, 0.0, 100.0 - y}); };
+    auto face = [&](std::vector<json> pts) {
+        ops::execute("retopoDrawAddFace", {{"mesh", "retopo"}, {"reference", "ref"}, {"create", true}, {"weld", 0.5}, {"points", pts}});
+    };
+    const json tl = P(70, 40), tr = P(95, 47), a = P(45, 94), b = P(20, 87), c = P(89, 89), d = P(138, 62);
+    const json la = P(44, 114), lc = P(106, 100), ld = P(159, 75);
+    face({tr, tl, b, a});
+    face({a, la, lc, c});
+    face({c, lc, ld, d});
+    ui::viewportTools::set(std::make_unique<ui::RetopoDrawTool>(scene::Graph::current().find("ref")->id(), "retopo"));
+    const int before = int(retopoMesh().numFaces());
+    REQUIRE(retopoMesh().numPoints() == 9);
+    for (QPointF at : {QPointF(78, 75), QPointF(108, 73)})
+    {
+        drawDrag(Qt::LeftButton, at, at, topView(), Qt::ShiftModifier);
+        REQUIRE(int(retopoMesh().numFaces()) == before + 1);
+        for (const json& corner : {tr, a, c, d})
+        {
+            const geo::Mesh& m = retopoMesh();
+            const std::vector<geo::Index> pts = m.facePoints(geo::Index(before));
+            const geo::Index p = nearestPoint({corner[0].get<double>(), 0.0, corner[2].get<double>()});
+            CHECK(std::find(pts.begin(), pts.end(), p) != pts.end());
+        }
+        UndoStack::get().undo();
+        CHECK(int(retopoMesh().numFaces()) == before);
+    }
+    ui::viewportTools::set(nullptr);
+}
+
 TEST_CASE("retopo draw: an inserted loop's points can be grabbed close up")
 {
     setup();

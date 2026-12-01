@@ -334,13 +334,23 @@ std::vector<glm::dvec3> TopologyTool::findGapFill(QPointF px, const ViewInfo& vi
     std::vector<QPointF> screen;
     std::vector<Index> ids;
     for (Index p = 0; p < projected.size(); ++p)
-        if (projected[p] && distPx(*projected[p], px) < 200.0)
+        if (projected[p] && distPx(*projected[p], px) < 200.0 && fillCorner(*mRetopo, p))
         {
             screen.push_back(*projected[p]);
             ids.push_back(p);
         }
     std::vector<glm::dvec3> out;
-    for (int i : smallestFillAround(px, screen))
+    const auto accept = [&](const std::vector<int>& order) {
+        std::vector<Index> points;
+        std::vector<QPointF> poly;
+        for (int i : order)
+        {
+            points.push_back(ids[i]);
+            poly.push_back(screen[i]);
+        }
+        return !fillOverlaps(*mRetopo, projected, points, poly);
+    };
+    for (int i : smallestFillAround(px, screen, accept))
         out.push_back(pointWorld(ids[i]));
     return out;
 }

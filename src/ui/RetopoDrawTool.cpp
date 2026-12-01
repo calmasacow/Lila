@@ -557,6 +557,7 @@ std::optional<RetopoDrawTool::Fill> RetopoDrawTool::findFill(QPointF px, const V
         QPointF screen;
         glm::dvec3 world;
         int dot;
+        Index point = kInvalid;
     };
     std::vector<Candidate> cands;
     for (size_t i = 0; i < mDots.size(); ++i)
@@ -566,13 +567,33 @@ std::optional<RetopoDrawTool::Fill> RetopoDrawTool::findFill(QPointF px, const V
     {
         auto screen = projectPoints(view);
         for (Index p = 0; p < mRetopo->pointCapacity(); ++p)
-            if (screen[p])
-                cands.push_back({*screen[p], pointWorld(p), -1});
+            if (screen[p] && fillCorner(*mRetopo, p))
+                cands.push_back({*screen[p], pointWorld(p), -1, p});
     }
     std::vector<QPointF> screen;
     for (const Candidate& c : cands)
         screen.push_back(c.screen);
-    std::vector<int> best = smallestFillAround(px, screen);
+    // With X-Ray Reference the far side is in view too, and covers nothing on this side.
+    std::vector<std::optional<QPointF>> front;
+    if (mRetopo)
+    {
+        front = projectPoints(view);
+        for (Index p = 0; xrayReference() && p < front.size(); ++p)
+            if (front[p] && behindReference(pointWorld(p), view))
+                front[p].reset();
+    }
+    std::vector<int> best = smallestFillAround(px, screen, [&](const std::vector<int>& order) {
+        if (!mRetopo)
+            return true;
+        std::vector<Index> points;
+        std::vector<QPointF> poly;
+        for (int i : order)
+        {
+            points.push_back(cands[i].point);
+            poly.push_back(cands[i].screen);
+        }
+        return !fillOverlaps(*mRetopo, front, points, poly);
+    });
     if (best.empty())
         return std::nullopt;
     Fill fill;
@@ -1453,13 +1474,64 @@ void RetopoDrawTool::drawDeleteTarget(render::FrameState& s, OverlayPainter& p, 
         }
 }
 
-std::vector<int> smallestFillAround(QPointF px, const std::vector<QPointF>& screen)
+bool fillCorner(const geo::Mesh& m, Index p) { return m.isBoundaryPoint(p) || m.pointFaces(p).empty(); }
+
+bool fillOverlaps(const geo::Mesh& m, const std::vector<std::optional<QPointF>>& projected, const std::vector<Index>& points,
+                  const std::vector<QPointF>& poly)
+{
+    const size_t n = points.size();
+    for (size_t i = 0; i < n; ++i)
+        for (size_t j = i + 1; j < n; ++j)
+        {
+            const Index a = points[i], b = points[j];
+            if (a == kInvalid || b == kInvalid)
+                continue;
+            const bool side = j == i + 1 || (i == 0 && j == n - 1);
+            const Index e = m.findEdge(a, b);
+            if (side && e != kInvalid)
+            {
+                if (!m.isBoundaryEdge(e))
+                    return true;
+                continue;
+            }
+            // Two corners of one face, joined any way but along its border, put the fill over that face.
+            for (Index f : m.pointFaces(a))
+                if (std::vector<Index> pts = m.facePoints(f); std::find(pts.begin(), pts.end(), b) != pts.end())
+                    return true;
+        }
+
+    auto isCorner = [&](Index p) { return std::find(points.begin(), points.end(), p) != points.end(); };
+    for (Index p = 0; p < projected.size(); ++p)
+        if (projected[p] && !isCorner(p) && insidePolygon(*projected[p], poly))
+            return true;
+    auto turn = [](QPointF a, QPointF b, QPointF c) { return (b.x() - a.x()) * (c.y() - a.y()) - (b.y() - a.y()) * (c.x() - a.x()); };
+    for (Index e = 0; e < m.edgeCapacity(); ++e)
+    {
+        if (!m.edgeValid(e))
+            continue;
+        const Index p = m.edgePoint(e, 0), q = m.edgePoint(e, 1);
+        if (!projected[p] || !projected[q])
+            continue;
+        for (size_t k = 0; k < n; ++k)
+        {
+            const size_t l = (k + 1) % n;
+            if (points[k] == p || points[k] == q || points[l] == p || points[l] == q)
+                continue;
+            const QPointF a = poly[k], b = poly[l];
+            if (turn(a, b, *projected[p]) * turn(a, b, *projected[q]) < 0.0 && turn(*projected[p], *projected[q], a) * turn(*projected[p], *projected[q], b) < 0.0)
+                return true;
+        }
+    }
+    return false;
+}
+
+std::vector<int> smallestFillAround(QPointF px, const std::vector<QPointF>& screen, const std::function<bool(const std::vector<int>&)>& accept)
 {
     std::vector<int> near(screen.size());
     std::iota(near.begin(), near.end(), 0);
     std::stable_sort(near.begin(), near.end(), [&](int a, int b) { return distPx(screen[a], px) < distPx(screen[b], px); });
-    if (near.size() > 7)
-        near.resize(7);
+    if (near.size() > 8)
+        near.resize(8);
     std::vector<int> best;
     double bestPerimeter = std::numeric_limits<double>::max();
     const int n = int(near.size());
@@ -1485,7 +1557,7 @@ std::vector<int> smallestFillAround(QPointF px, const std::vector<QPointF>& scre
             double per = 0.0;
             for (size_t k = 0; k < poly.size(); ++k)
                 per += distPx(poly[k], poly[(k + 1) % poly.size()]);
-            if (per < bestPerimeter)
+            if (per < bestPerimeter && (!accept || accept(order)))
             {
                 bestPerimeter = per;
                 best = order;

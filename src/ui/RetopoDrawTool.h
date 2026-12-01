@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -220,8 +221,20 @@ private:
 };
 
 /** The running Retopo Draw tool, or null. */
-/** Indices of the smallest convex quad (else triangle) of the screen points nearest px that holds px, counter-clockwise on screen; empty for none. */
-LILA_UI_API std::vector<int> smallestFillAround(QPointF px, const std::vector<QPointF>& screen);
+/**
+ * Indices of the smallest convex quad (else triangle) of the screen points nearest px that holds px, counter-clockwise on
+ * screen; empty for none. Only those accept takes count, when given.
+ */
+LILA_UI_API std::vector<int> smallestFillAround(QPointF px, const std::vector<QPointF>& screen,
+                                                const std::function<bool(const std::vector<int>&)>& accept = {});
+/**
+ * Whether a face through these corners would lie over the mesh's faces. points holds each corner's vertex (kInvalid for a
+ * dot), poly its place on screen, projected every vertex in view.
+ */
+LILA_UI_API bool fillOverlaps(const geo::Mesh& m, const std::vector<std::optional<QPointF>>& projected, const std::vector<geo::Index>& points,
+                              const std::vector<QPointF>& poly);
+/** Whether a new face can use the vertex: it is on a border, or on no face. */
+LILA_UI_API bool fillCorner(const geo::Mesh& m, geo::Index p);
 LILA_UI_API RetopoDrawTool* activeRetopoDraw();
 
 /** Registers "retopo.draw", "retopo.setReference" and the snap angle and space actions. */
