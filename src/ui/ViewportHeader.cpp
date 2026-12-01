@@ -1337,6 +1337,8 @@ void ViewportHeader::fillOverlaysMenu(QMenu* m)
     hdrSubmenu(m, "Image Planes", [this](QMenu* s) { imagePlanes::fillCameraMenu(s, mView->viewName()); });
     for (const viewOverlays::Overlay& o : viewOverlays::all())
         row(viewOverlays::actionId(o.id));
+    if (actions::find("deform.showMorphPaths"))
+        row("deform.showMorphPaths");
     row("viewport.isolate");
     hdrSubmenu(m, "Level of Detail", [this](QMenu* s) { lodDisplay::fillMenu(s, mView); });
 
