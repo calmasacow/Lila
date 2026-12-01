@@ -10,6 +10,7 @@
 #include "io/SceneFile.h"
 #include "retopo/Retopo.h"
 #include "retopo/RetopoCommands.h"
+#include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 
@@ -499,6 +500,35 @@ TEST_CASE("quad remesh: 500k triangle timing" * doctest::skip())
         REQUIRE(r.ok());
         report("500k sphere to " + std::to_string(target), r);
         MESSAGE("wall " << sec << " s");
+    }
+}
+
+TEST_CASE("commands: polyTriangulate and polyQuadrangulate take the whole mesh in object mode")
+{
+    scene::Graph& g = scene::Graph::current();
+    for (const bool symmetric : {false, true})
+    {
+        g.clear();
+        UndoStack::get().clear();
+        scene::components::setMode(scene::ComponentMode::Object);
+        makeMeshNode("ball", sphere(32));
+        if (symmetric)
+            ops::execute("setSymmetry", {{"args", {"ball"}}, {"axis", "x"}});
+        g.select({g.find("ball")->id()});
+        ops::execute("polyTriangulate", json::object());
+        const Index tris = toolOutMesh("ball").numFaces();
+        ops::execute("polyQuadrangulate", json::object());
+        CHECK(scene::components::mode() == scene::ComponentMode::Object);
+        const geo::Mesh quads = toolOutMesh("ball");
+        MESSAGE("triangles ", tris, " joined to ", quads.numFaces());
+        CHECK(quads.numFaces() < tris * 0.6);
+        CHECK(geo::test::isValid(quads));
+        if (!symmetric)
+            continue;
+        const geo::SymmetryMap map = geo::SymmetryMap::build(quads);
+        for (Index f = 0; f < quads.faceCapacity(); ++f)
+            if (quads.faceValid(f))
+                CHECK(map.mirrorFace(quads, f) != geo::kInvalid);
     }
 }
 

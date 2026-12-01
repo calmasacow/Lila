@@ -112,13 +112,23 @@ void registerMeshEditMeshOpsCommands()
 
     ops::registerCommand({
         .name = "polyQuadrangulate",
-        .doc = "Join neighbouring triangles into quads.",
+        .doc = "Join neighbouring triangles of the selected faces (the whole mesh in object mode) into quads with even edge flow. "
+               "Hard edges, seams, uv borders and material borders stay. With symmetry on, the mirrored faces join the mirrored way.",
         .flags = {{"maxAngle", "", T::Float, 40.0, "Largest angle between the two triangles, degrees.", {}, {}, 0.0, 180.0}},
         .run = [](const Args& a) -> json {
-            return editSelected("Quadrangulate", K::Face, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap*) {
+            return editSelected("Quadrangulate", K::Face, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
                 geo::QuadrangulateOptions o;
                 o.maxFaceAngle = a.get<double>("maxAngle");
-                return faces(geo::quadrangulateFaces(m, sel, o));
+                Ids all = withMirror(m, s, sel, K::Face);
+                if (all.empty())
+                    for (Index f = 0; f < m.faceCapacity(); ++f)
+                        if (m.faceValid(f))
+                            all.push_back(f);
+                const Index before = m.numFaces();
+                Ids made = geo::quadrangulateFaces(m, all, o, s);
+                if (m.numFaces() == before)
+                    log::warn("Quadrangulate: no triangles could be joined");
+                return sel.empty() ? EditResult{} : faces(std::move(made));
             }, true);
         },
     });

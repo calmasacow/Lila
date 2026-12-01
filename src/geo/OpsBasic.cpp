@@ -1,6 +1,8 @@
 #include "geo/Ops.h"
 #include "geo/OpsCommon.h"
+#include "geo/QuadPairing.h"
 
+#include "geo/Symmetry.h"
 #include "geo/Topology.h"
 #include "geo/Triangulate.h"
 
@@ -368,7 +370,56 @@ std::vector<Index> triangulateFaces(Mesh& mesh, std::span<const Index> faces, co
     return out;
 }
 
-std::vector<Index> quadrangulateFaces(Mesh& mesh, std::span<const Index> faces, const QuadrangulateOptions& opts)
+namespace
+{
+using UvLayers = std::vector<std::span<const glm::vec2>>;
+
+UvLayers uvLayers(const Mesh& mesh)
+{
+    UvLayers out;
+    for (int i = 0; i < 8; ++i)
+        if (std::span<const glm::vec2> uv = mesh.cornerAttrs().get<glm::vec2>(attr::uvName(i)); !uv.empty())
+            out.push_back(uv);
+    return out;
+}
+
+/** c1 and c2 are the two corners of a manifold edge, one in each face. */
+bool uvsSplit(const Mesh& mesh, const UvLayers& layers, Index c1, Index c2)
+{
+    const Index n1 = mesh.cornerNext(c1), n2 = mesh.cornerNext(c2);
+    return std::any_of(layers.begin(), layers.end(), [&](std::span<const glm::vec2> uv) { return uv[c1] != uv[n2] || uv[n1] != uv[c2]; });
+}
+
+/** Edges inside the driving wedge first, so the other wedges follow it. */
+void orderByWedge(const Mesh& mesh, const SymmetryMap& symmetry, std::vector<Index>& edges)
+{
+    auto wedge = [&](Index e) { return std::max(symmetry.wedge(mesh.edgePoint(e, 0)), symmetry.wedge(mesh.edgePoint(e, 1))); };
+    std::stable_sort(edges.begin(), edges.end(), [&](Index a, Index b) { return wedge(a) < wedge(b); });
+}
+
+/** Every edge may be joined across, and no triangle is taken or wanted by two of them. */
+bool orbitFits(const Mesh& mesh, std::span<const Index> orbit, std::span<const uint8_t> joinable, std::span<const uint8_t> used)
+{
+    std::vector<Index> taken;
+    for (Index e : orbit)
+    {
+        if (!mesh.edgeValid(e) || !joinable[e])
+            return false;
+        const Index c = mesh.edgeCorner(e);
+        for (Index f : {mesh.cornerFace(c), mesh.cornerFace(mesh.cornerRadial(c))})
+        {
+            if (used[f])
+                return false;
+            taken.push_back(f);
+        }
+    }
+    std::sort(taken.begin(), taken.end());
+    return std::adjacent_find(taken.begin(), taken.end()) == taken.end();
+}
+} // namespace
+
+std::vector<Index> quadrangulateFaces(Mesh& mesh, std::span<const Index> faces, const QuadrangulateOptions& opts,
+                                      const SymmetryMap* symmetry)
 {
     LILA_ZONE();
 
@@ -381,12 +432,8 @@ std::vector<Index> quadrangulateFaces(Mesh& mesh, std::span<const Index> faces, 
     std::span<const int32_t> mat = std::as_const(mesh).faceAttrs().get<int32_t>(attr::kMaterial);
     const double cosMax = std::cos(glm::radians(opts.maxFaceAngle));
 
-    struct Candidate
-    {
-        double score;
-        Index edge;
-    };
-    std::vector<Candidate> cands;
+    const UvLayers uvs = opts.keepSeams ? uvLayers(std::as_const(mesh)) : UvLayers();
+    std::vector<detail::QuadCandidate> cands;
     for (Index e : edgesOfFaces(mesh, faces))
     {
         if (!mesh.isManifoldEdge(e))
@@ -397,6 +444,8 @@ std::vector<Index> quadrangulateFaces(Mesh& mesh, std::span<const Index> faces, 
         if (!in[f1] || !in[f2] || mesh.cornerPoint(c1) == mesh.cornerPoint(c2))
             continue;
         if ((opts.keepHardEdges && !hard.empty() && hard[e]) || (opts.keepSeams && !seam.empty() && seam[e]))
+            continue;
+        if (uvsSplit(mesh, uvs, c1, c2))
             continue;
         if (opts.keepMaterials && !mat.empty() && mat[f1] != mat[f2])
             continue;
@@ -419,25 +468,34 @@ std::vector<Index> quadrangulateFaces(Mesh& mesh, std::span<const Index> faces, 
             score += std::abs(glm::half_pi<double>() - ang);
         }
         if (convex)
-            cands.push_back({score, e});
+            cands.push_back({e, {f1, f2}, score});
     }
-    std::stable_sort(cands.begin(), cands.end(), [](const Candidate& a, const Candidate& b) { return a.score < b.score; });
+    std::vector<Index> picked = detail::pairTriangles(mesh, cands);
+    if (symmetry)
+        orderByWedge(mesh, *symmetry, picked);
+    std::vector<uint8_t> joinable(mesh.edgeCapacity(), 0);
+    for (const detail::QuadCandidate& cand : cands)
+        joinable[cand.edge] = 1;
 
     std::vector<uint8_t> used(mesh.faceCapacity(), 0);
     std::vector<Index> out;
-    for (const Candidate& cand : cands)
+    for (Index e : picked)
     {
-        if (!mesh.edgeValid(cand.edge) || !mesh.isManifoldEdge(cand.edge))
+        if (!mesh.edgeValid(e))
             continue;
-        const Index c1 = mesh.edgeCorner(cand.edge);
-        const Index f1 = mesh.cornerFace(c1), f2 = mesh.cornerFace(mesh.cornerRadial(c1));
-        if (used[f1] || used[f2])
+        const std::vector<Index> orbit = symmetry ? symmetry->expandEdges(mesh, std::span(&e, 1)) : std::vector<Index>{e};
+        if (!orbitFits(mesh, orbit, joinable, used))
             continue;
-        const Index f = mesh.joinFaces(cand.edge);
-        if (f == kInvalid)
-            continue;
-        used[f1] = used[f2] = 1;
-        out.push_back(f);
+        for (Index o : orbit)
+        {
+            const Index c = mesh.edgeCorner(o);
+            const Index f1 = mesh.cornerFace(c), f2 = mesh.cornerFace(mesh.cornerRadial(c));
+            const Index f = mesh.joinFaces(o);
+            if (f == kInvalid)
+                continue;
+            used[f1] = used[f2] = 1;
+            out.push_back(f);
+        }
     }
     for (Index f : faces)
         if (in[f] && !used[f] && mesh.faceValid(f))

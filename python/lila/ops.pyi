@@ -7279,7 +7279,7 @@ def polyQuadSphere(name: str | None = None, position: Sequence[float] | None = N
     """
 
 def polyQuadrangulate(maxAngle: float | None = None) -> Any:
-    """Join neighbouring triangles into quads.
+    """Join neighbouring triangles of the selected faces (the whole mesh in object mode) into quads with even edge flow. Hard edges, seams, uv borders and material borders stay. With symmetry on, the mirrored faces join the mirrored way.
 
     Args:
         maxAngle: Largest angle between the two triangles, degrees. Default 40.0.

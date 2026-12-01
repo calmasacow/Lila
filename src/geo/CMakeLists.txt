@@ -35,6 +35,7 @@ lila_module(lila_geo Scene
     SplitNgons.cpp
     SurfaceNets.cpp
     StlIO.cpp
+    QuadPairing.cpp
     RenderMesh.cpp
     Subdivide.cpp
     Symmetry.cpp
