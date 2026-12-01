@@ -5,6 +5,7 @@
 #include "ops/Undo.h"
 #include "core/Events.h"
 #include "core/ExtensionContext.h"
+#include "core/FileBytes.h"
 #include "core/Log.h"
 #include "core/PackedArray.h"
 #include "core/Paths.h"
@@ -232,7 +233,7 @@ void writeAtomic(const fs::path& path, const std::function<void(const Sink&)>& f
     }
     if (beforeReplace)
         beforeReplace();
-    fs::rename(tmp, path, ec);
+    ec = renameRetrying(tmp, path);
     if (ec)
         throw std::runtime_error("can't replace " + path.string() + ": " + ec.message());
 }

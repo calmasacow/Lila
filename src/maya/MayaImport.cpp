@@ -1,5 +1,6 @@
 #include "maya/Maya.h"
 
+#include "core/FileBytes.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 #include "core/Profile.h"
@@ -4004,9 +4005,7 @@ private:
                 if (!out || !out.write(bytes.data(), std::streamsize(bytes.size())) || !out.flush())
                     throw std::runtime_error("can't write " + utf8Of(part));
             }
-            std::error_code ec;
-            fs::rename(part, target, ec);
-            if (ec)
+            if (const std::error_code ec = renameRetrying(part, target))
                 throw std::runtime_error("can't replace " + utf8Of(target) + ": " + ec.message());
         }
         catch (const std::exception& e)

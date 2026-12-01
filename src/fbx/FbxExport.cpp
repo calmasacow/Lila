@@ -1,6 +1,7 @@
 #include "fbx/Fbx.h"
 
 #include "core/ExtensionContext.h"
+#include "core/FileBytes.h"
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "fbx/FbxAxes.h"
@@ -2751,7 +2752,7 @@ bool writeFbx(const ExportScene& scene, const fs::path& path, const ExportOption
             return false;
         }
     }
-    fs::rename(tmp, path, ec);
+    ec = renameRetrying(tmp, path);
     if (ec)
     {
         fs::remove(tmp, ec);
