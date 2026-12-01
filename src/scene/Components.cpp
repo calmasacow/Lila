@@ -35,6 +35,7 @@ struct State
     bool keepMode = false;    // the running command's new nodes stay in component mode
     std::vector<NodeId> selectedBefore; // objects selected when a UI select began
     uint64_t serial = 0;
+    uint64_t selectionAtChange = 0; // the object selection's serial at the last change
     std::map<NodeId, int> pickedWedge;
 };
 
@@ -57,6 +58,7 @@ int slot(ComponentMode kind)
 
 void notify()
 {
+    st().selectionAtChange = Graph::current().selectionSerial();
     ++st().serial;
     auto copy = st().listeners;
     for (auto& [id, fn] : copy)
@@ -251,6 +253,8 @@ ComponentMode modeFromName(const std::string& name)
 const std::map<NodeId, Ids>& selected(ComponentMode kind) { return st().sets[slot(kind)]; }
 
 uint64_t serial() { return st().serial; }
+
+bool objectsSelectedSince() { return Graph::current().selectionSerial() != st().selectionAtChange; }
 
 const Ids& selected(NodeId node, ComponentMode kind)
 {

@@ -404,6 +404,26 @@ QWidget* hoverContextUnderCursor()
     return nullptr;
 }
 
+bool isViewport(const QObject* w) { return w->property("hotkeyContext").toString() == "viewport"; }
+
+bool overViewport()
+{
+    QWidget* w = QApplication::widgetAt(QCursor::pos());
+    return w && isViewport(w);
+}
+
+/** A field a letter means nothing to, so one typed over the viewport is for the viewport. */
+bool takesOnlyNumbers(QWidget* w)
+{
+    if (qobject_cast<QAbstractSpinBox*>(w))
+        return true;
+    auto* line = qobject_cast<QLineEdit*>(w);
+    bool number = false;
+    if (line)
+        line->text().toDouble(&number);
+    return number;
+}
+
 QWidget* enclosingDock(QWidget* w)
 {
     for (; w; w = w->parentWidget())
@@ -418,6 +438,8 @@ bool Hotkeys::hoverTakesKey(QWidget* focus, int mods, const QKeyEvent* k) const
     if (!textInputFocused(focus) || mHoverEnteredAt <= mTextInputAt || (mods & ~Qt::ShiftModifier) != 0 ||
         k->text().isEmpty() || !k->text().front().isPrint() || k->key() == Qt::Key_Space)
         return false;
+    if (overViewport() && takesOnlyNumbers(focus) && k->text().front().isLetter() && k->key() != Qt::Key_E)
+        return true;
     QWidget* panel = hoverContextUnderCursor();
     // The panel's own fields (the outliner's filter) keep typing.
     return panel && !panel->isAncestorOf(focus) && (!enclosingDock(panel) || enclosingDock(panel) != enclosingDock(focus));
@@ -431,6 +453,8 @@ std::optional<Hotkeys::Binding> Hotkeys::lookup(QKeyEvent* e, QWidget* focus, bo
         if (w->property("hotkeyHover").toBool())
             if (QString ctx = w->property("hotkeyContext").toString(); !ctx.isEmpty())
                 chain.push_back(ctx.toStdString());
+    if (hoverOnly && hovered && isViewport(hovered) && takesOnlyNumbers(focus))
+        chain.push_back("viewport");
     if (hoverOnly)
         focus = nullptr;
     for (QWidget* w = focus; w; w = w->parentWidget())
@@ -495,7 +519,7 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
     // Key-ups are lost when the app loses focus mid-hold, so release everything then.
     if (e->type() == QEvent::ApplicationDeactivate)
         releaseAll();
-    if (e->type() == QEvent::Enter && obj->property("hotkeyHover").toBool())
+    if (e->type() == QEvent::Enter && (obj->property("hotkeyHover").toBool() || isViewport(obj)))
         mHoverEnteredAt = ++mInputSeq;
     if (e->type() == QEvent::FocusIn && obj->isWidgetType() && textInputFocused(static_cast<QWidget*>(obj)))
         mTextInputAt = ++mInputSeq;

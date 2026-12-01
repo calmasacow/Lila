@@ -17,6 +17,7 @@
 #include <cstring>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <thread>
@@ -328,6 +329,23 @@ void fillGrunge(const geo::Mesh& m, const geo::RenderMesh& layout, render::Rende
     });
 }
 
+/** The box around the points that are valid numbers: one NaN would otherwise spread to the whole box. */
+std::pair<glm::vec3, glm::vec3> finiteBounds(const glm::vec3* points, size_t n)
+{
+    using Bounds = std::pair<glm::vec3, glm::vec3>;
+    const Bounds none{glm::vec3{std::numeric_limits<float>::max()}, glm::vec3{std::numeric_limits<float>::lowest()}};
+    const Bounds all = tbb::parallel_reduce(
+        tbb::blocked_range<size_t>(0, n, 1 << 16), none,
+        [&](const tbb::blocked_range<size_t>& r, Bounds b) {
+            for (size_t i = r.begin(); i < r.end(); ++i)
+                if (std::isfinite(points[i].x) && std::isfinite(points[i].y) && std::isfinite(points[i].z))
+                    b = {glm::min(b.first, points[i]), glm::max(b.second, points[i])};
+            return b;
+        },
+        [](const Bounds& a, const Bounds& b) { return Bounds(glm::min(a.first, b.first), glm::max(a.second, b.second)); });
+    return all.first.x <= all.second.x ? all : Bounds(glm::vec3(0.0f), glm::vec3(0.0f));
+}
+
 /**
  * A copy of `from`'s render data for a mesh with the same layout key: new positions, normals and tangents only. With
  * an owner node, the vertices go to that node's GPU copy in place instead of a new upload.
@@ -363,15 +381,7 @@ Entry rebuildPositions(const scene::MeshPtr& source, const Entry& from, scene::N
     });
     if (n)
     {
-        using Bounds = std::pair<glm::vec3, glm::vec3>;
-        std::tie(out->boundsMin, out->boundsMax) = tbb::parallel_reduce(
-            tbb::blocked_range<size_t>(0, n, 1 << 16), Bounds(pos[0], pos[0]),
-            [&](const tbb::blocked_range<size_t>& r, Bounds b) {
-                for (size_t i = r.begin(); i < r.end(); ++i)
-                    b = {glm::min(b.first, pos[i]), glm::max(b.second, pos[i])};
-                return b;
-            },
-            [](const Bounds& a, const Bounds& b) { return Bounds(glm::min(a.first, b.first), glm::max(a.second, b.second)); });
+        std::tie(out->boundsMin, out->boundsMax) = finiteBounds(pos.data(), n);
     }
     if (owner != scene::kNoNode)
     {
@@ -453,15 +463,7 @@ Entry build(const scene::MeshPtr& source, bool tangents)
     tbb::parallel_for(size_t(0), rm.lineIndices.size(), [&](size_t i) { out->edgeIndices[i] = rm.vertexPoint[rm.lineIndices[i]]; });
     if (n)
     {
-        using Bounds = std::pair<glm::vec3, glm::vec3>;
-        std::tie(out->boundsMin, out->boundsMax) = tbb::parallel_reduce(
-            tbb::blocked_range<size_t>(0, n, 1 << 16), Bounds(rm.positions[0], rm.positions[0]),
-            [&](const tbb::blocked_range<size_t>& r, Bounds b) {
-                for (size_t i = r.begin(); i < r.end(); ++i)
-                    b = {glm::min(b.first, rm.positions[i]), glm::max(b.second, rm.positions[i])};
-                return b;
-            },
-            [](const Bounds& a, const Bounds& b) { return Bounds(glm::min(a.first, b.first), glm::max(a.second, b.second)); });
+        std::tie(out->boundsMin, out->boundsMax) = finiteBounds(rm.positions.data(), n);
     }
     return {source, out, pick, tangents};
 }
