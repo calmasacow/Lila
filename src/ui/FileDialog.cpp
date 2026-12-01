@@ -1304,11 +1304,14 @@ void FileDialog::Impl::showListMenu(const QPoint& pos)
     const QModelIndex src = proxy->mapToSource(index);
     const QString path = index.isValid() ? fs->filePath(src) : dir;
     QMenu menu;
-    if (index.isValid() && fs->isDir(src))
-    {
+    const bool here = !index.isValid();
+    if (!here && fs->isDir(src))
         menu.addAction("Open", [this, path] { show(path, true); });
+    if (here ? !dir.isEmpty() : fs->isDir(src))
+    {
         const bool bookmarked = fdPrefList(kFdBookmarksPref).contains(path);
-        menu.addAction(icon(bookmarked ? "bookmark-minus" : "bookmark-plus"), bookmarked ? "Remove Bookmark" : "Bookmark",
+        menu.addAction(icon(bookmarked ? "bookmark-minus" : "bookmark-plus"),
+                       bookmarked ? "Remove Bookmark" : here ? "Bookmark This Folder" : "Bookmark",
                        [this, path, bookmarked] { bookmarkFolder(path, !bookmarked); });
         menu.addAction(icon("folder"), "Set as Workspace", [this, path] { setWorkspace(path); });
     }
@@ -1334,13 +1337,6 @@ void FileDialog::Impl::showListMenu(const QPoint& pos)
         if (edit)
             menu.addAction(icon("folder-plus"), "New Folder", [this] { newFolder(); });
         menu.addAction("Open in File Manager", [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(dir)); });
-        if (!index.isValid())
-        {
-            const bool bookmarked = fdPrefList(kFdBookmarksPref).contains(dir);
-            menu.addAction(icon(bookmarked ? "bookmark-minus" : "bookmark-plus"),
-                           bookmarked ? "Remove Bookmark" : "Bookmark This Folder",
-                           [this, bookmarked] { bookmarkFolder(dir, !bookmarked); });
-        }
     }
     menu.exec(view->viewport()->mapToGlobal(pos));
 }
