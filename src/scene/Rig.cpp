@@ -1,3 +1,4 @@
+#include "scene/Duplicate.h"
 #include "scene/Rig.h"
 
 #include "core/Profile.h"
@@ -561,7 +562,7 @@ void registerJointCommands()
             NodeId parent = id;
             for (int k = 1; k <= count; ++k)
             {
-                Node* j = guarded([&] { return g.createNode(*types::find("joint"), g.node(id)->name(), parent); });
+                Node* j = guarded([&] { return g.createNode(*types::find("joint"), duplicate::copyName(*g.node(id)), parent); });
                 g.setValue({j->id(), Joint::kRadius}, g.node(id)->value(Joint::kRadius));
                 placeAt(g, j->id(), glm::mix(from, to, double(k) / double(count + 1)));
                 parent = j->id();

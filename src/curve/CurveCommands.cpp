@@ -18,6 +18,7 @@
 #include "ops/Command.h"
 #include "ops/CommandOptions.h"
 #include "scene/Components.h"
+#include "scene/Duplicate.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 
@@ -171,7 +172,7 @@ json curveOp(const std::string& type, const Args& a, bool rpoDefault, const std:
         else
         {
             g.connect({c->id(), CurveShape::kWorldSpace, -1}, {op->id(), inA, -1});
-            result = g.createNode(*types::find("curve"), a.get<std::string>("name", c->name()), kNoNode, true);
+            result = g.createNode(*types::find("curve"), a.get<std::string>("name", duplicate::ownName(*c)), kNoNode, true);
             g.connect({op->id(), outA, -1}, {result->id(), CurveShape::kCreate, -1});
         }
         if (!ch)

@@ -3,6 +3,7 @@
 #include "geo/Mesh.h"
 #include "geo/Ops.h"
 #include "geo/SmartJoin.h"
+#include "scene/Duplicate.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Transform.h"
@@ -89,7 +90,7 @@ void registerSmartJoinCommands()
             if (!r.ok)
                 throw CommandError("smartJoin: " + r.summary);
 
-            Node* out = g.createNode(*types::find("mesh"), a.get<std::string>("name", nodes[body]->name()), kNoNode, true);
+            Node* out = g.createNode(*types::find("mesh"), a.get<std::string>("name", duplicate::ownName(*nodes[body])), kNoNode, true);
             g.setValue({out->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(std::move(r.mesh))));
             const std::string limbName = nodes[limb]->name(), bodyName = nodes[body]->name();
             for (Node* n : nodes)

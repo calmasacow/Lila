@@ -8,11 +8,13 @@
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
 #include "scene/MeshNodes.h"
+#include "scene/Poses.h"
 #include "scene/Repeat.h"
 #include "scene/Transform.h"
 #include "scene/TransformOps.h"
 
 #include <algorithm>
+#include <charconv>
 #include <functional>
 #include <optional>
 
@@ -160,6 +162,22 @@ std::vector<NodeId> duplicateRoots(Graph& g, const std::vector<NodeId>& roots, c
 }
 } // namespace
 
+std::string ownName(const Node& n)
+{
+    return n.referenceId() ? poses::stripNamespace(n.name()) : n.name();
+}
+
+std::string copyName(const Node& n)
+{
+    std::string name = ownName(n);
+    const size_t stem = name.find_last_not_of("0123456789") + 1;
+    if (n.referenceId() && stem == name.size())
+        name += '1';
+    else if (int number = 0; n.referenceId() && std::from_chars(name.data() + stem, name.data() + name.size(), number).ec == std::errc())
+        name = name.substr(0, stem) + std::to_string(number + 1);
+    return name;
+}
+
 const char* modeName(Mode m)
 {
     switch (m)
@@ -221,7 +239,7 @@ NodeId copyTree(Graph& g, NodeId src, NodeId parent, Mode mode, std::string_view
     std::function<NodeId(NodeId, NodeId, bool)> copy = [&](NodeId s, NodeId p, bool top) {
         Node* n = g.node(s);
         const bool named = top && !name.empty();
-        Node* c = g.createNode(n->type(), named ? std::string(name) : n->name(), p, named);
+        Node* c = g.createNode(n->type(), named ? std::string(name) : top ? copyName(*n) : ownName(*n), p, named);
         recording()->emplace(s, c->id());
         copyValues(g, *n, *c);
         if (Node* layer = displayLayers::layerOf(g, s))
