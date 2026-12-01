@@ -712,7 +712,8 @@ void registerMeshEditComponentCommands()
                     for (Index f = 0; f < m.faceCapacity(); ++f)
                         if (m.faceValid(f))
                             all.push_back(f);
-                return faces(geo::triangulateFaces(m, all, o));
+                Ids made = geo::triangulateFaces(m, all, o);
+                return sel.empty() ? EditResult{} : faces(std::move(made));
             }, true, onStack);
         },
     });
