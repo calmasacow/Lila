@@ -181,6 +181,7 @@
       "Enter": "outliner.rename"
     },
     "uvEditor": {
+      "J": { "press": "snap.rotateHoldOn", "release": "snap.rotateHoldOff" },
       "F9": "uv.vertexMode",
       "F10": "uv.edgeMode",
       "F11": "uv.faceMode",
