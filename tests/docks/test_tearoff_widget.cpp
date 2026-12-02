@@ -332,6 +332,11 @@ TEST_CASE("a menu too tall for the screen opens below its menu bar in columns th
         for (int i = 1; i < 9; ++i)
             CHECK(row(dock, QString("Row %1 %2").arg(s).arg(i))->mapTo(panel, QPoint()).x() == x);
     }
+    // Narrower than its columns, it keeps as many as fit and scrolls.
+    const int torn = panel->columnCount();
+    dock->resize(dock->width() * (torn - 1) / torn + 4, dock->height());
+    settleBriefly();
+    CHECK(panel->columnCount() == torn - 1);
     // Docked in a narrow side area, one column that scrolls.
     dock->setFloating(false);
     window.resize(1000, 600);

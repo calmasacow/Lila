@@ -845,11 +845,23 @@ void TearOffPanel::reflow()
     std::vector<int> breaks;
     if (isVisible() && view.height() > 0)
     {
-        breaks = menuColumns::pack(groups, std::max(1, view.height() - m.top() - m.bottom()));
-        const int columns = int(breaks.size()) + 1;
-        // Too narrow for that many columns, as in a side dock: one column that scrolls.
-        if (columns * columnWidth(mItems) + (columns - 1) * kColumnGap + m.left() + m.right() > view.width())
-            breaks.clear();
+        int limit = std::max(1, view.height() - m.top() - m.bottom());
+        breaks = menuColumns::pack(groups, limit);
+        // As many columns as the width holds; past that the columns grow taller and the panel scrolls.
+        const int fit = std::max(1, (view.width() - m.left() - m.right() + kColumnGap) / std::max(1, columnWidth(mItems) + kColumnGap));
+        if (int(breaks.size()) + 1 > fit)
+        {
+            int hi = tallest(groups, {}), lo = limit;
+            while (lo < hi)
+            {
+                const int mid = (lo + hi) / 2;
+                if (int(menuColumns::pack(groups, mid).size()) + 1 <= fit)
+                    hi = mid;
+                else
+                    lo = mid + 1;
+            }
+            breaks = menuColumns::pack(groups, lo);
+        }
     }
     if (breaks == mBreaks)
         return;
