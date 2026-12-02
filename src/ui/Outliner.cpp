@@ -22,6 +22,7 @@
 #include "ui/Theme.h"
 #include "ui/TokenCompleter.h"
 #include "ui/UiCommands.h"
+#include "ui/ViewportTool.h"
 #include "ui/ViewportToolbar.h"
 
 #include <QApplication>
@@ -643,6 +644,11 @@ void Outliner::keyPressEvent(QKeyEvent* e)
         setFocus();
         return;
     }
+    if (ViewportTool* tool = viewportTools::active(); tool && tool->picksNodes() && e->key() == Qt::Key_Escape && state() != EditingState)
+    {
+        tool->cancelPick();
+        return e->accept();
+    }
     QTreeWidget::keyPressEvent(e);
 }
 
@@ -668,6 +674,19 @@ void Outliner::mousePressEvent(QMouseEvent* e)
 {
     if (e->button() == Qt::LeftButton && e->modifiers() == Qt::NoModifier && eyeAt(e->position().toPoint(), true))
         return e->accept();
+    if (ViewportTool* tool = viewportTools::active(); tool && tool->picksNodes() && e->button() == Qt::LeftButton)
+    {
+        mDragSelecting = false;
+        if (QTreeWidgetItem* item = itemAt(e->position().toPoint()))
+        {
+            // The branch arrow still opens and closes the row.
+            if (e->position().x() < visualItemRect(item).left())
+                return QTreeWidget::mousePressEvent(e);
+            if (const scene::NodeId id = item->data(0, kIdRole).toULongLong())
+                tool->pickNode(id);
+        }
+        return e->accept();
+    }
     if (e->button() == Qt::MiddleButton)
     {
         mMoving.clear();

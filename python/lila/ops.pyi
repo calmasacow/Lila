@@ -8158,6 +8158,20 @@ def retargeter(source: str | None = None, target: str | None = None, name: str |
         retargeter(source='Hips', target='pelvis')
     """
 
+def retopoConform(mesh: str | None = None, points: Sequence[Any] | None = None, maxDistance: float | None = None, area: str | None = None, fit: bool | None = None, border: bool | None = None, reach: float | None = None, creaseAngle: float | None = None) -> Any:
+    """Retopo Draw: move every point of the retopo mesh, borders included, to the closest point of its reference. area= limits it to the border points or to the rest. Symmetry is kept. points= limits it to those base mesh point ids. fit=True then slides points along the reference so the faces lie closer to it, and border=True matches the border to the reference's.
+
+    Args:
+        mesh: Retopo mesh.
+        points: Point ids to move. Moves all when not given.
+        maxDistance: Leave points farther than this, cm. Negative is unlimited. Default -1.0.
+        area: Points to move: all, interior or border. One of 'all', 'interior', 'border'. Default 'all'.
+        fit: Slide points inside the mesh along the reference so the faces lie closer to it. Default False.
+        border: Move border points onto the reference's open borders, creases and corners where they are near. Default False.
+        reach: With fit or border: how far a point may slide, as a fraction of its edges' length. Default 0.5.
+        creaseAngle: With border: reference edges folded at least this far count, degrees. Default 40.0.
+    """
+
 def retopoConstruct(mesh: str | None = None, kind: str | None = None, spec: Any | None = None, id: int | None = None, edgeLength: float | None = None, settle: int | None = None, weld: float | None = None, timeout: float | None = None, reference: str | None = None, create: bool | None = None) -> Any:
     """Topology: make a live construct (patch, strip, stroke, bridge, sweep, cylinder or auto region) on the retopo mesh, or change one by id. Its faces are regenerated from the new spec and settled on the reference. A construct whose faces were edited by hand since is frozen instead (left as plain geometry). Returns {mesh, id, faces, variants, sideCounts, frozen}.
 

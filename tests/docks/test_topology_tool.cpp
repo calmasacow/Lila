@@ -7,16 +7,22 @@
 #include "geo/Primitives.h"
 #include "retopo/RetopoCommands.h"
 #include "retopo/TopologyCommands.h"
+#include "scene/Duplicate.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Node.h"
 #include "scene/SceneCommands.h"
+#include "ui/Actions.h"
+#include "ui/Outliner.h"
 #include "ui/RetopoDrawTool.h"
+#include "ui/SurfaceSnap.h"
 #include "ui/TopologyTool.h"
 #include "ui/TopologyToolkit.h"
 #include "ui/ViewportTool.h"
 
+#include <QApplication>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QWheelEvent>
@@ -825,5 +831,175 @@ TEST_CASE("retopo draw: X-Ray Reference lets a point under the reference be grab
     CHECK(retopoMesh().position(p).x == doctest::Approx(under.x + 2.0).epsilon(0.05));
     CHECK(retopoMesh().position(p).z > 40.0);
     ui::setXrayReference(false);
+    ui::viewportTools::set(nullptr);
+}
+
+TEST_CASE("retopo session: an existing mesh is edited on a snap surface, and conforms to it")
+{
+    setup();
+    scene::duplicate::registerCommands();
+    scene::Node* ref = meshNode("ref", plane());
+    geo::Mesh grid = plane();
+    for (glm::dvec3& p : grid.positions())
+        p = p * 0.5 + glm::dvec3(0.0, 7.0, 0.0);
+    scene::Node* nail = meshNode("nail", grid);
+    scene::Graph& g = scene::Graph::current();
+    g.select({nail->id()});
+
+    // Alone, a mesh is what a new retopo mesh is drawn on.
+    CHECK(ui::retopoSession()->reference == nail->id());
+    CHECK(ui::retopoSession()->retopo == "nail_retopo");
+
+    ui::surfaceSnap::setSurfaces({ref->id()});
+    REQUIRE(ui::retopoSession());
+    CHECK(ui::retopoSession()->reference == ref->id());
+    CHECK(ui::retopoSession()->retopo == nail->path());
+    REQUIRE(ui::connectRetopoSession(*ui::retopoSession()));
+    ui::surfaceSnap::clear();
+    CHECK(retopo::retopoDrawReference(g, nail->id()) == ref->id());
+    CHECK(nail->as<double>(scene::MeshNode::kDrawOffset) > 0.0);
+
+    ops::execute("retopoConform", {{"mesh", "nail"}});
+    g.evaluate();
+    for (const glm::dvec3& p : nail->as<scene::MeshPtr>(scene::MeshNode::kOutMesh)->positions())
+        CHECK(std::abs(p.y) < 1e-9);
+    UndoStack::get().undo();
+    g.evaluate();
+    CHECK(nail->as<scene::MeshPtr>(scene::MeshNode::kOutMesh)->positions()[0].y == doctest::Approx(7.0));
+
+    const std::string copy = ops::execute("duplicate", {{"args", {"nail"}}})[0].get<std::string>();
+    CHECK(retopo::retopoDrawReference(g, g.find(copy)->id()) == ref->id());
+    g.select({g.find(copy)->id()});
+    CHECK(ui::retopoSession()->retopo == g.find(copy)->path());
+}
+
+TEST_CASE("retopo conform: interior and border areas leave the other points where they are, with symmetry too")
+{
+    setup();
+    scene::Graph& g = scene::Graph::current();
+    meshNode("ref", plane());
+    geo::Mesh low;
+    for (int z = 0; z < 4; ++z)
+        for (int x = 0; x < 4; ++x)
+            low.addPoint({x * 30.0 - 45.0, 5.0 + x, z * 30.0 - 45.0});
+    for (geo::Index z = 0; z < 3; ++z)
+        for (geo::Index x = 0; x < 3; ++x)
+        {
+            const geo::Index a = z * 4 + x;
+            low.addFace(std::vector<geo::Index>{a, a + 4, a + 5, a + 1});
+        }
+    scene::Node* n = meshNode("low", low);
+    ops::execute("retopoDrawSetReference", {{"mesh", "low"}, {"reference", "ref"}});
+    for (int64_t symmetry : {0, 1})
+    {
+        g.setValue({n->id(), scene::MeshNode::kSymmetry, -1}, symmetry);
+        for (bool border : {false, true})
+        {
+            json call = {{"mesh", "low"}, {"area", border ? "border" : "interior"}};
+            call[border ? "border" : "fit"] = true;
+            ops::execute("retopoConform", call);
+            g.evaluate();
+            const geo::Mesh m = *n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+            for (geo::Index p = 0; p < m.pointCapacity(); ++p)
+            {
+                if (m.isBoundaryPoint(p) == border)
+                    CHECK(std::abs(m.position(p).y) < 1e-9);
+                else
+                    CHECK(m.position(p) == low.position(p));
+            }
+            UndoStack::get().undo();
+        }
+    }
+    ui::viewportTools::set(nullptr);
+}
+
+TEST_CASE("retopo session: an Outliner click picks the reference and selects nothing, Esc there cancels")
+{
+    setup();
+    scene::Graph& g = scene::Graph::current();
+    scene::Node* ref = meshNode("ref", plane());
+    scene::Node* low = meshNode("low", plane());
+    REQUIRE(g.createNode(*scene::types::find("transform"), "group", scene::kNoNode, false));
+    ops::execute("retopoDrawSetReference", {{"mesh", "low"}, {"reference", "ref"}});
+    scene::Node* ref2 = meshNode("ref2", plane());
+    g.select({low->id()});
+    ui::registerRetopoActions();
+    ui::Outliner o;
+    o.resize(300, 300);
+    o.show();
+    QApplication::processEvents();
+    auto click = [&](const char* name) {
+        const auto found = o.findItems(name, Qt::MatchExactly | Qt::MatchRecursive);
+        REQUIRE(!found.isEmpty());
+        const QPointF at = QRectF(o.visualItemRect(found.front())).topLeft() + QPointF(30, 6);
+        for (QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease})
+        {
+            QMouseEvent e(type, at, o.viewport()->mapToGlobal(at), Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,
+                          Qt::NoModifier);
+            QApplication::sendEvent(o.viewport(), &e);
+        }
+        QApplication::processEvents();
+    };
+    auto selected = [&] { return g.selection() == std::vector<scene::NodeId>{low->id()}; };
+
+    ui::actions::run(json("retopo.pickReference"));
+    REQUIRE(ui::activeRetopoPick() == ui::RetopoPick::Reference);
+    // Not a mesh, and the retopo mesh itself: the pick waits on.
+    click("group");
+    click("low");
+    CHECK(ui::activeRetopoPick() == ui::RetopoPick::Reference);
+    CHECK(selected());
+    click("ref2");
+    CHECK(ui::activeRetopoPick() == ui::RetopoPick::None);
+    CHECK(selected());
+    CHECK(retopo::retopoDrawReference(g, low->id()) == ref2->id());
+    REQUIRE(ui::activeRetopoDraw());
+    CHECK(ui::activeRetopoDraw()->retopoName() == low->path());
+
+    ui::actions::run(json("retopo.pickReference"));
+    REQUIRE(ui::activeRetopoPick() == ui::RetopoPick::Reference);
+    QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(&o, &esc);
+    QApplication::processEvents();
+    CHECK(ui::activeRetopoPick() == ui::RetopoPick::None);
+
+    // With no pick waiting a click selects again.
+    click("ref");
+    CHECK(g.selection() == std::vector<scene::NodeId>{ref->id()});
+    ui::viewportTools::set(nullptr);
+}
+
+TEST_CASE("retopo session: setting the reference turns a lone mesh into the retopo mesh, and relax conforms its border")
+{
+    setup();
+    scene::Node* ref = meshNode("ref", plane());
+    geo::Mesh grid = plane();
+    for (glm::dvec3& p : grid.positions())
+        p = p * 0.5 + glm::dvec3(0.0, 7.0, 0.0);
+    scene::Node* nail = meshNode("nail", grid);
+    scene::Graph& g = scene::Graph::current();
+    g.select({nail->id()});
+    ui::viewportTools::set(std::make_unique<ui::RetopoDrawTool>(nail->id(), "nail_retopo"));
+    REQUIRE(ui::setSessionReference(ref->id()));
+    REQUIRE(ui::activeRetopoDraw());
+    CHECK(ui::activeRetopoDraw()->retopoName() == nail->path());
+    CHECK(ui::activeRetopoDraw()->reference() == ref->id());
+
+    ui::TopologyToolkit kit;
+    kit.show();
+    bool shown = false;
+    for (QLabel* l : kit.findChildren<QLabel*>())
+        shown |= l->text() == QString::fromStdString(nail->path());
+    CHECK(shown);
+
+    // A default brush of 60 px reaches a corner at 50 px either way only from near it.
+    drawDrag(Qt::LeftButton, px(45, 45), px(51, 51), topView(), Qt::ShiftModifier);
+    g.evaluate();
+    const geo::Mesh m = *nail->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+    int landed = 0;
+    for (geo::Index p = 0; p < m.pointCapacity(); ++p)
+        if (m.isBoundaryPoint(p) && std::abs(m.position(p).y) < 1e-9)
+            ++landed;
+    CHECK(landed > 0);
     ui::viewportTools::set(nullptr);
 }

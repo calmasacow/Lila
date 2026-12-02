@@ -676,6 +676,7 @@ void TopologyTool::beginRelax(const ViewInfo& view)
             mRelaxMesh->setPosition(p, pointWorld(p));
     retopo::LiveRelaxOptions o = relaxOptions();
     o.symmetry = mSymmetry;
+    o.pinBoundary = false;
     mRelax = std::make_unique<retopo::LiveRelax>(*mRelaxMesh, &mRefBvh, o);
     mRelaxView = view;
     mMoved.clear();
@@ -699,6 +700,9 @@ void TopologyTool::relaxBrushAt(QPointF px, const ViewInfo& view)
             double t = distPx(*screen[p], centre) / reach;
             if (t < 1.0)
                 mobility[p] = 1.0 - t * t * (3.0 - 2.0 * t);
+            // Corners hold the outline, so the relax never moves them; they still land on the reference.
+            if (t < 1.0 && mRelaxMesh->isBoundaryPoint(p) && !mRelax->slides(p))
+                mRelax->setPosition(p, onSurface(mRelax->positions()[p]));
         }
     if (mRelaxPoint != kInvalid)
     {
@@ -758,6 +762,11 @@ bool TopologyTool::mousePress(QMouseEvent* e, const ViewInfo& view)
     if (e->button() != Qt::LeftButton && e->button() != Qt::MiddleButton)
         return false;
     const bool shift = mMods & Qt::ShiftModifier, ctrl = mMods & Qt::ControlModifier;
+    if (e->button() == Qt::MiddleButton && ctrl && shift)
+    {
+        pickSessionReference(e->position(), view);
+        return true;
+    }
     mStroke.clear();
     mStrokePx.clear();
     mPreviewId = 0;
@@ -1714,12 +1723,7 @@ namespace
 /** Targets for a topology session: the running Topology or Retopo Draw tool's, else the selection's. */
 std::optional<retopo::RetopoDrawTargets> sessionTargets()
 {
-    if (TopologyTool* t = activeTopologyTool())
-        return retopo::RetopoDrawTargets{t->reference(), t->retopoName()};
-    if (RetopoDrawTool* t = activeRetopoDraw())
-        return retopo::RetopoDrawTargets{t->reference(), t->retopoName()};
-    scene::Graph& g = scene::Graph::current();
-    return retopo::resolveRetopoDraw(g, g.selection());
+    return retopoSession();
 }
 
 void startMode(TopoMode mode)
@@ -1735,7 +1739,8 @@ void startMode(TopoMode mode)
         log::warn("Topology: select the reference mesh, or a retopo mesh to resume on");
         return;
     }
-    viewportTools::set(std::make_unique<TopologyTool>(t->reference, t->retopo, mode));
+    if (connectRetopoSession(*t))
+        viewportTools::set(std::make_unique<TopologyTool>(t->reference, t->retopo, mode));
 }
 
 /** The retopo mesh the session actions work on, or empty. */

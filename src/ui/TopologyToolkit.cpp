@@ -28,6 +28,7 @@
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QScrollArea>
@@ -51,11 +52,7 @@ constexpr const char* kTopologyCollapsed = "/topologyToolkit/collapsed";
 /** The reference and retopo mesh name the toolkit shows: the running tool's, else the ones the selection resolves to. */
 std::optional<retopo::RetopoDrawTargets> toolkitTargets()
 {
-    if (TopologyTool* tool = activeTopologyTool())
-        return retopo::RetopoDrawTargets{tool->reference(), tool->retopoName()};
-    if (RetopoDrawTool* draw = activeRetopoDraw())
-        return retopo::RetopoDrawTargets{draw->reference(), draw->retopoName()};
-    return retopo::resolveRetopoDraw(scene::Graph::current(), scene::Graph::current().selection());
+    return retopoSession();
 }
 
 /** The retopo mesh the toolkit shows, null until it exists. */
@@ -205,10 +202,29 @@ TopologyToolkit::TopologyToolkit(QWidget* parent) : QWidget(parent)
     QFormLayout* session = topologyForm(sessionBox);
     mReference = topologyHint({}, sessionBox);
     mRetopo = topologyHint({}, sessionBox);
-    session->addRow("Reference", mReference);
-    session->addRow("Retopo", mRetopo);
-    if (QToolButton* b = push("retopo.setReference", "Set Reference", sessionBox))
-        session->addRow(QString(), b);
+    session->addRow(topologyGroup({tile("retopo.newMesh", "plus", "New Mesh", sessionBox),
+                                   tile("retopo.editExisting", "pencil", "Edit Selected", sessionBox)},
+                                  {}, 2, sessionBox));
+    auto pickRow = [&](const char* label, QLabel* value, const char* action) {
+        auto* row = new QWidget(sessionBox);
+        auto* layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(4);
+        layout->addWidget(value, 1);
+        if (QToolButton* pick = push(action, "Pick", row))
+        {
+            pick->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+            pick->setMinimumWidth(pick->fontMetrics().horizontalAdvance(pick->text()) + 56);
+            layout->addWidget(pick);
+        }
+        session->addRow(label, row);
+    };
+    pickRow("Reference", mReference, "retopo.pickReference");
+    pickRow("Retopo", mRetopo, "retopo.pickMesh");
+    mConform = {tile("retopo.conform", "arrow-down-to-arc", "Conform", sessionBox), tile("retopo.smartConform", "sparkles", "Smart", sessionBox),
+                tile("retopo.smartInterior", "grid-dots", "Interior", sessionBox),
+                tile("retopo.smartBorders", "border-corners", "Borders", sessionBox)};
+    session->addRow(topologyGroup(mConform, {}, 2, sessionBox));
     mSymmetry = new controls::Segmented(sessionBox);
     mSymmetry->setObjectName("topologySymmetry");
     for (auto [text, id] : {std::pair{"Off", 0}, {"X", 1}, {"Y", 2}, {"Z", 3}})
@@ -463,8 +479,21 @@ void TopologyToolkit::refreshState()
     scene::NodeId refId = scene::kNoNode;
     scene::Node* retopo = sessionRetopo(&refId);
     scene::Node* ref = scene::Graph::current().node(refId);
-    mReference->setText(ref ? QString::fromStdString(ref->path()) : QString("None. Select a mesh and click Set Reference."));
-    mRetopo->setText(retopo ? QString::fromStdString(retopo->path()) : QString("None yet"));
+    mReference->setText(ref ? QString::fromStdString(ref->path()) : QString("None"));
+    const std::optional<retopo::RetopoDrawTargets> targets = toolkitTargets();
+    mRetopo->setText(retopo    ? QString::fromStdString(retopo->path())
+                     : targets ? QString::fromStdString(targets->retopo) + " (new)"
+                               : QString("None"));
+    if (const RetopoPick pick = activeRetopoPick(); pick != RetopoPick::None)
+    {
+        scene::Node* partner = scene::Graph::current().node(retopoPickPartner());
+        const bool picksReference = pick == RetopoPick::Reference;
+        (picksReference ? mReference : mRetopo)->setText("Click in view or Outliner");
+        (picksReference ? mRetopo : mReference)->setText(partner ? QString::fromStdString(partner->path()) : QString("None"));
+    }
+    for (QToolButton* b : mConform)
+        if (b)
+            b->setEnabled(ref && retopo);
     {
         // Until the retopo mesh exists it will take the reference's symmetry, so that is what shows.
         const scene::Node* symmetrySource = retopo ? retopo : ref;

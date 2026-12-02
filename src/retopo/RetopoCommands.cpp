@@ -16,6 +16,7 @@
 #include "retopo/Retopo.h"
 #include "retopo/TopologyCommands.h"
 #include "scene/Components.h"
+#include "scene/Duplicate.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/NodeBounds.h"
@@ -53,6 +54,18 @@ geo::Mesh meshInSpaceOf(const Node& src, const Node& space)
     return out;
 }
 
+
+void logBorderMatch(const Node& n, const BorderMatch& r)
+{
+    if (r.points == 0)
+        log::warn("retopoConform {}: no border to match", n.path());
+    else if (r.matched == 0)
+        log::warn("retopoConform {}: border not matched, {} points with no reference border or crease near, {} left to avoid a fold", n.path(),
+                  r.outOfReach, r.refused);
+    else
+        log::info("retopoConform {}: {} of {} border points matched, {} on corners, {} with no reference border near, {} left to avoid a fold",
+                  n.path(), r.matched, r.points, r.corners, r.outOfReach, r.refused);
+}
 
 double symmetryTolerance(const geo::Mesh& m) { return std::max(1e-4, glm::length(m.bounds().size()) * 1e-5); }
 
@@ -485,6 +498,7 @@ Node& retopoDrawTarget(const Args& a, const char* cmd, bool create)
     {
         if (ref->id() == n->id())
             throw CommandError(std::string(cmd) + ": the reference can't be the retopo mesh itself");
+        const bool firstReference = retopoDrawReference(g, n->id()) == scene::kNoNode;
         PlugRef dst{n->id(), MeshNode::kRetopoDrawReference, -1};
         if (auto src = g.source(dst); !src || src->node != ref->id())
             g.connect({ref->id(), MeshNode::kOutMesh, -1}, dst, true);
@@ -492,10 +506,23 @@ Node& retopoDrawTarget(const Args& a, const char* cmd, bool create)
             for (int attr : {int(MeshNode::kSymmetry), int(MeshNode::kRadialCount), int(MeshNode::kRadialAxis), int(MeshNode::kRadialDirection),
                              int(MeshNode::kRadialMirror), int(MeshNode::kRadialPhase)})
                 g.setValue({n->id(), attr, -1}, ref->value(attr));
-        if (created)
+        if (created || (firstReference && scene::drawOffset(*n) == 0.0))
             g.setValue({n->id(), MeshNode::kDrawOffset, -1}, defaultDrawOffset(g, *ref));
     }
     return *n;
+}
+
+/** A duplicated retopo mesh stays on its reference, or on the reference's copy when both were duplicated. */
+void connectCopiedReferences(Graph& g, const std::unordered_map<scene::NodeId, scene::NodeId>& copied)
+{
+    for (const auto& [from, to] : copied)
+    {
+        const scene::NodeId ref = retopoDrawReference(g, from);
+        if (ref == scene::kNoNode || !g.node(to))
+            continue;
+        const auto copy = copied.find(ref);
+        g.connect({copy != copied.end() ? copy->second : ref, MeshNode::kOutMesh, -1}, {to, MeshNode::kRetopoDrawReference, -1}, true);
+    }
 }
 } // namespace
 
@@ -503,6 +530,12 @@ scene::Node& retopoTargetNode(const Args& a, const char* cmd, bool create) { ret
 
 void registerCommands()
 {
+    static bool fixup = false;
+    if (!fixup)
+    {
+        fixup = true;
+        scene::duplicate::addFixup(connectCopiedReferences);
+    }
     using T = ArgType;
 
     // The option box offers the presets as a menu that fills in their settings, so they show and can be edited.
@@ -976,6 +1009,65 @@ void registerCommands()
             if (!a.has("reference"))
                 throw CommandError("retopoDrawSetReference: give reference=");
             return retopoDrawTarget(a, "retopoDrawSetReference", a.get<bool>("create", false)).path();
+        },
+    });
+
+    ops::registerCommand({
+        .name = "retopoConform",
+        .doc = "Retopo Draw: move every point of the retopo mesh, borders included, to the closest point of its reference. "
+               "area= limits it to the border points or to the rest. "
+               "Symmetry is kept. points= limits it to those base mesh point ids. fit=True then slides points along the reference so the "
+               "faces lie closer to it, and border=True matches the border to the reference's.",
+        .flags = {nodeFlag({"mesh", "", T::String, nullptr, "Retopo mesh."}, "mesh"),
+                  {"points", "", T::List, nullptr, "Point ids to move. Moves all when not given."},
+                  {"maxDistance", "", T::Float, -1.0, "Leave points farther than this, cm. Negative is unlimited."},
+                  {"area", "", T::String, "all", "Points to move: all, interior or border.", {"all", "interior", "border"}},
+                  {"fit", "", T::Bool, false, "Slide points inside the mesh along the reference so the faces lie closer to it."},
+                  {"border", "", T::Bool, false, "Move border points onto the reference's open borders, creases and corners where they are near."},
+                  {"reach", "", T::Float, 0.5, "With fit or border: how far a point may slide, as a fraction of its edges' length.", {}, {}, 0.0, 2.0},
+                  {"creaseAngle", "", T::Float, 40.0, "With border: reference edges folded at least this far count, degrees.", {}, {}, 0.0, 180.0}},
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            Node& n = retopoDrawTarget(a, "retopoConform", false);
+            const ReferenceSurface* surface = referenceSurface(n);
+            if (!surface)
+                throw CommandError("retopoConform: " + n.path() + " has no reference");
+            PlugRef base = scene::modifiers::editPlug(g, n.id());
+            geo::Mesh m = baseMesh(base);
+            ProjectOptions po;
+            po.maxDistance = a.get<double>("maxDistance");
+            if (a.has("points"))
+                po.active = geo::makeMask(m.pointCapacity(), a.flags["points"].get<std::vector<Index>>());
+            const std::string area = a.get<std::string>("area");
+            const geo::Mesh start = m;
+            auto leftOut = [&](Index p) { return area != "all" && start.pointValid(p) && start.isBoundaryPoint(p) != (area == "border"); };
+            if (area != "all" && po.active.empty())
+                po.active.assign(m.pointCapacity(), 1);
+            for (Index p = 0; p < po.active.size(); ++p)
+                if (leftOut(p))
+                    po.active[p] = 0;
+            // Matched before projecting, while the two sides still line up.
+            std::optional<geo::SymmetryMap> map = scene::symmetryMapFor(n, m);
+            projectMesh(m, surface->mesh, surface->bvh, po);
+            if (a.get<bool>("border"))
+                logBorderMatch(n, matchBorder(m, surface->mesh, {a.get<double>("reach"), a.get<double>("creaseAngle"), po.active}));
+            if (a.get<bool>("fit"))
+            {
+                SurfaceFitOptions fo;
+                fo.reach = a.get<double>("reach");
+                fo.active = po.active;
+                const SurfaceFit r = fitToSurface(m, surface->mesh, surface->bvh, fo);
+                log::info("retopoConform {}: fit moved {} points, average gap to the reference {:.4g} to {:.4g} cm", n.path(), r.moved, r.gapBefore,
+                          r.gapAfter);
+            }
+            if (map)
+                map->symmetrizeWedge(m, 0);
+            // Symmetrizing evens out the whole mesh, left-out points too.
+            for (Index p = 0; p < m.pointCapacity(); ++p)
+                if (leftOut(p))
+                    m.setPosition(p, start.position(p));
+            g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
+            return nullptr;
         },
     });
 

@@ -114,10 +114,33 @@ public:
             log::warn("Conform to Object: no mesh or curve there to conform to");
             return true;
         }
-        actions::runWithOptions(kConformCommand, {{"target", n->path()}});
-        // Not from inside our own handler: set() destroys this tool.
-        QTimer::singleShot(0, [] { viewportTools::set(nullptr); });
+        conformTo(*n);
         return true;
+    }
+
+    bool picksNodes() const override { return true; }
+    void cancelPick() override
+    {
+        QTimer::singleShot(0, [] { viewportTools::set(nullptr); });
+    }
+    // Esc is bound, and the hotkeys take it before the Outliner would.
+    bool hotkey(const QKeyEvent& e, std::string_view) override
+    {
+        if (e.key() != Qt::Key_Escape)
+            return false;
+        cancelPick();
+        return true;
+    }
+    void pickNode(scene::NodeId id) override
+    {
+        scene::Node* n = scene::Graph::current().node(id);
+        const std::vector<scene::NodeId> edited = editedMeshes();
+        if (!n || !(n->type().isA("mesh") || n->type().isA("curve")) || std::find(edited.begin(), edited.end(), id) != edited.end())
+        {
+            log::warn("Conform to Object: click another mesh or curve");
+            return;
+        }
+        conformTo(*n);
     }
 
     bool mouseMove(QMouseEvent* e, const ViewInfo& view) override
@@ -145,11 +168,18 @@ public:
         drawToolStatus(p, view,
                        {.tool = "Conform to Object",
                         .subject = mHover,
-                        .prompt = mHover.isEmpty() ? QString("click the mesh or curve to conform to") : QString(),
+                        .prompt = mHover.isEmpty() ? QString("click the mesh or curve to conform to, here or in the Outliner") : QString(),
                         .keys = {{"Esc", "cancel"}}});
     }
 
 private:
+    void conformTo(const scene::Node& n)
+    {
+        actions::runWithOptions(kConformCommand, {{"target", n.path()}});
+        // Not from inside our own handler: set() destroys this tool.
+        QTimer::singleShot(0, [] { viewportTools::set(nullptr); });
+    }
+
     QString mHover;
 };
 

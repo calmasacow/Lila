@@ -5,6 +5,7 @@
 #include "geo/Bvh.h"
 #include "geo/Symmetry.h"
 #include "retopo/Retopo.h"
+#include "retopo/RetopoCommands.h"
 #include "retopo/TopologyCommands.h"
 #include "scene/Plug.h"
 #include "ui/ViewportTool.h"
@@ -39,6 +40,7 @@ namespace lila::ui
  *   Ctrl Shift click an edge   delete it, joining its two faces; with Alt too, its whole edge loop
  *   MMB or LMB drag      tweak a vertex or dot along the surface; dropping a vertex on another welds them; on an edge or
  *                        face, moves it along the surface (a plain LMB click there still places a dot)
+ *   Ctrl Shift MMB       make the mesh under the cursor the reference
  *   Ctrl MMB drag        move the edge loop through the edge under the cursor
  *   Esc, Q/W/E/R         leave the tool
  *
@@ -149,6 +151,8 @@ private:
     void fillAt(QPointF px, const ViewInfo& view);
     void deleteAt(QPointF px, const ViewInfo& view);
     void relaxStep(QPointF px, const ViewInfo& view);
+    /** Where a relax pass takes a border point distance px from the brush centre: along the border, corners staying put. */
+    glm::dvec3 relaxedBorderPoint(geo::Index p, double distance) const;
     void loopPreview(geo::Index edge, double fraction, std::vector<std::pair<glm::dvec3, glm::dvec3>>& out) const;
     double edgeFraction(geo::Index edge, QPointF px, const ViewInfo& view) const;
     /** Starts moving the edge (its whole loop with loop) or else the face under h; false with neither. */
@@ -240,6 +244,32 @@ LILA_UI_API bool fillOverlaps(const geo::Mesh& m, const std::vector<std::optiona
 /** Whether a new face can use the vertex: it is on a border, or on no face. */
 LILA_UI_API bool fillCorner(const geo::Mesh& m, geo::Index p);
 LILA_UI_API RetopoDrawTool* activeRetopoDraw();
+
+/**
+ * A topology session's targets: the running tool's, else the selection's. With a snap surface set, a selected mesh that
+ * isn't part of it is the retopo mesh and the snap surface its reference. Otherwise as retopo::resolveRetopoDraw.
+ */
+LILA_UI_API std::optional<retopo::RetopoDrawTargets> retopoSession();
+/** Connects an existing retopo mesh to the reference it is about to be edited on. False when that failed. */
+LILA_UI_API bool connectRetopoSession(const retopo::RetopoDrawTargets& targets);
+/**
+ * Makes reference the surface of the running session and restarts its tool on it. A mesh taken as the reference only
+ * because it was selected alone becomes the retopo mesh.
+ */
+LILA_UI_API bool setSessionReference(scene::NodeId reference);
+/** setSessionReference with the mesh under px, once the calling tool's handler has returned. */
+LILA_UI_API bool pickSessionReference(QPointF px, const ViewInfo& view);
+
+/** What the one-click mesh picker is waiting for. */
+enum class RetopoPick
+{
+    None,
+    Reference,
+    Retopo,
+};
+LILA_UI_API RetopoPick activeRetopoPick();
+/** The other mesh of the pair the picker is completing, kNoNode when it has none. */
+LILA_UI_API scene::NodeId retopoPickPartner();
 
 /** Registers "retopo.draw", "retopo.setReference" and the snap angle and space actions. */
 LILA_UI_API void registerRetopoActions();
