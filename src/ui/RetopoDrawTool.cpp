@@ -1247,14 +1247,14 @@ void RetopoDrawTool::draw(render::FrameState& s, OverlayPainter& p, const ViewIn
         for (Index e = 0; e < m.edgeCapacity(); ++e)
             if (m.edgeValid(e))
             {
-                const bool hot = (here && e == mHover.edge && mDrag == Drag::None && !shift) ||
+                const bool hot = (here && e == mHover.edge && mDrag == Drag::None && !shift && !del) ||
                                  std::find(hotEdges.begin(), hotEdges.end(), e) != hotEdges.end();
                 pushRetopoEdge(s, glm::vec3(world(m.edgePoint(e, 0))), glm::vec3(world(m.edgePoint(e, 1))),
                                hot ? kHotLinear : glm::vec4(0.6f, 0.6f, 0.6f, 1.0f), hot);
             }
 
         // Edge loop preview while Ctrl is held over an edge, or during the drag.
-        Index loopEdge = mDrag == Drag::Loop ? mDragEdge : (here && mDrag == Drag::None && ctrl && !shift && !mTabDown) ? mHover.edge : kInvalid;
+        Index loopEdge = mDrag == Drag::Loop ? mDragEdge : (here && mDrag == Drag::None && ctrl && !shift && !del && !mTabDown) ? mHover.edge : kInvalid;
         if (loopEdge != kInvalid && m.edgeValid(loopEdge))
         {
             if (mDrag == Drag::None)
@@ -1403,6 +1403,11 @@ ToolStatus RetopoDrawTool::status(Qt::KeyboardModifiers mods) const
     {
         st.mode = "delete loop";
         st.keys = {{"click edge", "delete its loop"}};
+    }
+    else if (ctrl && !shift && (mods & Qt::AltModifier))
+    {
+        st.mode = "delete";
+        st.keys = {{"click", "delete face, vertex or dot"}};
     }
     else if (ctrl && shift)
     {
