@@ -6,7 +6,10 @@
 #include "scene/Anim.h"
 #include "scene/Graph.h"
 
+#include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <glm/glm.hpp>
 
 using namespace lila;
 using json = nlohmann::json;
@@ -160,7 +163,7 @@ TEST_CASE("plume: a flipbook has every sheet, and its motion points up with the 
     json out = run("plumeExportFlipbook", {{"args", {d}}, {"path", (dir / "fb").string()}, {"start", 5}, {"end", 16}, {"cellSize", 32}, {"loop", 3}, {"format", "exr"}});
     CHECK(out["frames"] == 9);
     CHECK(out["columns"] == 3);
-    REQUIRE(out["textures"].size() == 4);
+    REQUIRE(out["textures"].size() == 6);
     for (const json& t : out["textures"])
         CHECK(std::filesystem::exists(t.get<std::string>()));
     const image::Image color = image::read(out["textures"]["color"].get<std::string>()), motion = image::read(out["textures"]["motion"].get<std::string>());
@@ -177,8 +180,61 @@ TEST_CASE("plume: a flipbook has every sheet, and its motion points up with the 
     CHECK(peak <= 1.0);
     CHECK(alpha < 96 * 96 * 0.9);
     CHECK(upward > 0.0);
+    // Six-way light is premultiplied, and smoke seen from the front is brighter lit from the front than from behind.
+    const image::Image lightA = image::read(out["textures"]["lightA"].get<std::string>()), lightB = image::read(out["textures"]["lightB"].get<std::string>());
+    double front = 0.0, behind = 0.0, over = 0.0;
+    for (size_t p = 0; p < size_t(96 * 96); ++p)
+    {
+        front += lightA.rgba[p * 4 + 2];
+        behind += lightB.rgba[p * 4 + 2];
+        for (int c = 0; c < 3; ++c)
+            over = std::max({over, double(lightA.rgba[p * 4 + c]) - color.rgba[p * 4 + 3], double(lightB.rgba[p * 4 + c]) - color.rgba[p * 4 + 3]});
+    }
+    CHECK(front > behind);
+    CHECK(behind > 0.0);
+    CHECK(over < 1e-3);
     CHECK_THROWS(run("plumeExportFlipbook", {{"args", {d}}, {"start", 1}, {"end", 4}, {"loop", 3}}));
     std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("plume: a box volume holds every frame in the smoke's bounds, densest where the smoke is")
+{
+    load();
+    const std::string d = smallSmoke();
+    const auto file = std::filesystem::temp_directory_path() / "lila_plume_test_box" / "smoke.box";
+    json out = run("plumeExportBox", {{"args", {d}}, {"path", file.string()}, {"start", 4}, {"end", 9}, {"resolution", 8}});
+    const glm::ivec3 dims(out["dims"][0].get<int>(), out["dims"][1].get<int>(), out["dims"][2].get<int>());
+    CHECK(std::max({dims.x, dims.y, dims.z}) == 8);
+    CHECK(out["frames"] == 6);
+    const int w = out["width"], h = out["height"], columns = out["columns"];
+    CHECK(w == columns * dims.x);
+    CHECK(h == (dims.z + columns - 1) / columns * dims.y);
+    CHECK(out["peakDensity"].get<double>() > 0.0);
+    REQUIRE(std::filesystem::file_size(file) == size_t(w) * h * 4 * 6);
+    // The box sits inside the domain (192 x 288 x 192 cm, from y 0) and spans what the smoke filled.
+    const glm::dvec3 corner(out["corner"][0], out["corner"][1], out["corner"][2]);
+    const glm::dvec3 size(out["axes"][0][0], out["axes"][1][1], out["axes"][2][2]);
+    CHECK(corner.y >= -1.0);
+    CHECK(size.x > 0.0);
+    CHECK(size.y <= 289.0);
+    CHECK(corner.x + size.x <= 97.0);
+    std::vector<unsigned char> bytes;
+    {
+        std::ifstream in(file, std::ios::binary);
+        bytes.assign(std::istreambuf_iterator<char>(in), {});
+    }
+    const size_t layer = size_t(w) * h * 4;
+    int peak = 0, firstPeak = 0;
+    for (size_t p = 0; p < layer; p += 4)
+    {
+        CHECK(bytes[layer * 5 + p + 3] == 255);
+        peak = std::max(peak, int(bytes[layer * 5 + p + 2]));
+        firstPeak = std::max(firstPeak, int(bytes[p + 2]));
+    }
+    CHECK(peak > 64);
+    CHECK(firstPeak > 0);
+    CHECK(std::filesystem::exists(out["json"].get<std::string>()));
+    std::filesystem::remove_all(file.parent_path());
 }
 
 TEST_CASE("plume: Plume Volume brings a simulated frame into geometry nodes")

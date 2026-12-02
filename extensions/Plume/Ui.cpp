@@ -120,7 +120,7 @@ void registerUi(ext::Context& ctx)
                            Entry{nullptr, nullptr, nullptr, nullptr},
                            Entry{"plume.exportFlipbook", "Export Flipbook", "Sprite sheets of the selected domain.", "plumeExportFlipbook"},
                            Entry{"plume.exportVdb", "Export VDB Sequence", "The selected domain's frames as .vdb files.", "plumeExportVDB"},
-                           Entry{"plume.send", "Send to Unreal", "The selected domain as an animated Heterogeneous Volume.", "unrealSendPlume"},
+                           Entry{"plume.send", "Send to Unreal", "The selected domain as an animated volume: a Heterogeneous Volume, or a ray-marched box with forward shading.", "unrealSendPlume"},
                            Entry{"plume.sendFlipbook", "Send Flipbook to Unreal", "The selected domain as a flipbook material.", "unrealSendPlumeFlipbook"}})
     {
         if (!e.id)

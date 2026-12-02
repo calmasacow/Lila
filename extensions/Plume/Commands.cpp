@@ -12,6 +12,7 @@
 #include <lila/Transform.h>
 
 #include <filesystem>
+#include <fstream>
 
 using namespace lila;
 using namespace lila::scene;
@@ -503,10 +504,10 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "plumeExportFlipbook",
-        .doc = "Render a Plume domain's frames into flipbook sheets for game sprites: lit colour with alpha, emissive, normals "
-               "and motion vectors, with a JSON of the layout. Returns the files and layout.",
+        .doc = "Render a Plume domain's frames into flipbook sheets for game sprites: lit colour with alpha, emissive, normals, "
+               "motion vectors and six-way light, with a JSON of the layout. Returns the files and layout.",
         .positionalDoc = "domain (default the selected or only one)",
-        .flags = {{"path", "p", T::String, nullptr, "Base path. Each sheet adds _Color, _Emissive, _Normal or _Motion. Defaults to next to the scene."},
+        .flags = {{"path", "p", T::String, nullptr, "Base path. Each sheet adds _Color, _Emissive, _Normal, _Motion, _LightA or _LightB. Defaults to next to the scene."},
                   {"start", "s", T::Int, nullptr, "First frame. Defaults to the domain's start frame."},
                   {"end", "e", T::Int, nullptr, "Last frame. Default start + 31."},
                   {"columns", "c", T::Int, 0, "Frames across; 0 picks a square-ish layout.", {}, {}, 0.0, 64.0},
@@ -519,7 +520,10 @@ void registerCommands(ext::Context& ctx)
                   {"channels", "ch", T::String, "all", "Sheets to write.", {"all", "color", "colorEmissive", "colorMotion"}},
                   {"format", "fmt", T::String, "png", "Image format.", {"png", "exr", "tga"}},
                   {"lightAzimuth", "laz", T::Float, 45.0, "Key light direction around the vertical, degrees."},
-                  {"lightElevation", "lel", T::Float, 45.0, "Key light height, degrees.", {}, {}, -90.0, 90.0}},
+                  {"lightElevation", "lel", T::Float, 45.0, "Key light height, degrees.", {}, {}, -90.0, 90.0},
+                  {"sixWay", "sw", T::Bool, true,
+                   "With all channels: six-way light sheets, the smoke lit from the right, above and front (_LightA) and the left, below "
+                   "and behind (_LightB), so a game lights it from any direction."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -541,6 +545,7 @@ void registerCommands(ext::Context& ctx)
             o.emissive = ch == "all" || ch == "colorEmissive";
             o.normal = ch == "all";
             o.motion = ch == "all" || ch == "colorMotion";
+            o.sixWay = ch == "all" && a.get<bool>("sixWay", true);
             o.format = a.get<std::string>("format", "png");
             o.lightAzimuth = a.get<double>("lightAzimuth", 45.0);
             o.lightElevation = a.get<double>("lightElevation", 45.0);
@@ -557,6 +562,60 @@ void registerCommands(ext::Context& ctx)
             {
                 throw CommandError(std::string("plumeExportFlipbook: ") + e.what());
             }
+        },
+    });
+
+    ctx.registerCommand({
+        .name = "plumeExportBox",
+        .doc = "Write a Plume domain's frames as a box volume for a game to ray march: one BGRA8 atlas per frame, back to back in one "
+               "file, Z slices tiled across each (R the square root of density over peakDensity, G heat), with a JSON of the layout and "
+               "the box's world corner and edges. Returns the layout.",
+        .positionalDoc = "domain (default the selected or only one)",
+        .flags = {{"path", "p", T::String, nullptr, "The file. Defaults to <domain>.box next to the scene."},
+                  {"start", "s", T::Int, nullptr, "First frame. Defaults to the domain's start frame."},
+                  {"end", "e", T::Int, nullptr, "Last frame. Default start + 59."},
+                  {"resolution", "res", T::Int, 64, "Voxels along the box's longest side.", {}, {}, 8.0, 256.0}},
+        .undoable = false,
+        .run = [](const Args& a) -> json {
+            Graph& g = graph();
+            const NodeId id = domainArg(g, a, "plumeExportBox");
+            g.evaluate();
+            const Node& n = *g.node(id);
+            const int64_t start = a.has("start") ? a.get<int64_t>("start") : whole(n, "startFrame");
+            const int64_t end = a.has("end") ? a.get<int64_t>("end") : start + 59;
+            std::vector<std::shared_ptr<const Frame>> frames;
+            forFrames(g, id, start, end, [&](int64_t, const Frame& f) { frames.push_back(std::make_shared<Frame>(f)); });
+            const fs::path file = a.has("path") ? paths::fromUtf8(a.get<std::string>("path")) : defaultDir(n) / (n.name() + ".box");
+            BoxAtlas b;
+            try
+            {
+                b = writeBoxAtlas(frames, n.as<glm::dmat4>(Transform::kWorldMatrix), lookOf(n), int(a.get<int64_t>("resolution", 64)), file);
+            }
+            catch (const progress::Cancelled&)
+            {
+                throw;
+            }
+            catch (const std::exception& e)
+            {
+                throw CommandError(std::string("plumeExportBox: ") + e.what());
+            }
+            const auto vec = [](const glm::dvec3& v) { return json::array({v.x, v.y, v.z}); };
+            json out = {{"file", paths::toUtf8(file)},
+                        {"dims", {b.dims.x, b.dims.y, b.dims.z}},
+                        {"columns", b.columns},
+                        {"rows", b.rows},
+                        {"width", b.width},
+                        {"height", b.height},
+                        {"frames", b.frames},
+                        {"frameRate", fps()},
+                        {"peakDensity", b.peakDensity},
+                        {"corner", vec(b.corner)},
+                        {"axes", json::array({vec(b.axes[0]), vec(b.axes[1]), vec(b.axes[2])})}};
+            fs::path meta = file;
+            meta += ".json";
+            std::ofstream(meta) << out.dump(2);
+            out["json"] = paths::toUtf8(meta);
+            return out;
         },
     });
 

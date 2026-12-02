@@ -1,7 +1,7 @@
 # Plume, built as <bin>/<config>/extensions/Plume.lilaext next to lila.exe: smoke, fire and explosion simulation.
 find_package(OpenVDB CONFIG REQUIRED)
 lila_add_extension(lila_plume_extension ID Plume MANIFEST extension.json UI RESOURCES resources
-    SOURCES Plume.cpp Types.cpp Solver.cpp SolverGpu.cpp Inputs.cpp Sim.cpp Display.cpp Vdb.cpp Flipbook.cpp Presets.cpp Commands.cpp Ui.cpp
+    SOURCES Plume.cpp Types.cpp Solver.cpp SolverGpu.cpp Inputs.cpp Sim.cpp Display.cpp Vdb.cpp Flipbook.cpp Box.cpp Presets.cpp Commands.cpp Ui.cpp
             Link.cpp GnNodes.cpp Program.cpp GraphNodes.cpp GraphCommands.cpp Toolkit.cpp Plume.h Solver.h Program.h)
 lila_add_shaders(lila_plume_extension FILES shaders/plume_solver.slang)
 target_link_libraries(lila_plume_extension PRIVATE OpenVDB::openvdb)

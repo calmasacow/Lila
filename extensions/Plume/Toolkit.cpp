@@ -767,7 +767,7 @@ private:
                       if (!file.isEmpty())
                           run("plumeExportVDB", {{"args", {path()}}, {"path", file.toStdString()}, {"start", start()}, {"end", end()}});
                   }),
-             push(w, "Volume to Unreal", "Place an animated Heterogeneous Volume in the open level",
+             push(w, "Volume to Unreal", "Place the animated volume in the open level: a Heterogeneous Volume, or a ray-marched box where the project can't draw those",
                   [this] { run("unrealSendPlume", {{"args", {path()}}, {"start", start()}, {"end", end()}}); }),
              push(w, "Flipbook to Unreal", "Make a flipbook material and a Niagara system", [this] {
                  json call = flipbookCall({});
