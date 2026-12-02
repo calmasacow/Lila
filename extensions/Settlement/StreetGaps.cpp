@@ -89,7 +89,7 @@ int64_t turn(const C::Point64& a, const C::Point64& b, const C::Point64& c)
  * Ear clipping, exact: an ear is cut only when no other corner lies in it or on its edges, so no triangle reaches past
  * the ring. Counter-clockwise in, triangles out; a ring it cannot finish (self-touching) gives what it cut so far.
  */
-void earClip(C::Path64 ring, std::vector<std::vector<Vec2>>& out)
+void earClipGap(C::Path64 ring, std::vector<std::vector<Vec2>>& out)
 {
     auto vec = [](const C::Point64& q) { return Vec2(double(q.x) / kScale, double(q.y) / kScale); };
     // Slivers thinner than half a millimetre are dropped: rounding along an edge, not a crack anyone could see.
@@ -148,12 +148,12 @@ void convexFan(const C::Path64& raw, int depth, std::vector<std::vector<Vec2>>& 
     if (convex)
     {
         for (size_t k = 1; k + 1 < n; ++k)
-            earClip({ring[0], ring[k], ring[k + 1]}, out);
+            earClipGap({ring[0], ring[k], ring[k + 1]}, out);
         return;
     }
     if (depth >= 12)
     {
-        earClip(ring, out);
+        earClipGap(ring, out);
         return;
     }
     const C::Rect64 b = C::GetBounds(ring);

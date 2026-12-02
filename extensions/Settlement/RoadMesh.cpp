@@ -120,7 +120,7 @@ void unfold(std::vector<Vec2>& side, const std::vector<Vec2>& centre)
 /**
  * Points off out along the mitred sides, unfolded round the inside of bends tighter than off.
  */
-std::vector<Vec2> offsetLine(const std::vector<glm::dvec3>& pts, const std::vector<Vec2>& side, double off)
+std::vector<Vec2> offsetRoadEdge(const std::vector<glm::dvec3>& pts, const std::vector<Vec2>& side, double off)
 {
     std::vector<Vec2> out(pts.size());
     for (size_t i = 0; i < pts.size(); ++i)
@@ -343,7 +343,7 @@ RoadMeshes roadMeshes(const Layout& l, const RoadNetwork& net, const Ground& gro
         auto at = [&](size_t i, double off, double up) {
             auto it = lines.find(off);
             if (it == lines.end())
-                it = lines.emplace(off, offsetLine(pts, side, off)).first;
+                it = lines.emplace(off, offsetRoadEdge(pts, side, off)).first;
             const Vec2 q = it->second[i];
             const double h = line.surface ? pts[i].y : ground.surfaceHeight(q);
             return glm::dvec3(q.x, h + o.lift + up, q.y);
