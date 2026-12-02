@@ -499,6 +499,7 @@ void measureClearance(std::vector<Spec>& specs, double reach)
         const Ring& r = sp.footprint;
         const double sign = signedArea(r) >= 0.0 ? 1.0 : -1.0;
         sp.clearance.assign(r.size(), reach);
+        sp.neighbourTop.assign(r.size(), 1e9);
         for (size_t e = 0; e < r.size(); ++e)
         {
             const Vec2 a = r[e], b = r[(e + 1) % r.size()];
@@ -514,11 +515,12 @@ void measureClearance(std::vector<Spec>& specs, double reach)
             std::sort(near.begin(), near.end());
             near.erase(std::unique(near.begin(), near.end()), near.end());
             // The most open of three points along the wall: a neighbour has to face the whole wall to close it.
-            double open = 0.0;
+            double open = 0.0, lowest = 1e9;
             for (double t : {0.15, 0.5, 0.85})
             {
                 const Vec2 p = a + (b - a) * t;
                 double hit = reach;
+                size_t by = specs.size();
                 for (uint32_t k : near)
                 {
                     const Seg& s = segs[k];
@@ -530,12 +532,20 @@ void measureClearance(std::vector<Spec>& specs, double reach)
                         continue;
                     const Vec2 w = s.a - p;
                     const double along = (w.x * d.y - w.y * d.x) / den, u = (w.x * n.y - w.y * n.x) / den;
-                    if (u >= 0.0 && u <= 1.0 && along >= -2.0)
-                        hit = std::min(hit, std::max(0.0, along));
+                    if (u >= 0.0 && u <= 1.0 && along >= -2.0 && std::max(0.0, along) < hit)
+                    {
+                        hit = std::max(0.0, along);
+                        by = s.owner;
+                    }
                 }
                 open = std::max(open, hit);
+                // A spec without a top (not from an envelope or OSM height) says nothing about how tall it stands.
+                if (by < specs.size() && specs[by].top > specs[by].ground)
+                    lowest = std::min(lowest, specs[by].top - specs[by].roofHeight);
             }
             sp.clearance[e] = open;
+            if (lowest < 1e9)
+                sp.neighbourTop[e] = lowest;
         }
     }
 }
