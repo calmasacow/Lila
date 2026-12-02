@@ -738,14 +738,14 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "relaxMesh",
-        .doc = "Even out point spacing while keeping the form: points slide over the mesh's own starting surface (or a target "
-               "mesh), points on sharp creases and hard edges slide only along them, and crease corners and cone tips stay. "
+        .doc = "Even out point spacing while keeping the form: points slide over the mesh's own starting surface (a retopo mesh's "
+               "reference, or a target mesh), points on sharp creases and hard edges slide only along them, and crease corners and cone tips stay. "
                "No face is allowed to fold over. Moves only the selected components when there is a component selection. "
                "Honours the mesh's symmetry.",
         .positionalDoc = "objects",
         .flags = {{"iterations", "", T::Int, 10, "Smoothing passes, 1 to 1000.", {}, {}, 1.0, 1000.0},
                   {"strength", "", T::Float, 0.5, "Step toward the neighbour average per pass, 0 to 1.", {}, {}, 0.0, 1.0},
-                  nodeFlag({"target", "", T::String, nullptr, "Mesh to stay on. The default is the mesh itself."}, "mesh"),
+                  nodeFlag({"target", "", T::String, nullptr, "Mesh to stay on. The default is a retopo mesh's reference, else the mesh itself."}, "mesh"),
                   {"project", "", T::Bool, true, "Keep points on the surface. Off is plain smoothing, which shrinks and rounds the shape."},
                   {"pinBoundary", "", T::Bool, true, "Keep border points fixed. Off lets them slide along the border, keeping its outline."},
                   {"sharpAngle", "", T::Float, 12.0, "Edges whose faces meet sharper than this are creases that keep their line, degrees. Negative turns it off.", {}, {}, {}, 180.0},
@@ -790,9 +790,12 @@ void registerCommands()
                         ro.active[p] = 1;
                 }
                 std::optional<geo::MeshBvh> target;
+                const ReferenceSurface* reference = nullptr;
                 if (a.has("target"))
                     target.emplace(meshInSpaceOf(*targetNode, n));
-                relaxMesh(m, target ? &*target : nullptr, ro);
+                else
+                    reference = referenceSurface(n);
+                relaxMesh(m, target ? &*target : reference ? &reference->bvh : nullptr, ro);
                 if (map)
                     map->symmetrizeWedge(m, activeIds.empty() ? 0 : map->majorityWedge(activeIds));
                 g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));

@@ -532,6 +532,43 @@ TEST_CASE("commands: polyTriangulate and polyQuadrangulate take the whole mesh i
     }
 }
 
+TEST_CASE("commands: relaxMesh keeps a retopo mesh on its reference")
+{
+    scene::Graph& g = scene::Graph::current();
+    g.clear();
+    UndoStack::get().clear();
+    const geo::Mesh ball = sphere(32);
+    makeMeshNode("ref", ball);
+    geo::MeshBvh bvh(ball);
+    // A 3 by 3 grid of quads on the front of the 50 cm sphere, its middle points bunched to one side.
+    auto S = [](double x, double y) {
+        const glm::dvec3 p = glm::normalize(glm::dvec3(x, y, 1.0)) * 50.0;
+        return json::array({p.x, p.y, p.z});
+    };
+    auto at = [](int i) { return i == 1 ? -0.25 : i == 2 ? 0.0 : i * 0.6 - 0.9; };
+    json faces = json::array();
+    for (int x = 0; x < 3; ++x)
+        for (int y = 0; y < 3; ++y)
+            faces.push_back({S(at(x), at(y)), S(at(x + 1), at(y)), S(at(x + 1), at(y + 1)), S(at(x), at(y + 1))});
+    ops::execute("retopoDrawAddFace", {{"mesh", "ref_retopo"}, {"reference", "ref"}, {"create", true}, {"weld", 0.5}, {"faces", faces}});
+    REQUIRE(toolOutMesh("ref_retopo").numFaces() == 9);
+    // Onto the faceted reference itself, which sits up to a few millimetres inside the true sphere.
+    ops::execute("retopoConform", {{"mesh", "ref_retopo"}});
+    const geo::Mesh before = toolOutMesh("ref_retopo");
+    ops::execute("relaxMesh", {{"args", {"ref_retopo"}}, {"iterations", 30}});
+    const geo::Mesh after = toolOutMesh("ref_retopo");
+    double moved = 0.0;
+    for (Index p = 0; p < after.pointCapacity(); ++p)
+        if (after.pointValid(p))
+        {
+            geo::BvhClosest c;
+            REQUIRE(bvh.closestPoint(after.position(p), c));
+            CHECK(c.distance < 0.05);
+            moved = std::max(moved, glm::length(after.position(p) - before.position(p)));
+        }
+    CHECK(moved > 2.0);
+}
+
 TEST_CASE("commands: polyReduce, relaxMesh flags, polyTriangulate quadSplit, decimate modifier")
 {
     scene::Graph& g = scene::Graph::current();

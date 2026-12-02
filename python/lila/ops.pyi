@@ -7681,13 +7681,13 @@ def registerFileTypes(*objects: Any, scenes: bool | None = None, dryRun: bool | 
     """
 
 def relaxMesh(*objects: Any, iterations: int | None = None, strength: float | None = None, target: str | None = None, project: bool | None = None, pinBoundary: bool | None = None, sharpAngle: float | None = None, keepHardEdges: bool | None = None, pinCreases: bool | None = None, pinHard: bool | None = None, pinSeams: bool | None = None) -> Any:
-    """Even out point spacing while keeping the form: points slide over the mesh's own starting surface (or a target mesh), points on sharp creases and hard edges slide only along them, and crease corners and cone tips stay. No face is allowed to fold over. Moves only the selected components when there is a component selection. Honours the mesh's symmetry.
+    """Even out point spacing while keeping the form: points slide over the mesh's own starting surface (a retopo mesh's reference, or a target mesh), points on sharp creases and hard edges slide only along them, and crease corners and cone tips stay. No face is allowed to fold over. Moves only the selected components when there is a component selection. Honours the mesh's symmetry.
 
     Args:
         objects: objects.
         iterations: Smoothing passes, 1 to 1000. Default 10.
         strength: Step toward the neighbour average per pass, 0 to 1. Default 0.5.
-        target: Mesh to stay on. The default is the mesh itself.
+        target: Mesh to stay on. The default is a retopo mesh's reference, else the mesh itself.
         project: Keep points on the surface. Off is plain smoothing, which shrinks and rounds the shape. Default True.
         pinBoundary: Keep border points fixed. Off lets them slide along the border, keeping its outline. Default True.
         sharpAngle: Edges whose faces meet sharper than this are creases that keep their line, degrees. Negative turns it off. Default 12.0.
