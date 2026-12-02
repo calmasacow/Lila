@@ -25,6 +25,7 @@
 #include <QMouseEvent>
 #include <QProxyStyle>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QScreen>
 #include <QStyleFactory>
 #include <QWheelEvent>
@@ -318,6 +319,25 @@ TEST_CASE("a menu too tall for the screen opens below its menu bar in columns th
     REQUIRE(dock);
     CHECK(screen.contains(dock->geometry()));
     CHECK(row(dock, "Row 7 8"));
+
+    // Torn off, it keeps the columns: short and wide, each section in one column.
+    auto* panel = qobject_cast<tearoff::TearOffPanel*>(dock->widget());
+    REQUIRE(panel);
+    settleBriefly();
+    CHECK(dock->height() <= 640);
+    CHECK(panel->columnCount() > 1);
+    for (int s = 0; s < 8; ++s)
+    {
+        const int x = row(dock, QString("Row %1 0").arg(s))->mapTo(panel, QPoint()).x();
+        for (int i = 1; i < 9; ++i)
+            CHECK(row(dock, QString("Row %1 %2").arg(s).arg(i))->mapTo(panel, QPoint()).x() == x);
+    }
+    // Docked in a narrow side area, one column that scrolls.
+    dock->setFloating(false);
+    window.resize(1000, 600);
+    window.resizeDocks({dock}, {180}, Qt::Horizontal);
+    settleBriefly();
+    CHECK(panel->columnCount() == 1);
     QApplication::setStyle(QStyleFactory::create("Fusion"));
 }
 
