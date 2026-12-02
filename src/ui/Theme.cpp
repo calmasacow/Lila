@@ -92,6 +92,9 @@ public:
     {
         if (hint == SH_MenuBar_AltKeyNavigation)
             return 0;
+        // A menu taller than the screen scrolls inside it, so its top rows and tear-off row stay reachable.
+        if (hint == SH_Menu_Scrollable)
+            return 1;
         return QProxyStyle::styleHint(hint, option, widget, ret);
     }
 

@@ -22,8 +22,11 @@
 #include <QLabel>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QProxyStyle>
 #include <QPushButton>
+#include <QScreen>
 #include <QStyleFactory>
+#include <QWheelEvent>
 
 using namespace lila::ui;
 
@@ -216,6 +219,57 @@ TEST_CASE("clicking a section title tears off only that section")
     QDockWidget* again = window.findChild<QDockWidget*>("tearoff:Mesh/#Combine");
     REQUIRE(again);
     CHECK(row(again, "Separate"));
+}
+
+namespace
+{
+/** Fusion with scrolling menus, as Lila's own style has. */
+class ScrollingMenus : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+    int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override
+    {
+        return hint == SH_Menu_Scrollable ? 1 : QProxyStyle::styleHint(hint, option, widget, ret);
+    }
+};
+} // namespace
+
+TEST_CASE("a menu taller than the screen scrolls inside it and still tears off from its top row")
+{
+    QApplication::setStyle(new ScrollingMenus(QStyleFactory::create("Fusion")));
+    QMainWindow window;
+    window.setCentralWidget(new QWidget);
+    QMenu* display = tearoff::enable(window.menuBar()->addMenu("Display"));
+    for (int i = 0; i < 300; ++i)
+        display->addAction(QString("Row %1").arg(i));
+    window.show();
+    settleBriefly();
+
+    display->popup(QPoint(50, 50));
+    settleBriefly();
+    const QRect screen = display->screen()->availableGeometry();
+    CHECK(display->y() >= screen.top());
+    CHECK(display->height() <= screen.height());
+    QAction* first = display->actions().front();
+    const int firstTop = display->actionGeometry(first).top();
+    QWheelEvent wheel(QPointF(20, 200), display->mapToGlobal(QPointF(20, 200)), QPoint(), QPoint(0, -360), Qt::NoButton, Qt::NoModifier,
+                      Qt::NoScrollPhase, false);
+    QApplication::sendEvent(display, &wheel);
+    settleBriefly();
+    CHECK(display->actionGeometry(first).top() < firstTop);
+
+    const QPoint at(display->width() / 2, 3 + display->style()->pixelMetric(QStyle::PM_MenuPanelWidth, nullptr, display));
+    QMouseEvent press(QEvent::MouseButtonPress, at, display->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(display, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, at, display->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(display, &release);
+    settleBriefly();
+    QDockWidget* dock = window.findChild<QDockWidget*>("tearoff:Display");
+    REQUIRE(dock);
+    // Torn off near the screen's top edge, its title bar stays on the screen to drag it back.
+    CHECK(screen.contains(dock->geometry()));
+    QApplication::setStyle(QStyleFactory::create("Fusion"));
 }
 
 TEST_CASE("a dragged Create row creates where it is dropped, as one undo step")
