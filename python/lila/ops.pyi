@@ -6242,6 +6242,20 @@ def objExists(*objects: Any) -> Any:
         objects: name.
     """
 
+def objectDisplay(*objects: Any, lock: str | None = None, template: bool | None = None, boundingBox: bool | None = None, castsShadows: bool | None = None, receiveShadows: bool | None = None, renderable: bool | None = None, toggle: str | None = None, l: str | None = None, tmp: bool | None = None, bb: bool | None = None, csh: bool | None = None, rcsh: bool | None = None, rnd: bool | None = None, tg: str | None = None) -> Any:
+    """Set how objects draw and whether the viewport can pick them. Its children take each state too. Defaults to the selection. Returns the objects.
+
+    Args:
+        objects: objects.
+        lock: off, hierarchy (it and its children) or object (only it). Short form l. One of 'off', 'hierarchy', 'object'.
+        template: Draw as a grey wireframe that can't be picked. Short form tmp.
+        boundingBox: Draw as bounding boxes in the viewport. Short form bb.
+        castsShadows: Cast shadows. Short form csh.
+        receiveShadows: Have shadows fall on it. Short form rcsh.
+        renderable: Draw in renders. Short form rnd.
+        toggle: Flip this state. Every object ends up the same: changed from the default unless they all were already. Short form tg. One of 'lock', 'template', 'boundingBox', 'castsShadows', 'receiveShadows', 'renderable'.
+    """
+
 def ocioInfo(config: str | None = None, display: str | None = None, *, cfg: str | None = None, dsp: str | None = None) -> Any:
     """What an OpenColorIO config offers: its displays, the views of a display, looks and colour spaces, and the colour space Lila's scene-linear Rec.709 maps to. The scene's config (or the built-in one) when config is left out.
 
@@ -12052,6 +12066,9 @@ def unloadReference(*objects: Any) -> Any:
     Args:
         objects: namespace.
     """
+
+def unlockAll() -> Any:
+    """Make every locked object pickable in the viewport again. Templates and display layers stay as they are. Returns the objects."""
 
 def unrealAssetInfo(*objects: Any) -> Any:
     """Returns an Unreal asset's class, material slots, LODs and Nanite. Also returns its vertex and triangle counts and collision (simple shape count, complexAsSimple). The result is {ok, ...} or {ok: False, error}.

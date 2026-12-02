@@ -21,6 +21,7 @@
 #include "ui/CommandPreview.h"
 #include "ui/HotkeyChord.h"
 #include "ui/Icons.h"
+#include "ui/OutlinerStates.h"
 #include "ui/Issues.h"
 #include "ui/LocateFlash.h"
 #include "ui/SceneDialogs.h"
@@ -752,6 +753,12 @@ void addBuiltIns(Registry<prefPages::Page>& r)
                {{"Key labels", "labels"}, {"Key positions (US layout)", "positions"}}, "labels");
         choiceField(ui, "Toggle Channel Box (Ctrl+A) switches to", "/ui/channelBoxToggle",
                {{"The tab shown before it", "lastTab"}, {"The attribute editor (Maya)", "attributeEditor"}}, "lastTab");
+        sectionHeader(ui, "Outliner Icons");
+        for (int i = 0; i < outlinerStates::kCount; ++i)
+        {
+            const outlinerStates::Def& d = outlinerStates::def(outlinerStates::Id(i));
+            toggleField(ui, d.label, outlinerStates::prefKey(d.id).c_str(), d.icon);
+        }
         sectionHeader(ui, "Issues");
         toggleField(ui, "Badge info in the outliner (warnings and errors always are)", issues::kBadgeInfoPref, false);
         choiceField(ui, "Color outliner names by their issues", issues::kTintRowsPref,

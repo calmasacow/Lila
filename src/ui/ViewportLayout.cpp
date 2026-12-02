@@ -83,6 +83,10 @@ ViewportLayout::ViewportLayout(QWidget* parent) : QWidget(parent)
     scene::isolation::setActiveProvider([self]() -> const scene::isolation::Set* {
         return self && self->mActive ? &self->mActive->isolation() : nullptr;
     });
+    scene::isolation::setActiveEditor([self](scene::isolation::Set set) {
+        if (self && self->mActive)
+            self->mActive->setIsolation(std::move(set));
+    });
     if (!ops::find("viewCamera"))
         ops::registerCommand({
             .name = "viewCamera",
@@ -169,6 +173,7 @@ ViewportLayout::ViewportLayout(QWidget* parent) : QWidget(parent)
             if (size_t active = section.is_object() ? section.value("active", self->mViews.size()) : self->mViews.size(); active < self->mViews.size())
             {
                 self->mActive = self->mViews[active];
+                scene::isolation::notifyChanged();
                 self->relayout();
             }
         });
@@ -235,14 +240,18 @@ void ViewportLayout::toggleQuad()
         for (ViewportWidget* v : mViews)
             if (v->rect().contains(v->mapFromGlobal(QCursor::pos())))
                 mActive = v;
+    scene::isolation::notifyChanged();
     setQuad(!mQuad);
 }
 
 bool ViewportLayout::eventFilter(QObject* obj, QEvent* e)
 {
     if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::FocusIn)
-        if (auto* v = qobject_cast<ViewportWidget*>(obj))
+        if (auto* v = qobject_cast<ViewportWidget*>(obj); v && v != mActive)
+        {
             mActive = v;
+            scene::isolation::notifyChanged();
+        }
     return QWidget::eventFilter(obj, e);
 }
 ViewportWidget* ViewportLayout::underCursor() const

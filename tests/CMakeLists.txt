@@ -79,6 +79,7 @@ add_executable(lila_tests
     test_features.cpp
     test_visibility.cpp
     test_display_layers.cpp
+    test_object_display.cpp
     test_object_sets.cpp
     test_turntable.cpp
     test_create_select.cpp

@@ -80,7 +80,10 @@ ViewportWidget::ViewportWidget(QWidget* parent) : QWidget(parent)
             setView(mReturnView);
         }
         if (c == scene::Change::Cleared && mIsolation.active())
+        {
             mIsolation.clear();
+            scene::isolation::notifyChanged();
+        }
         // Nodes made while the active view isolates join it, so a curve drawn or primitive placed there stays visible.
         // Undo/redo restoring a node is not making one.
         if (c == scene::Change::Created && mIsolation.active() && scene::isolation::active() == &mIsolation && !UndoStack::get().replaying())

@@ -2,9 +2,12 @@
 #include "core/Release.h"
 
 #include "scene/LightingChannels.h"
+#include "scene/ObjectDisplay.h"
 #include "scene/SceneIndex.h"
 #include "ui/HeightfieldDisplay.h"
 #include "ui/VolumeDisplay.h"
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <thread>
 
@@ -57,6 +60,50 @@ struct MeshEntry
 /** Modifier-added edges are drawn at this fraction of the wire colour the mesh would otherwise get. */
 constexpr float kModifierWireShade = 0.5f;
 
+/** The edges of a cube from 0 to 1. */
+std::shared_ptr<const render::RenderMesh> unitBoxWire()
+{
+    static const std::shared_ptr<const render::RenderMesh> box = [] {
+        auto m = std::make_shared<render::RenderMesh>();
+        for (int axis = 0; axis < 3; ++axis)
+            for (int k = 0; k < 4; ++k)
+            {
+                glm::vec3 a(0.0f);
+                a[(axis + 1) % 3] = float(k & 1);
+                a[(axis + 2) % 3] = float(k >> 1);
+                glm::vec3 b = a;
+                b[axis] = 1.0f;
+                m->edgePoints.push_back(a);
+                m->edgePoints.push_back(b);
+            }
+        m->boundsMax = glm::vec3(1.0f);
+        return m;
+    }();
+    return box;
+}
+
+/** The bounding box of a node's mesh as wire, at the node and its array copies. */
+render::MeshDraw boxDraw(const scene::Graph& g, const scene::Node& n, const render::RenderMesh& mesh, float drawOffset)
+{
+    render::MeshDraw b;
+    b.mesh = unitBoxWire();
+    const glm::dvec3 size = glm::max(glm::dvec3(mesh.boundsMax - mesh.boundsMin), glm::dvec3(1e-6));
+    const glm::dmat4 box = glm::translate(glm::dmat4(1.0), glm::dvec3(mesh.boundsMin)) * glm::scale(glm::dmat4(1.0), size);
+    b.world = shownWorld(n) * box;
+    b.node = uint64_t(n.id());
+    b.drawOffset = drawOffset;
+    b.flags = render::DrawWire | render::DrawWireDepth;
+    b.wireColor = layerLineColor(g, n.id(), glm::vec4(0.0f));
+    if (const auto copies = arrayPlacements(g, n.id(), n.as<glm::dmat4>(scene::Transform::kWorldMatrix)))
+    {
+        auto placed = std::make_shared<std::vector<glm::mat4>>();
+        for (const glm::mat4& c : *copies)
+            placed->push_back(glm::mat4(glm::inverse(box) * glm::dmat4(c) * box));
+        b.instances = std::move(placed);
+    }
+    return b;
+}
+
 /** The node's draws under these settings, or none when it is hidden. */
 void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const scene::sceneIndex::Hierarchy& hierarchy,
                 const scene::isolation::Set* iso, bool hilite, bool selected)
@@ -72,8 +119,14 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
     e.heightfield.reset();
     if (!hierarchy.visible(id) || (iso && !iso->shows(id)) || !set.maskShown)
         return;
+    using scene::objectDisplay::State;
+    const auto applies = [&](State s) { return scene::objectDisplay::source(g, id, s) != scene::kNoNode; };
+    if (set.render && applies(State::NoRender))
+        return;
+    const uint32_t shadows = (applies(State::NoCast) ? uint32_t(render::DrawNoCast) : 0u) | (applies(State::NoReceive) ? uint32_t(render::DrawNoReceive) : 0u);
+    const bool boxed = !set.render && !hilite && applies(State::BoundingBox);
     // Component editing works on the mesh, so a terrain being edited draws as one.
-    if (set.terrain.drawsHeightfields() && !hilite)
+    if (set.terrain.drawsHeightfields() && !hilite && !boxed)
         if (std::optional<render::HeightfieldDraw> d = heightfieldDisplay::drawFor(g, id, set.terrain, set.showMaterials))
         {
             e.world = shownWorld(n);
@@ -82,6 +135,7 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
             d->flags = set.wireframe ? render::DrawWire : render::DrawShaded | (set.wireOnShaded ? render::DrawWire : 0u);
             if (const scene::displayLayers::Display layer = scene::displayLayers::display(g, id); layer.color)
                 d->wireColor = glm::vec4(viewportDisplay::layerTint(glm::vec3(*layer.color)), 1.0f);
+            d->flags |= shadows;
             e.layers = heightfieldDisplay::layersSource(n);
             e.heightfield = std::move(d);
             return;
@@ -143,7 +197,14 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
         d.vertexColors = set.vertexColors;
         d.colorChannel = set.colorChannel;
     }
-    d.flags = 0;
+    if (boxed)
+    {
+        if (const auto whole = renderMeshFor(shown, tangents, id))
+            e.draws.push_back(boxDraw(g, n, *whole, d.drawOffset));
+        e.arrayed = hierarchy.arrayAbove(id);
+        return;
+    }
+    d.flags = shadows;
     // Lattices are cages to see through, so they only ever draw as wire.
     const bool wireOnly = n.type().isA("lattice");
     const scene::displayLayers::Display layer = scene::displayLayers::display(g, id);

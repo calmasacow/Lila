@@ -400,3 +400,42 @@ TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, unt
 
     driverGuard::setDevice(saved);
 }
+
+TEST_CASE("traced shadows follow the draws that cast none and the ones none fall on")
+{
+    if (!tracing())
+        return;
+    FrameState s = sphereFrame(uniformHdr(0.0f), 5, 8);
+    s.meshes.edit()[0].materials[0].baseColor = glm::vec3(0.8f);
+    // Beside the view, on the line from the receiver to the light.
+    MeshDraw caster = s.meshes[0];
+    caster.mesh = sphere(20.0f, 16, 32);
+    caster.world = glm::translate(glm::dmat4(1.0), glm::dvec3(95.0, 0.0, 95.0));
+    s.meshes.push_back(caster);
+    LightDraw sun;
+    sun.kind = LightDraw::Directional;
+    sun.direction = glm::normalize(glm::vec3(-1.0f, 0.0f, -1.0f));
+    sun.radiance = glm::vec3(2.0f);
+    sun.castsShadows = true;
+    s.lights = {sun};
+
+    auto lit = [&](bool path, uint32_t receiver, uint32_t casts) {
+        s.pathTrace.on = path;
+        s.pathTrace.bounces = 1;
+        s.rtShadows = true;
+        s.meshes.edit()[0].flags = DrawShaded | receiver;
+        s.meshes.edit()[1].flags = DrawShaded | casts;
+        const std::vector<float> hdr = trace(s, 8);
+        // Where the line from the caster meets the receiver.
+        return hdr[(size_t(32) * 64 + 46) * 4 + 1];
+    };
+    for (bool path : {true, false})
+    {
+        CAPTURE(path);
+        const float shadowed = lit(path, 0, 0);
+        const float open = lit(path, 0, DrawNoCast);
+        CHECK(open > 0.05f);
+        CHECK(shadowed < open * 0.5f);
+        CHECK(lit(path, DrawNoReceive, 0) == doctest::Approx(open).epsilon(0.02));
+    }
+}

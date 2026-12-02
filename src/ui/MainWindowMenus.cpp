@@ -333,7 +333,10 @@ void MainWindow::buildMenus()
     menus::addActions("Display/Antialiasing Samples", {"viewport.aaSamples2", "viewport.aaSamples4", "viewport.aaSamples8"});
     addSubmenu("Display", "Environment", [](QMenu* env) { connect(env, &QMenu::aboutToShow, env, [env] { fillEnvironmentMenu(env); }); });
     menus::addActions("Display", {"viewport.toggleEnvBackground", "#Visibility", "display.toggleVisibility", "display.hide", "display.show", "display.showLastHidden", "display.showAll",
-                           "viewport.isolate", "viewport.isolateAdd", "viewport.isolateRemove"});
+                           "viewport.isolate", "viewport.isolateAdd", "viewport.isolateRemove",
+                           "#Object", "display.lock", "display.lockObject", "display.unlockAll", "display.template", "display.boundingBox"});
+    addSubmenu("Display", "Rendering", syncChecks);
+    menus::addActions("Display/Rendering", {"display.castShadows", "display.receiveShadows", "display.renderable"});
     addSubmenu("Display", "Level of Detail", syncChecks);
     menus::addActions("Display/Level of Detail", {"viewport.lod.screenSize", "viewport.lod.all", "", "viewport.lod.level0", "viewport.lod.level1",
                                                   "viewport.lod.level2", "viewport.lod.level3", "viewport.lod.level4", "viewport.lod.level5",

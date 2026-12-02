@@ -503,6 +503,7 @@ void ViewportWidget::setIsolation(scene::isolation::Set set)
     clearPreselect();
     requestFrame();
     Q_EMIT viewStateChanged();
+    scene::isolation::notifyChanged();
 }
 
 render::Renderer::FrameStats ViewportWidget::frameStats() const

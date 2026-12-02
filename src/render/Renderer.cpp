@@ -374,6 +374,8 @@ constexpr uint32_t kTimeReflect = 4, kTimeFlare = 6, kTimeDof = 8, kTimeMotionBl
 
 /** Shadow maps share one atlas of 2 by 2 tiles; lights past four cast none. */
 constexpr uint32_t kShadowAtlas = 4096;
+/** The instance mask shadow rays trace with, as rtshadow.slang and pathtrace.slang have it. */
+constexpr uint32_t kShadowRayMask = 0x80;
 constexpr uint32_t kShadowTile = 2048;
 constexpr uint32_t kMaxLights = 256;
 
@@ -3299,7 +3301,7 @@ struct Renderer::Impl
             VkDescriptorSet boundSet = VK_NULL_HANDLE;
             if (!heightfieldsOnly)
                 for (SectionRecord& r : *frameRecords)
-                    if (!r.translucent)
+                    if (!r.translucent && !(frameBatches.shaded[r.batch].draw->flags & DrawNoCast))
                     {
                         // A draw offset is toward the camera; toward the light it would shadow the mesh's own surface.
                         MeshPush p = r.push;
@@ -3521,6 +3523,12 @@ struct Renderer::Impl
             const glm::uvec2 range = frameTlasBatches[i] < batchSections.size() ? batchSections[frameTlasBatches[i]] : glm::uvec2(0);
             pi.firstSection = range.x;
             pi.sectionCount = range.y;
+            // The cast flag is here only so that changing it restarts the accumulation.
+            if (frameTlasBatches[i] < frameBatches.shaded.size())
+            {
+                const uint32_t drawFlags = frameBatches.shaded[frameTlasBatches[i]].draw->flags;
+                pi.sectionCount |= ((drawFlags & DrawNoReceive) ? 0x80000000u : 0u) | ((drawFlags & DrawNoCast) ? 0x40000000u : 0u);
+            }
             const glm::vec4 tint = i < frameTlasTints.size() ? frameTlasTints[i] : glm::vec4(0.0f);
             pi.tint[0] = glm::packHalf2x16(glm::vec2(tint.r, tint.g));
             pi.tint[1] = glm::packHalf2x16(glm::vec2(tint.b, tint.a));
@@ -3901,6 +3909,7 @@ struct Renderer::Impl
         md.baseColor = d.color;
         md.roughness = d.roughness;
         md.lightingChannels = d.lightingChannels;
+        md.flags = d.flags;
         const DrawBatch b{&md, 0, 0, 1};
         const GpuMesh none{};
         MeshPush p = sectionPush(s, b, none, MeshSection{}, set);
@@ -3936,7 +3945,7 @@ struct Renderer::Impl
             const HeightfieldDraw& d = heightfields.draw(i);
             const bool shaded = (d.flags & DrawShaded) != 0;
             const VkPipeline want = pass == HeightfieldPass::Prepass ? (shaded ? heightfields.prepass : VK_NULL_HANDLE)
-                                    : pass == HeightfieldPass::Shadow ? (shaded ? heightfields.shadow : VK_NULL_HANDLE)
+                                    : pass == HeightfieldPass::Shadow ? (shaded && !(d.flags & DrawNoCast) ? heightfields.shadow : VK_NULL_HANDLE)
                                     : shaded                          ? heightfields.shaded
                                                                       : heightfields.wire;
             VkDescriptorSet set = VK_NULL_HANDLE;
@@ -4841,7 +4850,7 @@ struct Renderer::Impl
                 for (int r = 0; r < 3; ++r)
                     for (int c = 0; c < 4; ++c)
                         inst.transform.matrix[r][c] = w[c][r];
-                inst.mask = 0xff;
+                inst.mask = (d.flags & DrawNoCast) ? 0xff & ~kShadowRayMask : 0xff;
                 inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
                 inst.accelerationStructureReference = g->blasAddress;
                 inst.instanceCustomIndex = uint32_t(table.size()) & 0xffffff;
@@ -7933,7 +7942,7 @@ struct Renderer::Impl
             centers.clear();
             for (const MeshDraw& d : s.meshes)
             {
-                if (!(d.flags & DrawShaded) || !d.mesh || d.mesh->indices.empty())
+                if (!(d.flags & DrawShaded) || (d.flags & DrawNoCast) || !d.mesh || d.mesh->indices.empty())
                     continue;
                 // One blob per instance: a blob over all of them would darken the whole area an array or crowd covers.
                 const size_t count = d.instances && !d.instances->empty() ? d.instances->size() : 1;
@@ -8112,7 +8121,8 @@ struct Renderer::Impl
         p.gamma = s.gamma;
         p.lights = frameLightAddress;
         p.lightCount = frameLightCount;
-        p.lightPad = d.lightingChannels;
+        // Channels take the low 20 bits; the top one says no shadows fall here.
+        p.lightPad = (d.lightingChannels & 0xFFFFFu) | ((d.flags & DrawNoReceive) ? 0x80000000u : 0u);
         if (mat)
         {
             p.extra = glm::vec4(mat->bevelRadius, frameBevel ? 1.0f : 0.0f, 0.0f, glm::radians(s.rigRotation));

@@ -4,6 +4,7 @@
 #include "core/Profile.h"
 #include "scene/Anim.h"
 #include "scene/Graph.h"
+#include "scene/ObjectDisplay.h"
 #include "scene/Transform.h"
 
 #include <algorithm>
@@ -128,7 +129,7 @@ bool hiddenByOwnLayer(const Graph& g, NodeId id)
     return layer->as<bool>(DisplayLayer::kHideOnPlayback) && anim::playDirection() != 0;
 }
 
-Display display(const Graph& g, NodeId id)
+static Display layerDisplay(const Graph& g, NodeId id)
 {
     for (NodeId n = id; n != kNoNode; n = g.parent(n))
         if (const Node* layer = layerOf(g, n))
@@ -140,6 +141,16 @@ Display display(const Graph& g, NodeId id)
             return d;
         }
     return {};
+}
+
+Display display(const Graph& g, NodeId id)
+{
+    Display d = layerDisplay(g, id);
+    if (objectDisplay::source(g, id, objectDisplay::State::Template) != kNoNode)
+        d.type = DisplayType::Template;
+    else if (d.type == DisplayType::Normal && objectDisplay::source(g, id, objectDisplay::State::Lock) != kNoNode)
+        d.type = DisplayType::Reference;
+    return d;
 }
 
 bool pickable(const Graph& g, NodeId id) { return display(g, id).type == DisplayType::Normal; }

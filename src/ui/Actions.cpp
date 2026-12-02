@@ -630,6 +630,24 @@ void registerBuiltins()
     cmd("display.show", "Show Selection", "Display", "show", json::object(), "Unhides the selected objects.");
     cmd("display.showAll", "Show All", "Display", "show", {{"all", true}}, "Unhides every hidden object.");
     cmd("display.showLastHidden", "Show Last Hidden", "Display", "showLastHidden", json::object(), "Unhides what the last hide hid.");
+    cmd("display.lock", "Toggle Lock", "Display", "objectDisplay", {{"toggle", "lock"}},
+        "Locks the selected objects and their children so the viewport doesn't pick them, or unlocks them. The outliner still selects them.");
+    cmd("display.lockObject", "Lock Without Children", "Display", "objectDisplay", {{"lock", "object"}},
+        "Locks only the selected objects so the viewport doesn't pick them.");
+    cmd("display.unlockAll", "Unlock All", "Display", "unlockAll", json::object(), "Makes every locked object pickable in the viewport again.");
+    cmd("display.template", "Toggle Template", "Display", "objectDisplay", {{"toggle", "template"}},
+        "Draws the selected objects as a grey wireframe the viewport doesn't pick, or as usual again.");
+    cmd("display.boundingBox", "Toggle Bounding Box", "Display", "objectDisplay", {{"toggle", "boundingBox"}},
+        "Draws the selected meshes as their bounding boxes, or in full again.");
+    cmd("display.castShadows", "Toggle Cast Shadows", "Display", "objectDisplay", {{"toggle", "castsShadows"}},
+        "Stops the selected objects casting shadows in Lila, or turns them back on.");
+    cmd("display.receiveShadows", "Toggle Receive Shadows", "Display", "objectDisplay", {{"toggle", "receiveShadows"}},
+        "Stops shadows falling on the selected objects in Lila, or turns them back on.");
+    cmd("display.renderable", "Toggle Renderable", "Display", "objectDisplay", {{"toggle", "renderable"}},
+        "Leaves the selected meshes out of renders, or puts them back. The viewport still shows them.");
+    for (const char* id : {"display.lock", "display.lockObject", "display.template", "display.boundingBox", "display.castShadows",
+                           "display.receiveShadows", "display.renderable"})
+        setEnabledWhen(id, hasSelection);
     for (const char* id : {"display.hide", "display.show", "display.smoothOff", "display.smoothCage", "display.smoothOn"})
         setEnabledWhen(id, hasSelection);
     cmd("modify.freezeTransforms", "Freeze Transformations", "Modify", "freezeTransforms", json::object(),

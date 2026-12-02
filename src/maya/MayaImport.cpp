@@ -1184,6 +1184,9 @@ private:
             lodSizes(mn, id);
         if (instanceXform)
             mPendingInstances.emplace_back(id, mInstanceOf.at(i));
+        objectDisplay(mn, id);
+        for (int m : meshes)
+            objectDisplay(mIx.node(m), id);
         bool visible = num(mn, {"v", "visibility"}, 1.0) != 0.0;
         if (num(mn, {"it", "inheritsTransform"}, 1.0) == 0.0)
             mR.warnings.push_back(std::format("{}: inheritsTransform off is not supported, so it inherits", n->path()));
@@ -4217,6 +4220,30 @@ private:
         }
         if (!links.empty())
             mR.lightingChannels = scene::lightingChannels::bakeLinks(mG, links);
+    }
+
+    /** A transform's or shape's template, drawing overrides and render stats onto the object it became. */
+    void objectDisplay(const MNode& n, NodeId id)
+    {
+        using scene::Transform;
+        auto set = [&](int attr, scene::PlugValue v) {
+            if (mG.node(id)->value(attr) != v)
+                mG.setValue({id, attr, -1}, std::move(v));
+        };
+        const bool overridden = num(n, {"ove", "overrideEnabled"}, 0.0) != 0.0;
+        const int type = overridden ? int(num(n, {"ovdt", "overrideDisplayType"}, 0.0)) : 0;
+        if (type == 1 || num(n, {"tmp", "template"}, 0.0) != 0.0)
+            set(Transform::kTemplate, true);
+        if (type == 2)
+            set(Transform::kSelectLock, int64_t(1));
+        if (overridden && num(n, {"ovlod", "overrideLevelOfDetail"}, 0.0) != 0.0)
+            set(Transform::kBoundingBox, true);
+        if (num(n, {"csh", "castsShadows"}, 1.0) == 0.0)
+            set(Transform::kCastsShadows, false);
+        if (num(n, {"rcsh", "receiveShadows"}, 1.0) == 0.0)
+            set(Transform::kReceiveShadows, false);
+        if (num(n, {"vis", "primaryVisibility"}, 1.0) == 0.0)
+            set(Transform::kRenderable, false);
     }
 
     void buildDisplayLayers()

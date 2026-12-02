@@ -88,8 +88,8 @@ const std::vector<ExtraRow>& extras()
 {
     static const std::vector<ExtraRow> rows = {
         {"overrideEnabled", "ove", "bool", OnDag, false},
-        {"overrideDisplayType", "ovdt", "enum", OnDag, 0, true, "Normal:Template:Reference"},
-        {"overrideLevelOfDetail", "ovlod", "enum", OnDag, 0, true, "Full:Bounding Box"},
+        {"overrideDisplayType", "ovdt", "enum", OnDag, 0, false, "Normal:Template:Reference"},
+        {"overrideLevelOfDetail", "ovlod", "enum", OnDag, 0, false, "Full:Bounding Box"},
         {"overrideShading", "ovs", "bool", OnDag, true, true},
         {"overrideTexturing", "ovt", "bool", OnDag, true, true},
         {"overridePlayback", "ovp", "bool", OnDag, true, true},
@@ -101,7 +101,7 @@ const std::vector<ExtraRow>& extras()
         {"hideOnPlayback", "hpb", "bool", OnDag, false, true},
         {"lodVisibility", "lodv", "bool", OnDag, true, true},
         {"intermediateObject", "io", "bool", OnDag, false},
-        {"template", "tmp", "bool", OnDag, false, true},
+        {"template", "tmp", "bool", OnShape, false},
         {"ghosting", "gh", "bool", OnDag, false, true},
         {"useObjectColor", "uoc", "enum", OnDag, 0, true, "Off:Index Color:RGB Color"},
         {"objectColor", "oc", "short", OnDag, 0, true},
@@ -134,10 +134,10 @@ const std::vector<ExtraRow>& extras()
         {"maxScaleLimit", "xsl", "double3", OnTransform, json::array({1.0, 1.0, 1.0})},
         {"lineWidth", "lw", "float", OnCurve, -1.0, true},
         {"alwaysDrawOnTop", "adot", "bool", OnCurve, false, true},
-        {"castsShadows", "csh", "bool", OnShape, true, true},
-        {"receiveShadows", "rcsh", "bool", OnShape, true, true},
+        {"castsShadows", "csh", "bool", OnShape, true},
+        {"receiveShadows", "rcsh", "bool", OnShape, true},
         {"motionBlur", "mb", "bool", OnShape, true, true},
-        {"primaryVisibility", "vis", "bool", OnShape, true, true},
+        {"primaryVisibility", "vis", "bool", OnShape, true},
         {"smoothShading", "smo", "bool", OnShape, true, true},
         {"visibleInReflections", "vir", "bool", OnShape, true, true},
         {"visibleInRefractions", "vif", "bool", OnShape, true, true},
@@ -1440,6 +1440,54 @@ PlugRef ensureRef(const Plug& p)
     return {p.obj.id, attr, p.info.comp};
 }
 
+namespace
+{
+/** Extras that set how Lila draws the node when they are set to a value. */
+bool drawsWhenSet(std::string_view name)
+{
+    static constexpr std::string_view kNames[] = {"overrideEnabled", "overrideDisplayType", "overrideLevelOfDetail", "template",
+                                                  "castsShadows", "receiveShadows", "primaryVisibility"};
+    return std::ranges::find(kNames, name) != std::end(kNames);
+}
+
+/** The Lila attributes a drawn extra stands for, set as value makes it. */
+void drawByExtra(const Plug& p, const json& value)
+{
+    if (!drawsWhenSet(p.info.name))
+        return;
+    Graph& g = graph();
+    const json v = value.is_array() && value.size() == 1 ? json(value[0]) : value;
+    auto number = [](const json& j) { return j.is_boolean() ? double(j.get<bool>()) : j.is_number() ? j.get<double>() : 0.0; };
+    auto set = [&](int attr, PlugValue to) {
+        if (g.node(p.obj.id)->value(attr) != to)
+            g.setValue({p.obj.id, attr, -1}, std::move(to));
+    };
+    auto extra = [&](const char* name) {
+        if (p.info.name == name)
+            return number(v);
+        const auto info = findAttr(p.obj, name);
+        return info ? number(getValue(Plug{p.obj, *info, -1})) : 0.0;
+    };
+    const bool on = number(v) != 0.0;
+    if (p.info.name == "template")
+        set(Transform::kTemplate, on);
+    else if (p.info.name == "castsShadows")
+        set(Transform::kCastsShadows, on);
+    else if (p.info.name == "receiveShadows")
+        set(Transform::kReceiveShadows, on);
+    else if (p.info.name == "primaryVisibility")
+        set(Transform::kRenderable, on);
+    else
+    {
+        const bool enabled = extra("overrideEnabled") != 0.0;
+        const int type = enabled ? int(extra("overrideDisplayType")) : 0;
+        set(Transform::kTemplate, type == 1);
+        set(Transform::kSelectLock, int64_t(type == 2 ? 1 : 0));
+        set(Transform::kBoundingBox, enabled && extra("overrideLevelOfDetail") != 0.0);
+    }
+}
+} // namespace
+
 void setValue(const Plug& p, const json& value)
 {
     Graph& g = graph();
@@ -1515,6 +1563,8 @@ void setValue(const Plug& p, const json& value)
             if (r.drawn && (p.info.name == r.name || p.info.parent == r.name))
                 warnOnce(std::format("Lila keeps '{}' but does not draw by it", r.name));
     }
+    if (p.info.kind == AttrKind::Extra)
+        drawByExtra(p, value);
     PlugRef r = ensureRef(p);
     const AttrDef def = g.node(r.node)->type().attrs[size_t(r.attr)];
     if ((def.flags & scene::AttrArray) && r.element < 0)
@@ -1780,7 +1830,7 @@ std::string connectPlugs(const Plug& src, const Plug& dst, bool force)
         if (to.info.name == "inheritsTransform")
             throw Unsupported("connecting into inheritsTransform");
         for (const ExtraRow& r : extras())
-            if (r.drawn && (to.info.name == r.name || to.info.parent == r.name))
+            if ((r.drawn || drawsWhenSet(r.name)) && (to.info.name == r.name || to.info.parent == r.name))
                 warnOnce(std::format("Lila keeps '{}' but does not draw by it", r.name));
     }
     if (const std::optional<Plug> now = sourceOf(to))

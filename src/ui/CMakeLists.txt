@@ -168,6 +168,7 @@ lila_module(lila_ui UI
     Tools.cpp Tools.h
     Outliner.cpp Outliner.h
     OutlinerFilter.cpp OutlinerFilter.h
+    OutlinerStates.cpp OutlinerStates.h
     TokenCompleter.cpp TokenCompleter.h
     WheelGuard.cpp WheelGuard.h
     SetsUi.cpp SetsUi.h

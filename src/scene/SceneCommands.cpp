@@ -25,6 +25,7 @@
 #include "scene/Duplicate.h"
 #include "scene/Instancing.h"
 #include "scene/DisplayLayers.h"
+#include "scene/ObjectDisplay.h"
 #include "scene/Ghosts.h"
 #include "scene/Graph.h"
 #include "scene/LodGroup.h"
@@ -302,6 +303,7 @@ void registerCommands()
     data::registerCommands();
     textureFolders::registerCommands();
     displayLayers::registerCommands();
+    objectDisplay::registerCommands();
     objectSets::registerCommands();
     turntable::registerCommands();
     relocate::registerCommands();

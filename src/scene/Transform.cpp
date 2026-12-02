@@ -226,6 +226,20 @@ NodeType Transform::makeType()
          .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "Maya's offset parent matrix: a frame between the parent and translate, rotate and scale, so parentMatrix is the "
                 "parent's world matrix times it."},
+        {.name = "selectLock", .shortName = "slk", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable,
+         .enumNames = {"off", "hierarchy", "object"},
+         .doc = "Keeps the object from being picked in the viewport. hierarchy locks its children too, object only itself. "
+                "The outliner and scripts can still select it."},
+        {.name = "template", .shortName = "tmp", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable,
+         .doc = "Draws the object and its children as a grey wireframe that can't be picked in the viewport."},
+        {.name = "boundingBoxDisplay", .shortName = "bbd", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable,
+         .doc = "Draws the meshes here and under it as their bounding boxes in the viewport. Renders draw them in full."},
+        {.name = "castsShadows", .shortName = "csh", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
+         .doc = "Off: the meshes here and under it cast no shadows in Lila's viewport and renders."},
+        {.name = "receiveShadows", .shortName = "rcsh", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
+         .doc = "Off: no shadows fall on the meshes here and under it in Lila's viewport and renders."},
+        {.name = "renderable", .shortName = "rnd", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
+         .doc = "Off: the meshes here and under it are left out of renders. The viewport still shows them."},
     };
     t.create = [] { return std::make_unique<Transform>(); };
     return t;
