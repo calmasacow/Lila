@@ -9,6 +9,7 @@
 #include "scene/TransformOps.h"
 #include "ui/Actions.h"
 #include "ui/DockSidebar.h"
+#include "ui/MenuColumns.h"
 #include "ui/Icons.h"
 #include "ui/OptionBox.h"
 #include "ui/Panels.h"
@@ -812,6 +813,8 @@ void TearOffPanel::rebuild()
     if (mMenu)
         for (QAction* a : mMenu->actions())
         {
+            if (menuColumns::isSpacer(a))
+                continue;
             bool titled = a->isSeparator() && !a->text().isEmpty();
             if (!mSection.isEmpty() && titled)
             {

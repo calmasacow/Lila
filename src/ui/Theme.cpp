@@ -5,6 +5,7 @@
 #include "render/Renderer.h"
 #include "ui/BasicRenderer.h"
 #include "ui/DocsUi.h"
+#include "ui/MenuColumns.h"
 #include "ui/Telemetry.h"
 #include "ui/ThemeModel.h"
 #include "ui/UiCommon.h"
@@ -92,9 +93,9 @@ public:
     {
         if (hint == SH_MenuBar_AltKeyNavigation)
             return 0;
-        // A menu taller than the screen scrolls inside it, so its top rows and tear-off row stay reachable.
+        // A menu too tall for the screen wraps into columns (MenuColumns.cpp) instead of scrolling.
         if (hint == SH_Menu_Scrollable)
-            return 1;
+            return 0;
         return QProxyStyle::styleHint(hint, option, widget, ret);
     }
 
@@ -1218,6 +1219,7 @@ void showTelemetrySettings(QWidget* parent)
 void applyTheme(QApplication& app)
 {
     app.setStyle(new NoAltMenuStyle(QStyleFactory::create("Fusion")));
+    menuColumns::install();
 
     PrefStore& prefs = PrefStore::get();
     std::error_code ec;
