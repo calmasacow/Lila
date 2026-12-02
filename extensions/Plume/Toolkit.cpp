@@ -689,10 +689,12 @@ private:
         {
             if (!s.device.empty())
                 t += QString(", %1 at %2 ms per step").arg(QString::fromStdString(s.device)).arg(s.msPerStep, 0, 'f', 1);
-            if (s.cachedTo >= s.cachedFrom)
-                t += QString("\nFrames %1 to %2, %3 MB").arg(s.cachedFrom).arg(s.cachedTo).arg(double(s.cacheBytes) / 1048576.0, 0, 'f', 0);
+            // The cache line is always present and carries "simulating", so playback never changes the label's height.
+            t += s.cachedTo >= s.cachedFrom
+                     ? QString("\nFrames %1 to %2, %3 MB").arg(s.cachedFrom).arg(s.cachedTo).arg(double(s.cacheBytes) / 1048576.0, 0, 'f', 0)
+                     : QString("\nNothing cached");
             if (s.simulating)
-                t += "\nSimulating";
+                t += ", simulating";
             t += burstFrames(Graph::current(), mDomain);
         }
         if (mStatus->text() != t)
