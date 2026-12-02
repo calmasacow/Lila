@@ -253,6 +253,19 @@ QLabel* formLabel(const QString& text, QWidget* parent)
     return l;
 }
 
+const AttrDef& domainAttr(const char* attr)
+{
+    const NodeType* type = types::find(kDomainType);
+    return type->attrs[size_t(type->attrIndex(attr))];
+}
+
+/** A middle click on the field (or its form label) restores the attribute's default. */
+void resetsToDefault(QAbstractSpinBox* field, const AttrDef& def)
+{
+    if (const double* d = std::get_if<double>(&def.defaultValue))
+        setSpinDefault(field, *d);
+}
+
 class Toolkit : public QWidget
 {
 public:
@@ -577,10 +590,9 @@ private:
         form->setSpacing(3);
         form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        const NodeType* type = types::find(kDomainType);
         for (const Field& f : fields)
         {
-            const AttrDef& def = type->attrs[size_t(type->attrIndex(f.attr))];
+            const AttrDef& def = domainAttr(f.attr);
             auto* s = new controls::SliderField(w);
             s->setObjectName(QString("plume.") + f.attr);
             s->setDecimals(f.decimals);
@@ -590,6 +602,7 @@ private:
             s->setSuffix(f.unit);
             s->setAlignment(Qt::AlignRight);
             s->setToolTip(QString::fromStdString(std::string(f.label) + "\n" + def.doc));
+            resetsToDefault(s, def);
             QObject::connect(s, &QDoubleSpinBox::valueChanged, w, [this, f](double v) {
                 if (!mFilling)
                     setAttr(f.attr, v, f.label);
@@ -631,6 +644,7 @@ private:
         mVoxel = controls::valueField(0.1, 100.0, 2, " cm", w);
         mVoxel->setObjectName("plume.voxelSize");
         mVoxel->setToolTip("Voxel Size\nHalving it is eight times the voxels");
+        resetsToDefault(mVoxel, domainAttr("voxelSize"));
         QObject::connect(mVoxel, &QDoubleSpinBox::valueChanged, w, [this](double x) {
             if (!mFilling)
                 setAttr("voxelSize", x, "Voxel Size");
@@ -723,6 +737,7 @@ private:
         const auto field = [&](const char* label, double lo, double hi, double value, const char* tip) {
             QDoubleSpinBox* f = controls::valueField(lo, hi, 0, "", w);
             f->setValue(value);
+            setSpinDefault(f, value);
             f->setToolTip(QString(label) + "\n" + tip);
             form->addRow(formLabel(label, w), f);
             return f;
