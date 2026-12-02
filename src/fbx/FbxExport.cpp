@@ -75,6 +75,12 @@ bool fileIsZUp(AxisProfile p, math::UpAxis up)
     return p == AxisProfile::Ue5 || (p == AxisProfile::Generic && up == math::UpAxis::Z);
 }
 
+/** An empty written as an Unreal socket, whose axes are turned with socketFrame. */
+bool isSocketNode(const ExportNode& n)
+{
+    return !(n.mesh && n.mesh->numFaces() > 0) && !n.joint && !n.camera && !n.light && isSocketName(n.name);
+}
+
 struct Trs
 {
     glm::dvec3 t{0.0}, r{0.0}, s{1.0};
@@ -1878,8 +1884,8 @@ std::optional<ExportTake> Gather::sampleRange(const std::string& name, double st
         take.keyed[i] = channelsDriven(graph, out.nodes[i].source);
     take.curves.assign(count, std::nullopt);
     std::vector<char> sampled(count, 1);
-    // A camera's or light's file frame is turned from its channels, and so is its children's parent frame.
-    auto turned = [&](size_t i) { return out.nodes[i].camera || out.nodes[i].light; };
+    // A camera's, light's or socket's file frame is turned from its channels, and so is its children's parent frame.
+    auto turned = [&](size_t i) { return out.nodes[i].camera || out.nodes[i].light || isSocketNode(out.nodes[i]); };
     auto reframed = [&](size_t i) { return turned(i) || (out.nodes[i].parent >= 0 && turned(size_t(out.nodes[i].parent))); };
     if (!opts.bakeAnimation)
         for (size_t i = 0; i < count; ++i)
@@ -2287,9 +2293,15 @@ std::string encodeFbx(const ExportScene& sceneIn, const ExportOptions& opts)
     const ExportTake* take = scene.take ? &*scene.take : nullptr;
     auto toFile = [&](const glm::dmat4& m) { return basis * m * basisInv; };
     const glm::dmat4 camFrame = exportCameraFrame(basis3), lightFrm = exportLightFrame(basis3);
-    /** The turn between a node's Lila frame and its file frame: cameras look down +X and lights shine down -Y in FBX. */
-    auto frameOf = [&](const ExportNode& n) { return n.camera ? camFrame : n.light ? lightFrm : glm::dmat4(1.0); };
-    auto turned = [&](const ExportNode& n) { return n.camera || n.light; };
+    const glm::dmat4 socketFrm(socketFrame(basis3, math::axisBasis(scene.upAxis).up));
+    /**
+     * The turn between a node's Lila frame and its file frame: cameras look down +X and lights shine down -Y in FBX,
+     * and a socket keeps the Lila meaning of its axes.
+     */
+    auto frameOf = [&](const ExportNode& n) {
+        return n.camera ? camFrame : n.light ? lightFrm : isSocketNode(n) ? socketFrm : glm::dmat4(1.0);
+    };
+    auto turned = [&](const ExportNode& n) { return n.camera || n.light || isSocketNode(n); };
     /** A node's local matrix in the file, with cameras and lights turned and their children turned back. */
     auto fileLocal = [&](size_t i, const glm::dmat4& local) {
         const ExportNode& n = scene.nodes[i];
