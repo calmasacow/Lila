@@ -366,7 +366,7 @@ TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, unt
     driverGuard::setDevice("test gpu driver 1");
     CHECK_FALSE(driverGuard::blocked(what));
 
-    // A marker left by a process that is no longer running is a crash; this process's own marker reads the same way.
+    // A marker left by a process that is no longer running is a crash; setDevice stands in for the next launch.
     driverGuard::begin(what);
     driverGuard::setDevice("test gpu driver 1");
     CHECK(driverGuard::blocked(what));
@@ -387,6 +387,7 @@ TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, unt
 
     // clear() lifts a block; a finished scope leaves none behind.
     driverGuard::begin(what);
+    driverGuard::setDevice("test gpu driver 1");
     driverGuard::setContent(what, "shader 2");
     CHECK(driverGuard::blocked(what));
     driverGuard::clear(what);
@@ -398,6 +399,30 @@ TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, unt
     driverGuard::setContent(what, "shader 2");
     CHECK_FALSE(driverGuard::blocked(what));
 
+    driverGuard::setDevice(saved);
+}
+
+TEST_CASE("compute shaders that crashed the driver are listed by entry point until cleared")
+{
+    const std::string saved = driverGuard::device();
+    driverGuard::setDevice("test gpu driver 1");
+    driverGuard::clearCompute();
+    const std::string dab = driverGuard::computeName("guardTestCS", 0x1234);
+
+    // A build still running on another thread of this run is not a crash.
+    driverGuard::begin(dab);
+    CHECK(driverGuard::blockedCompute().empty());
+    CHECK_FALSE(driverGuard::blocked(dab));
+
+    // The next run finds the marker that one left behind.
+    driverGuard::setDevice("test gpu driver 1");
+    CHECK(driverGuard::blockedCompute() == std::vector<std::string>{"guardTestCS"});
+    CHECK(driverGuard::blocked(dab));
+    CHECK_FALSE(driverGuard::blocked(driverGuard::computeName("guardTestCS", 0x5678)));
+
+    driverGuard::clearCompute();
+    CHECK(driverGuard::blockedCompute().empty());
+    CHECK_FALSE(driverGuard::blocked(dab));
     driverGuard::setDevice(saved);
 }
 

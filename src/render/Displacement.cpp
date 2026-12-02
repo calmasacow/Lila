@@ -236,7 +236,7 @@ bool Kernel::init(VulkanContext& vk)
     if (!module)
         return false;
     layout = compute::pipelineLayout(vk, sizeof(Push), VK_SHADER_STAGE_COMPUTE_BIT);
-    pipeline = layout ? compute::computePipeline(vk, layout, module, "displaceCS") : VK_NULL_HANDLE;
+    pipeline = layout ? compute::guardedPipeline(vk, layout, module, compute::spirvHash(code), "displaceCS") : VK_NULL_HANDLE;
     vkDestroyShaderModule(vk.device, module, nullptr);
     if (!pipeline)
     {

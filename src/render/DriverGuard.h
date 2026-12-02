@@ -2,8 +2,10 @@
 
 #include "core/Export.h"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /**
  * Remembers GPU work that crashed inside the driver, so a crash that would repeat on every launch (a shader compiler
@@ -47,6 +49,13 @@ LILA_UI_API void end(std::string_view what);
 
 /** Lifts a block on `what`, so the next launch tries it again. */
 LILA_UI_API void clear(std::string_view what);
+
+/** The guard name of one compute shader's pipeline build: its entry point and SPIR-V hash. */
+LILA_UI_API std::string computeName(std::string_view entry, uint64_t codeHash);
+/** Entry points of the compute shaders that crashed the driver on this GPU and driver, including crashes not looked up yet this run. */
+LILA_UI_API std::vector<std::string> blockedCompute();
+/** Lifts every compute shader block. */
+LILA_UI_API void clearCompute();
 
 /** begin() and end() around a scope; does nothing when on is false. */
 class Scope

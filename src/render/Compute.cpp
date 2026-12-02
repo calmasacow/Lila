@@ -1,6 +1,8 @@
 #include "render/Compute.h"
 
+#include "core/Log.h"
 #include "core/Paths.h"
+#include "render/DriverGuard.h"
 
 #include <algorithm>
 #include <cstring>
@@ -129,6 +131,18 @@ VkPipeline computePipeline(VulkanContext& vk, VkPipelineLayout layout, VkShaderM
     return p;
 }
 
+VkPipeline guardedPipeline(VulkanContext& vk, VkPipelineLayout layout, VkShaderModule module, uint64_t codeHash, const char* entry)
+{
+    const std::string guard = driverGuard::computeName(entry, codeHash);
+    if (driverGuard::blocked(guard))
+    {
+        log::warn("render: {} stays off on this GPU driver because the driver crashed building it", entry);
+        return VK_NULL_HANDLE;
+    }
+    driverGuard::Scope scope(guard);
+    return computePipeline(vk, layout, module, entry);
+}
+
 VkPipelineLayout pipelineLayout(VulkanContext& vk, uint32_t pushBytes, VkShaderStageFlags stages, std::span<const VkDescriptorSetLayout> sets)
 {
     VkPushConstantRange range{stages, 0, pushBytes};
@@ -165,6 +179,9 @@ VkPipeline PipelineCache::get(VulkanContext& vk, VkPipelineLayout layout, uint64
     }
     ++mMisses;
     LILA_ZONE_N("compute pipeline create");
+    if (driverGuard::blocked(driverGuard::computeName(entry, hash)))
+        throw std::runtime_error(std::string("GPU: the graphics driver crashed building ") + entry +
+                                 " last time, so it stays off until the driver changes. Shaders off in the status bar tries it again.");
     if (!mod)
     {
         VkShaderModule made = shaderModule(vk, code);
@@ -176,7 +193,7 @@ VkPipeline PipelineCache::get(VulkanContext& vk, VkPipelineLayout layout, uint64
             vkDestroyShaderModule(vk.device, made, nullptr);
         mod = it->second;
     }
-    VkPipeline p = computePipeline(vk, layout, mod, entry);
+    VkPipeline p = guardedPipeline(vk, layout, mod, hash, entry);
     if (!p)
         throw std::runtime_error(std::string("GPU: compute pipeline creation failed (") + entry + ")");
     std::scoped_lock lock(mMutex);

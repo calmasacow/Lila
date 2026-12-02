@@ -46,6 +46,16 @@ render::Renderer::GpuInfo basicGpu() { return render::Renderer::get().gpuInfo();
 
 bool guardBlocked(std::string_view what) { return render::driverGuard::outcome(what) == "blocked"; }
 
+/** The compute shaders a driver crash turned off, as one line: "paintDabCS, paintDepthCS". */
+QString blockedShaders()
+{
+    QStringList names;
+    for (const std::string& entry : render::driverGuard::blockedCompute())
+        if (!names.contains(QString::fromStdString(entry)))
+            names << QString::fromStdString(entry);
+    return names.join(", ");
+}
+
 void retryAfterCrash(std::string_view what)
 {
     render::driverGuard::clear(what);
@@ -113,6 +123,12 @@ void showRendererPopover(QWidget* anchor)
     if (!gpu.basic && pathTraced)
         section("Path Traced off", "The GPU driver crashed building it.", "Try Path Traced Again",
                 [] { retryAfterCrash(render::kPathTracerGuard); });
+    if (const QString shaders = blockedShaders(); !shaders.isEmpty())
+        section("Shaders off", "The GPU driver crashed building " + shaders + ". Tools that need them report an error instead.",
+                "Try Shaders Again", [] {
+                    render::driverGuard::clearCompute();
+                    restart();
+                });
     if (!gpu.basic && !volumes && !pathTraced)
         section("Full renderer", "Basic turns off ray tracing, ambient occlusion, post effects and volumes.", "Use Basic Renderer",
                 [] { useRenderer(true); });
@@ -140,6 +156,8 @@ void refreshBasicChip()
         text = "Volumes off";
     else if (pathTraced)
         text = "Path Traced off";
+    else if (!blockedShaders().isEmpty())
+        text = "Shaders off";
     gBasicChip->setText(text);
     gBasicChip->setVisible(!text.isEmpty());
 }
