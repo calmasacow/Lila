@@ -665,6 +665,7 @@ SitingRules sitingRulesFrom(const Args& a, const char* cmd)
 } // namespace
 
 Rebuilt rebuildSettlement(scene::Graph& g, const std::string& name, const char* cmd, const json* edits) { return rebuild(g, name, cmd, edits); }
+void ensureSettlementMaterials(scene::Graph& g) { ensureSurfaceMaterials(g); }
 
 /** The site's outline from settlementCreate's flags, for generators that need it before the settlement exists. */
 static std::vector<Vec2> generatorRegion(const Args& a)

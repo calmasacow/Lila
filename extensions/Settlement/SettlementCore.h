@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <numbers>
@@ -896,6 +897,9 @@ struct MeshParts
     geo::Mesh lots;      // lot outlines as loose edges, edge attr lot
     geo::Mesh envelopes; // closed volumes, face attrs lot, use, floors
     geo::Mesh water;     // river ribbons, face attr water
+    /** Per street graph edge: how far its strips stop short of its a and b ends (cm), and its carriageway half width. */
+    std::vector<std::array<double, 2>> trims;
+    std::vector<double> carriageHalf;
     std::vector<std::string> warnings; // what the meshes fell back to and why
 };
 
@@ -914,6 +918,33 @@ inline constexpr double kRoadRise = 6.0, kCurbHeight = 12.0;
 inline constexpr double kRoadTop = OutputOptions{}.lift + kRoadRise, kSidewalkTop = kRoadTop + kCurbHeight;
 
 MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o = {});
+
+/** Bare ground inside streets, in plan (x, z): where the carriageway should be, and the rest of the streets' width. */
+struct StreetGaps
+{
+    std::vector<std::vector<Vec2>> carriageway, sidewalk; // outlines, no holes
+    std::vector<std::vector<Vec2>> carriagewayPieces, sidewalkPieces; // the same cut into pieces no larger than cell
+};
+
+/**
+ * The footprint (every street at its full width) less what is covered, split by the carriageway. Rings in any winding;
+ * gaps under minArea (cm2) are dropped. Pieces are cut on a grid of cell (cm), so draping their corners follows the ground.
+ */
+StreetGaps streetGaps(const std::vector<std::vector<Vec2>>& footprint, const std::vector<std::vector<Vec2>>& carriageway,
+                      const std::vector<std::vector<Vec2>>& covered, double minArea, double cell);
+
+/** The largest piece of a that lies inside within (counter-clockwise, no tags); empty when none does. */
+Polygon largestInside(const Polygon& a, const Polygon& within);
+/** The largest piece of a left once every ring in cut is taken away (counter-clockwise, no tags); empty when none is. */
+Polygon largestOutside(const Polygon& a, const std::vector<std::vector<Vec2>>& cut);
+
+/**
+ * Building envelopes kept off the streets and off each other: a dead-end street reaching into a block, a street added
+ * after a pinned plan was made, or imported footprints drawn over each other would otherwise stand them in the road. Each
+ * is cut back to its largest piece clear of every street at full width (and of a larger envelope); one keeping under half
+ * of itself is left out. Lots stay as they are: their ground lies under the street mesh.
+ */
+void keepOffStreets(Layout& l);
 
 /** A material the street and ground meshes name by slot: its name (Settlement_Asphalt, ...), colour and roughness. */
 struct SurfaceMaterial

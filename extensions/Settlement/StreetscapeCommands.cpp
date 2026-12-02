@@ -201,19 +201,17 @@ void registerStreetscapeCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "settlementRoadMesh",
-        .doc = "Builds a settlement's roads as meshes under a group <settlement>_Streetscape, made again on every call. <name>_Roads "
-               "has the carriageways swept along every road with its cross-section at the street's width, and a patch over each "
-               "junction with rounded corners. Sidewalks raised by curb, kerb faces, medians and verges go in <name>_Sidewalks, with "
-               "curb returns round each corner where both roads have a sidewalk. Crosswalk stripes at signalised and stop "
-               "junctions go in <name>_Markings. Medieval styles get cobble and packed earth edge to edge with a gutter down "
-               "the middle and no kerbs or markings. Face attributes part, surface, line and junction.\n\n"
+        .doc = "Builds a settlement's roads as meshes under a group <settlement>_Streetscape, made again on every call. They are the "
+               "street geometry the settlement mesh draws, split in two. <name>_Roads has the carriageways, junction patches and "
+               "dead-end tracks. <name>_Sidewalks has everything raised by a curb. Both are welded and hard only along creases. "
+               "Faces are coloured by surface with the Settlement_ materials. Crosswalk stripes at signalised and stop junctions "
+               "go in <name>_Markings. Medieval styles get cobble and packed earth with no kerbs or markings. Face attributes "
+               "street, class, path and material.\n\n"
                "On a Terrain, streets already laid as terrain roads with ids <settlement>/street/<street id> are built by "
                "terrainRoadBuild instead (builder says which was used, and why). Returns the meshes, areas in m2 (roads, "
                "junctions, sidewalks, curb returns, markings), counts, and crosswalk decal placements.",
         .positionalDoc = "settlement mesh or its modifier",
-        .flags = {{"curb", "cb", StreetT::Float, 15.0, "Height of sidewalks and medians above the road, cm.", {}, {}, 0.0},
-                  {"gutter", "gt", StreetT::Float, 8.0, "How far the middle of a kerbless street dips, cm.", {}, {}, 0.0},
-                  {"segment", "sg", StreetT::Float, 500.0, "Longest step between cross-sections, cm.", {}, {}, 10.0},
+        .flags = {{"segment", "sg", StreetT::Float, 500.0, "Longest step between cross-sections, cm.", {}, {}, 10.0},
                   {"markings", "mk", StreetT::String, "both", "Crosswalks as mesh stripes, decal placements (returned), both or none.",
                    {"both", "mesh", "decals", "none"}},
                   {"surface", "sf", StreetT::String, "auto", "Paving for every road. auto picks it from the style and class.", {"auto", "asphalt", "cobble", "earth", "paving"}},
@@ -227,9 +225,9 @@ void registerStreetscapeCommands(ext::Context& ctx)
             Graph& g = Graph::current();
             const Rebuilt r = rebuildSettlement(g, settlementOf(a, cmd), cmd);
             RoadMeshOptions o;
-            o.curb = a.get<double>("curb", 15.0);
-            o.gutter = a.get<double>("gutter", 8.0);
             o.segment = a.get<double>("segment", 500.0);
+            // Stripes and decals sit on the street mesh's carriageway, which stands kRoadTop over the ground.
+            o.lift = kRoadTop + 1.0;
             const std::string markings = a.get<std::string>("markings", "both");
             o.markings = markings == "both" || markings == "mesh";
             if (const std::string surface = a.get<std::string>("surface", "auto"); surface != "auto")
@@ -279,17 +277,33 @@ void registerStreetscapeCommands(ext::Context& ctx)
             if (!terrainRoads.empty() && !net.lines.empty())
                 log::warn("{}: {} streets built by terrainRoadBuild. Junctions they meet are patched here without crosswalks", cmd, terrainRoads.size());
 
+            std::set<uint64_t> skip;
+            for (const auto& [street, id] : terrainRoads)
+                skip.insert(street);
+            // Street materials: Settlement_Asphalt 0, _Dirt 2, _Paving 3.
+            const int forced = !o.forceSurface ? -1 : o.surface == Surface::Asphalt ? 0 : o.surface == Surface::Earth ? 2 : 3;
+            StreetMeshes sm = streetMeshes(r.layout, r.ground, o.segment, skip, forced);
+            o.trims = &sm.trims;
+            o.carriageHalf = &sm.carriageHalf;
+            o.onCarriageway = overTopFaces(sm.roads);
             RoadMeshes m = roadMeshes(r.layout, net, r.ground, o);
             const std::string base = a.get<std::string>("name", streetBaseName(r));
-            if (Node* old = g.find(base + "_Streetscape"))
+            // The workspace's naming policy may have stored the last group under another spelling.
+            const std::string groupName = base + "_Streetscape";
+            Node* old = g.find(groupName);
+            if (!old)
+                if (const scene::NodeType* transform = scene::types::find("transform"))
+                    old = g.find(g.namingPolicy().conform(*transform, groupName));
+            if (old)
                 ops::execute("delete", {{"args", {old->path()}}});
             json children = json::array();
-            const size_t roadFaces = m.roads.numFaces(), walkFaces = m.sidewalks.numFaces(), markFaces = m.markings.numFaces();
-            children.push_back(meshObject(g, std::move(m.roads), base + "_Roads"));
-            children.push_back(meshObject(g, std::move(m.sidewalks), base + "_Sidewalks"));
+            ensureSettlementMaterials(g);
+            const size_t roadFaces = sm.roads.numFaces(), walkFaces = sm.sidewalks.numFaces(), markFaces = m.markings.numFaces();
+            children.push_back(meshObject(g, std::move(sm.roads), base + "_Roads"));
+            children.push_back(meshObject(g, std::move(sm.sidewalks), base + "_Sidewalks"));
             if (markFaces > 0)
                 children.push_back(meshObject(g, std::move(m.markings), base + "_Markings"));
-            const json group = ops::execute("group", {{"args", children}, {"name", base + "_Streetscape"}});
+            const json group = ops::execute("group", {{"args", children}, {"name", groupName}});
             json decals = json::array();
             if (markings == "both" || markings == "decals")
                 for (const DecalPlacement& d : m.crosswalks)
