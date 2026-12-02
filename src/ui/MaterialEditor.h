@@ -74,6 +74,7 @@ private:
     QVBoxLayout* mBodyLayout = nullptr;
     QPushButton* mAssign = nullptr;
     QPushButton* mDelete = nullptr;
+    QPushButton* mInstance = nullptr;
     QPushButton* mSelectUsers = nullptr;
     QToolButton* mFilterMenu = nullptr;
     scene::NodeId mNode = scene::kNoNode;
@@ -83,6 +84,7 @@ private:
     bool mQueued = false;
     bool mDragging = false;
     bool mDefaultShown = false; // the read-only Default row is current
+    bool mShownInstance = false; // the panel has an instance's override boxes
     int mShownModel = -1; // shading model whose inputs the panel shows
 };
 

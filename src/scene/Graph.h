@@ -118,6 +118,14 @@ public:
     void setValue(const PlugRef& p, PlugValue v);
 
     /**
+     * Records every stored input as it is now, so undo and redo past this point both put the values back whatever an
+     * evaluation wrote there in between. For inputs a node's compute rewrites (AttrInherits).
+     */
+    void recordInputs(NodeId id);
+    /** Tells the listeners a node's values changed without an edit of its own, as an inherited one does. */
+    void notifyValue(NodeId id) { changed(Change::Value, id); }
+
+    /**
      * Maya's attribute lock: a locked plug rejects setValue (the channel box, manipulators and setAttr all go through
      * it). A whole Vec3 counts as locked when all three components are; setting it fails only when a locked
      * component would change. Undoable.
@@ -341,6 +349,7 @@ private:
     void renameRaw(NodeId id, const std::string& name);
     void setRaw(const PlugRef& p, const PlugValue& v);
     void setLockRaw(NodeId id, int attr, uint8_t mask);
+    void setInputsRaw(NodeId id, const std::vector<std::pair<int, PlugValue>>& values);
     void connectRaw(const PlugRef& src, const PlugRef& dst);
     /** The element's stored slot, made (holding the attr's default) when missing. */
     PlugValue& elementRaw(const PlugRef& p);

@@ -8,6 +8,7 @@
 #include "scene/AttrBuilders.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
+#include "scene/MaterialInstances.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 
@@ -218,6 +219,7 @@ std::vector<AttrDef> materialAttrs()
                           .doc = "Takes the instances' second colour (their color2) instead of the first: the other tone of a two-tone "
                                  "piece, such as a building's trim against its walls.",
                           .niceName = "Second Tone"};
+    materials::instanceAttrs(a);
     stylisedAttrs(a);
     heightAttrs(a);
     samplingAttrs(a);
@@ -263,11 +265,14 @@ int channelAttr(const std::string& channel)
 
 json describe(Graph& g, const Node& n)
 {
+    g.evaluateUpstream({n.id()});
     json out = {{"name", n.name()}};
     const auto& defs = n.type().attrs;
     for (int i = 0; i < kCount; ++i)
     {
         const AttrDef& d = defs[size_t(i)];
+        if (i >= kInstanceOut && i <= kMaterialId)
+            continue;
         if (d.type == PlugType::Enum)
         {
             int64_t v = n.as<int64_t>(i);
@@ -277,6 +282,12 @@ json describe(Graph& g, const Node& n)
             out[d.name] = toJson(n.value(i));
     }
     out["flipGreen"] = NormalFormat(n.as<int64_t>(kNormalFormat)) == NormalFormat::OpenGL;
+    const Node* parent = materials::parentOf(g, n);
+    out["parent"] = parent ? json(parent->path()) : json();
+    out["overrides"] = materials::overrides(g, n);
+    out["instances"] = json::array();
+    for (const Node* i : materials::instancesOf(g, n))
+        out["instances"].push_back(i->path());
     json used = json::array();
     g.evaluate();
     for (NodeId id : g.nodes())
@@ -404,10 +415,10 @@ void renameSetUsers(Graph& g, const std::string& from, const std::string& to)
         Node* m = g.node(id);
         if (!m->type().isA("material") || m->referenceId())
             continue;
-        if (m->as<std::string>(kTextureSet) == from)
+        if (m->as<std::string>(kTextureSet) == from && !materials::inherits(g, *m, kTextureSet))
             g.setValue({id, kTextureSet, -1}, to);
         json maps = json::parse(m->as<std::string>(kTextureSetMaps), nullptr, false);
-        if (!maps.is_object())
+        if (!maps.is_object() || materials::inherits(g, *m, kTextureSetMaps))
             continue;
         bool changed = false;
         for (auto& [channel, set] : maps.items())
@@ -429,7 +440,10 @@ Node* find(Graph& g, std::string_view slot)
     // Slots hold the material's name, which a DAG node elsewhere may share.
     for (NodeId id : g.findAll(slot))
         if (Node* n = g.node(id); n->type().isA("material"))
+        {
+            refreshInherited(g, *n);
             return n;
+        }
     return nullptr;
 }
 
@@ -438,7 +452,10 @@ std::vector<Node*> all(Graph& g)
     std::vector<Node*> out;
     for (NodeId id : g.nodes())
         if (Node* n = g.node(id); n->type().isA("material"))
+        {
+            refreshInherited(g, *n);
             out.push_back(n);
+        }
     return out;
 }
 
@@ -459,7 +476,9 @@ Node* create(Graph& g, std::string_view name)
     if (!t)
         throw CommandError("material type not registered");
     // Exact names: a slot only binds to a node of the same name, so the naming policy must not rewrite it.
-    return g.createNode(*t, name.empty() ? std::string_view("M_Material") : name, kNoNode, false);
+    Node* n = g.createNode(*t, name.empty() ? std::string_view("M_Material") : name, kNoNode, false);
+    g.setValue({n->id(), kMaterialId, -1}, newMaterialId());
+    return n;
 }
 
 std::string textureSet(const Node& material) { return material.as<std::string>(kTextureSet); }
@@ -796,13 +815,15 @@ void registerTypes()
     t.name = "material";
     t.icon = "palette";
     t.ownAttrs = materialAttrs();
-    t.create = [] { return std::make_unique<Node>(); };
+    t.create = createMaterialNode;
     types::registerType(std::move(t));
 }
 
 void registerCommands()
 {
     using T = ArgType;
+
+    registerInstanceCommands();
 
     CommandDef create{
         .name = "createMaterial",
@@ -977,7 +998,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "materialInfo",
-        .doc = "Every input of a material plus the meshes using it: {name, baseColor, ..., flipGreen, usedBy: [{object, faces}]}.",
+        .doc = "Every input of a material, its parent, the inputs it overrides, its instances and the meshes using it. Returns "
+               "{name, baseColor, ..., flipGreen, parent, overrides: [input], instances: [material], usedBy: [{object, faces}]}.",
         .positionalDoc = "material",
         .undoable = false,
         .run = [](const Args& a) -> json {

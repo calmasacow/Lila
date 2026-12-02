@@ -155,6 +155,17 @@ public:
         kModifier = 1, // a ModifierNode
         kDeformer = 2, // a DeformerNode
     };
+    /**
+     * Called by Graph::setValue just before an edit changes a plug of this node (p, or one component of it) to v, never
+     * by undo or evaluation. Edits it makes record undo with the one that caused it.
+     */
+    virtual void beforeSet(Graph& g, const PlugRef& p, const PlugValue& v)
+    {
+        (void)g;
+        (void)p;
+        (void)v;
+    }
+
     /** Trait bits, so code can tell a node's C++ base without dynamic_cast, which fails across libraries on some platforms. */
     virtual uint32_t traits() const { return 0; }
 

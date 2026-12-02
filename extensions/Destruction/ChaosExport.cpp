@@ -344,6 +344,7 @@ void registerChaosExport(ext::Context& ctx)
                                {"cache", animated},
                                {"place", a.get<bool>("place", false)},
                                {"materials", link::materialParams(g, {meshId})}};
+                link::noteMaterialParents(params["materials"]);
                 link::RpcResult r = client->call("importGeometryCollection", params, link::importCallOptions());
                 if (!r.ok)
                     throw CommandError("exportChaos: " + r.error);

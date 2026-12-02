@@ -2190,6 +2190,13 @@ def createMaterial(*objects: Any, baseColor: Sequence[float] | None = None, meta
         instanceColor2: Takes the instances' second colour (their color2) instead of the first: the other tone of a two-tone piece, such as a building's trim against its walls.
     """
 
+def createMaterialInstance(*objects: Any) -> Any:
+    """Create a material that follows another one in every input it doesn't override, like Unreal's Material Instances. Instances of instances work. Returns its name.
+
+    Args:
+        objects: parent [name].
+    """
+
 def createMesh(points: Sequence[Any] | None = None, faces: Sequence[Any] | None = None, uvs: Sequence[Any] | None = None, name: str | None = None, *, n: str | None = None) -> Any:
     """Make a mesh from points and faces (lists of point indices, any size). Returns its name.
 
@@ -2787,6 +2794,13 @@ def duplicateAnimLayer(*objects: Any, name: str | None = None, n: str | None = N
     Args:
         objects: layer.
         name: Name of the copy. Short form n.
+    """
+
+def duplicateMaterial(*objects: Any) -> Any:
+    """Copy a material with everything set on it. An instance's copy has the same parent and overrides. Returns the new name.
+
+    Args:
+        objects: material [name].
     """
 
 def duplicateModifier(*objects: Any) -> Any:
@@ -5424,6 +5438,14 @@ def listIssues(*objects: Any, source: str | None = None, severity: str | None = 
 def listLayouts() -> Any:
     """UI layouts: [{name, origin, current, shadowsBuiltIn}]. origin is builtin | user | workspace."""
 
+def listMaterialInstances(*objects: Any, deep: bool | None = None, d: bool | None = None) -> Any:
+    """Names of the materials that are instances of a material. With deep=True also their instances, parents first.
+
+    Args:
+        objects: material.
+        deep: Instances of instances too. Short form d. Default False.
+    """
+
 def listMaterials(*objects: Any) -> Any:
     """Names of every material. With objects, their slots instead: [{object, slots: [{slot, material, faces}]}].
 
@@ -5569,6 +5591,13 @@ def ls(*objects: Any, type: str | None = None, selection: bool | None = None, da
         dag: Only transforms in the hierarchy. Default False.
     """
 
+def makeMaterialUnique(*objects: Any) -> Any:
+    """Turn material instances into materials of their own, with the values they have and no parent.
+
+    Args:
+        objects: material...
+    """
+
 def makeUnique(*objects: Any) -> Any:
     """Give instances and references data of their own, so edits to them stop reaching the other members. An instance gets a live copy of its source's stack, a reference its own base mesh. A source gives its data to its first instance and keeps a copy. Returns the meshes changed.
 
@@ -5614,7 +5643,7 @@ def materialFavourite(*objects: Any, on: bool | None = None) -> Any:
     """
 
 def materialInfo(*objects: Any) -> Any:
-    """Every input of a material plus the meshes using it: {name, baseColor, ..., flipGreen, usedBy: [{object, faces}]}.
+    """Every input of a material, its parent, the inputs it overrides, its instances and the meshes using it. Returns {name, baseColor, ..., flipGreen, parent, overrides: [input], instances: [material], usedBy: [{object, faces}]}.
 
     Args:
         objects: material.
@@ -9424,6 +9453,23 @@ def setLoopKey(*objects: Any, attribute: Any | None = None, time: float | None =
         attribute: Attribute name or list of names. Short form at.
         time: Seconds: add the loop key here when it is past the last key. Short form t.
         snapRange: Move the playback range end to the loop key. Short form sr. Default True.
+    """
+
+def setMaterialOverride(*objects: Any, on: bool | None = None, all: bool | None = None, a: bool | None = None) -> Any:
+    """Override inputs of a material instance with the values they have, or with on=False let them follow the parent again. Inputs are attribute names (roughness, normalMap). Setting an inherited input to a new value already overrides it. Returns the inputs it overrides now.
+
+    Args:
+        objects: material [input...].
+        on: Override, or follow the parent. Default True.
+        all: Every input. Short form a. Default False.
+    """
+
+def setMaterialParent(*objects: Any, keepLook: bool | None = None, kl: bool | None = None) -> Any:
+    """Make a material an instance of another one. With no parent given, stop following the one it has and keep the values. Unless keepLook says otherwise, a material that had no parent overrides every input that differs from the new one, and an instance keeps its overrides.
+
+    Args:
+        objects: material [parent].
+        keepLook: True overrides every input that differs from the parent. False overrides none. Short form kl.
     """
 
 def setMaterialTexture(*objects: Any, channel: str | None = None, path: str | None = None, textureSet: str | None = None, wrap: str | None = None, wrapU: str | None = None, wrapV: str | None = None, filter: str | None = None, c: str | None = None, p: str | None = None, ts: str | None = None) -> Any:

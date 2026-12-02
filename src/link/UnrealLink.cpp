@@ -20,6 +20,7 @@
 #include "scene/Diagnostics.h"
 #include "scene/Graph.h"
 #include "scene/LodGroup.h"
+#include "scene/MaterialInstances.h"
 #include "scene/Materials.h"
 #include "scene/MeshNodes.h"
 #include "scene/ObjectSets.h"
@@ -646,7 +647,10 @@ json importParams(const fs::path& file, const json& mapping, const json& materia
                    {"kind", kind},
                    {"options", options}};
     if (materials.is_array())
+    {
         params["materials"] = materials;
+        noteMaterialParents(materials);
+    }
     if (mapping.contains("components") && mapping["components"].is_array())
         params["components"] = mapping["components"];
     return params;
@@ -682,6 +686,36 @@ json materialParams(scene::Graph& g, const std::vector<scene::NodeId>& roots)
     return out;
 }
 
+namespace
+{
+/** What materialInputs says about a material besides its values. */
+void addRelations(scene::Graph& g, const scene::Node& mat, json& m)
+{
+    using namespace scene::material;
+    if (const std::string& id = mat.as<std::string>(kMaterialId);
+        !id.empty() && std::ranges::count_if(scene::materials::all(g), [&](const scene::Node* o) { return o->as<std::string>(kMaterialId) == id; }) == 1)
+        m["id"] = id;
+    const std::string set = scene::materials::textureSet(mat);
+    const std::map<std::string, std::string> picks = scene::materials::textureSetMaps(mat);
+    json setMaps = json::array();
+    for (const auto& [channel, attr] : scene::materials::textureChannels())
+        if (channel != "stroke" && (!set.empty() || picks.contains(channel)))
+            setMaps.push_back(mat.type().attrs[size_t(attr)].name);
+    if (!setMaps.empty())
+        m["setMaps"] = std::move(setMaps);
+    const bool hasInstances = !scene::materials::instancesOf(g, mat).empty();
+    if (hasInstances)
+        m["hasInstances"] = true;
+    if (const scene::Node* parent = scene::materials::parentOf(g, mat))
+    {
+        m["overrides"] = scene::materials::overrides(g, mat);
+        m["parent"] = materialInputs(g, parent->name());
+    }
+    else if (const std::string pref = PrefStore::get().value<std::string>(kUnrealPrefFile, "/materialParent", ""); hasInstances && !pref.empty())
+        m["unrealParent"] = pref;
+}
+} // namespace
+
 json materialInputs(scene::Graph& g, const std::string& slot)
 {
     json m = {{"name", slot}};
@@ -709,8 +743,44 @@ json materialInputs(scene::Graph& g, const std::string& slot)
             else
                 m[d.name] = scene::toJson(mat->value(i));
         }
+        addRelations(g, *mat, m);
     }
     return m;
+}
+
+json relatedMaterials(scene::Graph& g, const std::vector<std::string>& names)
+{
+    json out = json::object();
+    for (const std::string& name : names)
+        if (const scene::Node* m = scene::materials::find(g, name);
+            m && (scene::materials::parentOf(g, *m) || !scene::materials::instancesOf(g, *m).empty()))
+            out[name] = materialInputs(g, name);
+    return out;
+}
+
+void noteMaterialParents(const json& materials)
+{
+    if (!Link::get().connected())
+        return;
+    const json status = Link::get().status();
+    const json features = status.value("features", json::array());
+    if (features.is_array() && std::ranges::find(features, json(kMaterialParentsFeature)) != features.end())
+        return;
+    static std::mutex mutex;
+    static std::set<std::string> told;
+    std::string names;
+    {
+        std::scoped_lock lock(mutex);
+        for (const json& m : materials)
+            if (m.is_object() && m.contains("parent") && told.insert(std::to_string(status.value("pid", int64_t(0))) + m.value("name", std::string())).second)
+                names += (names.empty() ? "" : ", ") + m.value("name", std::string());
+    }
+    if (!names.empty())
+        mainq::post([names, version = status.value("pluginVersion", std::string("unknown version"))] {
+            log::warn("Unreal: the LilaLink plugin in this editor ({}) predates material instances, so {} arrive as plain materials that "
+                      "don't follow their parent. Rebuild it from Lila's ue/LilaLink",
+                      version, names);
+        });
 }
 
 CallOptions importCallOptions()

@@ -7,8 +7,10 @@
 #include "core/PrefStore.h"
 #include "core/ProjectTextures.h"
 #include "core/Profile.h"
+#include "geo/Mesh.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
+#include "scene/MaterialInstances.h"
 #include "scene/Materials.h"
 #include "scene/MeshNodes.h"
 #include "ui/AchievementRules.h"
@@ -18,6 +20,7 @@
 #include "ui/ColorPopup.h"
 #include "ui/Controls.h"
 #include "ui/LocateFlash.h"
+#include "ui/Menus.h"
 #include "ui/Deletion.h"
 #include "ui/DockSidebar.h"
 #include "ui/Icons.h"
@@ -35,6 +38,7 @@
 
 #include <QGuiApplication>
 #include <QApplication>
+#include <QAbstractItemView>
 #include <QCheckBox>
 #include <QDoubleValidator>
 #include <QDropEvent>
@@ -58,6 +62,7 @@
 #include <QScrollBar>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -469,6 +474,117 @@ private:
     std::function<void(const std::vector<std::string>&)> mDropped;
 };
 
+/** The UserRole + 1 depth of a row: how many parents its material has. */
+constexpr int kDepthRole = Qt::UserRole + 1;
+
+/** Indents the rows of material instances under their parent, with the corner arrow nested lists use. */
+class InstanceRowDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        const int depth = index.data(kDepthRole).toInt();
+        if (depth <= 0)
+        {
+            QStyledItemDelegate::paint(p, option, index);
+            return;
+        }
+        // The row's whole width keeps the selection fill; only its text moves in.
+        QStyleOptionViewItem row = option;
+        initStyleOption(&row, index);
+        const QString text = std::exchange(row.text, QString());
+        QStyle* style = row.widget ? row.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &row, p, row.widget);
+        const QRect inner = option.rect.adjusted(indent(depth), 0, 0, 0);
+        const QRect arrow(inner.left() - kArrow - 2, inner.center().y() - kArrow / 2, kArrow, kArrow);
+        icon("corner-down-right").paint(p, arrow);
+        const QPalette::ColorRole role = option.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text;
+        style->drawItemText(p, inner.adjusted(2, 0, -2, 0), Qt::AlignVCenter | Qt::AlignLeft, row.palette, true,
+                            row.fontMetrics.elidedText(text, Qt::ElideMiddle, inner.width() - 4), role);
+    }
+
+    void updateEditorGeometry(QWidget* editor, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        QStyleOptionViewItem row = option;
+        row.rect.adjust(indent(index.data(kDepthRole).toInt()), 0, 0, 0);
+        QStyledItemDelegate::updateEditorGeometry(editor, row, index);
+    }
+
+private:
+    static constexpr int kArrow = 12;
+    static int indent(int depth) { return depth > 0 ? 4 + depth * 14 : 0; }
+};
+
+/** The materials in list order, each instance after its parent, with its depth. */
+std::vector<std::pair<scene::Node*, int>> materialTree(scene::Graph& g)
+{
+    const std::vector<scene::Node*> all = scene::materials::ordered(g);
+    std::vector<std::pair<scene::Node*, int>> out;
+    std::function<void(scene::Node*, int)> add = [&](scene::Node* n, int depth) {
+        out.emplace_back(n, depth);
+        for (scene::Node* child : all)
+            if (scene::materials::parentOf(g, *child) == n)
+                add(child, depth + 1);
+    };
+    for (scene::Node* n : all)
+        if (!scene::materials::parentOf(g, *n))
+            add(n, 0);
+    return out;
+}
+
+/** New instances of the materials, one undo step. Returns their names. */
+json createInstances(const json& parents)
+{
+    UndoChunk chunk("Create Material Instance");
+    json made = json::array();
+    for (const json& parent : parents)
+        if (json name = runUi("createMaterialInstance", {{"args", json::array({parent})}}); name.is_string())
+            made.push_back(name);
+    return made;
+}
+
+/** The selected objects' materials (the selected faces' in face mode) get an instance each, in their place. */
+std::string instanceOnSelection()
+{
+    scene::Graph& g = scene::Graph::current();
+    g.evaluate();
+    const bool faceMode = scene::components::mode() == scene::ComponentMode::Face;
+    std::map<std::string, std::vector<std::pair<std::string, std::vector<uint32_t>>>> uses;
+    for (scene::NodeId id : g.selection())
+    {
+        const scene::Node* n = g.node(id);
+        const scene::MeshPtr mesh = n && n->type().isA("mesh") ? n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh) : nullptr;
+        if (!mesh)
+            continue;
+        std::set<uint32_t> picked;
+        if (faceMode)
+            for (uint32_t f : scene::components::selected(id, scene::ComponentMode::Face))
+                picked.insert(f);
+        const std::span<const int32_t> ids = mesh->faceAttrs().get<int32_t>(geo::attr::kMaterial);
+        std::map<std::string, std::vector<uint32_t>> faces;
+        for (geo::Index f = 0; f < mesh->faceCapacity(); ++f)
+            if (mesh->faceValid(f) && (picked.empty() || picked.contains(uint32_t(f))))
+                faces[scene::materials::slotName(*mesh, ids.empty() ? 0 : ids[f])].push_back(uint32_t(f));
+        for (auto& [slot, list] : faces)
+            if (scene::materials::find(g, slot))
+                uses[slot].emplace_back(n->path(), std::move(list));
+    }
+    std::string last;
+    UndoChunk chunk("Create Material Instance");
+    for (const auto& [slot, objects] : uses)
+    {
+        const json name = runUi("createMaterialInstance", {{"args", json::array({slot})}});
+        if (!name.is_string())
+            continue;
+        last = name.get<std::string>();
+        for (const auto& [object, faces] : objects)
+            runUi("assignMaterial", {{"args", json::array({name, object})}, {"faces", faces}});
+    }
+    return last;
+}
+
 QPointer<MaterialEditor>& floatingEditor()
 {
     static QPointer<MaterialEditor> e;
@@ -567,6 +683,7 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
     mList->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     mList->setSelectionMode(QAbstractItemView::ExtendedSelection);
     mList->setToolTip("Middle-drag a material to move it in the list.");
+    mList->setItemDelegate(new InstanceRowDelegate(mList));
     new MiddleDragReorder(
         mList, [this] { return mList->count() && isDefaultRow(mList->item(0)) ? 1 : 0; },
         [](const std::vector<std::string>& order) {
@@ -584,11 +701,13 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
     };
     mAssign = iconButton("brush", "Assign: to the selected objects, or the selected faces in face mode.");
     auto* add = iconButton("plus", "New: create a material. With objects or faces selected, also assign it to them.");
+    auto* instance = mInstance = iconButton("copy-plus", "Create Material Instance: a material that follows this one in every input you don't override.");
+    instance->setObjectName("materialCreateInstance");
     auto* del = mDelete = iconButton("trash", "Delete: the material.");
     auto* showAssigned = iconButton("target", "Show Assigned: the material assigned to the selected object.");
     auto* selectUsers = mSelectUsers =
         iconButton("pointer", "Select Users: what this material is assigned to, whole objects or just the faces where it covers part of a mesh.");
-    for (QPushButton* b : {mAssign, add, del, showAssigned, selectUsers})
+    for (QPushButton* b : {mAssign, add, instance, del, showAssigned, selectUsers})
         buttons->addWidget(b);
     buttons->addStretch();
     top->addLayout(buttons);
@@ -630,6 +749,11 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
             runUi("delete", {{"args", paths}});
     };
     connect(del, &QPushButton::clicked, this, deleteMaterial);
+    connect(instance, &QPushButton::clicked, this, [this] {
+        if (scene::Node* n = current())
+            if (const json made = createInstances(json::array({n->path()})); !made.empty())
+                showMaterial(made.back().get<std::string>());
+    });
     deletion::claim(mList, deleteMaterial);
     connect(mAssign, &QPushButton::clicked, this, [this] {
         if (std::string name = currentName(); !name.empty())
@@ -659,6 +783,28 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
         QAction* clear = menu.addAction(icon("photo-off"), one ? QString("Clear Texture Maps") : QString("Clear Texture Maps (%1)").arg(picked.size()),
                                         [paths = materialPaths(picked)] { runUi("clearMaterialTextures", {{"args", paths}}); });
         clear->setEnabled(std::any_of(picked.begin(), picked.end(), [](const scene::Node* n) { return hasTextureMaps(*n); }));
+        menu.addSeparator();
+        menu.addAction(icon("copy-plus"), one ? QString("Create Material Instance") : QString("Create Material Instances (%1)").arg(picked.size()),
+                       [this, paths = materialPaths(picked)] {
+                           if (const json made = createInstances(paths); !made.empty())
+                               showMaterial(made.back().get<std::string>());
+                       });
+        menu.addAction(icon("copy"), "Duplicate", [this, path] {
+            if (const json name = runUi("duplicateMaterial", {{"args", {path}}}); name.is_string())
+                showMaterial(name.get<std::string>());
+        })->setEnabled(one);
+        scene::Graph& graph = scene::Graph::current();
+        std::vector<scene::Node*> instances;
+        for (scene::Node* n : picked)
+            if (scene::materials::parentOf(graph, *n))
+                instances.push_back(n);
+        menu.addAction(icon("arrow-back-up"), "Reset Overrides", [paths = materialPaths(instances)] {
+            UndoChunk chunk("Reset Overrides");
+            for (const json& p : paths)
+                runUi("setMaterialOverride", {{"args", json::array({p})}, {"all", true}, {"on", false}});
+        })->setEnabled(std::ranges::any_of(instances, [&](const scene::Node* n) { return !scene::materials::overrides(graph, *n).empty(); }));
+        menu.addAction(icon("link-off"), "Make Unique", [paths = materialPaths(instances)] { runUi("makeMaterialUnique", {{"args", paths}}); })
+            ->setEnabled(!instances.empty());
         menu.addSeparator();
         menu.addAction(icon("pencil"), "Rename", [this, item] { mList->editItem(item); })->setEnabled(one);
         menu.addAction(icon("trash"), one ? QString("Delete") : QString("Delete (%1)").arg(picked.size()), deleteMaterial);
@@ -722,7 +868,7 @@ void MaterialEditor::showMaterial(const std::string& name)
     refreshList();
     auto items = mList->findItems(QString::fromStdString(name), Qt::MatchExactly);
     if (!items.isEmpty())
-        mList->setCurrentItem(items.front());
+        mList->setCurrentItem(items.front(), QItemSelectionModel::ClearAndSelect);
 }
 
 void MaterialEditor::followSelection()
@@ -774,15 +920,22 @@ void MaterialEditor::refreshList()
     LILA_ZONE();
     scene::Graph& g = scene::Graph::current();
     std::vector<std::string> names;
-    for (scene::Node* n : scene::materials::ordered(g))
+    std::vector<int> depths;
+    for (const auto& [n, depth] : materialTree(g))
+    {
         names.push_back(n->name());
+        depths.push_back(depth);
+    }
     // The built-in default heads the list, unless a material of that name has taken its slot.
     const bool defaultRow = !scene::materials::find(g, scene::materials::kDefaultSlot);
     if (defaultRow)
+    {
         names.insert(names.begin(), scene::materials::kDefaultSlot);
+        depths.insert(depths.begin(), 0);
+    }
     bool same = int(names.size()) == mList->count() && (!defaultRow || isDefaultRow(mList->item(0)));
     for (int i = 0; same && i < mList->count(); ++i)
-        same = mList->item(i)->text().toStdString() == names[size_t(i)];
+        same = mList->item(i)->text().toStdString() == names[size_t(i)] && mList->item(i)->data(kDepthRole).toInt() == depths[size_t(i)];
     if (same)
     {
         applyFilter();
@@ -797,6 +950,7 @@ void MaterialEditor::refreshList()
         {
             auto* item = new QListWidgetItem(QString::fromStdString(names[i]), mList);
             const bool def = defaultRow && i == 0;
+            item->setData(kDepthRole, depths[i]);
             if (def)
             {
                 item->setData(Qt::UserRole, true);
@@ -884,6 +1038,7 @@ void MaterialEditor::rebuild()
     mAssign->setEnabled(n || mDefaultShown);
     mSelectUsers->setEnabled(n || mDefaultShown);
     mDelete->setEnabled(n != nullptr);
+    mInstance->setEnabled(n != nullptr);
     if (!n && mDefaultShown)
     {
         mPreview->setPixmap(defaultPreviewBall());
@@ -912,12 +1067,52 @@ void MaterialEditor::rebuild()
         grid->addWidget(l, row, 0);
         return l;
     };
+    scene::Graph& graph = scene::Graph::current();
+    scene::materials::refreshInherited(graph, *n);
+    mShownInstance = scene::materials::parentOf(graph, *n) != nullptr;
+    // An instance's rows end in an override box: on when the inputs in the row don't follow the parent.
+    auto overridable = [&, instance = mShownInstance](int atRow, std::vector<int> attrs, QWidget* dims = nullptr) {
+        if (!instance)
+            return;
+        auto* box = new QCheckBox(mBody);
+        box->setObjectName(QString("override:") + qs(n->type().attrs[size_t(attrs.front())].name));
+        box->setToolTip("Override: use this material's own value. Off follows the parent.");
+        grid->addWidget(box, atRow, 3, Qt::AlignRight | Qt::AlignVCenter);
+        connect(box, &QCheckBox::clicked, this, [this, attrs](bool on) {
+            scene::Node* m = current();
+            if (!m)
+                return;
+            json call = {{"args", json::array({m->path()})}, {"on", on}};
+            for (int a : attrs)
+                call["args"].push_back(m->type().attrs[size_t(a)].name);
+            runUi("setMaterialOverride", call);
+        });
+        mUpdaters.push_back([this, box, attrs, dims] {
+            scene::Node* m = current();
+            if (!m)
+                return;
+            const scene::Graph& g = scene::Graph::current();
+            const bool own = std::ranges::any_of(attrs, [&](int a) { return !scene::materials::inherits(g, *m, a); });
+            QSignalBlocker block(box);
+            box->setChecked(own);
+            if (dims)
+                dims->setForegroundRole(own ? QPalette::WindowText : QPalette::PlaceholderText);
+        });
+    };
+    // On an instance, resetting a row means following the parent again.
+    auto resetInput = [this](int attr, const std::function<void()>& toDefault) {
+        scene::Node* m = current();
+        if (m && scene::materials::parentOf(scene::Graph::current(), *m))
+            runUi("setMaterialOverride", {{"args", json::array({m->path(), m->type().attrs[size_t(attr)].name})}, {"on", false}});
+        else
+            toDefault();
+    };
     // A middle click on the row's label restores the attribute's default.
     auto resettable = [&](QWidget* l, int attr, QWidget* field) {
         const scene::AttrDef& def = n->type().attrs[size_t(attr)];
         if (std::optional<json> d = valueReset::plugDefault(def))
-            onMiddleClickReset(l, [this, attr, v = *d] { setAttr(attr, v); },
-                               QString::fromStdString(valueReset::describe(*d, def.enumNames)), field);
+            onMiddleClickReset(l, [this, attr, resetInput, v = *d] { resetInput(attr, [&] { setAttr(attr, v); }); },
+                               mShownInstance ? QString("the parent's value") : QString::fromStdString(valueReset::describe(*d, def.enumNames)), field);
     };
     auto section = [&](const char* text) {
         auto* l = new QLabel(text, mBody);
@@ -956,7 +1151,8 @@ void MaterialEditor::rebuild()
         };
         // Column 1 only, so the slider ends where the number sliders' tracks do.
         QWidget* field = colorPopup::withEyedropper(b, [this, attr](const glm::dvec3& c) { setAttr(attr, json::array({c.x, c.y, c.z})); }, value);
-        grid->addWidget(field, row++, 1);
+        grid->addWidget(field, row, 1);
+        overridable(row++, {attr}, l);
         connect(b, &QToolButton::clicked, this, [this, b, attr, text] {
             scene::Node* m = current();
             if (!m)
@@ -1005,7 +1201,8 @@ void MaterialEditor::rebuild()
         if (std::optional<json> d = valueReset::plugDefault(n->type().attrs[size_t(attr)]); d && d->is_number())
             setSpinDefault(s, d->get<double>());
         l->setBuddy(s);
-        grid->addWidget(s, row++, 1, 1, 2);
+        grid->addWidget(s, row, 1, 1, 2);
+        overridable(row++, {attr}, l);
         auto* commit = new QTimer(s);
         commit->setSingleShot(true);
         commit->setInterval(300);
@@ -1060,7 +1257,8 @@ void MaterialEditor::rebuild()
         for (size_t i = 0; i < names.size(); ++i)
             c->addItem(i < size_t(labels.size()) ? labels[qsizetype(i)] : QString::fromStdString(names[i]));
         choiceTips::apply(c, choiceTips::forAttr(n->type().attrs[size_t(attr)]));
-        grid->addWidget(c, row++, 1, 1, 2);
+        grid->addWidget(c, row, 1, 1, 2);
+        overridable(row++, {attr}, l);
         connect(c, &QComboBox::activated, this, [this, attr](int i) { setAttr(attr, i); });
         mUpdaters.push_back([this, c, attr] {
             if (scene::Node* m = current())
@@ -1082,7 +1280,8 @@ void MaterialEditor::rebuild()
     auto texture = [&](const char* text, const char* channel, int attr) {
         QLabel* l = label(text);
         auto* box = new ImagePicker(nullptr, text, mBody);
-        grid->addWidget(box, row++, 1, 1, 2);
+        grid->addWidget(box, row, 1, 1, 2);
+        overridable(row++, {attr}, l);
         box->setExtraItems(setItems);
         // A file or None stops the map's own texture set pick; a "texset:" row starts one.
         auto apply = [this, channel](const std::string& p) {
@@ -1117,7 +1316,7 @@ void MaterialEditor::rebuild()
         from->setContentsMargins(kPreviewThumb + 6, 0, 0, 0);
         dimLabel(from);
         grid->addWidget(from, row++, 1, 1, 2);
-        onMiddleClickReset(l, [apply] { apply(""); }, "none", box);
+        onMiddleClickReset(l, [apply, attr, resetInput] { resetInput(attr, [&] { apply(""); }); }, mShownInstance ? "the parent's map" : "none", box);
         if (const int first = scene::materials::samplingAttr(attr); first >= 0)
         {
             // Wrap U, wrap V, filter and colour space on a row of their own, shown while the map is set.
@@ -1151,10 +1350,18 @@ void MaterialEditor::rebuild()
                     }
                 });
             }
-            grid->addWidget(opts, row++, 1, 1, 2);
-            mUpdaters.push_back([this, opts, attr] {
+            grid->addWidget(opts, row, 1, 1, 2);
+            overridable(row, {first, first + 1, first + 2, first + 3});
+            QWidget* ownBox = mShownInstance ? grid->itemAtPosition(row, 3)->widget() : nullptr;
+            ++row;
+            mUpdaters.push_back([this, opts, ownBox, attr] {
                 if (scene::Node* m = current())
-                    opts->setVisible(!m->as<std::string>(attr).empty());
+                {
+                    const bool shown = !m->as<std::string>(attr).empty();
+                    opts->setVisible(shown);
+                    if (ownBox)
+                        ownBox->setVisible(shown);
+                }
             });
         }
         mUpdaters.push_back([this, box, l, from, attr, bound] {
@@ -1178,7 +1385,8 @@ void MaterialEditor::rebuild()
 
     auto check = [&](const char* text, int attr) -> QCheckBox* {
         auto* c = new QCheckBox(text, mBody);
-        grid->addWidget(c, row++, 1, 1, 2);
+        grid->addWidget(c, row, 1, 1, 2);
+        overridable(row++, {attr}, c);
         resettable(c, attr, c);
         connect(c, &QCheckBox::toggled, this, [this, attr](bool on) { setAttr(attr, on); });
         mUpdaters.push_back([this, c, attr] {
@@ -1200,7 +1408,8 @@ void MaterialEditor::rebuild()
         resettable(l, attr, spin);
         if (std::optional<json> d = valueReset::plugDefault(n->type().attrs[size_t(attr)]))
             setSpinDefault(spin, d->get<double>());
-        grid->addWidget(spin, row++, 1, 1, 2, Qt::AlignLeft);
+        grid->addWidget(spin, row, 1, 1, 2, Qt::AlignLeft);
+        overridable(row++, {attr}, l);
         connect(spin, &QSpinBox::valueChanged, this, [this, attr](int v) { setAttr(attr, v); });
         mUpdaters.push_back([this, spin, attr] {
             if (scene::Node* m = current())
@@ -1210,6 +1419,57 @@ void MaterialEditor::rebuild()
             }
         });
     };
+
+    label("Parent");
+    auto* parentPick = new QComboBox(mBody);
+    parentPick->setObjectName("materialParent");
+    parentPick->setToolTip("The material this one is an instance of. It follows the parent in everything it doesn't override.");
+    parentPick->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    parentPick->setMinimumContentsLength(8);
+    auto* openParent = new QToolButton(mBody);
+    openParent->setObjectName("materialParentOpen");
+    openParent->setIcon(icon("corner-left-up"));
+    openParent->setToolTip("Edit Parent");
+    auto* parentRow = new QHBoxLayout;
+    parentRow->setContentsMargins(0, 0, 0, 0);
+    parentRow->setSpacing(3);
+    parentRow->addWidget(parentPick, 1);
+    parentRow->addWidget(openParent);
+    grid->addLayout(parentRow, row++, 1, 1, 2);
+    connect(parentPick, &QComboBox::activated, this, [this, parentPick](int i) {
+        scene::Node* m = current();
+        const std::string to = parentPick->itemData(i).toString().toStdString();
+        const scene::Node* now = m ? scene::materials::parentOf(scene::Graph::current(), *m) : nullptr;
+        if (m && to != (now ? now->path() : std::string()))
+            runUi("setMaterialParent", {{"args", to.empty() ? json::array({m->path()}) : json::array({m->path(), to})}});
+    });
+    connect(openParent, &QToolButton::clicked, this, [this] {
+        const scene::Node* m = current();
+        if (const scene::Node* parent = m ? scene::materials::parentOf(scene::Graph::current(), *m) : nullptr)
+            showMaterial(parent->name());
+    });
+    mUpdaters.push_back([this, parentPick, openParent] {
+        scene::Graph& g = scene::Graph::current();
+        scene::Node* m = current();
+        if (!m || parentPick->view()->isVisible())
+            return;
+        const scene::Node* parent = scene::materials::parentOf(g, *m);
+        QSignalBlocker block(parentPick);
+        parentPick->clear();
+        parentPick->addItem("None", QString());
+        // Its own instances can't be its parent, so they aren't offered.
+        for (scene::Node* other : scene::materials::ordered(g))
+            if (scene::materials::parentProblem(g, m->id(), other->id()).empty())
+                parentPick->addItem(qs(other->name()), qs(other->path()));
+        parentPick->setCurrentIndex(std::max(0, parent ? parentPick->findData(qs(parent->path())) : 0));
+        openParent->setVisible(parent != nullptr);
+    });
+    // Instances have override boxes, so gaining or losing the parent rebuilds the panel.
+    mUpdaters.push_back([this] {
+        const scene::Node* m = current();
+        if (m && (scene::materials::parentOf(scene::Graph::current(), *m) != nullptr) != mShownInstance)
+            QTimer::singleShot(0, this, [this] { rebuild(); });
+    });
 
     section("Shading");
     combo("Shading Model", kShadingModel, shadingModelLabels(),
@@ -1331,7 +1591,7 @@ void MaterialEditor::rebuild()
     }
 
     section("Surface");
-    label("Texture Set");
+    QLabel* setLabel = label("Texture Set");
     auto* setPick = new QComboBox(mBody);
     setPick->setObjectName("materialTextureSet");
     setPick->setToolTip("The texture set drawing this material's maps, in place of the files below. Any number of materials can "
@@ -1345,7 +1605,8 @@ void MaterialEditor::rebuild()
     setRow->setSpacing(3);
     setRow->addWidget(setPick, 1);
     setRow->addWidget(openSet);
-    grid->addLayout(setRow, row++, 1, 1, 2);
+    grid->addLayout(setRow, row, 1, 1, 2);
+    overridable(row++, {kTextureSet, kTextureSetMaps}, setLabel);
     connect(setPick, &QComboBox::activated, this, [this, setPick](int i) { setAttr(kTextureSet, setPick->itemData(i).toString().toStdString()); });
     connect(openSet, &QToolButton::clicked, this, [this] {
         if (scene::Node* m = current(); m && !scene::materials::textureSet(*m).empty())
@@ -1393,7 +1654,8 @@ void MaterialEditor::rebuild()
     auto* flip = new QCheckBox("Flip Green", mBody);
     flip->setToolTip("The normal map is OpenGL style (green up: Blender, Substance's OpenGL preset). Off is DirectX "
                      "style (green down), Unreal's convention. Sent to Unreal as the texture's Flip Green Channel.");
-    grid->addWidget(flip, row++, 1, 1, 2);
+    grid->addWidget(flip, row, 1, 1, 2);
+    overridable(row++, {kNormalFormat}, flip);
     resettable(flip, kNormalFormat, flip);
     connect(flip, &QCheckBox::toggled, this, [this](bool on) { setAttr(kNormalFormat, on ? 1 : 0); });
     mUpdaters.push_back([this, flip] {
@@ -1429,7 +1691,8 @@ void MaterialEditor::rebuild()
     resettable(uvLabel, kUvSet, uv);
     if (std::optional<json> d = valueReset::plugDefault(n->type().attrs[size_t(kUvSet)]))
         setSpinDefault(uv, d->get<double>());
-    grid->addWidget(uv, row++, 1, 1, 2, Qt::AlignLeft);
+    grid->addWidget(uv, row, 1, 1, 2, Qt::AlignLeft);
+    overridable(row++, {kUvSet}, uvLabel);
     connect(uv, &QSpinBox::valueChanged, this, [this](int v) { setAttr(kUvSet, v); });
     mUpdaters.push_back([this, uv] {
         if (scene::Node* m = current())
@@ -1448,6 +1711,7 @@ void MaterialEditor::updateValues()
     scene::Node* n = current();
     if (!n)
         return;
+    scene::materials::refreshInherited(scene::Graph::current(), *n);
     for (auto& fn : mUpdaters)
         fn();
     mPreview->setPixmap(previewBall(*n));
@@ -1569,6 +1833,39 @@ void registerMaterialUi()
                   },
                   .doc = "Create a material and assign it to the selected objects or faces.",
                   .python = "assignMaterial(createMaterial('M_Material'))"});
+    actions::add({.id = "material.createInstance", .label = "Create Material Instance", .category = "Materials",
+                  .run =
+                      [] {
+                          const std::string name = instanceOnSelection();
+                          if (name.empty())
+                              log::warn("Create Material Instance: the selection has no materials");
+                          else if (MaterialEditor* e = showEditor())
+                              e->showMaterial(name);
+                      },
+                  .enabled = actions::hasSelection,
+                  .doc = "Make an instance of each material on the selected objects or faces and assign it in the material's place.",
+                  .python = "assignMaterial(createMaterialInstance('M_Rock'))",
+                  .icon = "copy-plus",
+                  .keywords = {"material instance constant", "mic", "child material", "material variant", "inherit material", "parent material",
+                               "shared material", "linked material"}});
+    actions::add({.id = "material.makeUnique", .label = "Make Material Unique", .category = "Materials",
+                  .run =
+                      [] {
+                          scene::Graph& g = scene::Graph::current();
+                          std::vector<scene::Node*> instances;
+                          for (scene::Node* m : materialsOnSelection())
+                              if (scene::materials::parentOf(g, *m))
+                                  instances.push_back(m);
+                          if (instances.empty())
+                              log::warn("Make Material Unique: the selection has no material instances");
+                          else
+                              runUi("makeMaterialUnique", {{"args", materialPaths(instances)}});
+                      },
+                  .enabled = actions::hasSelection,
+                  .doc = "Turn the material instances on the selected objects into materials of their own, with the values they have.",
+                  .python = "makeMaterialUnique('MI_Rock')",
+                  .icon = "link-off",
+                  .keywords = {"material instance", "break material instance", "unlink material", "clear parent material"}});
     actions::add({.id = "material.editAssigned", .label = "Edit Material", .category = "Materials",
                   .run =
                       [] {
@@ -1620,6 +1917,7 @@ void registerMaterialUi()
                   .run = [] { texturePicker::showFoldersDialog(QApplication::activeWindow()); },
                   .doc = "Choose which folders of the project the texture lists show, for the workspace and this scene.",
                   .python = "textureFolders(include=['Textures/**'], exclude=['**/*_old.*'])"});
+    menus::addActions("Texture", {"", "material.createInstance", "material.makeUnique"});
     actions::add({.id = "viewport.textured", .label = "Textured", .category = "Display",
                   .run =
                       [] {
