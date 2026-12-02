@@ -58,7 +58,7 @@ struct HfParams
     HfLayer layers[kMaxLayers];
 };
 
-HfParams* hf() { return (HfParams*)pc.edgeMask; }
+HfParams* hf() { return (HfParams*)uint64_t(pc.edgeMask); }
 
 int2 hfSize()
 {

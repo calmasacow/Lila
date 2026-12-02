@@ -749,7 +749,7 @@ void smoothCS(uint3 tid: SV_DispatchThreadID)
     int3 c = int3(tid);
     if (any(c >= n) || ((c.x + c.y + c.z) & 1) != int(pc.k.x))
         return;
-    uint* solid = (uint*)pc.d;
+    uint* solid = (uint*)uint64_t(pc.d);
     uint idx = cellIndex(c, n);
     if (solid[idx] != 0)
         return;
@@ -774,7 +774,7 @@ void residualCS(uint3 tid: SV_DispatchThreadID)
     int3 c = int3(tid);
     if (any(c >= n))
         return;
-    uint* solid = (uint*)pc.d;
+    uint* solid = (uint*)uint64_t(pc.d);
     uint idx = cellIndex(c, n);
     if (solid[idx] != 0)
     {
@@ -802,7 +802,7 @@ void restrictCS(uint3 tid: SV_DispatchThreadID)
     int3 c = int3(tid);
     if (any(c >= n))
         return;
-    uint* fineSolid = (uint*)pc.b;
+    uint* fineSolid = (uint*)uint64_t(pc.b);
     float sum = 0.0;
     int count = 0;
     for (int k = 0; k < 8; ++k)
@@ -830,8 +830,8 @@ void restrictSolidCS(uint3 tid: SV_DispatchThreadID)
     int3 c = int3(tid);
     if (any(c >= n))
         return;
-    uint* fine = (uint*)pc.a;
-    uint* coarse = (uint*)pc.b;
+    uint* fine = (uint*)uint64_t(pc.a);
+    uint* coarse = (uint*)uint64_t(pc.b);
     uint all = 1;
     for (int k = 0; k < 8; ++k)
     {
@@ -853,11 +853,11 @@ void prolongCS(uint3 tid: SV_DispatchThreadID)
     int3 c = int3(tid);
     if (any(c >= n))
         return;
-    uint* solid = (uint*)pc.b;
+    uint* solid = (uint*)uint64_t(pc.b);
     uint idx = cellIndex(c, n);
     if (solid[idx] != 0)
         return;
-    uint* coarseSolid = (uint*)pc.d;
+    uint* coarseSolid = (uint*)uint64_t(pc.d);
     int3 cn = pc.lo.xyz, base = c / 2;
     float sum = 0.0, weight = 0.0;
     for (int corner = 0; corner < 8; ++corner)
@@ -956,7 +956,7 @@ void packGraphCS(uint3 tid: SV_DispatchThreadID)
     if (any(c >= d))
         return;
     uint i = cellIndex(c, d), n = uint(d.x * d.y * d.z);
-    float4* out = (float4*)pc.a;
+    float4* out = (float4*)uint64_t(pc.a);
     out[i] = float4(s->density[i], s->temperature[i], s->fuel[i], s->flame[i]);
     out[n + i] = float4(cellVelocity(s, c), s->solid[i] != 0 ? 1.0 : 0.0);
     out[2 * n + i] = float4(s->custom[0][i], s->custom[1][i], s->custom[2][i], s->custom[3][i]);
@@ -972,7 +972,7 @@ void unpackGraphCS(uint3 tid: SV_DispatchThreadID)
     if (any(c >= d))
         return;
     uint i = cellIndex(c, d), n = uint(d.x * d.y * d.z);
-    float4* got = (float4*)pc.a;
+    float4* got = (float4*)uint64_t(pc.a);
     float4 v = got[n + i];
     uint solid = v.w >= 0.5 ? 1 : 0;
     float4 sc = solid != 0 ? float4(0.0) : got[i];

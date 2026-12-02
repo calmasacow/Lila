@@ -72,6 +72,8 @@ lila_add_shaders(lila_render FILES
     shaders/grid.slang
     shaders/heightfield.slang
     shaders/heightfield_bindless.slang
+    shaders/heightfield_basic.slang
+    shaders/heightfield_basic_bindless.slang
     shaders/imageplane.slang
     shaders/lines.slang
     shaders/overlay.slang
@@ -95,6 +97,8 @@ lila_add_shaders(lila_render FILES
     shaders/points_cull.slang
     shaders/mesh.slang
     shaders/mesh_bindless.slang
+    shaders/mesh_basic.slang
+    shaders/mesh_basic_bindless.slang
     shaders/mesh_wire.slang
     shaders/mesh_bindless_wire.slang
     shaders/tex_blur.slang

@@ -75,6 +75,9 @@ struct MeshPush
     uint2 maps;         // bindless: 16-bit table handles, x: base color | normal << 16, y: ORM | emissive << 16
 };
 
+// Through an integer: Intel and AMD shader compilers have crashed on a direct pointer-to-pointer cast.
+GpuFrame* frameOf(GpuLight* lights) { return (GpuFrame*)uint64_t(lights); }
+
 [[vk::push_constant]] MeshPush pc;
 
 struct EnvUniforms
@@ -729,7 +732,10 @@ static float gPixelDepth = 0.0;
  */
 float4 tracedReflection()
 {
-    if (((GpuFrame*)pc.lights)->reflection.x < 0.5)
+#ifdef LILA_BASIC
+    return float4(0, 0, 0, 0);
+#else
+    if (frameOf(pc.lights)->reflection.x < 0.5)
         return float4(0, 0, 0, 0);
     uint w, h;
     reflectTex.GetDimensions(w, h);
@@ -749,6 +755,7 @@ float4 tracedReflection()
         total += bw;
     }
     return total > 0.0 ? sum / total : float4(0, 0, 0, 0);
+#endif
 }
 
 float3 imageBased(float3 n, float3 v, Surface s)
@@ -855,11 +862,13 @@ float shadowFactor(GpuLight l, uint index, float3 P, float3 ng)
 {
     if ((pc.lightPad & 0x80000000u) != 0)
         return 1.0;
-    const float4 traced = ((GpuFrame*)pc.lights)->shadowing;
+    const float4 traced = frameOf(pc.lights)->shadowing;
     float rt = 1.0;
+#ifndef LILA_BASIC
     for (uint c = 0; c < 4; ++c)
         if (uint(traced[c] + 0.5) == index + 1)
             rt = rtShadowTex.Load(int3(int2(gVtPixel), 0))[c];
+#endif
     // A traced light keeps a shadow map only for the heightfields, which the rays don't see.
     if (l.shadowRect.z <= 0.0 || rt <= 0.0)
         return rt;
@@ -915,6 +924,9 @@ void aerialAt(GpuFrame fr, int3 cell, out float3 light, out float3 transmit)
  */
 float3 applyAerialPerspective(GpuFrame fr, float3 c, float3 eye, float3 P)
 {
+#ifdef LILA_BASIC
+    return c;
+#else
     GpuAtmosphere* a = fr.atmosphere;
     float3 dir = normalize(P - eye);
     float origin = atmAerialOrigin(a, dir);
@@ -948,27 +960,32 @@ float3 applyAerialPerspective(GpuFrame fr, float3 c, float3 eye, float3 P)
         transmit += t * w;
     }
     return c * transmit + light;
+#endif
 }
 
 /** The volumes in front of the opaque surface at screen position uv (0 to 1, as SV_Position runs). */
 float3 applyVolumes(float3 c, float2 uv)
 {
+#ifdef LILA_BASIC
+    return c;
+#else
     if (pc.lights == nullptr)
         return c;
-    GpuFrame* fr = (GpuFrame*)pc.lights;
+    GpuFrame* fr = frameOf(pc.lights);
     if (fr->volumes == nullptr)
         return c;
     uint2 size = uint2(fr->volumeWidth, fr->volumeHeight);
     uint2 p = min(uint2(saturate(uv) * float2(size)), size - 1);
     float4 v = fr->volumes[p.y * size.x + p.x];
     return c * v.a + v.rgb;
+#endif
 }
 
 float3 applyFog(float3 c, float3 eye, float3 P, bool aerial = true)
 {
     if (pc.lights == nullptr)
         return c;
-    GpuFrame fr = *(GpuFrame*)pc.lights;
+    GpuFrame fr = *frameOf(pc.lights);
     if (aerial && fr.aerial != nullptr)
         c = applyAerialPerspective(fr, c, eye, P);
     const float density = fr.fogColor.w;
@@ -1197,7 +1214,7 @@ void applyGrunge(VSOut i, inout float3 baseColor, inout float roughTarget, inout
     const uint enabled = pc.textureTable[grungeBlock() + 2];
     if (enabled == 0)
         return;
-    const float3 world = i.worldPos + (pc.lights != nullptr ? ((GpuFrame*)pc.lights)->worldOffset.xyz : float3(0.0));
+    const float3 world = i.worldPos + (pc.lights != nullptr ? frameOf(pc.lights)->worldOffset.xyz : float3(0.0));
     const float3 up = pc.params.y > 0.5 ? float3(0, 0, 1) : float3(0, 1, 0);
     const float3 outlineColor = grungeVec(1).rgb;
     // Edge wear from the distance to the face's nearest sharp edge where it has one, else the vertex value.
@@ -1554,7 +1571,7 @@ BgOut backgroundVS(uint vid: SV_VertexID)
 [shader("fragment")]
 float4 volumesOverPS(BgOut i) : SV_Target
 {
-    GpuFrame* fr = (GpuFrame*)pc.lights;
+    GpuFrame* fr = frameOf(pc.lights);
     uint2 size = uint2(fr->volumeWidth, fr->volumeHeight);
     uint2 p = min(uint2(saturate(i.ndc * 0.5 + 0.5) * float2(size)), size - 1);
     float4 v = fr->volumes[p.y * size.x + p.x];
@@ -1570,8 +1587,10 @@ float4 backgroundPS(BgOut i) : SV_Target
 
     float3 c;
     GpuAtmosphere* atmosphere = nullptr;
+#ifndef LILA_BASIC
     if (pc.lights != nullptr)
-        atmosphere = ((GpuFrame*)pc.lights)->atmosphere;
+        atmosphere = frameOf(pc.lights)->atmosphere;
+#endif
     if (atmosphere != nullptr)
         c = atmSkyColor(atmosphere, rd);
     else

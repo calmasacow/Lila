@@ -6069,9 +6069,12 @@ struct Renderer::Impl
         wireLayout = layoutFor(sizeof(WirePush), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
         // The mesh and heightfield shaders take about a second each to compile cold, so they build on workers while the rest builds here.
         tbb::task_group heavy;
-        VkShaderModule mesh = module(loadSpirv(bindless ? "mesh_bindless.spv" : "mesh.spv"));
-        VkShaderModule wired = mesh && vk.fragmentBarycentric ? module(loadSpirv(bindless ? "mesh_bindless_wire.spv" : "mesh_wire.spv")) : VK_NULL_HANDLE;
-        VkShaderModule hf = module(loadSpirv(bindless ? "heightfield_bindless.spv" : "heightfield.spv"));
+        // Basic builds the variants with its missing effects compiled out, and draws wireframes without the barycentric pass.
+        const char* meshSpv = vk.basic ? (bindless ? "mesh_basic_bindless.spv" : "mesh_basic.spv") : (bindless ? "mesh_bindless.spv" : "mesh.spv");
+        const char* hfSpv = vk.basic ? (bindless ? "heightfield_basic_bindless.spv" : "heightfield_basic.spv") : (bindless ? "heightfield_bindless.spv" : "heightfield.spv");
+        VkShaderModule mesh = module(loadSpirv(meshSpv));
+        VkShaderModule wired = mesh && vk.fragmentBarycentric && !vk.basic ? module(loadSpirv(bindless ? "mesh_bindless_wire.spv" : "mesh_wire.spv")) : VK_NULL_HANDLE;
+        VkShaderModule hf = module(loadSpirv(hfSpv));
         VkVertexInputBindingDescription mb{0, sizeof(MeshVertex), VK_VERTEX_INPUT_RATE_VERTEX};
         VkVertexInputAttributeDescription ma[6] = {
             {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(MeshVertex, pos)},
