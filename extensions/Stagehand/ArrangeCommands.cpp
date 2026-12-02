@@ -348,12 +348,12 @@ arrange::SettleOptions settleOptions(const Args& a)
 std::vector<FlagDef> commonFlags(bool settle, const char* densityFlag = "density")
 {
     return {
-        {"items", "it", T::List, nullptr, "What to place: library asset ids, scene meshes, or tag:<a+b> (every asset with those tags); each is picked at random."},
+        {"items", "it", T::List, nullptr, "What to place: library asset ids, scene meshes, or tag:<a+b> (every asset with those tags). Each is picked at random."},
         {"realize", "rz", T::Bool, false, "Place scene instances of the items instead of a live geometry-nodes arrangement."},
         {"mode", "m", T::String, "instance", "With realize: instance (shared meshes) or copy.", {"instance", "copy"}},
         {"variants", "va", T::String, "pool", "Live only: pool (a few bowed variants, shared), unique (one each) or none.", {"pool", "unique", "none"}},
         {"settle", "st", T::Bool, settle, "Let them come to rest with physics."},
-        {"seconds", "", T::Float, 10.0, "Longest the settle runs; it stops sooner once everything rests.", {}, {}, 0.0},
+        {"seconds", "", T::Float, 10.0, "Longest the settle runs. It stops sooner once everything rests.", {}, {}, 0.0},
         {densityFlag, "", T::Float, 600.0, "kg/m3 of the items, for the settle.", {}, {}, 1.0},
         {"friction", "", T::Float, 0.6, "Friction of the items, for the settle.", {}, {}, 0.0},
         {"seed", "s", T::Int, int64_t(1), "Another seed gives another arrangement."},
@@ -408,7 +408,7 @@ void registerArrangeCommands(ext::Context& ctx)
         .name = "fillShelf",
         .doc = "Fill shelves with a row of items (books, jars, boxes): packed side by side along each board's top, some leaning, a "
                "few lying in small stacks, varied in size, settled with physics.\n\n"
-               "Each positional is a board (a mesh): the row runs along its longer horizontal side. Live by default: a mesh "
+               "Each positional is a board (a mesh), and the row runs along its longer horizontal side. By default it is live, a mesh "
                "holding the row as a geometry-nodes arrangement, whose inputs (seed, gap, leanChance, ...) re-arrange it. "
                "realize=True places scene instances instead. sag=True bends each board under its load. Returns count, perItem, "
                "upright/leaning/lying, atRest, then host/modifier/group (live) or group/nodes (realize).",
@@ -555,8 +555,8 @@ void registerArrangeCommands(ext::Context& ctx)
     scatterFlags.insert(scatterFlags.end(), scatterFlagsExtra.begin(), scatterFlagsExtra.end());
     ctx.registerCommand({
         .name = "scatterProps",
-        .doc = "Scatter items over a surface (debris, rocks, litter): no two closer than their footprints, on gentle enough "
-               "slopes, thinned by a mask attribute.\n\nLive by default (a geometry-nodes arrangement on a new mesh); realize=True "
+        .doc = "Scatter items over a surface (debris, rocks, litter). No two are closer than their footprints. They go on gentle enough "
+               "slopes, thinned by a mask attribute.\n\nLive by default (a geometry-nodes arrangement on a new mesh). realize=True "
                "places scene instances. settle=True drops them with physics. Returns the same as fillShelf.",
         .positionalDoc = "surface mesh",
         .flags = scatterFlags,
@@ -639,7 +639,7 @@ void registerArrangeCommands(ext::Context& ctx)
     const std::vector<FlagDef> pileFlagsExtra = {{"at", "", T::List, json::array({0.0, 0.0, 0.0}), "Centre of the pile's footprint, at its floor."},
                                                     {"count", "c", T::Int, int64_t(30), "How many.", {}, {}, 0.0},
                                                     {"radius", "r", T::Float, 40.0, "Footprint radius, cm.", {}, {}, 0.0},
-                                                    nodeFlag({"onto", "on", T::List, nullptr, "Meshes it lands on (a crate, the floor); default a floor plane at at's height."}, "mesh")};
+                                                    nodeFlag({"onto", "on", T::List, nullptr, "Meshes it falls onto (a crate, the floor). The default is a floor plane at at's height."}, "mesh")};
     pileFlags.insert(pileFlags.end(), pileFlagsExtra.begin(), pileFlagsExtra.end());
     ctx.registerCommand({
         .name = "pileProps",
@@ -689,7 +689,7 @@ void registerArrangeCommands(ext::Context& ctx)
                                                     {"count", "c", T::Int, int64_t(6), "How many.", {}, {}, 0.0},
                                                     {"offset", "of", T::Float, 1.0, "Sideways wander per level, cm.", {}, {}, 0.0},
                                                     {"turn", "tu", T::Float, 6.0, "Turn per level, degrees either way.", {}, {}, 0.0, 180.0},
-                                                    nodeFlag({"onto", "on", T::List, nullptr, "Meshes it stands on; default a floor plane at at's height."}, "mesh")};
+                                                    nodeFlag({"onto", "on", T::List, nullptr, "Meshes it stands on. The default is a floor plane at at's height."}, "mesh")};
     stackFlags.insert(stackFlags.end(), stackFlagsExtra.begin(), stackFlagsExtra.end());
     ctx.registerCommand({
         .name = "stackProps",
@@ -744,11 +744,11 @@ void registerArrangeCommands(ext::Context& ctx)
         {"offset", "of", T::Float, 0.0, "Distance to the curve's right, cm (negative: its left)."},
         {"spread", "sd", T::Float, 0.0, "Random sideways wander either way, cm.", {}, {}, 0.0},
         {"turn", "tu", T::Float, 15.0, "Random turn about up either way, degrees.", {}, {}, 0.0, 180.0},
-        {"along", "al", T::Bool, true, "Items face along the curve; off turns each at random."},
+        {"along", "al", T::Bool, true, "Items face along the curve. Off turns each at random."},
         {"scaleMin", "smn", T::Float, 0.9, "Smallest scale.", {}, {}, 0.0},
         {"scaleMax", "smx", T::Float, 1.1, "Largest scale.", {}, {}, 0.0},
         {"snap", "sn", T::Bool, true, "Stand each item on the surface below the curve (looked for from 50 cm above it)."},
-        nodeFlag({"onto", "on", T::List, nullptr, "Meshes they settle on; default a floor plane at the curve's lowest point."}, "mesh")};
+        nodeFlag({"onto", "on", T::List, nullptr, "Meshes they settle on. The default is a floor plane at the curve's lowest point."}, "mesh")};
     pathFlags.insert(pathFlags.end(), pathFlagsExtra.begin(), pathFlagsExtra.end());
     ctx.registerCommand({
         .name = "pathProps",
@@ -841,13 +841,13 @@ void registerArrangeCommands(ext::Context& ctx)
             debrisFlags.push_back(std::move(f));
     const std::vector<FlagDef> debrisFlagsExtra = {
         {"items", "it", T::List, nullptr, "Chips: library asset ids and/or scene meshes (default the starter library's stone chunks)."},
-        {"amount", "a", T::Float, 6.0, "Chips per piece of median size, on average; bigger pieces shed more.", {}, {}, 0.0, 1000.0},
+        {"amount", "a", T::Float, 6.0, "Chips per piece of median size, on average. Bigger pieces shed more.", {}, {}, 0.0, 1000.0},
         {"size", "sz", T::Float, 0.12, "Chip size as a fraction of the piece it comes off.", {}, {}, 0.001, 1.0},
         {"minSize", "mns", T::Float, 2.0, "Smallest chip, cm.", {}, {}, 0.1},
         {"maxSize", "mxs", T::Float, 40.0, "Largest chip, cm.", {}, {}, 0.1},
         {"spread", "sd", T::Float, 1.0, "How far out they land, in piece radii beyond each piece.", {}, {}, 0.0},
         {"density", "", T::Float, 2400.0, "kg/m3 of the chips, for the settle.", {}, {}, 1.0},
-        nodeFlag({"onto", "on", T::List, nullptr, "Meshes they land on besides the pieces; default a floor plane at the pieces' lowest point."}, "mesh")};
+        nodeFlag({"onto", "on", T::List, nullptr, "Meshes they fall onto besides the pieces. The default is a floor plane at the pieces' lowest point."}, "mesh")};
     debrisFlags.insert(debrisFlags.end(), debrisFlagsExtra.begin(), debrisFlagsExtra.end());
     ctx.registerCommand({
         .name = "debrisProps",
@@ -872,7 +872,7 @@ void registerArrangeCommands(ext::Context& ctx)
                     if (x.id.find("StoneChunk") != std::string::npos)
                         ids.push_back(x.id);
                 if (ids.empty())
-                    throw CommandError("debrisProps: no stone chunks in the library (libraryStarter builds them); give items=[...]");
+                    throw CommandError("debrisProps: no stone chunks in the library (libraryStarter builds them). Give items=[...]");
                 Args withItems = a;
                 withItems.flags["items"] = ids;
                 items = itemsArg(g, withItems, "debrisProps");
@@ -940,11 +940,11 @@ void registerArrangeCommands(ext::Context& ctx)
     const std::vector<FlagDef> bandFlagsExtra = {
         {"items", "it", T::List, nullptr, "What to place: library asset ids and/or scene meshes (default the starter library's stone chunks)."},
         {"weights", "wt", T::List, json::array(), "How often each item is picked, in the order of items (missing ones are 1)."},
-        nodeFlag({"ground", "gr", T::List, nullptr, "Ground meshes; default the meshes the objects stand on, or a plane at their lowest point."}, "mesh"),
+        nodeFlag({"ground", "gr", T::List, nullptr, "Ground meshes. The default is the meshes the objects stand on, or a plane at their lowest point."}, "mesh"),
         nodeFlag({"blockers", "bl", T::List, nullptr, "Neighbouring objects nothing is put on, though no band grows round them (when dressing a level in parts)."}, "mesh"),
         {"width", "w", T::Float, 80.0, "How far out from the footprint the band reaches, cm.", {}, {}, 1.0},
         {"density", "de", T::Float, 6.0, "Per square metre, at the wall.", {}, {}, 0.0},
-        {"falloff", "fo", T::Float, 1.5, "0 even across the band; higher keeps it close to the wall.", {}, {}, 0.0, 8.0},
+        {"falloff", "fo", T::Float, 1.5, "0 is even across the band. Higher keeps it close to the wall.", {}, {}, 0.0, 8.0},
         {"contactHeight", "ch", T::Float, 40.0, "Geometry this close above the ground counts as the footprint, cm.", {}, {}, 0.0},
         {"spacing", "spc", T::Float, 0.9, "Footprints kept clear, times each item's own.", {}, {}, 0.0},
         {"scaleNear", "sn", T::Float, 1.15, "Scale at the wall.", {}, {}, 0.0},
@@ -958,11 +958,11 @@ void registerArrangeCommands(ext::Context& ctx)
     bandFlags.insert(bandFlags.end(), bandFlagsExtra.begin(), bandFlagsExtra.end());
     ctx.registerCommand({
         .name = "baseDressing",
-        .doc = "Dress the foot of things: items in a band round where objects meet the ground (rubble at a wall's foot, planks "
-               "leaning on a shed, weeds round a rock), densest and biggest at the wall, thinning and shrinking outward. Tall, thin "
+        .doc = "Dress the foot of things. Items go in a band round where objects meet the ground (rubble at a wall's foot, planks "
+               "leaning on a shed, weeds round a rock). They are densest and biggest at the wall and thin and shrink outward. Tall, thin "
                "items lean on the wall. The footprint comes from the objects' own geometry, so any outline works, and the default "
-               "live arrangement follows the objects when they are edited.\n\nLive by default; realize=True places scene "
-               "instances for the Push tool and hand edits; settle=True drops them with physics. Returns the same as fillShelf, "
+               "live arrangement follows the objects when they are edited.\n\nLive by default. realize=True places scene "
+               "instances for the Push tool and hand edits. settle=True drops them with physics. Returns the same as fillShelf, "
                "plus ground (the meshes used, or 'plane').",
         .positionalDoc = "objects to dress round (default the selection)",
         .flags = bandFlags,
@@ -985,7 +985,7 @@ void registerArrangeCommands(ext::Context& ctx)
                     if (x.id.find("StoneChunk") != std::string::npos)
                         ids.push_back(x.id);
                 if (ids.empty())
-                    throw CommandError("baseDressing: no stone chunks in the library (libraryStarter builds them); give items=[...]");
+                    throw CommandError("baseDressing: no stone chunks in the library (libraryStarter builds them). Give items=[...]");
                 Args withItems = a;
                 withItems.flags["items"] = ids;
                 items = itemsArg(g, withItems, "baseDressing");

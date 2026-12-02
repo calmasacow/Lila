@@ -695,7 +695,7 @@ json ruinPlaced(Graph& g, const std::vector<std::string>& names, const RuinParam
 void registerCommands(ext::Context& ctx)
 {
     std::vector<FlagDef> wallFlags = {
-        {"points", "p", T::List, nullptr, "Footprint, [[x, y, z], ...] in cm; each point's y is the ground there, Y up."},
+        {"points", "p", T::List, nullptr, "Footprint, [[x, y, z], ...] in cm. Each point's y is the ground there, Y up."},
         {"closed", "c", T::Bool, false, "Join the last point back to the first."},
         {"heights", "", T::List, nullptr, "Wall height above each point, cm (one per point): sloping tops, gables, broken walls."},
         nodeFlag({"ground", "", T::String, nullptr, "A mesh to stand the wall on: the footprint is resampled and dropped onto it."}, "mesh"),
@@ -707,12 +707,12 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "masonryWall",
-        .doc = "Build a masonry wall along a line or loop: stones laid in courses, corners bonded, a mortar core behind them.\n\n"
-               "Give points= (a new mesh holds them as edges) or a mesh whose loose edges are the footprint. Each point's y is the "
-               "ground: courses step over slopes, and heights= (or the footprint's point float wallHeight) slopes or breaks the top; "
-               "ground= drops the footprint onto a terrain mesh. openings= cuts doors, windows and niches with arches or lintels, "
-               "sills and jambs. The wall is a geometry-nodes modifier around a Masonry Wall node; every flag becomes a keyable input "
-               "on it, so change it later with setAttr on '<modifier>.<flag>', ruin it with ruin, weather it with age, and check it "
+        .doc = "Build a masonry wall along a line or loop. Stones are laid in courses with bonded corners and a mortar core behind them.\n\n"
+               "Give points= (a new mesh stores them as edges) or a mesh whose loose edges are the footprint. Each point's y is the "
+               "ground, and courses step over slopes. Use heights= (or the footprint's point float wallHeight) to slope or break the top, and "
+               "ground= to drop the footprint onto a terrain mesh. Use openings= to cut doors, windows and niches with arches or lintels, "
+               "sills and jambs. The wall is a geometry-nodes modifier around a Masonry Wall node, and every flag becomes a keyable input "
+               "on it. Change it later with setAttr on '<modifier>.<flag>', ruin it with ruin, weather it with age, and check it "
                "with masonryInfo or masonryCheck. Returns the mesh, modifier, group and stats (stones, courses, roles, regions, stone "
                "meshes, trimmed, dropped, triangle counts, collision hulls, ruin, bounds, seconds). Lengths are cm.",
         .positionalDoc = "mesh whose loose edges are the footprint (optional)",
@@ -797,7 +797,7 @@ void registerCommands(ext::Context& ctx)
     });
 
     std::vector<FlagDef> buildingFlags = {
-        {"spec", "", T::Any, nullptr, "The building: a JSON object (or its text). See the lila://masonry/spec-schema resource; masonrySpec reads one back."},
+        {"spec", "", T::Any, nullptr, "The building, as a JSON object or its text. See the lila://masonry/spec-schema resource. masonrySpec reads one back."},
         {"name", "n", T::String, "MasonryBuilding", "Name of the mesh made to hold a new building."},
         nodeFlag({"node", "", T::String, nullptr, "An existing building (its mesh or modifier) to rebuild with this spec and these flags instead of making one."}, "mesh"),
         {"weather", "wt", T::String, nullptr, "A weathering preset (weatherPresets lists them) to apply to a new building, such as Concrete Debris, Grunge or Ivy."},
@@ -809,13 +809,13 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "masonryBuilding",
-        .doc = "Build a whole masonry building from one JSON spec: walls (following the ground, sloped tops, batter, bands, "
-               "cornices, buttresses) with doors, windows and niches under round, pointed, segmental or flat arches or lintels, "
-               "plus columns and colonnades, stairs, barrel vaults, domes, freestanding arches and floors. Every part is a named "
+        .doc = "Build a whole masonry building from one JSON spec. Its walls follow the ground and can have sloped tops, batter, "
+               "bands, cornices and buttresses. Doors, windows and niches go under round, pointed, segmental or flat arches or lintels. "
+               "It can also have columns and colonnades, stairs, barrel vaults, domes, freestanding arches and floors. Every part is a named "
                "region (north_wall, north_wall/door_1, portico/column_3) that ruin, masonryInfo and masonryCheck address. The "
                "spec's scale multiplies every length, stones included, for buildings far larger than human ones.\n\n"
                "The building is a geometry-nodes modifier around a Masonry Building node holding the spec, so it saves with the "
-               "scene; change it by editing what masonrySpec returns and calling masonryBuilding again with node=. Ruin and age "
+               "scene. Change it by editing what masonrySpec returns and calling masonryBuilding again with node=. Ruin and age "
                "flags work as on masonryWall. Returns the mesh, modifier, group and stats (stones, roles, regions, ruin, triangle "
                "counts, collision hulls, bounds, seconds).",
         .flags = buildingFlags,
@@ -921,7 +921,7 @@ void registerCommands(ext::Context& ctx)
         .name = "masonryInfo",
         .doc = "What a masonry wall or building is made of, and whether it is clean.\n\n"
                "Returns the same stats masonryWall does (stones, courses, roles, regions with stone counts, stone meshes, trimmed, "
-               "dropped, triangle counts, collision hulls, what the ruin did, bounds), the current settings, and checks: overlaps "
+               "dropped, triangle counts, collision hulls, what the ruin did, bounds) and the current settings. Its checks are overlaps "
                "(standing stone pairs intersecting by more than 0.01 cm, 0 when clean) and ok.",
         .positionalDoc = "mesh or its masonry modifier (default the selection)",
         .undoable = false,
@@ -960,13 +960,13 @@ void registerCommands(ext::Context& ctx)
         }
     ctx.registerCommand({
         .name = "ruin",
-        .doc = "Ruin masonry: stones above a ragged break fall, lower toward the collapse side and cut by gaps; a few just above it "
-               "hang on; nothing is left floating; the tops tip; a share of what fell lies heaped at the foot (settle=True drops it "
-               "with the rigid-body solver); floors break into pieces that fall where nothing holds them. left is the plain knob: "
-               "0.75, 0.5, 0.25 of the stone left standing. regions= limits it to named parts, such as the top of one wall.\n\n"
-               "On a masonry wall or building it sets the modifier's ruin inputs (only the flags given; left defaults to 0.5 when "
+        .doc = "Ruin masonry. Stones above a ragged break fall, and the break is lower toward the collapse side and cut by gaps. A few "
+               "stones just above it hang on, the tops tip, and unsupported stones fall too. A share of what fell lies heaped at the "
+               "foot (settle=True drops it with the rigid-body solver). Floors break into pieces that fall where nothing holds them. "
+               "left is the share of the stone left standing, such as 0.75, 0.5 or 0.25. regions= limits it to named parts, such as the top of one wall.\n\n"
+               "On a masonry wall or building it sets the modifier's ruin inputs (only the flags given, or left=0.5 when "
                "none are), so it stays editable and saves with the scene. On other objects (stones placed by hand, any meshes) it "
-               "ruins them in place: fallen ones move to the heap or are deleted. Returns the ruin stats (removed, survivors, "
+               "ruins them in place, and fallen ones move to the heap or are deleted. Returns the ruin stats (removed, survivors, "
                "loose, unsupported, rubble, slab pieces, fallen pieces, left).",
         .positionalDoc = "a masonry mesh or modifier, or the objects to ruin (default the selection)",
         .flags = ruinFlags,
@@ -1017,9 +1017,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "age",
-        .doc = "Weather masonry: sets the age inputs of a masonry wall or building (only the flags given; age defaults to 0.7 "
-               "when none are). Every stone gets age, wet (near the ground and on exposed tops) and moss (where wet and exposed), "
-               "sent to Unreal per instance for the masonry material. Returns how many stones carry moss and the averages.",
+        .doc = "Weather masonry by setting the age inputs of a masonry wall or building (only the flags given, or age=0.7 "
+               "when none are). Every stone gets age, wet (near the ground and on exposed tops) and moss (where wet and exposed). "
+               "Unreal gets them per instance for the masonry material. Returns how many stones have moss and the averages.",
         .positionalDoc = "masonry mesh or modifier (default the selection)",
         .flags = flagsOf(InputSet::Age, true),
         .run = [](const Args& a) -> json {
@@ -1055,9 +1055,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "masonryCheck",
-        .doc = "Check a masonry wall or building before shipping it: floating stones (not on the ground and touching nothing "
-               "under them), standing stones interpenetrating by more than tolerance, rubble heaped higher than half the walls "
-               "(stacked), missing collision, and an optional budget. Returns {ok, issues: [text], floating, floatingStones (the "
+        .doc = "Check a masonry wall or building before shipping. It looks for floating stones (not on the ground and touching nothing "
+               "under them) and standing stones interpenetrating by more than tolerance. It also looks for rubble heaped higher than half "
+               "the walls (stacked), missing collision, and an optional budget. Returns {ok, issues: [text], floating, floatingStones (the "
                "first ten: region, role, at), overlaps, overlapRegions (pairs per region, 'a + b' across two), overlapPairs (the "
                "first ten: regions, roles, at), rubbleOverlaps, stacked, rubbleHeight, collisionHulls, stones, triangles}.",
         .positionalDoc = "masonry mesh or modifier (default the selection)",
@@ -1157,31 +1157,32 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "masonryShip",
-        .doc = "Send a masonry wall or building to Unreal's open level, as it stands (ruin, rubble and age included), instanced: "
-               "each stone mesh is imported once as a static mesh with three LODs (worn, clean chamfer, plain box), and the stones "
+        .doc = "Send a masonry wall or building to Unreal's open level as it stands (ruin, rubble and age included), instanced. "
+               "Each stone mesh is imported once as a static mesh with three LODs (worn, clean chamfer, plain box). The stones "
                "are placed as one instanced component (HISM by default) per stone mesh per ground chunk, so streaming and culling "
                "work per chunk. mode='merged' instead makes each chunk's stones one static mesh with the same three LODs. The core "
-               "goes as its own mesh carrying the collision as convex UCX pieces; stones have none. mode='lowPoly' sends each chunk "
-               "as a box shell with the stones and core baked onto it (normal, AO, curvature) and its own UCX collision, for "
-               "background walls and HLOD (an intact wall's shape). Nanite is off unless asked: nanite=True builds Nanite data for "
+               "goes as its own mesh with the collision as convex UCX pieces, and stones have none. With mode='lowPoly' each chunk is sent "
+               "as a box shell with the stones and core baked onto it (normal, AO, curvature) and its own UCX collision. Use it for "
+               "background walls and HLOD (an intact wall's shape). Nanite is off by default. nanite=True builds Nanite data for "
                "the stone meshes, and mode='assembly' (UE 5.8 Nanite Assemblies) also writes the stones as one USD assembly of "
                "those meshes and places that instead of instanced components.\n\n"
-               "With textures=True (the default) the stones also get a shared atlas: every stone mesh's worn LOD0 is baked onto its "
-               "box into one normal, AO and curvature set, in uv0 of all three LODs (the tiling projection moves to uv1), and the "
-               "textures go to <folder>/<mesh>/Textures. Slots: MasonryStone (LOD0), MasonryStoneFar (LOD1 and 2), MasonryMortar "
-               "(core), MasonryShell (low poly); Unreal finds or makes materials by these names, taking a Lila material's values "
-               "when the scene has one. Instances carry custom primitive data 0 random, 1 height up the wall (0 bottom, 1 top), 2 age, "
-               "3 damage, 4 wet, 5 moss; merged meshes carry random, height, moss and wet as vertex colour and age and damage in uv2. "
+               "With textures=True (the default) the stones also get a shared atlas. Every stone mesh's worn LOD0 is baked onto its "
+               "box into one normal, AO and curvature set, in uv0 of all three LODs (the tiling projection moves to uv1). The "
+               "textures go to <folder>/<mesh>/Textures. The slots are MasonryStone (LOD0), MasonryStoneFar (LOD1 and 2), MasonryMortar "
+               "(core) and MasonryShell (low poly). Unreal finds or makes materials by these names, taking a Lila material's values "
+               "when the scene has one. Instances have custom primitive data 0 random, 1 height up the wall (0 bottom, 1 top), 2 age, "
+               "3 damage, 4 wet, 5 moss. Merged meshes have random, height, moss and wet as vertex colour and age and damage in uv2. "
                "Sending again replaces the wall's chunks in place and removes the ones it no longer has.\n\n"
                "Returns stats (stones, assets, groups, chunks, average triangles per stone mesh at each LOD, collisionHulls, "
                "atlasTexelsPerCm, shellTriangles, textures, bakeSeconds, removedGroups) plus, with wait=True, what Unreal imported "
                "and placed. dryRun=True returns the plan without baking, writing files or connecting.",
         .positionalDoc = "mesh or its masonry modifier (default the selection)",
-        .flags = {{"folder", "f", T::String, "/Game/Lila/Masonry", "Content folder; the wall's assets go in <folder>/<mesh name>."},
+        .flags = {{"folder", "f", T::String, "/Game/Lila/Masonry", "Content folder. The wall's assets go in <folder>/<mesh name>."},
                   {"chunkSize", "cs", T::Float, 400.0, "Ground cell per instanced component, cm.", {}, {}, 10.0},
                   {"mode", "m", T::String, "hism",
-                   "hism or ism: stones instanced per stone mesh per chunk. merged: each chunk's stones as one static mesh with three LODs. "
-                   "lowPoly: each chunk as a box shell with the stones baked onto it. assembly: a Nanite Assembly (UE 5.8) through USD.",
+                   "hism or ism: stones instanced per stone mesh per chunk. merged: each chunk's stones as one static "
+                   "mesh with three LODs. lowPoly: each chunk as a box shell with the stones baked onto it. assembly: a "
+                   "Nanite Assembly (UE 5.8) through USD.",
                    {"hism", "ism", "merged", "lowPoly", "assembly"}},
                   {"nanite", "na", T::Bool, false, "Build Nanite data for the stone meshes (always on for assembly)."},
                   {"textures", "tx", T::Bool, true,
@@ -1189,8 +1190,8 @@ void registerCommands(ext::Context& ctx)
                   {"textureSize", "ts", T::Int, int64_t(2048), "Atlas or shell texture size, texels.", {}, {}, 64.0, 8192.0},
                   {"backend", "", T::String, "auto", "Bake backend: auto (gpu when there is one), gpu or cpu.", {"auto", "gpu", "cpu"}},
                   {"material", "mt", T::String, "generate",
-                   "generate: instances of Lila's masonry master (M_LilaMasonry, built on MF_LilaMasonry once, then yours to edit) per slot. "
-                   "none: materials matched or made by slot name. Or a material path to parent the instances to, which must have the master's parameters."},
+                   "generate makes instances of Lila's masonry master (M_LilaMasonry, made once from MF_LilaMasonry and then yours to edit) per slot. "
+                   "none matches or makes materials by slot name. Or give a material path to parent the instances to, which must have the master's parameters."},
                   {"regenerateMaster", "", T::Bool, false, "Rebuild M_LilaMasonry and MF_LilaMasonry from this version of Lila, discarding edits to them."},
                   {"dryRun", "", T::Bool, false, "Return the plan, placements included, without writing files or contacting Unreal."},
                   {"wait", "w", T::Bool, false, "Block until Unreal has imported and placed everything."}},
@@ -1226,7 +1227,7 @@ void registerCommands(ext::Context& ctx)
             constexpr int kPadding = 8;
             const double texelsPerCm = textures && !lowPoly ? atlasStones(b, textureSize, kPadding) : 0.0;
             if (lowPoly && b.shellCells.empty())
-                throw CommandError("masonryShip: lowPoly needs walls; nothing in this one is a wall");
+                throw CommandError("masonryShip: lowPoly needs walls, and this one has none");
             // The shells follow the walls as they stand, ruin and all.
             const std::vector<Shell> shells = lowPoly ? shellsFromCells(b.shellCells, so.chunkSize, textureSize, kPadding) : std::vector<Shell>();
             json plan = shipPlan(b, world, key, name, so, shells);
@@ -1362,7 +1363,7 @@ void registerCommands(ext::Context& ctx)
                 stats["recordIgnored"] = ignored;
             else if (!level.level.empty() && level.guid.empty())
                 stats["levelUnchecked"] = "this LilaLink doesn't report level GUIDs, so a level made again under the same path is taken to hold the "
-                                          "wall's last send; rebuild the plugin";
+                                          "wall's last send. Rebuild the plugin";
             writeSent(key, level, plan["groups"]);
             json materials = json::array();
             for (const char* slot : {kStoneSlot, kStoneFarSlot, kMortarSlot, kShellSlot, kPlasterSlot, kIvySlot})
@@ -1373,7 +1374,7 @@ void registerCommands(ext::Context& ctx)
             {
                 const json features = link::Link::get().status().value("features", json::array());
                 if (!features.is_array() || std::ranges::find(features, json("masonryMaterials")) == features.end())
-                    throw CommandError("masonryShip: the LilaLink plugin in this editor is too old for masonry materials; rebuild it from "
+                    throw CommandError("masonryShip: the LilaLink plugin in this editor is too old for masonry materials. Rebuild it from "
                                        "Lila's ue/LilaLink, or send with material='none'");
                 const std::string texFolder = plan["folder"].get<std::string>() + "/Textures";
                 const json stone = link::materialInputs(g, kStoneSlot), mortar = link::materialInputs(g, kMortarSlot);
@@ -1449,10 +1450,10 @@ void registerCommands(ext::Context& ctx)
     });
     ctx.registerCommand({
         .name = "masonryFromMesh",
-        .doc = "Lay masonry walls over a blockout mesh: it is sliced with level planes, each section's outline moved in to the wall's "
-               "centre line, and walls laid there, so towers, tapered keeps and irregular blockouts become stone. A hollow blockout "
-               "(walls with an inside) takes its wall thickness from the blockout; a solid one uses thickness. Sections with the same "
-               "outline stack into one wall; a tapering blockout steps in band by band. Every masonryWall flag works the same. "
+        .doc = "Lay masonry walls over a blockout mesh. The mesh is sliced with level planes, each section's outline is moved in to the "
+               "wall's centre line, and walls are laid there. It works on towers, tapered keeps and irregular blockouts. A hollow blockout "
+               "(walls with an inside) takes its wall thickness from the blockout, and a solid one uses thickness. Sections with the same "
+               "outline stack into one wall, and a tapering blockout steps in band by band. Every masonryWall flag works the same. "
                "Returns what masonryWall returns, plus the blockout, the footprints' count and the thickness used.",
         .positionalDoc = "blockout mesh",
         .flags = [] {
@@ -1467,7 +1468,7 @@ void registerCommands(ext::Context& ctx)
                 {
                     d.defaultValue = 0.0;
                     d.min = 0.0;
-                    d.doc = "Wall thickness for a solid blockout, cm; 0 takes it from the blockout (a tenth of its narrower side when solid).";
+                    d.doc = "Wall thickness for a solid blockout, cm. 0 takes it from the blockout (a tenth of its narrower side when solid).";
                 }
             return f;
         }(),
@@ -1513,9 +1514,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "ruinPaint",
-        .doc = "Paint damage onto a masonry wall or building, as the Ruin Brush does: stones within radius of the stroke fall (a "
-               "negative strength holds them up instead). Strokes are kept on the modifier's ruinStrokes input, so they save with the "
-               "scene and stay editable; clear=True removes them. Returns the ruin stats with painted, the stones the strokes took.",
+        .doc = "Paint damage onto a masonry wall or building, as the Ruin Brush does. Stones within radius of the stroke fall (a "
+               "negative strength holds them up instead). Strokes are stored on the modifier's ruinStrokes input, so they save with the "
+               "scene and stay editable. clear=True removes them. Returns the ruin stats with painted, the stones the strokes took.",
         .positionalDoc = "masonry mesh or modifier",
         .flags = {{"points", "p", T::List, nullptr, "The stroke, [[x, y, z], ...] in the mesh's space, cm."},
                   {"radius", "r", T::Float, 50.0, "Brush radius, cm.", {}, {}, 0.1},
@@ -1549,16 +1550,16 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "masonryWedge",
-        .doc = "Try variants of a masonry wall or building side by side: count builds, each with the varied settings changed (by "
-               "default another ruinSeed each), built in parallel, drawn in elevation into one contact sheet PNG. Returns each "
-               "variant's settings and stats and the sheet's path; apply=<index> then sets that variant's settings on the modifier. "
+        .doc = "Try variants of a masonry wall or building side by side. It makes count builds in parallel, each with the varied settings "
+               "changed (by default another ruinSeed each), and draws them in elevation on one contact sheet PNG. Returns each "
+               "variant's settings and stats and the sheet's path. apply=<index> then sets that variant's settings on the modifier. "
                "vary is {setting: [values]} (cycled per variant) or a list of settings to step by one per variant.",
         .positionalDoc = "masonry mesh or modifier",
         .flags = {{"count", "c", T::Int, int64_t(9), "How many variants.", {}, {}, 1.0, 64.0},
                   {"vary", "", T::Any, nullptr, "What changes: {\"left\": [0.75, 0.5, 0.25]} or [\"ruinSeed\", \"seed\"]. Default ruinSeed."},
-                  {"view", "", T::Vec3, nullptr, "Direction the sheet looks along, horizontal; default -Z."},
+                  {"view", "", T::Vec3, nullptr, "Direction the sheet looks along, horizontal. Defaults to -Z."},
                   {"tile", "", T::Int, int64_t(256), "Tile size in the sheet, pixels.", {}, {}, 64.0, 2048.0},
-                  {"file", "f", T::String, nullptr, "Where to write the sheet; default a temporary PNG."},
+                  {"file", "f", T::String, nullptr, "Where to write the sheet. Defaults to a temporary PNG."},
                   {"apply", "", T::Int, nullptr, "Set this variant's settings on the modifier instead of wedging."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -1633,9 +1634,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "makeDestructible",
-        .doc = "Make a masonry wall or building destructible: its stones become the Destruction extension's pieces, held together by "
-               "links where they touch (mortar strength times contact area, weaker with age) and to the ground, and the Rigid Body "
-               "Solver runs them from startFrame. Its group gains Masonry Links, Rigid Body Solver and a Join with the core; open it "
+        .doc = "Make a masonry wall or building destructible. Its stones become the Destruction extension's pieces, held together by "
+               "links where they touch (mortar strength times contact area, weaker with age) and to the ground. The Rigid Body "
+               "Solver runs them from startFrame. Its group gains Masonry Links, Rigid Body Solver and a Join with the core. Open it "
                "in the Node Editor to add explosions or colliders, or use addExplosion. Needs the Destruction extension. Returns the "
                "group, links and pieces.",
         .positionalDoc = "masonry mesh or modifier",

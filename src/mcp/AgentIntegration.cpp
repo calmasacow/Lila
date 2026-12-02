@@ -49,7 +49,7 @@ std::string mergeMcpJson(const std::string& existing, int port)
 {
     json doc = existing.empty() ? json::object() : json::parse(existing, nullptr, false);
     if (doc.is_discarded() || !doc.is_object())
-        throw std::runtime_error(".mcp.json is not a JSON object; fix or remove it first");
+        throw std::runtime_error(".mcp.json is not a JSON object. Fix or remove it first");
     if (!doc.contains("mcpServers") || !doc["mcpServers"].is_object())
         doc["mcpServers"] = json::object();
     doc["mcpServers"]["lila"] = {

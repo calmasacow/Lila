@@ -451,16 +451,16 @@ std::vector<FlagDef> addRoadFlags()
     return {
         {"path", "pa", T::List, nullptr, "The line [[x, z] or [x, y, z], ...] in world space (x, y on a Z-up scene)."},
         nodeFlag({"object", "obj", T::String, nullptr, "A curve the road follows live (or give it as the second positional)."}, "curve"),
-        {"id", "id", T::String, "", "Stable id; the same id again replaces that road. Empty makes one."},
+        {"id", "id", T::String, "", "Stable id. The same id again replaces that road. Empty makes one."},
         {"kind", "k", T::String, "road", "road, path, track, rail or runway: sets the design defaults.", roadKindNames()},
-        {"profile", "pr", T::String, "", "Cross-section preset; empty takes the kind's (road: rural).", [] {
+        {"profile", "pr", T::String, "", "Cross-section preset. Empty takes the kind's (rural for road).", [] {
              std::vector<std::string> o{""};
              for (const std::string& n : roadProfileNames())
                  o.push_back(n);
              return o;
          }()},
         {"layer", "ly", T::String, "Roads", "Roads layer (a Terrain Roads node)."},
-        {"stage", "sg", T::String, "final", "final: after erosion, before the stamps; base: before erosion, which then leaves the road alone (erosionProtect).",
+        {"stage", "sg", T::String, "final", "final is after erosion, before the stamps. base is before erosion, which then leaves the road alone (erosionProtect).",
          {"final", "base"}},
         {"keys", "ky", T::List, nullptr, "Heights the road must pass through: [[x, y, z], ...] world points (z up on a Z-up scene)."},
         {"width", "w", T::Float, nullptr, "Carriageway width, cm (split over the lanes).", {}, {}, 1.0},
@@ -477,14 +477,14 @@ std::vector<FlagDef> addRoadFlags()
         {"maxGrade", "mg", T::Float, nullptr, "Steepest grade, percent.", {}, {}, 0.0},
         {"minVerticalRadius", "vr", T::Float, nullptr, "Smallest crest or sag radius, cm.", {}, {}, 0.0},
         {"maxBank", "mb", T::Float, nullptr, "Largest superelevation, percent.", {}, {}, 0.0},
-        {"minCurveRadius", "cr", T::Float, nullptr, "Smallest horizontal curve radius, cm; default from designSpeed.", {}, {}, 0.0},
+        {"minCurveRadius", "cr", T::Float, nullptr, "Smallest horizontal curve radius, cm. Default comes from designSpeed.", {}, {}, 0.0},
         {"cutAngle", "ca", T::Float, nullptr, "Cutting slope, degrees.", {}, {}, 5.0, 89.0},
         {"fillAngle", "fa", T::Float, nullptr, "Embankment slope, degrees.", {}, {}, 5.0, 89.0},
         {"wallHeight", "wh", T::Float, nullptr, "Slopes taller than this become retaining walls, cm; 0 never.", {}, {}, 0.0},
         {"bridgeHeight", "bh", T::Float, nullptr, "Fill deeper than this becomes a bridge, cm; 0 never.", {}, {}, 0.0},
         {"tunnelDepth", "td", T::Float, nullptr, "Cut deeper than this becomes a tunnel, cm; 0 never.", {}, {}, 0.0},
         {"smooth", "sm", T::Bool, true, "Round the path's corners into curves."},
-        {"masks", "mk", T::List, nullptr, "Extra masks over the paved surface; default paved for roads and runways."},
+        {"masks", "mk", T::List, nullptr, "Extra masks over the paved surface. Default is paved for roads and runways."},
         {"settings", "set", T::Any, nullptr, "Any other profile or design field: {kerbReturn: 600, poleSpacing: 3000, ...}."},
         {"build", "b", T::Bool, false, "Also build its meshes (terrainRoadBuild)."},
         {"detail", "dt", T::Bool, false, "Return every station, not a sample of them."},
@@ -745,6 +745,8 @@ std::vector<std::pair<double, double>> surfaceProfile(const Road& rd, double ski
     std::vector<std::pair<double, double>> out = left;
     for (auto it = left.rbegin(); it != left.rend(); ++it)
         out.push_back({-it->first, it->second});
+    // Right to left, so the sweep's faces face up and out.
+    std::reverse(out.begin(), out.end());
     return out;
 }
 
@@ -1142,20 +1144,20 @@ bool registerRoads(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainAddRoad",
-        .doc = "Lay a road, path, track, rail line or runway into a terrain along path= or a curve (object=, live: editing the "
-               "curve re-lays it).\n\n"
-               "The plan is rounded into curves of the design radius; the longitudinal profile is a chain of grades no steeper "
+        .doc = "Lay a road, path, track, rail line or runway into a terrain along path= or a curve (object=, which is live and "
+               "re-lays the road when you edit the curve).\n\n"
+               "The plan is rounded into curves of the design radius. The longitudinal profile is a chain of grades no steeper "
                "than maxGrade joined by vertical curves of at least minVerticalRadius, fitted to the smoothed ground and passing "
-               "through keys=; curves bank toward their inside as designSpeed asks, capped at maxBank and ramped in. Across its "
-               "width the surface is one banked plane. Cuttings and embankments slope at cutAngle and fillAngle; slopes taller "
-               "than wallHeight become retaining walls; fill deeper than bridgeHeight becomes a bridge span and cut deeper than "
-               "tunnelDepth a tunnel span (left to the volume; returned as tunnels with axis, radius and portals). A road meeting "
+               "through keys=. Curves bank toward their inside as designSpeed asks, capped at maxBank and ramped in. Across its "
+               "width the surface is one banked plane. Cuttings and embankments slope at cutAngle and fillAngle, and slopes taller "
+               "than wallHeight become retaining walls. Fill deeper than bridgeHeight becomes a bridge span and cut deeper than "
+               "tunnelDepth a tunnel span (left to the volume and returned as tunnels with axis, radius and portals). A road meeting "
                "an earlier one in its layer joins it at grade, matching its cross fall, with kerb returns at the corners. Writes "
                "masks roadSurface, roadVerge, roadDirtEdge, roadWear and erosionProtect.\n\n"
-               "Profiles: rural, highway, urban, lane, path, track, rail, runway; any field can be set by flag or settings=. "
-               "Returns length, maxGrade and maxBank (percent), the radii built, cut and fill, the centreline with grade and bank, "
-               "spans, bridges (deck, pillars), tunnels, walls, guardrails, props, junctions, kerb returns, warnings and the "
-               "revision.",
+               "Profiles: rural, highway, urban, lane, path, track, rail, runway. Any field can be set by flag or settings=. "
+               "Returns length, maxGrade and maxBank (percent), the radii built, cut and fill, and the centreline with grade and "
+               "bank. Also returns spans, bridges (deck, pillars), tunnels, walls, guardrails, props, junctions, kerb returns, "
+               "warnings and the revision.",
         .positionalDoc = "terrain mesh or its modifier [curve]",
         .flags = addRoadFlags(),
         .run = [](const Args& a) -> json { return runAddRoad(a, "terrainAddRoad"); },
@@ -1166,23 +1168,23 @@ bool registerRoads(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainAddRoundabout",
-        .doc = "Lay a roundabout into a terrain's roads layer: a level ring road around a raised central island, its cross "
-               "fall running away from the island. Roads in the layer that reach the ring are cut back to its centreline (one "
-               "running through becomes two approaches) and laid after it, so each joins at grade with kerb returns and a "
+        .doc = "Lay a roundabout into a terrain's roads layer. It is a level ring road around a raised central island, with its "
+               "cross fall away from the island. Roads in the layer that reach the ring are cut back to its centreline (one "
+               "running through becomes two approaches) and laid after it. Each joins at grade with kerb returns and a "
                "splitter island between its entry and exit lanes. Writes the roadIsland mask besides the road masks. Returns "
                "the ring as terrainAddRoad does, with its islands and the approach ids.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"at", "at", T::List, nullptr, "Centre [x, z] or [x, y, z] in world space (x, y on a Z-up scene)."},
                   {"radius", "r", T::Float, 2500.0, "Radius of the ring's centreline, cm.", {}, {}, 100.0},
-                  {"id", "id", T::String, "", "Stable id; the same id again replaces that roundabout. Empty makes one."},
+                  {"id", "id", T::String, "", "Stable id. The same id again replaces that roundabout. Empty makes one."},
                   {"layer", "ly", T::String, "Roads", "Roads layer (a Terrain Roads node)."},
-                  {"roads", "rd", T::List, nullptr, "Ids of the roads to join to it; default every road with a path reaching the ring."},
+                  {"roads", "rd", T::List, nullptr, "Ids of the roads to join to it. Defaults to every road with a path reaching the ring."},
                   {"profile", "pr", T::String, "urban", "Cross-section preset of the ring.", roadProfileNames()},
                   {"lanes", "ln", T::Int, 1, "Circulating lanes.", {}, {}, 1.0, 4.0},
                   {"laneWidth", "lw", T::Float, 500.0, "Circulating lane width, cm.", {}, {}, 100.0},
-                  {"kerbHeight", "kh", T::Float, nullptr, "Kerb height, cm; also how high the islands stand.", {}, {}, 0.0},
+                  {"kerbHeight", "kh", T::Float, nullptr, "Kerb height and height of the islands, cm.", {}, {}, 0.0},
                   {"crossFall", "cf", T::Float, 2.0, "Cross fall away from the island, percent.", {}, {}, 0.0, 10.0},
-                  {"height", "ht", T::Float, nullptr, "Ring height along the up axis, cm; default the mean ground under it."},
+                  {"height", "ht", T::Float, nullptr, "Ring height along the up axis, cm. Defaults to the mean ground under it."},
                   {"detail", "dt", T::Bool, false, "Return every station, not a sample of them."}},
         .run = [](const Args& a) -> json { return runAddRoundabout(a, "terrainAddRoundabout"); },
         .examples = {"terrainAddRoad('Terrain', id='main', path=[[-40000, 0], [40000, 0]])\n"
@@ -1246,17 +1248,17 @@ bool registerRoads(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainRoadBuild",
-        .doc = "Build a terrain's roads as meshes, each under a group <id>_Road made again on every call: the surface swept along "
-               "the banked centreline with the road's cross-section (extrude), bridge decks swept likewise with pillars by "
-               "arrayAlongCurve, tunnel portal arches, retaining walls, junction corner patches, guardrails bent along their "
-               "runs, raised islands, and markers, edge lights, poles and masts from the Set Dressing library (props=). The meshes are made from the road as it is "
-               "now: call again after the terrain or the road changes. Returns the nodes made per road.",
+        .doc = "Build a terrain's roads as meshes, each under a group <id>_Road made again on every call. The surface is swept along "
+               "the banked centreline with the road's cross-section (extrude), and bridge decks are swept likewise with pillars by "
+               "arrayAlongCurve. It builds tunnel portal arches, retaining walls, junction corner patches, raised islands, and "
+               "guardrails bent along their runs. Markers, edge lights, poles and masts come from the Set Dressing library "
+               "(props=). The meshes don't update, so call it again after the terrain or the road changes. Returns the nodes made per road.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"ids", "i", T::List, json::array(), "Road ids; empty builds every road."},
+        .flags = {{"ids", "i", T::List, json::array(), "Road ids. Empty builds every road."},
                   {"layer", "ly", T::String, "", "Only this roads layer."},
                   {"props", "pp", T::Any, "library",
-                   "library: Set Dressing assets Road/Delineator, Road/StreetLight, Road/EdgeLight and Road/CatenaryMast; boxes: plain "
-                   "stand-ins; or {kind: asset id} for marker, pole, edgeLight and mast (the rest from the library)."}},
+                   "library uses the Set Dressing assets Road/Delineator, Road/StreetLight, Road/EdgeLight and Road/CatenaryMast. boxes "
+                   "uses plain stand-ins. Or give {kind: asset id} for marker, pole, edgeLight and mast (the rest from the library)."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             const Terrain f = firstTerrain(a, "terrainRoadBuild");
@@ -1275,7 +1277,7 @@ bool registerRoads(ext::Context& ctx)
             }
             if (!assets.empty() && !ops::find("place"))
             {
-                log::warn("terrainRoadBuild: road props are boxes: the Set Dressing (Stagehand) extension is not loaded");
+                log::warn("terrainRoadBuild: road props are boxes because the Set Dressing (Stagehand) extension is not loaded");
                 assets = json::object();
             }
             json warnings = json::array();
@@ -1297,12 +1299,12 @@ bool registerRoads(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainRoadExport",
-        .doc = "Write a terrain's roads to a JSON file: per road its settings, stats, spans, bridges, tunnels, walls, junctions "
-               "and props, and its curve as points with world position, Unreal position (cm, Unreal axes), distance along, grade "
+        .doc = "Write a terrain's roads to a JSON file. Each road has its settings, stats, spans, bridges, tunnels, walls, junctions "
+               "and props. Its curve is written as points with world position, Unreal position (cm, Unreal axes), distance along, grade "
                "and bank (percent), curvature, width and span (ground, bridge, tunnel, junction). terrainExport writes it next to "
                "the heights. Returns the file and the road count.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"file", "f", T::String, "", "Output .json; default <folder>/<name>_roads.json."},
+        .flags = {{"file", "f", T::String, "", "Output .json. Default <folder>/<name>_roads.json."},
                   {"folder", "fd", T::String, "", "Folder for the default file name."},
                   {"name", "n", T::String, "Terrain", "Stem for the default file name."},
                   {"spacing", "sp", T::Float, 500.0, "Distance between curve points, cm.", {}, {}, 1.0},
@@ -1337,19 +1339,19 @@ bool registerRoads(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainSendRoadsToUnreal",
         .doc = "Send a terrain's roads to the connected Unreal editor as landscape splines on its landscape (the one "
-               "terrainSendToUnreal made, or landscape=): a control point every spacing cm with the road's width, bank (roll) "
-               "and side falloff, segments carrying segmentMesh as spline meshes, paintLayer as the layer they paint, and "
-               "raise/lower for whether they deform the landscape (off by default: Lila's heights already hold the road). "
+               "terrainSendToUnreal made, or landscape=). There is a control point every spacing cm with the road's width, bank "
+               "(roll) and side falloff. Segments have segmentMesh as spline meshes and paintLayer as the layer they paint. "
+               "Set raise/lower for whether they deform the landscape (off by default, as Lila's heights already include the road). "
                "kind='meshTerrain' sends them to the Mesh Terrain terrainSendToUnreal(kind='meshTerrain') made instead, as Mesh "
-               "Partition spline modifiers (needs the LilaLinkMeshTerrain plugin): a plateau of the road's half width, the "
-               "falloff beyond, paintLayer as the channel they write. Sending again replaces them. Returns what LilaLink made.",
+               "Partition spline modifiers (needs the LilaLinkMeshTerrain plugin). These have a plateau of the road's half width, "
+               "the falloff beyond, and paintLayer as the channel they write. Sending again replaces them. Returns what LilaLink made.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"kind", "k", T::String, "landscape", "landscape: landscape splines; meshTerrain: Mesh Partition spline modifiers.", {"landscape", "meshTerrain"}},
-                  {"landscape", "ls", T::String, "", "Landscape label in Unreal; default the terrain's name, as terrainSendToUnreal names it."},
+        .flags = {{"kind", "k", T::String, "landscape", "landscape: landscape splines. meshTerrain: Mesh Partition spline modifiers.", {"landscape", "meshTerrain"}},
+                  {"landscape", "ls", T::String, "", "Landscape label in Unreal. Defaults to the terrain's name, as terrainSendToUnreal names it."},
                   {"segmentMesh", "sm", T::String, "", "Static mesh asset each segment carries, such as /Game/Roads/SM_Road."},
                   {"meshForwardAxis", "mfa", T::String, "x", "The segment mesh's forward axis.", {"x", "y", "z"}},
                   {"scaleToWidth", "stw", T::Bool, true, "Scale the segment mesh to the road's width."},
-                  {"paintLayer", "pl", T::String, "", "Landscape paint layer the splines paint; empty paints none."},
+                  {"paintLayer", "pl", T::String, "", "Landscape paint layer the splines paint. Empty paints none."},
                   {"raise", "r", T::Bool, false, "Splines raise the landscape to the road."},
                   {"lower", "l", T::Bool, false, "Splines lower the landscape to the road."},
                   {"falloff", "fo", T::Float, 500.0, "Side and end falloff, cm.", {}, {}, 0.0},
@@ -1380,9 +1382,9 @@ bool registerRoads(ext::Context& ctx)
             const bool meshTerrain = a.get<std::string>("kind", "landscape") == "meshTerrain";
             const std::string feature = meshTerrain ? "meshTerrainRoads" : "terrainRoads";
             if (!client || !features.is_array() || std::find(features.begin(), features.end(), json(feature)) == features.end())
-                throw CommandError(meshTerrain ? "terrainSendRoadsToUnreal: Mesh Terrain roads need the LilaLinkMeshTerrain plugin in Unreal, built from "
+                throw CommandError(meshTerrain ? "terrainSendRoadsToUnreal: Mesh Terrain roads need the LilaLinkMeshTerrain plugin in Unreal. Build it from "
                                                  "Lila's ue/LilaLinkMeshTerrain"
-                                               : "terrainSendRoadsToUnreal: the LilaLink plugin in Unreal predates terrain roads; rebuild it from Lila's ue/LilaLink");
+                                               : "terrainSendRoadsToUnreal: the LilaLink plugin in Unreal predates terrain roads. Rebuild it from Lila's ue/LilaLink");
             std::string landscape = a.get<std::string>("landscape", "");
             if (landscape.empty())
                 landscape = layerName(f.mesh ? f.mesh->name() : std::string("Terrain"));
@@ -1432,9 +1434,9 @@ void registerRoadNode(ext::Context& ctx)
         .type = "TerrainRoads",
         .label = "Terrain Roads",
         .category = "Terrain",
-        .doc = "Roads, paths, tracks, rail lines and runways laid into the heightfield in order: graded with vertical curves, banked "
-               "into curves, cut and filled at their talus angles with retaining walls, bridge and tunnel spans left open, joined "
-               "at junctions, and painted into the masks roadSurface, roadVerge, roadDirtEdge, roadWear and erosionProtect. A road "
+        .doc = "Lays roads, paths, tracks, rail lines and runways into the heightfield in order. They are graded with vertical "
+               "curves, banked into curves, and cut and filled at their talus angles with retaining walls. Bridge and tunnel spans "
+               "are left open. Roads join at junctions and are painted into the masks roadSurface, roadVerge, roadDirtEdge, roadWear and erosionProtect. A road "
                "follows a path or a curve through an Object Info node in this group. terrainAddRoad writes the list.",
         .props = {{.id = "roads", .defaultValue = "[]", .doc = "The roads, a JSON list in the heightfield's own space (see terrainAddRoad)."}},
         .sockets = {.inputs = {{.id = "heightfield", .type = gn::SocketType::Geometry}}, .outputs = {{.id = "heightfield", .type = gn::SocketType::Geometry}}},

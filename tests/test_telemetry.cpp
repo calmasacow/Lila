@@ -139,6 +139,8 @@ TEST_CASE("telemetry sessions left by a gone process become crashed session ends
     gone.startedMs = 1'000'000;
     gone.updatedMs = 1'000'000 + 90'000;
     gone.activeMinutes = 1;
+    gone.gpuDriver = "AMD proprietary driver 26.11.2 (LLPC)";
+    gone.pathTracer = "built";
     tel::countCommand(gone, "polyCube", true, "ui");
     tel::countCommand(gone, "studioSecretTool", false, "python");
     store.writeSession(gone);
@@ -161,6 +163,8 @@ TEST_CASE("telemetry sessions left by a gone process become crashed session ends
     const json& p = e["properties"];
     CHECK(p["crashed"] == true);
     CHECK(p["duration_s"] == 90);
+    CHECK(p["gpu_driver"] == "AMD proprietary driver 26.11.2 (LLPC)");
+    CHECK(p["path_tracer"] == "built");
     CHECK(p["commands"]["polyCube"] == 1);
     CHECK_FALSE(p["commands"].contains("studioSecretTool"));
     CHECK(p["other_commands"] == 1);

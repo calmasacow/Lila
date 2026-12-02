@@ -80,7 +80,10 @@ ViewportWidget::ViewportWidget(QWidget* parent) : QWidget(parent)
             setView(mReturnView);
         }
         if (c == scene::Change::Cleared && mIsolation.active())
+        {
             mIsolation.clear();
+            scene::isolation::notifyChanged();
+        }
         // Nodes made while the active view isolates join it, so a curve drawn or primitive placed there stays visible.
         // Undo/redo restoring a node is not making one.
         if (c == scene::Change::Created && mIsolation.active() && scene::isolation::active() == &mIsolation && !UndoStack::get().replaying())
@@ -779,7 +782,7 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
     {
         static bool warned = false;
         if (!std::exchange(warned, true))
-            log::warn("viewport: the overlay passed {} vertices in one frame; the rest is not drawn until there is less of it", OverlayPainter::kMaxVertices);
+            log::warn("viewport: the overlay passed {} vertices in one frame. The rest is not drawn until there is less of it", OverlayPainter::kMaxVertices);
         painter.cappedNote(QPointF(12, height() - 16));
     }
     // The ground grid is edge-on in side views, so they get a grid in the view plane through the origin instead.

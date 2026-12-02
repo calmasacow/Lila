@@ -38,7 +38,7 @@ def warning(message):
 
 
 def error(message):
-    """Writes an error to the log without raising; raise an exception to stop the script."""
+    """Writes an error to the log without raising. Raise an exception to stop the script."""
     import _lila
 
     _lila.write(_lila.LOG_ERROR, str(message))
@@ -67,7 +67,7 @@ def workspace():
 
 @contextmanager
 def undo_chunk(name="chunk"):
-    """Groups every edit made inside into one undo step. Chunks nest; only the outermost becomes a step.
+    """Groups every edit made inside into one undo step. Chunks nest, and only the outermost becomes a step.
 
         with lila.undo_chunk("Build arm"):
             ...

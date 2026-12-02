@@ -887,7 +887,7 @@ void registerTypes()
     t.doc = "An expression that runs as Python each time its inputs change: slower than rig math nodes and Lila only.";
     t.ownAttrs = {
         {.name = "code", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable | AttrCode,
-         .doc = "Python returning a number; v0, v1 ... are the inputs, math's functions are in scope."},
+         .doc = "Python returning a number. v0, v1 ... are the inputs, and math's functions are in scope."},
         {.name = "inputs", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput | AttrStorable | AttrArray, .doc = "The plugs the code reads."},
         {.name = "output", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrOutput, .doc = "The result."},
         {.name = "error", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrOutput, .doc = "Why the last run failed."},
@@ -921,11 +921,11 @@ void registerCommands()
                "Numbers, other plugs by name, time (seconds) and frame, + - * / % **, comparisons, and/or/not, `a if c else b` and abs, "
                "min, max, clamp, lerp, sin, cos, tan, asin, acos, atan, atan2, sqrt, exp, pow, log, sign, fmod, hypot, degrees, radians, "
                "wrap, mapRange, floor, ceil, round, trunc, noise(x, seed), random(seed) or random(seed, min, max), linstep(min, max, x) "
-               "and smoothstep(min, max, x) compile to rig math nodes: as fast as nodes, shown in the node editor, and sent to Unreal "
-               "Control Rig by unrealExpressionRig. Anything else runs as Python with time and frame in scope (slower, Lila only). "
-               "Returns {native, nodes, reason}; query adds the Unreal program.",
+               "and smoothstep(min, max, x) compile to rig math nodes. They are as fast as nodes, show in the node editor and go to Unreal "
+               "Control Rig with unrealExpressionRig. Anything else runs as Python with time and frame in scope (slower, Lila only). "
+               "Returns {native, nodes, reason}. query adds the Unreal program.",
         .positionalDoc = "plug",
-        .flags = {{"string", "s", T::String, nullptr, "The expression; a leading = is optional."},
+        .flags = {{"string", "s", T::String, nullptr, "The expression. A leading = is optional."},
                   {"python", "py", T::Bool, false, "Run it as Python even when it compiles to nodes."},
                   {"query", "q", T::Bool, false, "Return {text, native, nodes, program, programInputs} for the plug's expression, or None."},
                   {"delete", "d", T::Bool, false, "Remove the plug's expression and its nodes."}},

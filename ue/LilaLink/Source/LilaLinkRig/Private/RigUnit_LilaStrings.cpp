@@ -176,7 +176,7 @@ TSharedPtr<FRuleWeb> Parse(const FString& Text)
 	TSharedPtr<FJsonObject> Root;
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid())
 	{
-		Web->Error = TEXT("the rule web isn't JSON; make it with Lila's stringsRuleWeb");
+		Web->Error = TEXT("the rule web isn't JSON. Make it with Lila's stringsRuleWeb");
 		return Web;
 	}
 	Web->Hips = FName(*Root->GetStringField(TEXT("hips")));

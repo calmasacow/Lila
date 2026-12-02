@@ -253,6 +253,19 @@ QLabel* formLabel(const QString& text, QWidget* parent)
     return l;
 }
 
+const AttrDef& domainAttr(const char* attr)
+{
+    const NodeType* type = types::find(kDomainType);
+    return type->attrs[size_t(type->attrIndex(attr))];
+}
+
+/** A middle click on the field (or its form label) restores the attribute's default. */
+void resetsToDefault(QAbstractSpinBox* field, const AttrDef& def)
+{
+    if (const double* d = std::get_if<double>(&def.defaultValue))
+        setSpinDefault(field, *d);
+}
+
 class Toolkit : public QWidget
 {
 public:
@@ -577,10 +590,9 @@ private:
         form->setSpacing(3);
         form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        const NodeType* type = types::find(kDomainType);
         for (const Field& f : fields)
         {
-            const AttrDef& def = type->attrs[size_t(type->attrIndex(f.attr))];
+            const AttrDef& def = domainAttr(f.attr);
             auto* s = new controls::SliderField(w);
             s->setObjectName(QString("plume.") + f.attr);
             s->setDecimals(f.decimals);
@@ -590,6 +602,7 @@ private:
             s->setSuffix(f.unit);
             s->setAlignment(Qt::AlignRight);
             s->setToolTip(QString::fromStdString(std::string(f.label) + "\n" + def.doc));
+            resetsToDefault(s, def);
             QObject::connect(s, &QDoubleSpinBox::valueChanged, w, [this, f](double v) {
                 if (!mFilling)
                     setAttr(f.attr, v, f.label);
@@ -631,6 +644,7 @@ private:
         mVoxel = controls::valueField(0.1, 100.0, 2, " cm", w);
         mVoxel->setObjectName("plume.voxelSize");
         mVoxel->setToolTip("Voxel Size\nHalving it is eight times the voxels");
+        resetsToDefault(mVoxel, domainAttr("voxelSize"));
         QObject::connect(mVoxel, &QDoubleSpinBox::valueChanged, w, [this](double x) {
             if (!mFilling)
                 setAttr("voxelSize", x, "Voxel Size");
@@ -689,10 +703,12 @@ private:
         {
             if (!s.device.empty())
                 t += QString(", %1 at %2 ms per step").arg(QString::fromStdString(s.device)).arg(s.msPerStep, 0, 'f', 1);
-            if (s.cachedTo >= s.cachedFrom)
-                t += QString("\nFrames %1 to %2, %3 MB").arg(s.cachedFrom).arg(s.cachedTo).arg(double(s.cacheBytes) / 1048576.0, 0, 'f', 0);
+            // The cache line is always present and carries "simulating", so playback never changes the label's height.
+            t += s.cachedTo >= s.cachedFrom
+                     ? QString("\nFrames %1 to %2, %3 MB").arg(s.cachedFrom).arg(s.cachedTo).arg(double(s.cacheBytes) / 1048576.0, 0, 'f', 0)
+                     : QString("\nNothing cached");
             if (s.simulating)
-                t += "\nSimulating";
+                t += ", simulating";
             t += burstFrames(Graph::current(), mDomain);
         }
         if (mStatus->text() != t)
@@ -721,6 +737,7 @@ private:
         const auto field = [&](const char* label, double lo, double hi, double value, const char* tip) {
             QDoubleSpinBox* f = controls::valueField(lo, hi, 0, "", w);
             f->setValue(value);
+            setSpinDefault(f, value);
             f->setToolTip(QString(label) + "\n" + tip);
             form->addRow(formLabel(label, w), f);
             return f;
@@ -750,7 +767,7 @@ private:
                       if (!file.isEmpty())
                           run("plumeExportVDB", {{"args", {path()}}, {"path", file.toStdString()}, {"start", start()}, {"end", end()}});
                   }),
-             push(w, "Volume to Unreal", "Place an animated Heterogeneous Volume in the open level",
+             push(w, "Volume to Unreal", "Place the animated volume in the open level: a Heterogeneous Volume, or a ray-marched box where the project can't draw those",
                   [this] { run("unrealSendPlume", {{"args", {path()}}, {"start", start()}, {"end", end()}}); }),
              push(w, "Flipbook to Unreal", "Make a flipbook material and a Niagara system", [this] {
                  json call = flipbookCall({});

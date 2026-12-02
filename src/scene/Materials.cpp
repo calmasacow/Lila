@@ -8,6 +8,7 @@
 #include "scene/AttrBuilders.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
+#include "scene/MaterialInstances.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 
@@ -45,25 +46,26 @@ AttrDef pathAttr(std::string name, std::string doc)
 void stylisedAttrs(std::vector<AttrDef>& a)
 {
     a[kShadingModel] = enumAttr("shadingModel", {"defaultLit", "painterly", "toon", "foliage", "unlit", "skin", "cloth", "clearcoat", "hair", "eye", "volume"},
-                                "Lighting model: defaultLit (Unreal's default lit), painterly (brush strokes and a colour palette), toon "
-                                "(stepped ramp with tinted light and shadow), foliage (soft gradient shading, lit through), unlit (the "
-                                "base colour as it is, plus emissive, with no lighting), skin (light scattering under the surface), cloth "
-                                "(velvet sheen), clearcoat (a glossy layer on top), hair (stretched strand highlights, for hair cards) or "
-                                "eye (an iris under a glossy cornea; UVs centred on the pupil) or volume (fog, smoke or cloud filling the mesh, or its "
-                                "geometry nodes' density grid, in place of a surface).");
+                                "Lighting model. The choices are defaultLit (Unreal's default lit), painterly (brush strokes and a colour "
+                                "palette), toon (stepped ramp with tinted light and shadow) and foliage (soft gradient shading, lit through). "
+                                "Others are unlit (the base colour as it is, plus emissive, unaffected by lights), skin (light scattering "
+                                "under the surface), cloth (velvet sheen), clearcoat (a glossy layer on top) and hair (stretched strand "
+                                "highlights, for hair cards). The last are eye (an iris under a glossy cornea, with UVs centred on the "
+                                "pupil) and volume (fog, smoke or cloud filling the mesh, or its geometry "
+                                "nodes' density grid, in place of a surface).");
 
-    a[kPainterlyStrength] = floatAttr("painterlyStrength", 1.0, "Painterly: scales the whole effect; 0 shades exactly like defaultLit.", 0.0);
-    a[kStrokeNormal] = floatAttr("strokeNormal", 0.6, "Painterly: how far the stroke sheet bends the shading normal; 0 is the plain surface.", 0.0, 1.0);
-    a[kStrokeScale] = floatAttr("strokeScale", 20.0, "Painterly: size of one stroke sheet tile, cm (UV mode: tiles per UV unit is 100 / this).", 1e-3);
+    a[kPainterlyStrength] = floatAttr("painterlyStrength", 1.0, "Painterly: scales the whole effect. 0 shades exactly like defaultLit.", 0.0);
+    a[kStrokeNormal] = floatAttr("strokeNormal", 0.6, "Painterly: how far the stroke sheet bends the shading normal. 0 is the plain surface.", 0.0, 1.0);
+    a[kStrokeScale] = floatAttr("strokeScale", 20.0, "Painterly: size of one stroke sheet tile, cm (in UV mode, tiles per UV unit is 100 / this).", 1e-3);
     a[kStrokeLayerRatio] = floatAttr("strokeLayerRatio", 2.7, "Painterly: the second, finer stroke layer is this many times smaller.", 1e-3);
     a[kStrokeMapping] = enumAttr("strokeMapping", {"object", "world", "screen", "uv"},
                                  "Painterly: project strokes triplanar in object or world space, at a constant size on screen, or along the UVs.");
     a[kStrokeMap] = pathAttr("strokeMap", "Painterly: tileable stroke sheet (RG normal tilt, B stroke shade, A per-stroke random). Empty uses the "
-                                          "built-in sheet; a built-in's name (strokes_soft, strokes_bristle, strokes_dabs) picks another.");
+                                          "built-in sheet. A built-in's name (strokes_soft, strokes_bristle, strokes_dabs) picks another.");
     a[kPaletteCount] = {.name = "paletteCount", .type = PlugType::Int, .defaultValue = int64_t(3), .flags = AttrInput | AttrStorable,
                         .doc = "Painterly: colours in the palette, 2 to 4: base and shadow, then light, then accent.", .minValue = 2.0, .maxValue = 4.0};
     a[kPaletteShadow] = colorAttr("paletteShadow", glm::dvec3(0.10, 0.12, 0.25), "Painterly: linear colour strokes take on in shadow.");
-    a[kPaletteLight] = colorAttr("paletteLight", glm::dvec3(0.95, 0.80, 0.55), "Painterly: linear colour strokes take on in light; tints the specular.");
+    a[kPaletteLight] = colorAttr("paletteLight", glm::dvec3(0.95, 0.80, 0.55), "Painterly: linear colour strokes take on in light. Tints the specular.");
     a[kPaletteAccent] = colorAttr("paletteAccent", glm::dvec3(0.60, 0.30, 0.35), "Painterly: linear colour a few scattered strokes pick up.");
     a[kPaletteContrast] = floatAttr("paletteContrast", 0.5, "Painterly: 0 blends the palette smoothly across the light, 1 steps it.", 0.0, 1.0);
     a[kPaletteSpread] = floatAttr("paletteSpread", 0.35, "Painterly: how far individual strokes push the palette boundary around.", 0.0);
@@ -74,12 +76,12 @@ void stylisedAttrs(std::vector<AttrDef>& a)
     a[kToonShadowColor] = colorAttr("toonShadowColor", glm::dvec3(0.35, 0.38, 0.55), "Toon: multiplies the base colour in shadow.");
     a[kToonLightTint] = colorAttr("toonLightTint", glm::dvec3(1.0, 0.97, 0.92), "Toon: multiplies the base colour in light.");
     a[kToonThreshold] = floatAttr("toonThreshold", 0.0, "Toon: where light turns to shadow, as N.L from -1 to 1.", -1.0, 1.0);
-    a[kToonSoftness] = floatAttr("toonSoftness", 0.08, "Toon: width of the light to shadow ramp; 0 is a hard line.", 0.0);
-    a[kToonOuterOffset] = floatAttr("toonOuterOffset", 0.45, "Toon: how much deeper into the shadow the second, harder band starts; 0 hides it.", 0.0);
+    a[kToonSoftness] = floatAttr("toonSoftness", 0.08, "Toon: width of the light to shadow ramp. 0 is a hard line.", 0.0);
+    a[kToonOuterOffset] = floatAttr("toonOuterOffset", 0.45, "Toon: how much deeper into the shadow the second, harder band starts. 0 hides it.", 0.0);
     a[kToonOuterColor] = colorAttr("toonOuterColor", glm::dvec3(0.20, 0.20, 0.35), "Toon: multiplies the base colour in the outer shadow band.");
     a[kRimColor] = colorAttr("rimColor", glm::dvec3(1.0), "Toon: linear rim light colour.");
     a[kRimWidth] = floatAttr("rimWidth", 0.3, "Toon: how far the rim reaches in from the silhouette, 0 to 1.", 0.0, 1.0);
-    a[kRimStrength] = floatAttr("rimStrength", 0.4, "Toon: rim light brightness; 0 is off.", 0.0);
+    a[kRimStrength] = floatAttr("rimStrength", 0.4, "Toon: rim light brightness. 0 is off.", 0.0);
 
     a[kFoliageBottomColor] = colorAttr("foliageBottomColor", glm::dvec3(0.05, 0.12, 0.06), "Foliage: linear colour at the bottom of the object.");
     a[kFoliageTopColor] = colorAttr("foliageTopColor", glm::dvec3(0.35, 0.50, 0.15), "Foliage: linear colour at the top of the object.");
@@ -99,9 +101,9 @@ void stylisedAttrs(std::vector<AttrDef>& a)
     a[kAnisotropyRotation] = floatAttr("anisotropyRotation", 0.0, "Hair: degrees from the UVs' V direction to the strands.");
     a[kHairShift] = floatAttr("hairShift", 0.1, "Hair: how far the two highlights shift apart along the strand, 0 to 1.", 0.0, 1.0);
     a[kIrisRadius] = floatAttr("irisRadius", 0.15, "Eye: iris radius in UV units, around the UV centre.", 0.0, 0.5);
-    a[kIrisDepth] = floatAttr("irisDepth", 0.3, "Eye: how deep the iris sits under the cornea; it shifts with the view.", 0.0, 1.0);
+    a[kIrisDepth] = floatAttr("irisDepth", 0.3, "Eye: how deep the iris is under the cornea. It shifts with the view.", 0.0, 1.0);
     a[kLimbalRing] = floatAttr("limbalRing", 0.5, "Eye: darkening around the iris's edge, 0 to 1.", 0.0, 1.0);
-    a[kBevelRadius] = floatAttr("bevelRadius", 0.0, "Rounds hard edges as they shade, by ray tracing the surfaces within this many cm; 0 is "
+    a[kBevelRadius] = floatAttr("bevelRadius", 0.0, "Rounds hard edges as they shade, by ray tracing the surfaces within this many cm. 0 is "
                                                     "off. Needs a GPU with ray tracing. Bake a roundedNormal map to keep it for game engines.", 0.0);
 }
 
@@ -153,12 +155,12 @@ std::vector<AttrDef> materialAttrs()
     for (auto [attr, name] : {std::pair{kBaseColorOcioSpace, "baseColorMapOcioSpace"}, {kEmissiveOcioSpace, "emissiveMapOcioSpace"}})
     {
         a[attr] = {.name = name, .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
-                   .doc = "With OCIO colour management on: the config colour space the map is in (Utility - sRGB - Texture, ACEScg); "
-                          "empty reads it by its ColorSpace."};
+                   .doc = "With OCIO colour management on, the config colour space the map is in (Utility - sRGB - Texture, ACEScg). "
+                          "Empty reads it by its ColorSpace."};
         a[attr].category = "Texture Sampling";
     }
     a[kBaseColor] = colorAttr("baseColor", glm::dvec3(0.5), "Linear base color, used when no base color map is set.");
-    a[kBaseColorMap] = pathAttr("baseColorMap", "Base color texture (sRGB unless baseColorMapColorSpace says otherwise); its alpha is the opacity of masked and translucent materials.");
+    a[kBaseColorMap] = pathAttr("baseColorMap", "Base color texture (sRGB unless baseColorMapColorSpace says otherwise). Its alpha is the opacity of masked and translucent materials.");
     a[kMetallic] = floatAttr("metallic", 0.0, "0 dielectric, 1 metal.", 0.0, 1.0);
     a[kMetallicMap] = pathAttr("metallicMap", "Linear metallic texture (red channel).");
     a[kSpecular] = floatAttr("specular", 0.5, "Dielectric reflectance; 0.5 is 4%, Unreal's default.", 0.0, 1.0);
@@ -167,8 +169,8 @@ std::vector<AttrDef> materialAttrs()
     a[kRoughnessMap] = pathAttr("roughnessMap", "Linear roughness texture (red channel).");
     a[kNormalMap] = pathAttr("normalMap", "Tangent-space normal map.");
     a[kNormalFormat] = enumAttr("normalFormat", {"directx", "opengl"},
-                                "Green channel convention: directx (green down, Unreal) or opengl (green up; Flip Green in the editor).");
-    a[kAmbientOcclusionMap] = pathAttr("ambientOcclusionMap", "Linear occlusion texture (red channel); darkens ambient light only.");
+                                "Green channel convention: directx (green down, Unreal) or opengl (green up, Flip Green in the editor).");
+    a[kAmbientOcclusionMap] = pathAttr("ambientOcclusionMap", "Linear occlusion texture (red channel). Darkens ambient light only.");
     a[kOrmMap] = pathAttr("ormMap", "Packed occlusion/roughness/metallic texture, channels per packedLayout. Wins over the separate maps.");
     a[kPackedLayout] = enumAttr("packedLayout", {"orm", "mro"},
                                 "Channel order of the packed map: orm (R occlusion, G roughness, B metallic, Unreal) or mro (R metallic, "
@@ -176,7 +178,7 @@ std::vector<AttrDef> materialAttrs()
     a[kEmissiveColor] = colorAttr("emissiveColor", glm::dvec3(0.0), "Linear emitted light, used when no emissive map is set.");
     a[kEmissiveMap] = pathAttr("emissiveMap", "Emissive texture (sRGB unless emissiveMapColorSpace says otherwise).");
     a[kEmissiveIntensity] = floatAttr("emissiveIntensity", 1.0, "Scales the emissive color or map.", 0.0);
-    a[kOpacity] = floatAttr("opacity", 1.0, "Masked and translucent only; multiplies the base color map's alpha.", 0.0, 1.0);
+    a[kOpacity] = floatAttr("opacity", 1.0, "Masked and translucent only. Multiplies the base color map's alpha.", 0.0, 1.0);
     a[kOpacityMaskClip] = floatAttr("opacityMaskClipValue", 0.3333, "Masked only: opacity below this is cut away.", 0.0, 1.0);
     a[kBlendMode] = enumAttr("blendMode", {"opaque", "masked", "translucent"}, "How opacity is used.");
     a[kTwoSided] = {.name = "twoSided", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable,
@@ -185,31 +187,31 @@ std::vector<AttrDef> materialAttrs()
                  .doc = "UV set the textures use (0 or 1).", .minValue = 0.0, .maxValue = 1.0};
     a[kTextureSet] = {.name = "textureSet", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
                       .doc = "Texture set whose maps draw this material, in place of the maps it has. Any number of materials can "
-                             "use one set; painting a mesh with this material paints the set."};
+                             "use one set. Painting a mesh with this material paints the set."};
     a[kTextureSetMaps] = {.name = "textureSetMaps", .type = PlugType::String, .defaultValue = std::string(),
                           .flags = AttrInput | AttrStorable | AttrHidden,
                           .doc = "Single maps taken from texture sets: {channel: set} JSON, set with setMaterialTexture textureSet=."};
     a[kListOrder] = {.name = "listOrder", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable | AttrHidden,
-                     .doc = "Position in the Material Editor's list (reorderMaterials); 0 sorts by name after the placed ones."};
+                     .doc = "Position in the Material Editor's list (reorderMaterials). 0 sorts by name after the placed ones."};
     a[kVolumeDensity] = floatAttr("volumeDensity", 1.0, "Volume: how thick it is, per metre: 1 dims light to a third over a metre. Scales a density grid's values.", 0.0);
-    a[kVolumeScatterColor] = colorAttr("volumeScatterColor", glm::dvec3(0.8), "Volume: the colour of light it scatters (its albedo); white is cloud, grey is smoke.");
-    a[kVolumeAbsorptionColor] = colorAttr("volumeAbsorptionColor", glm::dvec3(0.0), "Volume: light it swallows by colour on top of what it scatters; dark smoke absorbs.");
+    a[kVolumeScatterColor] = colorAttr("volumeScatterColor", glm::dvec3(0.8), "Volume: the colour of light it scatters (its albedo). White is cloud, grey is smoke.");
+    a[kVolumeAbsorptionColor] = colorAttr("volumeAbsorptionColor", glm::dvec3(0.0), "Volume: light it absorbs by colour on top of what it scatters. Dark smoke absorbs.");
     a[kVolumeAnisotropy] = floatAttr("volumeAnisotropy", 0.0, "Volume: 0 scatters evenly, toward 1 forward (glowing toward the light), toward -1 back.", -0.95, 0.95);
     a[kVolumeEmissionColor] = colorAttr("volumeEmissionColor", glm::dvec3(1.0, 0.5, 0.1), "Volume: colour of light it gives off, for fire and glowing gas.");
-    a[kVolumeEmissionStrength] = floatAttr("volumeEmissionStrength", 0.0, "Volume: brightness of its own light, scaled by density; 0 gives none.", 0.0);
-    a[kVolumeVoxelSize] = floatAttr("volumeVoxelSize", 0.0, "Volume: voxel size a mesh is filled at, cm; 0 picks one from its size. Density grids keep their own.", 0.0);
-    a[kVolumeNoise] = floatAttr("volumeNoise", 0.0, "Volume: how far 3D noise breaks the density into clouds; 0 keeps it even.", 0.0, 1.0);
+    a[kVolumeEmissionStrength] = floatAttr("volumeEmissionStrength", 0.0, "Volume: brightness of its own light, scaled by density. 0 gives none.", 0.0);
+    a[kVolumeVoxelSize] = floatAttr("volumeVoxelSize", 0.0, "Volume: voxel size a mesh is filled at, cm. 0 picks one from its size. Density grids keep their own.", 0.0);
+    a[kVolumeNoise] = floatAttr("volumeNoise", 0.0, "Volume: how far 3D noise breaks the density into clouds. 0 keeps it even.", 0.0, 1.0);
     a[kVolumeNoiseScale] = floatAttr("volumeNoiseScale", 100.0, "Volume: size of the noise's largest puffs, cm.", 1e-3);
-    a[kVolumeNoiseDetail] = floatAttr("volumeNoiseDetail", 4.0, "Volume: noise octaves; more adds smaller wisps on the puffs.", 0.0, 10.0);
-    a[kVolumeNoiseRoughness] = floatAttr("volumeNoiseRoughness", 0.5, "Volume: how strong each finer octave is; higher is wispier.", 0.0, 1.0);
-    a[kVolumeNoiseCoverage] = floatAttr("volumeNoiseCoverage", 0.5, "Volume: share of the space the noise fills; 0 clears it, 1 fills it.", 0.0, 1.0);
+    a[kVolumeNoiseDetail] = floatAttr("volumeNoiseDetail", 4.0, "Volume: noise octaves. More adds smaller wisps on the puffs.", 0.0, 10.0);
+    a[kVolumeNoiseRoughness] = floatAttr("volumeNoiseRoughness", 0.5, "Volume: how strong each finer octave is. Higher is wispier.", 0.0, 1.0);
+    a[kVolumeNoiseCoverage] = floatAttr("volumeNoiseCoverage", 0.5, "Volume: share of the space the noise fills. 0 clears it, 1 fills it.", 0.0, 1.0);
     {
         AttrDef offset{.name = "volumeNoiseOffset", .type = PlugType::Vec3, .defaultValue = glm::dvec3(0.0),
-                       .flags = AttrInput | AttrStorable | AttrKeyable, .doc = "Volume: moves the noise through the volume, cm; key it for drifting clouds."};
+                       .flags = AttrInput | AttrStorable | AttrKeyable, .doc = "Volume: moves the noise through the volume, cm. Key it for drifting clouds."};
         offset.childNames = {"volumeNoiseOffsetX", "volumeNoiseOffsetY", "volumeNoiseOffsetZ"};
         a[kVolumeNoiseOffset] = std::move(offset);
     }
-    a[kVolumeEdgeFade] = floatAttr("volumeEdgeFade", 0.0, "Volume: depth inside a filled mesh over which density fades in from its surface, cm; 0 is a hard edge.", 0.0);
+    a[kVolumeEdgeFade] = floatAttr("volumeEdgeFade", 0.0, "Volume: depth inside a filled mesh over which density fades in from its surface, cm. 0 is a hard edge.", 0.0);
     a[kInstanceColor] = {.name = "instanceColor", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
                          .doc = "Shows the colour instances carry (container liveries, building palettes): it replaces the base colour, "
                                 "or tints the base colour map. Off keeps this material's own colour on coloured instances."};
@@ -217,6 +219,7 @@ std::vector<AttrDef> materialAttrs()
                           .doc = "Takes the instances' second colour (their color2) instead of the first: the other tone of a two-tone "
                                  "piece, such as a building's trim against its walls.",
                           .niceName = "Second Tone"};
+    materials::instanceAttrs(a);
     stylisedAttrs(a);
     heightAttrs(a);
     samplingAttrs(a);
@@ -262,11 +265,14 @@ int channelAttr(const std::string& channel)
 
 json describe(Graph& g, const Node& n)
 {
+    g.evaluateUpstream({n.id()});
     json out = {{"name", n.name()}};
     const auto& defs = n.type().attrs;
     for (int i = 0; i < kCount; ++i)
     {
         const AttrDef& d = defs[size_t(i)];
+        if (i >= kInstanceOut && i <= kMaterialId)
+            continue;
         if (d.type == PlugType::Enum)
         {
             int64_t v = n.as<int64_t>(i);
@@ -276,6 +282,12 @@ json describe(Graph& g, const Node& n)
             out[d.name] = toJson(n.value(i));
     }
     out["flipGreen"] = NormalFormat(n.as<int64_t>(kNormalFormat)) == NormalFormat::OpenGL;
+    const Node* parent = materials::parentOf(g, n);
+    out["parent"] = parent ? json(parent->path()) : json();
+    out["overrides"] = materials::overrides(g, n);
+    out["instances"] = json::array();
+    for (const Node* i : materials::instancesOf(g, n))
+        out["instances"].push_back(i->path());
     json used = json::array();
     g.evaluate();
     for (NodeId id : g.nodes())
@@ -403,10 +415,10 @@ void renameSetUsers(Graph& g, const std::string& from, const std::string& to)
         Node* m = g.node(id);
         if (!m->type().isA("material") || m->referenceId())
             continue;
-        if (m->as<std::string>(kTextureSet) == from)
+        if (m->as<std::string>(kTextureSet) == from && !materials::inherits(g, *m, kTextureSet))
             g.setValue({id, kTextureSet, -1}, to);
         json maps = json::parse(m->as<std::string>(kTextureSetMaps), nullptr, false);
-        if (!maps.is_object())
+        if (!maps.is_object() || materials::inherits(g, *m, kTextureSetMaps))
             continue;
         bool changed = false;
         for (auto& [channel, set] : maps.items())
@@ -428,7 +440,10 @@ Node* find(Graph& g, std::string_view slot)
     // Slots hold the material's name, which a DAG node elsewhere may share.
     for (NodeId id : g.findAll(slot))
         if (Node* n = g.node(id); n->type().isA("material"))
+        {
+            refreshInherited(g, *n);
             return n;
+        }
     return nullptr;
 }
 
@@ -437,7 +452,10 @@ std::vector<Node*> all(Graph& g)
     std::vector<Node*> out;
     for (NodeId id : g.nodes())
         if (Node* n = g.node(id); n->type().isA("material"))
+        {
+            refreshInherited(g, *n);
             out.push_back(n);
+        }
     return out;
 }
 
@@ -458,7 +476,9 @@ Node* create(Graph& g, std::string_view name)
     if (!t)
         throw CommandError("material type not registered");
     // Exact names: a slot only binds to a node of the same name, so the naming policy must not rewrite it.
-    return g.createNode(*t, name.empty() ? std::string_view("M_Material") : name, kNoNode, false);
+    Node* n = g.createNode(*t, name.empty() ? std::string_view("M_Material") : name, kNoNode, false);
+    g.setValue({n->id(), kMaterialId, -1}, newMaterialId());
+    return n;
 }
 
 std::string textureSet(const Node& material) { return material.as<std::string>(kTextureSet); }
@@ -795,13 +815,15 @@ void registerTypes()
     t.name = "material";
     t.icon = "palette";
     t.ownAttrs = materialAttrs();
-    t.create = [] { return std::make_unique<Node>(); };
+    t.create = createMaterialNode;
     types::registerType(std::move(t));
 }
 
 void registerCommands()
 {
     using T = ArgType;
+
+    registerInstanceCommands();
 
     CommandDef create{
         .name = "createMaterial",
@@ -819,7 +841,7 @@ void registerCommands()
                   {"twoSided", "", T::Bool, nullptr, "Draw back faces."},
                   {"uvSet", "", T::Int, nullptr, "UV set for textures.", {}, {}, 0.0, 1.0},
                   {"normalFormat", "", T::Any, nullptr, "directx (Unreal) or opengl."},
-                  {"flipGreen", "", T::Bool, nullptr, "Normal map is OpenGL style (green up); same as normalFormat='opengl'."},
+                  {"flipGreen", "", T::Bool, nullptr, "Normal map is OpenGL style (green up). Same as normalFormat='opengl'."},
                   {"baseColorMap", "", T::String, nullptr, "Texture path."},
                   {"metallicMap", "", T::String, nullptr, "Texture path."},
                   {"roughnessMap", "", T::String, nullptr, "Texture path."},
@@ -946,7 +968,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "listMaterials",
-        .doc = "Names of every material; with objects, their slots instead: [{object, slots: [{slot, material, faces}]}].",
+        .doc = "Names of every material. With objects, their slots instead: [{object, slots: [{slot, material, faces}]}].",
         .positionalDoc = "[objects...]",
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -976,7 +998,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "materialInfo",
-        .doc = "Every input of a material plus the meshes using it: {name, baseColor, ..., flipGreen, usedBy: [{object, faces}]}.",
+        .doc = "Every input of a material, its parent, the inputs it overrides, its instances and the meshes using it. Returns "
+               "{name, baseColor, ..., flipGreen, parent, overrides: [input], instances: [material], usedBy: [{object, faces}]}.",
         .positionalDoc = "material",
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -993,7 +1016,7 @@ void registerCommands()
                "the faces they are assigned to. Default also takes faces on slots with no material. faces=true always "
                "selects faces, faces=false always whole objects. Returns the objects.",
         .positionalDoc = "material...",
-        .flags = {{"faces", "f", T::Bool, nullptr, "Force faces (true) or whole objects (false); unset picks by coverage."}},
+        .flags = {{"faces", "f", T::Bool, nullptr, "Force faces (true) or whole objects (false). Unset picks by coverage."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             if (a.positional.empty())
@@ -1066,13 +1089,13 @@ void registerCommands()
     ops::registerCommand({
         .name = "setMaterialTexture",
         .doc = "Set or clear (path='') a texture: channel baseColor, metallic, roughness, normal, ambientOcclusion, orm, mro "
-               "(the packed map with the MRO layout) or emissive. Stored relative to the workspace root (or the scene "
-               "folder without one). textureSet takes the channel's map from a texture set instead ('' stops). wrap, wrapU, "
-               "wrapV and filter set how it is sampled; given without path they change only that.",
+               "(the packed map with the MRO layout) or emissive. The path is stored relative to the workspace root (or the scene "
+               "folder without one). Use textureSet to take the channel's map from a texture set instead ('' stops). The flags "
+               "wrap, wrapU, wrapV and filter set how it is sampled. Without path they change only that.",
         .positionalDoc = "material",
         .flags = {{"channel", "c", T::String, nullptr, "Texture channel."},
-                  {"path", "p", T::String, nullptr, "Image file; empty clears."},
-                  {"textureSet", "ts", T::String, nullptr, "Take this map from a texture set; empty stops."},
+                  {"path", "p", T::String, nullptr, "Image file. Empty clears."},
+                  {"textureSet", "ts", T::String, nullptr, "Take this map from a texture set. Empty stops."},
                   {"wrap", "", T::String, nullptr, "Both wrap modes.", {"repeat", "clamp", "mirror", "black"}},
                   {"wrapU", "", T::String, nullptr, "Wrap along U.", {"repeat", "clamp", "mirror", "black"}},
                   {"wrapV", "", T::String, nullptr, "Wrap along V.", {"repeat", "clamp", "mirror", "black"}},

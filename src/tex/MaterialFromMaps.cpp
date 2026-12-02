@@ -354,10 +354,10 @@ void registerCommands()
 {
     ops::registerCommand({
         .name = "texMaterialFromMaps",
-        .doc = "Make materials from texture maps: each file's channel comes from its name (BaseColor, albedo, diff, rough, gloss, metal, "
-               "nrm or normal with dx or gl, height or disp, ao, emissive, opacity, and packed ORM, ARM, RMA, MRA), files differing only "
+        .doc = "Make materials from texture maps. Each file's channel comes from its name (BaseColor, albedo, diff, rough, gloss, metal, "
+               "nrm or normal with dx or gl, height or disp, ao, emissive, opacity, and packed ORM, ARM, RMA, MRA). Files differing only "
                "by that token make one material, and a size in the name (200cm, 2m) sets its scale. Packed maps are split, DirectX "
-               "normals flipped, gloss inverted. Writes a .lilamat per material to the library (tier, category, or path), or with set= "
+               "normals are flipped and gloss is inverted. Writes a .lilamat per material to the library (tier, category, or path), or with set= "
                "adds each as a material layer. Returns one entry per material with its maps and warnings.",
         .positionalDoc = "[file...]",
         .flags = {{"folder", "", ArgType::String, nullptr, "A folder of maps (searched recursively unless recursive=False)."},

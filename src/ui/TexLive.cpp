@@ -1360,8 +1360,8 @@ void install()
     if (!ops::find("texLiveStatus"))
         ops::registerCommand({
             .name = "texLiveStatus",
-            .doc = "The viewport's live texture sets: per set its material, warm-ups compiled ahead, tiles and evaluation levels (size, idle, plans, passes, compiles, GPU "
-                   "milliseconds) and the last error; idle is whether every set has finished its latest edit.",
+            .doc = "The viewport's live texture sets. Each gives its material, warm-ups compiled ahead, tiles, the last error and evaluation levels "
+                   "(size, idle, plans, passes, compiles, GPU milliseconds). The idle value is whether every set has finished its latest edit.",
             .undoable = false,
             .run = [](const Args&) -> nlohmann::json { return {{"idle", idle()}, {"sets", status()}}; },
         });

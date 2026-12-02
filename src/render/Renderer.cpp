@@ -9,6 +9,7 @@
 #include "render/CameraRelative.h"
 #include "render/Compute.h"
 #include "render/Displacement.h"
+#include "render/DriverGuard.h"
 #include "render/PathTracer.h"
 #include "render/DrawBatches.h"
 #include "render/Environment.h"
@@ -373,6 +374,8 @@ constexpr uint32_t kTimeReflect = 4, kTimeFlare = 6, kTimeDof = 8, kTimeMotionBl
 
 /** Shadow maps share one atlas of 2 by 2 tiles; lights past four cast none. */
 constexpr uint32_t kShadowAtlas = 4096;
+/** The instance mask shadow rays trace with, as rtshadow.slang and pathtrace.slang have it. */
+constexpr uint32_t kShadowRayMask = 0x80;
 constexpr uint32_t kShadowTile = 2048;
 constexpr uint32_t kMaxLights = 256;
 
@@ -1035,6 +1038,7 @@ struct Renderer::Impl
     uint32_t frameVolumeCount = 0, frameVolumeWidth = 0, frameVolumeHeight = 0;
     VkPipelineLayout volumeLayout = VK_NULL_HANDLE;
     VkPipeline volumePipeline = VK_NULL_HANDLE;
+    bool volumesTried = false;
     /** The environment's average light (its first SH band), what volumes take as ambient. */
     glm::vec3 envAmbient{0.3f};
     /** Density grids on the GPU by their values' identity, kept while frames use them. */
@@ -2390,7 +2394,7 @@ struct Renderer::Impl
         else
         {
             if (!warnedSlots)
-                log::warn("render: more than {} material textures; the rest draw blank", bindlessCapacity);
+                log::warn("render: more than {} material textures, so the rest draw blank", bindlessCapacity);
             warnedSlots = true;
             return;
         }
@@ -2835,7 +2839,7 @@ struct Renderer::Impl
         if (handle >= kNoHandle)
         {
             if (!warnedTable)
-                log::warn("render: too many material maps in one frame; some draw without textures");
+                log::warn("render: too many material maps in one frame, so some draw without textures");
             warnedTable = true;
             frameTable.resize(handle);
             return it->second = kNoHandle;
@@ -2950,11 +2954,26 @@ struct Renderer::Impl
     {
         LILA_ZONE();
         volumeLayout = compute::pipelineLayout(vk, sizeof(VolumePush), VK_SHADER_STAGE_COMPUTE_BIT, std::span(&aoComputeLayout, 1));
+    }
+
+    /** Builds the ray march on the first frame that has a volume to draw; some drivers crash compiling it. */
+    void ensureVolumePipeline()
+    {
+        if (volumesTried || vk.basic)
+            return;
+        volumesTried = true;
+        if (driverGuard::blocked(kVolumesGuard))
+            return;
+        LILA_ZONE();
         if (VkShaderModule mod = module(loadSpirv("volume.spv")))
         {
-            volumePipeline = buildCompute(volumeLayout, mod, "volumeCS");
+            {
+                driverGuard::Scope guard(kVolumesGuard);
+                volumePipeline = buildCompute(volumeLayout, mod, "volumeCS");
+            }
             vkDestroyShaderModule(vk.device, mod, nullptr);
         }
+        driverGuard::setOutcome(kVolumesGuard, volumePipeline != VK_NULL_HANDLE);
     }
 
     void destroyVolumes()
@@ -2964,6 +2983,7 @@ struct Renderer::Impl
         if (volumeLayout)
             vkDestroyPipelineLayout(vk.device, volumeLayout, nullptr);
         volumePipeline = VK_NULL_HANDLE;
+        volumesTried = false;
         volumeLayout = VK_NULL_HANDLE;
         for (auto& [key, grid] : volumeGrids)
             compute::destroy(vk, grid.buffer);
@@ -2985,6 +3005,7 @@ struct Renderer::Impl
         frameVolumeCount = 0;
         if (s.volumes.empty() || s.externalScene)
             return;
+        ensureVolumePipeline();
         const bool marched = volumesDrawn(v, s);
         LILA_ZONE();
         const uint32_t w = (v.extent.width + 1) / 2, h = (v.extent.height + 1) / 2;
@@ -3280,7 +3301,7 @@ struct Renderer::Impl
             VkDescriptorSet boundSet = VK_NULL_HANDLE;
             if (!heightfieldsOnly)
                 for (SectionRecord& r : *frameRecords)
-                    if (!r.translucent)
+                    if (!r.translucent && !(frameBatches.shaded[r.batch].draw->flags & DrawNoCast))
                     {
                         // A draw offset is toward the camera; toward the light it would shadow the mesh's own surface.
                         MeshPush p = r.push;
@@ -3502,6 +3523,12 @@ struct Renderer::Impl
             const glm::uvec2 range = frameTlasBatches[i] < batchSections.size() ? batchSections[frameTlasBatches[i]] : glm::uvec2(0);
             pi.firstSection = range.x;
             pi.sectionCount = range.y;
+            // The cast flag is here only so that changing it restarts the accumulation.
+            if (frameTlasBatches[i] < frameBatches.shaded.size())
+            {
+                const uint32_t drawFlags = frameBatches.shaded[frameTlasBatches[i]].draw->flags;
+                pi.sectionCount |= ((drawFlags & DrawNoReceive) ? 0x80000000u : 0u) | ((drawFlags & DrawNoCast) ? 0x40000000u : 0u);
+            }
             const glm::vec4 tint = i < frameTlasTints.size() ? frameTlasTints[i] : glm::vec4(0.0f);
             pi.tint[0] = glm::packHalf2x16(glm::vec2(tint.r, tint.g));
             pi.tint[1] = glm::packHalf2x16(glm::vec2(tint.b, tint.a));
@@ -3685,7 +3712,7 @@ struct Renderer::Impl
         if (!displaceKernel.valid() && !displaceKernel.init(vk))
         {
             displaceUnavailable = true;
-            log::warn("render: the displacement kernel is unavailable; displaced meshes draw undisplaced");
+            log::warn("render: the displacement kernel is unavailable, so displaced meshes draw undisplaced");
             return;
         }
         bool wrote = false;
@@ -3882,6 +3909,7 @@ struct Renderer::Impl
         md.baseColor = d.color;
         md.roughness = d.roughness;
         md.lightingChannels = d.lightingChannels;
+        md.flags = d.flags;
         const DrawBatch b{&md, 0, 0, 1};
         const GpuMesh none{};
         MeshPush p = sectionPush(s, b, none, MeshSection{}, set);
@@ -3917,7 +3945,7 @@ struct Renderer::Impl
             const HeightfieldDraw& d = heightfields.draw(i);
             const bool shaded = (d.flags & DrawShaded) != 0;
             const VkPipeline want = pass == HeightfieldPass::Prepass ? (shaded ? heightfields.prepass : VK_NULL_HANDLE)
-                                    : pass == HeightfieldPass::Shadow ? (shaded ? heightfields.shadow : VK_NULL_HANDLE)
+                                    : pass == HeightfieldPass::Shadow ? (shaded && !(d.flags & DrawNoCast) ? heightfields.shadow : VK_NULL_HANDLE)
                                     : shaded                          ? heightfields.shaded
                                                                       : heightfields.wire;
             VkDescriptorSet set = VK_NULL_HANDLE;
@@ -4070,7 +4098,7 @@ struct Renderer::Impl
             if (vkAllocateDescriptorSets(vk.device, &ai, &set) != VK_SUCCESS)
             {
                 if (!warnedPool)
-                    log::warn("render: out of material descriptor sets; some materials draw without textures");
+                    log::warn("render: out of material descriptor sets, so some materials draw without textures");
                 warnedPool = true;
                 std::array<uint64_t, kMaterialBindings> fallback = {kWhiteSrgbKey, kFlatNormalKey, kWhiteLinearKey, kWhiteSrgbKey, kWhiteLinearKey};
                 auto fb = materialSets.find(fallback);
@@ -4822,7 +4850,7 @@ struct Renderer::Impl
                 for (int r = 0; r < 3; ++r)
                     for (int c = 0; c < 4; ++c)
                         inst.transform.matrix[r][c] = w[c][r];
-                inst.mask = 0xff;
+                inst.mask = (d.flags & DrawNoCast) ? 0xff & ~kShadowRayMask : 0xff;
                 inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
                 inst.accelerationStructureReference = g->blasAddress;
                 inst.instanceCustomIndex = uint32_t(table.size()) & 0xffffff;
@@ -5937,8 +5965,11 @@ struct Renderer::Impl
         return p;
     }
 
+    /** Null under Basic: every compute pass is an effect the frame draws without. */
     VkPipeline buildCompute(VkPipelineLayout layout, VkShaderModule mod, const char* entry)
     {
+        if (vk.basic)
+            return VK_NULL_HANDLE;
         return compute::computePipeline(vk, layout, mod, entry);
     }
 
@@ -5946,6 +5977,7 @@ struct Renderer::Impl
     {
         LILA_ZONE();
 
+        driverGuard::Scope guard(kViewportGuard, !vk.basic);
         destroyPipelines();
         pipelineFormat = format;
 
@@ -6080,7 +6112,8 @@ struct Renderer::Impl
             over.srcColorBlendFactor = over.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
             over.dstColorBlendFactor = over.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
             over.colorBlendOp = over.alphaBlendOp = VK_BLEND_OP_ADD;
-            volumesOverPipeline = buildPipeline(meshLayout, mesh, "backgroundVS", "volumesOverPS", sceneFormat, tris, none, false, false, false, 0.0f,
+            if (!vk.basic)
+                volumesOverPipeline = buildPipeline(meshLayout, mesh, "backgroundVS", "volumesOverPS", sceneFormat, tris, none, false, false, false, 0.0f,
                                                 false, false, false, &over);
         }
         if (wired)
@@ -6549,12 +6582,12 @@ struct Renderer::Impl
         if (!linesOk)
         {
             trisDrawn = 0;
-            reportLines(std::format("{} MB of lines in one frame, more than {} MB; lines and overlay are not drawn", lineBytes >> 20, kMaxLineBytes >> 20));
+            reportLines(std::format("{} MB of lines in one frame, more than {} MB. Lines and overlay are not drawn", lineBytes >> 20, kMaxLineBytes >> 20));
         }
         else if (lineBytes + trisDrawn * sizeof(OverlayVertex) > kMaxLineBytes)
         {
             trisDrawn = (kMaxLineBytes - lineBytes) / sizeof(OverlayVertex) / 3 * 3;
-            reportLines(std::format("{} MB of overlay in one frame, more than {} MB; the rest is not drawn", s.overlayTris.size() * sizeof(OverlayVertex) >> 20,
+            reportLines(std::format("{} MB of overlay in one frame, more than {} MB. The rest is not drawn", s.overlayTris.size() * sizeof(OverlayVertex) >> 20,
                                     kMaxLineBytes >> 20));
         }
         else
@@ -6710,7 +6743,7 @@ struct Renderer::Impl
         // Reflections stand in for the environment's, so they only have a surface to land on under environment light.
         const bool reflectWanted = s.reflections != FrameState::Reflections::Off;
         const bool envLit = s.lighting == FrameState::Lighting::Environment && envLoaded;
-        const bool reflect = reflectWanted && envLit && reflectSetLayout && prepassPipeline && !s.xray && !s.externalScene && anyShaded(s);
+        const bool reflect = reflectWanted && envLit && reflectSetLayout && prepassPipeline && !vk.basic && !s.xray && !s.externalScene && anyShaded(s);
         const bool volumes = frameVolumeOut != 0;
         const bool prepass =
             (ao && !aoFast) || (post && s.outline && prepassPipeline && anyShaded(s) && !s.xray) || bevel || rtShadow || reflect || volumes;
@@ -6725,6 +6758,8 @@ struct Renderer::Impl
         std::string reflectNote;
         if (reflectWanted && !envLit)
             reflectNote = "Reflections need environment lighting";
+        else if (reflectWanted && vk.basic)
+            reflectNote = "Reflections are off in the Basic renderer";
         if (prepass)
         {
             LILA_GPU_SECTION(gpuPass, "Prepass and AO");
@@ -7907,7 +7942,7 @@ struct Renderer::Impl
             centers.clear();
             for (const MeshDraw& d : s.meshes)
             {
-                if (!(d.flags & DrawShaded) || !d.mesh || d.mesh->indices.empty())
+                if (!(d.flags & DrawShaded) || (d.flags & DrawNoCast) || !d.mesh || d.mesh->indices.empty())
                     continue;
                 // One blob per instance: a blob over all of them would darken the whole area an array or crowd covers.
                 const size_t count = d.instances && !d.instances->empty() ? d.instances->size() : 1;
@@ -8086,7 +8121,8 @@ struct Renderer::Impl
         p.gamma = s.gamma;
         p.lights = frameLightAddress;
         p.lightCount = frameLightCount;
-        p.lightPad = d.lightingChannels;
+        // Channels take the low 20 bits; the top one says no shadows fall here.
+        p.lightPad = (d.lightingChannels & 0xFFFFFu) | ((d.flags & DrawNoReceive) ? 0x80000000u : 0u);
         if (mat)
         {
             p.extra = glm::vec4(mat->bevelRadius, frameBevel ? 1.0f : 0.0f, 0.0f, glm::radians(s.rigRotation));
@@ -9042,8 +9078,11 @@ bool Renderer::start()
     if (!m->vk.init(validation))
         return false;
     if (m->vk.properties.limits.maxPushConstantsSize < 256)
-        log::warn("render: GPU push constant limit is {} bytes; grid may not draw", m->vk.properties.limits.maxPushConstantsSize);
-    m->initDescriptors();
+        log::warn("render: GPU push constant limit is {} bytes, so the grid may not draw", m->vk.properties.limits.maxPushConstantsSize);
+    {
+        driverGuard::Scope guard(kViewportGuard, !m->vk.basic);
+        m->initDescriptors();
+    }
     gpuProfile::start(m->vk);
     m->quit = false;
     m->started = true;
@@ -9280,6 +9319,8 @@ Renderer::GpuInfo Renderer::gpuInfo() const
     info.name = m->vk.deviceName;
     info.discrete = m->vk.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
     info.rayTracing = m->vk.rayQuery;
+    info.basic = m->vk.basic;
+    info.basicFromCrash = m->vk.basicFromCrash;
     info.vendorId = m->vk.properties.vendorID;
     info.deviceId = m->vk.properties.deviceID;
     VkPhysicalDeviceMemoryProperties mem;

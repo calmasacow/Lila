@@ -344,8 +344,8 @@ void registerCreateCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "distanceMeasure",
-        .doc = "Live distance between two points. Each point is an object name or [x, y, z] (a locator is made there); with "
-               "neither given, measures between two selected objects or vertices (vertex locators are parented to their "
+        .doc = "Live distance between two points. Each point is an object name or [x, y, z] (a locator is made there). With "
+               "neither given, it measures between two selected objects or vertices (vertex locators are parented to their "
                "mesh). Returns the measure node.",
         .positionalDoc = "objects",
         .flags = {
@@ -378,8 +378,8 @@ void registerCreateCommands()
 
     ops::registerCommand({
         .name = "angleMeasure",
-        .doc = "Live angle at a vertex. points is [arm1, vertex, arm2], each an object name or [x, y, z]; with none given, "
-               "uses three selected objects (the second is the vertex) or vertices (the one joined to both others by edges, "
+        .doc = "Live angle at a vertex. points is [arm1, vertex, arm2], each an object name or [x, y, z]. With none given, "
+               "it uses three selected objects (the second is the vertex) or vertices (the one joined to both others by edges, "
                "else the corner opposite the longest side). Returns the measure node.",
         .positionalDoc = "objects",
         .flags = {
@@ -435,8 +435,8 @@ void registerCreateCommands()
 
     ops::registerCommand({
         .name = "radiusMeasure",
-        .doc = "Best-fit circle (radius and diameter). Either fixed world points, a mesh plus vertex ids (live under edits), "
-               "or with neither, the selected components of one mesh (an edge loop or ring of vertices). Returns the node.",
+        .doc = "Best-fit circle (radius and diameter). Give fixed world points, or a mesh plus vertex ids (which update with edits). "
+               "With neither, it uses the selected components of one mesh (an edge loop or ring of vertices). Returns the node.",
         .flags = {
             {"points", "pts", T::List, nullptr, "Fixed world points, [[x, y, z], ...], at least 3."},
             nodeFlag({"mesh", "m", T::String, nullptr, "Mesh whose vertices are fitted."}, "mesh"),

@@ -4,9 +4,11 @@
 #include "core/Paths.h"
 
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <set>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -20,7 +22,19 @@ namespace
 {
 std::mutex gMutex;
 std::string gKey;
+std::string gDriver;
 std::map<std::string, bool, std::less<>> gBlocked;
+std::map<std::string, bool, std::less<>> gBuilt;
+std::map<std::string, std::string, std::less<>> gContent;
+/** Work this run has begun and not ended: its marker is not a crash, though it carries this process's id. */
+std::set<std::string, std::less<>> gBuilding;
+constexpr std::string_view kComputePrefix = "compute ";
+
+std::string keyFor(std::string_view what)
+{
+    auto it = gContent.find(what);
+    return it == gContent.end() ? gKey : gKey + " content " + it->second;
+}
 
 fs::path dir() { return paths::userConfigDir() / "gpu-guard"; }
 
@@ -67,20 +81,20 @@ bool check(std::string_view what)
     std::error_code ec;
     const fs::path building = dir() / (std::string(what) + ".building");
     const fs::path blockedFile = dir() / (std::string(what) + ".blocked");
-    if (fs::exists(building, ec))
+    if (!gBuilding.contains(what) && fs::exists(building, ec))
     {
         const std::string key = readLine(building, 0);
         // Another instance may be part way through the same work right now.
         if (!running(std::stoul("0" + readLine(building, 1))))
         {
             fs::rename(building, blockedFile, ec);
-            if (!ec && key == gKey)
-                log::warn("render: the GPU driver crashed building {} last time; it stays off on this GPU until the driver changes", what);
+            if (!ec && key == keyFor(what))
+                log::warn("render: the GPU driver crashed building {} last time; it stays off on this GPU until the driver or shader changes", what);
         }
     }
     if (!fs::exists(blockedFile, ec))
         return false;
-    if (readLine(blockedFile, 0) == gKey)
+    if (readLine(blockedFile, 0) == keyFor(what))
         return true;
     fs::remove(blockedFile, ec);
     return false;
@@ -92,12 +106,49 @@ void setDevice(std::string key)
     std::lock_guard lock(gMutex);
     gKey = std::move(key);
     gBlocked.clear();
+    gBuilding.clear();
 }
 
 std::string device()
 {
     std::lock_guard lock(gMutex);
     return gKey;
+}
+
+void setContent(std::string_view what, std::string content)
+{
+    std::lock_guard lock(gMutex);
+    gContent.insert_or_assign(std::string(what), std::move(content));
+    if (auto it = gBlocked.find(what); it != gBlocked.end())
+        gBlocked.erase(it);
+}
+
+void setDriver(std::string driver)
+{
+    std::lock_guard lock(gMutex);
+    gDriver = std::move(driver);
+}
+
+std::string driver()
+{
+    std::lock_guard lock(gMutex);
+    return gDriver;
+}
+
+void setOutcome(std::string_view what, bool built)
+{
+    std::lock_guard lock(gMutex);
+    gBuilt.insert_or_assign(std::string(what), built);
+}
+
+std::string outcome(std::string_view what)
+{
+    {
+        std::lock_guard lock(gMutex);
+        if (auto it = gBuilt.find(what); it != gBuilt.end())
+            return it->second ? "built" : "failed";
+    }
+    return blocked(what) ? "blocked" : "";
 }
 
 bool blocked(std::string_view what)
@@ -118,14 +169,62 @@ void begin(std::string_view what)
         return;
     std::error_code ec;
     fs::create_directories(dir(), ec);
+    gBuilding.emplace(what);
     std::ofstream out(dir() / (std::string(what) + ".building"), std::ios::trunc);
-    out << gKey << '\n' << ownPid() << '\n';
+    out << keyFor(what) << '\n' << ownPid() << '\n';
 }
 
 void end(std::string_view what)
 {
     std::lock_guard lock(gMutex);
+    if (auto it = gBuilding.find(what); it != gBuilding.end())
+        gBuilding.erase(it);
     std::error_code ec;
     fs::remove(dir() / (std::string(what) + ".building"), ec);
+}
+
+void clear(std::string_view what)
+{
+    std::lock_guard lock(gMutex);
+    std::error_code ec;
+    fs::remove(dir() / (std::string(what) + ".building"), ec);
+    fs::remove(dir() / (std::string(what) + ".blocked"), ec);
+    gBlocked.insert_or_assign(std::string(what), false);
+}
+
+std::string computeName(std::string_view entry, uint64_t codeHash) { return std::format("{}{} {:016x}", kComputePrefix, entry, codeHash); }
+
+std::vector<std::string> blockedCompute()
+{
+    std::lock_guard lock(gMutex);
+    std::vector<std::string> entries;
+    if (gKey.empty())
+        return entries;
+    std::set<std::string> names;
+    std::error_code ec;
+    for (const fs::directory_entry& f : fs::directory_iterator(dir(), ec))
+    {
+        const std::string name = paths::toUtf8(f.path().stem());
+        if (name.starts_with(kComputePrefix))
+            names.insert(name);
+    }
+    for (const std::string& name : names)
+    {
+        const bool on = check(name);
+        gBlocked.insert_or_assign(name, on);
+        if (on)
+            entries.push_back(name.substr(kComputePrefix.size(), name.rfind(' ') - kComputePrefix.size()));
+    }
+    return entries;
+}
+
+void clearCompute()
+{
+    std::lock_guard lock(gMutex);
+    std::error_code ec;
+    for (const fs::directory_entry& f : fs::directory_iterator(dir(), ec))
+        if (paths::toUtf8(f.path().filename()).starts_with(kComputePrefix))
+            fs::remove(f.path(), ec);
+    std::erase_if(gBlocked, [](const auto& kv) { return kv.first.starts_with(kComputePrefix); });
 }
 } // namespace lila::render::driverGuard

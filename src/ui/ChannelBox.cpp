@@ -1060,7 +1060,7 @@ static QString cbStateText(uint32_t state, scene::NodeId source)
     QStringList parts;
     if (state & CB::kKeyed)
         parts << ((state & CB::kBreakdown) ? "Breakdown at this frame" : (state & CB::kKeyNow) ? "Key at this frame" : "Keyed") +
-                     QString(" (%1); click for the Graph Editor").arg(from);
+                     QString(" (%1). Click for the Graph Editor").arg(from);
     if (state & CB::kMuted)
         parts << "Muted";
     if (state & CB::kDrivenKey)

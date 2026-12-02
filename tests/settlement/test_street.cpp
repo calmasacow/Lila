@@ -8,6 +8,7 @@
 #include "extensions/ExtensionManager.h"
 #include "gn/NodeLib.h"
 #include "ops/Command.h"
+#include "scene/Graph.h"
 
 #include <doctest/doctest.h>
 
@@ -101,6 +102,23 @@ TEST_CASE("settlement streetscape: road meshes cover each road's carriageway, pa
     CHECK(kinds.count(int32_t(RoadPart::Curb)));
     CHECK(kinds.count(int32_t(RoadPart::CurbReturn)));
     CHECK_FALSE(kinds.count(int32_t(RoadPart::Carriageway)));
+    CHECK(kinds.count(int32_t(RoadPart::Skirt)));
+    // Skirts hang below the ground and face away from the road: round a curb return, away from its junction.
+    const std::vector<int32_t> junctions = faceInts(m.sidewalks, "junction");
+    int returnSkirts = 0;
+    for (geo::Index f = 0; f < m.sidewalks.numFaces(); ++f)
+    {
+        if (parts[f] != int32_t(RoadPart::Skirt) || junctions[f] < 0)
+            continue;
+        glm::dvec3 mid(0.0);
+        const std::vector<geo::Index> pts = m.sidewalks.facePoints(f);
+        for (geo::Index p : pts)
+            mid += m.sidewalks.position(p) / double(pts.size());
+        const glm::dvec3 away = mid - net.junctions[size_t(junctions[f])].p;
+        CHECK(glm::dot(m.sidewalks.faceNormal(f), glm::dvec3(away.x, 0.0, away.z)) > 0.0);
+        ++returnSkirts;
+    }
+    CHECK(returnSkirts > 0);
     // Road faces face up.
     for (geo::Index f = 0; f < std::min<geo::Index>(m.roads.numFaces(), 200); ++f)
         CHECK(m.roads.faceNormal(f).y > 0.9);
@@ -124,9 +142,71 @@ TEST_CASE("settlement streetscape: road meshes cover each road's carriageway, pa
     CHECK(surfaces.count(int32_t(Surface::Cobble)));
     CHECK_FALSE(surfaces.count(int32_t(Surface::Asphalt)));
     double lowest = 1e9;
-    for (geo::Index p = 0; p < mm.roads.numPoints(); ++p)
-        lowest = std::min(lowest, mm.roads.position(p).y);
+    const std::vector<int32_t> medievalParts = faceInts(mm.roads, "part");
+    for (geo::Index f = 0; f < mm.roads.numFaces(); ++f)
+        if (medievalParts[f] != int32_t(RoadPart::Skirt))
+            for (geo::Index p : mm.roads.facePoints(f))
+                lowest = std::min(lowest, mm.roads.position(p).y);
     CHECK(lowest == doctest::Approx(2.0 - 8.0)); // lift less the gutter
+}
+
+TEST_CASE("settlement streetscape: sidewalks round a bend tighter than they are wide pinch instead of folding, are welded and skirted")
+{
+    const Layout l = build(Site{.size = 120000.0}, Ground::plane(), styled("usTown", false));
+    RoadNetwork net = roadNetwork(l, Ground::plane());
+    REQUIRE(!net.lines.empty());
+    StreetLine hairpin = net.lines.front();
+    const RoadSection s = roadSection(l, hairpin);
+    REQUIRE(s.sidewalk > 0.0);
+    // A right-angle bend whose radius is a third of the half width, sampled finer than the sweep's step.
+    const double r = s.half() / 3.0;
+    hairpin.pts.clear();
+    hairpin.pts.push_back({-3000.0, 0.0, 0.0});
+    for (int i = 0; i <= 12; ++i)
+        hairpin.pts.push_back({r * std::sin(0.5 * kPi * i / 12.0), 0.0, r - r * std::cos(0.5 * kPi * i / 12.0)});
+    hairpin.pts.push_back({r, 0.0, r + 3000.0});
+    net.lines = {hairpin};
+    net.junctions.clear();
+    const RoadMeshes m = roadMeshes(l, net, Ground::plane());
+
+    for (const geo::Mesh* mesh : {&m.roads, &m.sidewalks})
+    {
+        const std::vector<int32_t> parts = faceInts(*mesh, "part");
+        int folded = 0;
+        for (geo::Index f = 0; f < mesh->numFaces(); ++f)
+        {
+            if (parts[f] == int32_t(RoadPart::Curb) || parts[f] == int32_t(RoadPart::Skirt))
+                continue;
+            std::vector<glm::dvec3> q;
+            for (geo::Index p : mesh->facePoints(f))
+                q.push_back(mesh->position(p));
+            // Each corner turns the same way seen from above: a folded quad has one that turns back.
+            for (size_t k = 0; k < q.size(); ++k)
+            {
+                const glm::dvec3 &a = q[k], &b = q[(k + 1) % q.size()], &c = q[(k + 2) % q.size()];
+                if ((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x) > 1e-3)
+                {
+                    ++folded;
+                    break;
+                }
+            }
+        }
+        CHECK(folded == 0);
+    }
+    // Neighbouring pieces share their points, and the outer edges have skirts below the ground.
+    CHECK(m.sidewalks.numPoints() < 2 * m.sidewalks.numFaces());
+    const std::vector<int32_t> parts = faceInts(m.sidewalks, "part");
+    CHECK(std::count(parts.begin(), parts.end(), int32_t(RoadPart::Skirt)) > 0);
+    for (geo::Index f = 0; f < m.sidewalks.numFaces(); ++f)
+    {
+        const glm::dvec3 mid = m.sidewalks.position(m.sidewalks.facePoints(f).front());
+        if (parts[f] == int32_t(RoadPart::Skirt) && mid.x < -1000.0)
+            CHECK(m.sidewalks.faceNormal(f).z * mid.z > 0.0); // the straight leg runs along x: away from it is away from z = 0
+    }
+    double lowest = 1e9;
+    for (geo::Index p = 0; p < m.sidewalks.numPoints(); ++p)
+        lowest = std::min(lowest, m.sidewalks.position(p).y);
+    CHECK(lowest == doctest::Approx(-RoadMeshOptions{}.skirt));
 }
 
 TEST_CASE("settlement streetscape: furniture follows each road profile's set, junction control and squares, with stable ids")
@@ -486,6 +566,21 @@ TEST_CASE("settlement streetscape: commands mesh roads, place furniture, name st
     const json again = run("settlementRoadMesh", {{"args", {mesh}}, {"markings", "none"}});
     CHECK(again["meshes"].size() == 2);
     CHECK(again["crosswalks"].empty());
+    // Under a naming policy that drops underscores the rerun still replaces the last streetscape rather than adding one.
+    {
+        scene::Graph& g = scene::Graph::current();
+        const scene::NamingPolicy before = g.namingPolicy();
+        g.setNamingPolicy(scene::NamingPolicy::fromJson({{"enabled", true}, {"allowUnderscores", {{"*", false}}}}));
+        const json first = run("settlementRoadMesh", {{"args", {mesh}}});
+        const json second = run("settlementRoadMesh", {{"args", {mesh}}});
+        g.setNamingPolicy(before);
+        CHECK(first["group"] == second["group"]);
+        CHECK(first["group"].get<std::string>().find('_') == std::string::npos);
+        int groups = 0;
+        for (const json& n : run("ls"))
+            groups += n.get<std::string>().find("Streetscape") != std::string::npos && n.get<std::string>().find('|') == std::string::npos ? 1 : 0;
+        CHECK(groups == 1);
+    }
 
     const json f = run("settlementFurniture", {{"args", {mesh}}});
     CHECK(f["count"].get<int>() > 20);

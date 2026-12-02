@@ -57,12 +57,16 @@ double raySegmentParam(const glm::dvec3& o, const glm::dvec3& d, const glm::dvec
     return std::clamp((b * ee - c * dd) / denom, 0.0, 1.0);
 }
 
+} // namespace
+
 double snapStepFraction()
 {
     const double pct = PrefStore::get().value<double>("general", "/knife/snapStep", 10.0);
     return std::clamp(pct, 0.1, 50.0) / 100.0;
 }
 
+namespace
+{
 constexpr const char* kLoopPaletteId = "insertLoopPalette";
 constexpr int kSelectedEdge = 0, kRelative = 1, kEqualDistance = 2;
 
@@ -75,9 +79,9 @@ public:
         auto* v = new QVBoxLayout(this);
         v->setContentsMargins(8, 8, 8, 8);
         mModes = new controls::Segmented(this);
-        mModes->add("Selected Edge", {}, "Loops across the selected edge's ring, placed by Fraction, Count and Spacing.", kSelectedEdge);
-        mModes->add("Relative", {}, "Drag along an edge; the loop keeps the same fraction of every edge in the ring.", kRelative);
-        mModes->add("Equal Distance", {}, "Drag along an edge; the loop keeps the same distance from the nearer side.", kEqualDistance);
+        mModes->add("Selected Edge", {}, "Loops across the selected edge's ring. Fraction, Count and Spacing place them.", kSelectedEdge);
+        mModes->add("Relative", {}, "Drag along an edge. The loop keeps the same fraction of every edge in the ring.", kRelative);
+        mModes->add("Equal Distance", {}, "Drag along an edge. The loop keeps the same distance from the nearer side.", kEqualDistance);
         v->addWidget(mModes);
         QObject::connect(mModes, &controls::Segmented::picked, this, [](int id) { pickLoopMode(id); });
     }
@@ -96,7 +100,7 @@ public:
                 if (scene::components::mode() == scene::ComponentMode::Edge && !scene::components::selected(scene::ComponentMode::Edge).empty())
                     actions::runWithOptions("polyInsertLoop", json::object());
                 else
-                    log::info("Insert Loop: Selected Edge mode; select an edge and run Insert Loop");
+                    log::info("Insert Loop: Selected Edge mode. Select an edge and run Insert Loop");
                 return;
             }
             viewportTools::set(std::make_unique<KnifeTool>(id == kEqualDistance ? KnifeTool::LoopMode::EqualDistance : KnifeTool::LoopMode::Relative));
@@ -208,7 +212,7 @@ void KnifeTool::activate()
         log::info("Insert Loop: drag along an edge to place a loop, Shift snaps, X picks hidden edges too, Esc exits");
         return;
     }
-    log::info("Knife: click points to cut, Enter or RMB finishes, Ctrl+click an edge inserts a loop, Ctrl+Alt+click snaps it, Ctrl+Shift+click an edge deletes it, Ctrl+Shift+Alt+click deletes its loop, "
+    log::info("Knife: click points to cut, Enter or RMB finishes, Ctrl+click an edge inserts a loop. Ctrl+Alt+click snaps it, Ctrl+Shift+click an edge deletes it, Ctrl+Shift+Alt+click deletes its loop. "
               "Shift snaps, A angle, X cut through, Backspace or Z removes a point, Shift+Z puts it back, Esc cancels or exits");
 }
 
@@ -937,8 +941,10 @@ void registerKnifeActions()
         .label = "Knife",
         .category = "Mesh",
         .run = [] { viewportTools::set(std::make_unique<KnifeTool>()); },
-        .doc = "Multi-cut knife: click points across a mesh to cut it, snapping to vertices and edges (Shift: snap step), Ctrl+click an "
-               "edge for an edge loop (Ctrl+Alt snaps it), Ctrl+Shift+click an edge to delete it, Ctrl+Shift+Alt+click to delete its loop, Enter or RMB finishes, A angle constraint, X cut through, Esc exits.",
+        .doc = "Multi-cut knife. Click points across a mesh to cut it, snapping to vertices and edges (Shift for "
+               "snap step). Ctrl+click an edge for an edge loop (Ctrl+Alt snaps it). Ctrl+Shift+click deletes an "
+               "edge, and Ctrl+Shift+Alt+click deletes its loop. Enter or RMB finishes, A constrains the angle, X "
+               "cuts through and Esc exits.",
         .python = "lila.ui.run_action(\"mesh.knife\")",
     });
     panels::add({.id = kLoopPaletteId,

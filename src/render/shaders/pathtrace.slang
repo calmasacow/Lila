@@ -37,7 +37,7 @@ struct PtInstance
     uint64_t indices;
     float4 rows[3];
     uint firstSection;
-    uint sectionCount;
+    uint sectionCount; // top bit: no shadows fall on it; the next: it casts none
     uint2 tint; // halves: linear rgb, amount (read under kInstanceColor)
 };
 
@@ -342,6 +342,7 @@ struct Hit
     float metallic, rough, specular;
     float3 emissive;
     bool masked, translucent, unlit;
+    bool noReceive; // no shadows fall on it
     float clip;
     float3 sheen;
     float sheenRough;
@@ -358,7 +359,7 @@ struct Hit
 uint sectionOf(PtInstance inst, uint prim)
 {
     PtSection* sections = (PtSection*)P().sections;
-    for (uint k = 0; k < inst.sectionCount; ++k)
+    for (uint k = 0; k < (inst.sectionCount & 0x3fffffff); ++k)
     {
         PtSection s = sections[inst.firstSection + k];
         if (prim >= s.firstTriangle && prim < s.firstTriangle + s.triangleCount)
@@ -393,6 +394,7 @@ Hit hitOf(uint instanceIndex, uint prim, float2 bary, float3 rayDir, float rayT,
     float3x3 m = float3x3(inst.rows[0].xyz, inst.rows[1].xyz, inst.rows[2].xyz);
     float3x3 cof = cofactor(m);
     Hit h;
+    h.noReceive = (inst.sectionCount & 0x80000000u) != 0;
     h.pos = rayOrigin + rayDir * rayT;
     h.ng = normalize(mul(cof, cross(p[1] - p[0], p[2] - p[0])) + 1e-12);
     h.n = normalize(mul(cof, nn) + 1e-12);
@@ -775,7 +777,7 @@ bool visible(float3 from, float3 dir, float dist)
     ray.TMin = 0.0;
     ray.TMax = dist;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> q;
-    q.TraceRayInline(sceneAs, RAY_FLAG_NONE, 0xff, ray);
+    q.TraceRayInline(sceneAs, RAY_FLAG_NONE, 0x80, ray);
     q.Proceed();
     return q.CommittedStatus() != COMMITTED_TRIANGLE_HIT;
 }
@@ -894,7 +896,7 @@ float3 sampleLight(Hit h, Lobes lb, float3 v, float3 origin, inout uint rng)
     float3 f = evalBsdf(h, lb, v, L, pdf);
     if (all(f <= 0.0))
         return float3(0.0);
-    if (!visible(origin, L, dist * 0.999))
+    if (!h.noReceive && !visible(origin, L, dist * 0.999))
         return float3(0.0);
     return f * l.radiance.rgb * atten * volumeTransmit(origin, L, dist, rng) * float(count);
 }
@@ -1098,7 +1100,7 @@ void traceCS(uint3 id: SV_DispatchThreadID)
                 float3 L = sampleEnv(rand(rng), rand(rng), rand(rng), lp);
                 float bp;
                 float3 f = evalBsdf(h, lb, v, L, bp);
-                if (lp > 0.0 && any(f > 0.0) && visible(offsetFrom(h, L), L, 1e30))
+                if (lp > 0.0 && any(f > 0.0) && (h.noReceive || visible(offsetFrom(h, L), L, 1e30)))
                 {
                     float3 c = throughput * f * envRadiance(L) * (mis(lp, bp) / lp);
                     radiance += depth > 0 ? min(c, p.misc.y) : c;

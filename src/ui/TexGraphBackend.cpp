@@ -201,7 +201,7 @@ QWidget* presetRow(QWidget* parent, const std::string& group, const json& graphP
     auto* save = new QToolButton(row);
     save->setObjectName("savePreset");
     save->setIcon(icon("device-floppy"));
-    save->setToolTip("Save Preset\nStore every parameter's value under a name; a preset's own name replaces it");
+    save->setToolTip("Save Preset\nStore every parameter's value under a name. A preset's own name replaces it");
     QObject::connect(save, &QToolButton::clicked, picker, [group, picker] {
         const QString start = picker->currentIndex() >= 0 ? picker->currentText() : QString("Preset %1").arg(picker->count() + 1);
         controls::editInPlace(picker, start, [group](const QString& name) { deferTexCommand("texSavePreset", argsCall({group, name.toStdString()})); });
@@ -1061,7 +1061,7 @@ void registerTextureGraphUi()
                   .label = "Clear Mesh Preview",
                   .category = "Texture",
                   .run = [] { texture2d::clearMeshPreview(); },
-                  .doc = "Stop showing the 2D View's output on meshes; they draw their materials again.",
+                  .doc = "Stop showing the 2D View's output on meshes. They draw their materials again.",
                   .python = "lila.ui.run_action(\"texture.clearPreview\")"});
 
     menus::addMenu({.id = "Texture", .title = "Texture", .before = "Rig", .sets = {"Texture"}});

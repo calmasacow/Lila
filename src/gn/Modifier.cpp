@@ -744,7 +744,7 @@ const scene::NodeType& ensureType(const Group& g)
     scene::NodeType t;
     t.name = name;
     t.icon = "topology-complex";
-    t.doc = "Runs the " + g.name + " geometry-nodes group on the mesh. Edit the group in the Node Editor; its group inputs "
+    t.doc = "Runs the " + g.name + " geometry-nodes group on the mesh. Edit the group in the Node Editor. Its group inputs "
             "show here as parameters.";
     t.timeDependent = iface.usesTime;
     auto layout = std::make_shared<TypeLayout>();

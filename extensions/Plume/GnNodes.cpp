@@ -17,7 +17,7 @@ void registerGnNodes(ext::Context& ctx)
         {.type = "PlumeVolume",
          .label = "Plume Volume",
          .category = "Volume",
-         .doc = "A frame of a Plume domain as a volume, in the domain's space. It reads simulated frames and baked files; it never simulates. "
+         .doc = "A frame of a Plume domain as a volume, in the domain's space. It reads simulated frames and baked files but never simulates. "
                 "Wire Scene Time's frame into Frame to follow the timeline.",
          .sockets = {.inputs = {{.id = "domain", .type = Type::String, .defaultValue = "", .doc = "The Plume domain's name."},
                                 {.id = "grid", .type = Type::String, .defaultValue = "density", .doc = "density, temperature, flame or velocity."},

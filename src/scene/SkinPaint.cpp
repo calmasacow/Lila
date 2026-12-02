@@ -552,7 +552,7 @@ void setLayerMask(Graph& g, NodeId skin, int layer, const std::vector<float>& ma
 {
     auto l = skin::layers(g, skin);
     if (!l || layer <= 0 || layer >= int(l->layers.size()))
-        throw CommandError("the base layer has no mask; pick a layer above it");
+        throw CommandError("the base layer has no mask. Pick a layer above it");
     auto next = std::make_shared<SkinLayers>(*l);
     SkinLayer& target = next->layers[size_t(layer)];
     const int maxInf = int(g.node(skin)->as<int64_t>(SkinClusterNode::kMaxInfluences));
@@ -635,7 +635,7 @@ std::shared_ptr<const SkinLayers> layersOrThrow(Graph& g, NodeId skin, const cha
 {
     auto l = skin::layers(g, skin);
     if (!l)
-        throw CommandError(std::string(cmd) + ": the skin has no weight layers; add one with addSkinLayer");
+        throw CommandError(std::string(cmd) + ": the skin has no weight layers. Add one with addSkinLayer");
     return l;
 }
 
@@ -691,7 +691,7 @@ void registerCommands()
         .name = "floodSkinWeights",
         .doc = "Paint one influence's weight over whole vertices, as the Paint Weights tool's Flood does.\n\n"
                "The weight moved goes to (or comes from) the receiver, else the one other unlocked influence with weight at the "
-               "vertex. With strict on, a vertex where more than one could take it is refused; off, it is split in proportion "
+               "vertex. With strict on, a vertex where more than one could take it is refused. With it off, the weight is split in proportion "
                "and marked automatic. Returns counts of painted, unchanged and refused vertices (by reason) and the refused ids.",
         .positionalDoc = "mesh",
         .flags = {
@@ -701,8 +701,8 @@ void registerCommands()
             {"value", "val", T::Float, 1.0, "The weight Replace paints toward, Add adds, Scale multiplies by.", {}, {}, 0.0, 1.0},
             {"strength", "st", T::Float, 1.0, "How far toward the value each vertex goes.", {}, {}, 0.0, 1.0},
             {"invert", "inv", T::Bool, false, "Add subtracts instead."},
-            {"strict", "sc", T::Bool, nullptr, "Refuse vertices whose weight would be split; the Strict preference when left out."},
-            {"vertices", "v", T::List, nullptr, "Point ids; defaults to the selected vertices, else all."},
+            {"strict", "sc", T::Bool, nullptr, "Refuse vertices whose weight would be split. Uses the Strict preference when left out."},
+            {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."},
         },
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -741,7 +741,7 @@ void registerCommands()
         .name = "acceptSkinWeights",
         .doc = "Mark automatic weights as set by you, so they no longer warn. Returns how many vertices changed.",
         .positionalDoc = "mesh",
-        .flags = {{"vertices", "v", T::List, nullptr, "Point ids; defaults to the selected vertices, else all."}},
+        .flags = {{"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             NodeId skin = skinOf(a, "acceptSkinWeights");
@@ -795,10 +795,10 @@ void registerCommands()
                "them: paint the key areas, then relax the rest into place. Locked joints keep their weights.",
         .positionalDoc = "mesh",
         .flags = {
-            {"iterations", "i", T::Int, 30, "Passes; more spreads further.", {}, {}, 1.0, 1000.0},
+            {"iterations", "i", T::Int, 30, "Passes. More spreads further.", {}, {}, 1.0, 1000.0},
             {"strength", "st", T::Float, 1.0, "How far each pass moves toward the neighbours.", {}, {}, 0.0, 1.0},
             {"keepAuthored", "ka", T::Bool, true, "Hold vertices with no automatic weights still."},
-            {"vertices", "v", T::List, nullptr, "Point ids; defaults to the selected vertices, else all."},
+            {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."},
         },
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -829,11 +829,11 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "settleSkinWeights",
-        .doc = "Fit weights so the skin bends into a settled shape: pinches, collapses and candy wrappers ease out.\n\n"
+        .doc = "Fit weights so the skin bends into a settled shape. Pinches, collapses and candy wrappers ease out.\n\n"
                "target=pose aims each vertex at a delta mush of the posed mesh (smoothed, with the rest detail put back). "
                "target=simulate relaxes the posed mesh toward its rest edge lengths, keeping folds from passing through "
                "themselves. Give start and end to fit over that frame range instead of the current pose. Locked joints keep "
-               "their weights; the fit stays within maxInfluences.",
+               "their weights, and the fit stays within maxInfluences.",
         .positionalDoc = "mesh",
         .flags = {
             {"target", "t", T::String, "pose", "pose | simulate", {"pose", "simulate"}},
@@ -841,11 +841,11 @@ void registerCommands()
             {"end", "e", T::Int, nullptr, "Last frame to fit over."},
             {"step", "by", T::Int, 1, "Frames between samples.", {}, {}, 1.0},
             {"strength", "st", T::Float, 1.0, "How far toward the fit.", {}, {}, 0.0, 1.0},
-            {"regularize", "rg", T::Float, 0.05, "Pull toward the current weights; higher keeps more of what is painted.", {}, {}, 0.0, 10.0},
+            {"regularize", "rg", T::Float, 0.05, "Pull toward the current weights. Higher keeps more of what is painted.", {}, {}, 0.0, 10.0},
             {"smoothIterations", "si", T::Int, 10, "pose: smoothing passes of the delta mush.", {}, {}, 1.0, 200.0},
             {"simIterations", "ni", T::Int, 40, "simulate: solver passes.", {}, {}, 1.0, 1000.0},
             {"contact", "ct", T::Bool, true, "simulate: keep folds from passing through themselves."},
-            {"vertices", "v", T::List, nullptr, "Point ids; defaults to the selected vertices, else all."},
+            {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."},
         },
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -906,7 +906,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "skinLayers",
-        .doc = "A skinned mesh's weight layers, bottom (the base) first: name, enabled, opacity, active and how many points each mask uncovers.",
+        .doc = "A skinned mesh's weight layers, bottom (the base) first. Each has name, enabled, opacity, active and how many points its mask uncovers.",
         .positionalDoc = "mesh",
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -945,7 +945,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "removeSkinLayer",
-        .doc = "Remove a weight layer; the weights become the composite of the rest. Removing the last one above the base "
+        .doc = "Remove a weight layer. The weights become the composite of the rest. Removing the last one above the base "
                "leaves plain weights.",
         .positionalDoc = "mesh",
         .flags = {{"layer", "l", T::Any, nullptr, "Layer name or index (not the base, 0)."}},
@@ -957,7 +957,7 @@ void registerCommands()
                 throw CommandError("removeSkinLayer: give layer");
             const int i = layerArg(*old, a.flags["layer"], "removeSkinLayer");
             if (i == 0)
-                throw CommandError("removeSkinLayer: the base layer stays; use flattenSkinLayers to drop the layers");
+                throw CommandError("removeSkinLayer: the base layer can't be removed. Use flattenSkinLayers to drop the layers");
             auto l = std::make_shared<SkinLayers>(*old);
             l->layers.erase(l->layers.begin() + i);
             l->active = std::clamp(l->active >= i ? l->active - 1 : l->active, 0, int(l->layers.size()) - 1);
@@ -1028,10 +1028,10 @@ void registerCommands()
                "selected vertices.",
         .positionalDoc = "mesh",
         .flags = {
-            {"layer", "l", T::Any, nullptr, "Layer name or index (not the base, 0); the active layer when left out."},
+            {"layer", "l", T::Any, nullptr, "Layer name or index (not the base, 0). Uses the active layer when left out."},
             {"values", "vals", T::List, nullptr, "A value for every point."},
             {"value", "val", T::Float, 1.0, "The value set on the vertices, without values.", {}, {}, 0.0, 1.0},
-            {"vertices", "v", T::List, nullptr, "Point ids; defaults to the selected vertices, else all."},
+            {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."},
         },
         .run = [](const Args& a) -> json {
             Graph& g = graph();

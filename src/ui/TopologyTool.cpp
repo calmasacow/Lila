@@ -334,13 +334,23 @@ std::vector<glm::dvec3> TopologyTool::findGapFill(QPointF px, const ViewInfo& vi
     std::vector<QPointF> screen;
     std::vector<Index> ids;
     for (Index p = 0; p < projected.size(); ++p)
-        if (projected[p] && distPx(*projected[p], px) < 200.0)
+        if (projected[p] && distPx(*projected[p], px) < 200.0 && fillCorner(*mRetopo, p))
         {
             screen.push_back(*projected[p]);
             ids.push_back(p);
         }
     std::vector<glm::dvec3> out;
-    for (int i : smallestFillAround(px, screen))
+    const auto accept = [&](const std::vector<int>& order) {
+        std::vector<Index> points;
+        std::vector<QPointF> poly;
+        for (int i : order)
+        {
+            points.push_back(ids[i]);
+            poly.push_back(screen[i]);
+        }
+        return !fillOverlaps(*mRetopo, projected, points, poly);
+    };
+    for (int i : smallestFillAround(px, screen, accept))
         out.push_back(pointWorld(ids[i]));
     return out;
 }
@@ -666,6 +676,7 @@ void TopologyTool::beginRelax(const ViewInfo& view)
             mRelaxMesh->setPosition(p, pointWorld(p));
     retopo::LiveRelaxOptions o = relaxOptions();
     o.symmetry = mSymmetry;
+    o.pinBoundary = false;
     mRelax = std::make_unique<retopo::LiveRelax>(*mRelaxMesh, &mRefBvh, o);
     mRelaxView = view;
     mMoved.clear();
@@ -689,6 +700,9 @@ void TopologyTool::relaxBrushAt(QPointF px, const ViewInfo& view)
             double t = distPx(*screen[p], centre) / reach;
             if (t < 1.0)
                 mobility[p] = 1.0 - t * t * (3.0 - 2.0 * t);
+            // Corners hold the outline, so the relax never moves them; they still land on the reference.
+            if (t < 1.0 && mRelaxMesh->isBoundaryPoint(p) && !mRelax->slides(p))
+                mRelax->setPosition(p, onSurface(mRelax->positions()[p]));
         }
     if (mRelaxPoint != kInvalid)
     {
@@ -748,6 +762,11 @@ bool TopologyTool::mousePress(QMouseEvent* e, const ViewInfo& view)
     if (e->button() != Qt::LeftButton && e->button() != Qt::MiddleButton)
         return false;
     const bool shift = mMods & Qt::ShiftModifier, ctrl = mMods & Qt::ControlModifier;
+    if (e->button() == Qt::MiddleButton && ctrl && shift)
+    {
+        pickSessionReference(e->position(), view);
+        return true;
+    }
     mStroke.clear();
     mStrokePx.clear();
     mPreviewId = 0;
@@ -1098,7 +1117,7 @@ bool TopologyTool::wheel(QWheelEvent* e, const ViewInfo& view)
         return false;
     if (!rec->live)
     {
-        log::warn("Topology: {} #{} was edited by hand, so its counts are fixed; delete and redraw it to change them", topoConstructLabel(rec->kind), rec->id);
+        log::warn("Topology: {} #{} was edited by hand, so its counts are fixed. Delete and redraw it to change them", topoConstructLabel(rec->kind), rec->id);
         return true;
     }
     mWheelId = id;
@@ -1704,12 +1723,7 @@ namespace
 /** Targets for a topology session: the running Topology or Retopo Draw tool's, else the selection's. */
 std::optional<retopo::RetopoDrawTargets> sessionTargets()
 {
-    if (TopologyTool* t = activeTopologyTool())
-        return retopo::RetopoDrawTargets{t->reference(), t->retopoName()};
-    if (RetopoDrawTool* t = activeRetopoDraw())
-        return retopo::RetopoDrawTargets{t->reference(), t->retopoName()};
-    scene::Graph& g = scene::Graph::current();
-    return retopo::resolveRetopoDraw(g, g.selection());
+    return retopoSession();
 }
 
 void startMode(TopoMode mode)
@@ -1725,7 +1739,8 @@ void startMode(TopoMode mode)
         log::warn("Topology: select the reference mesh, or a retopo mesh to resume on");
         return;
     }
-    viewportTools::set(std::make_unique<TopologyTool>(t->reference, t->retopo, mode));
+    if (connectRetopoSession(*t))
+        viewportTools::set(std::make_unique<TopologyTool>(t->reference, t->retopo, mode));
 }
 
 /** The retopo mesh the session actions work on, or empty. */
@@ -1741,15 +1756,15 @@ std::string sessionRetopoName()
 void registerTopologyActions()
 {
     static const char* docs[] = {
-        "Draw guides on the reference to plan the edge flow; auto regions follow them.",
-        "Fill a closed shape, or the space between a stroke and the retopo border, with a live quad patch; click a border to fill its hole.",
-        "Sketch a band of quads along a path, the brush setting its width; its knots stay as handles.",
-        "Draw strokes and bridge them into quads; a stroke from a border extrudes it, one along a border bridges to it.",
+        "Draw guides on the reference to plan the edge flow. Auto regions follow them.",
+        "Fill a closed shape, or the space between a stroke and the retopo border, with a live quad patch. Click a border to fill its hole.",
+        "Sketch a band of quads along a path. The brush sets its width, and its knots stay as handles.",
+        "Draw strokes and bridge them into quads. A stroke from a border extrudes it, and one along a border bridges to it.",
         "Drag lines across a limb: each makes a ring round the reference, bridged to the last.",
-        "Paint part of the reference and auto retopologise it, stitched to the retopo faces around it.",
+        "Paint part of the reference and auto retopologise it. It is stitched to the retopo faces around it.",
         "Drag across retopo faces to place handles, then move, scale and turn them to reshape that area.",
-        "Physics relax: drag a vertex and its neighbours follow like cloth on the surface; drag elsewhere to relax under the brush.",
-        "Click an open border, such as a cylinder's end, to cap it with a live quad grid; wheel over the cap cycles its layouts.",
+        "Physics relax: drag a vertex and its neighbours follow like cloth on the surface. Drag elsewhere to relax under the brush.",
+        "Click an open border, such as a cylinder's end, to cap it with a live quad grid. Wheel over the cap cycles its layouts.",
     };
     for (int i = 0; i < int(TopoMode::Count); ++i)
     {

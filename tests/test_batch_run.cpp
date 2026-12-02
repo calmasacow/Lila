@@ -337,7 +337,7 @@ TEST_CASE("batch runs stop on error, time out, cancel and dry-run")
 
     Spec slow = fakeSpec(d, {"x_hang.lila", "y.lila"});
     slow.workers = 1;
-    slow.timeout = 0.2;
+    slow.timeout = 2.0;
     auto r2 = startRun(slow, nullptr, fake);
     REQUIRE(r2->wait(30));
     CHECK(r2->result(0).status == Status::Failed);

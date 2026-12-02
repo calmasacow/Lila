@@ -596,3 +596,53 @@ TEST_CASE("buildings: parapets and cornices stop short of a party wall and mitre
         CHECK(parapets > 0);
     }
 }
+
+TEST_CASE("buildings: a parapet over a lower neighbour's roof overlaps none of its faces")
+{
+    for (const auto& [id, st] : styles())
+    {
+        CAPTURE(id);
+        Spec a = rect(0, 0, 1400, 1000, 4, {0, 1, 2, 2}, 0x61);
+        Spec b = rect(1400, 0, 900, 1000, 1, {0, 2, 2, 1}, 0x62);
+        a.top = 4 * 320.0;
+        b.top = 320.0;
+        std::vector<Spec> specs = {a, b};
+        measureClearance(specs);
+        std::vector<FlatFace> faces;
+        for (size_t k = 0; k < specs.size(); ++k)
+            facesOf(*generate(specs[k], st, {}), int(k), faces);
+        const std::vector<std::string> bad = coplanarOverlaps(faces);
+        for (size_t k = 0; k < std::min<size_t>(bad.size(), 4); ++k)
+            MESSAGE(bad[k]);
+        CHECK(bad.empty());
+    }
+}
+
+TEST_CASE("buildings: a party wall standing clear above a lower neighbour carries the parapet along its top")
+{
+    for (const double neighbour : {1e9, 300.0})
+    {
+        CAPTURE(neighbour);
+        Spec s = rect(0, 0, 1400, 1000, 4, {0, 1, 2, 2}, 0x72);
+        s.clearance = {2000.0, 0.0, 2000.0, 2000.0};
+        s.neighbourTop = {1e9, neighbour, 1e9, 1e9};
+        const auto r = generate(s, styles().at("colonial"), {});
+        // A parapet face running along the party side: every corner within the parapet's depth of x = 1400.
+        bool onParty = false;
+        for (size_t f = 0, off = 0; f < r->shell.sizes.size(); off += r->shell.sizes[f], ++f)
+        {
+            if (r->shell.part[f] != PartParapet)
+                continue;
+            bool along = true;
+            double z0 = 1e9, z1 = -1e9;
+            for (uint32_t k = 0; k < r->shell.sizes[f]; ++k)
+            {
+                along = along && r->shell.pts[off + k].x > 1370.0;
+                z0 = std::min(z0, double(r->shell.pts[off + k].z));
+                z1 = std::max(z1, double(r->shell.pts[off + k].z));
+            }
+            onParty = onParty || (along && z1 - z0 > 500.0);
+        }
+        CHECK(onParty == (neighbour < 1e9));
+    }
+}

@@ -2300,7 +2300,7 @@ struct TextureSetPanel::Impl
         v->addWidget(texParams::nodePanel(w, node, [patch](const std::string& p, const json& value) { patch({{p, value}}); }));
         auto* place = new QPushButton(icon("cube-3d-sphere"), "Place on Mesh", w);
         place->setObjectName("placeProjection");
-        place->setToolTip("Place on Mesh: click the mesh to put the projection there; drag to move it, Shift turns, Ctrl scales");
+        place->setToolTip("Place on Mesh: click the mesh to put the projection there. Drag to move it, Shift turns, Ctrl scales");
         const std::string setName = set;
         QObject::connect(place, &QPushButton::clicked, w, [setName, layer, mask] { startProjectionPlacement(setName, layer, mask); });
         v->addWidget(place);
@@ -2840,9 +2840,9 @@ TextureSetPanel::TextureSetPanel(QWidget* parent) : QWidget(parent), d(std::make
     d->shelfKind->setObjectName("shelfKind");
     d->shelfKind->add({}, "sparkles", "Materials: smart materials, saved layers applied above the selected layer", kShelfMaterials);
     d->shelfKind->add({}, "mask", "Masks: smart masks, saved mask stacks added to the selected layer", kShelfMasks);
-    d->shelfKind->add({}, "brush", "Brushes: presets; click one to paint with it", kShelfBrushes);
+    d->shelfKind->add({}, "brush", "Brushes: click a preset to paint with it", kShelfBrushes);
     d->shelfKind->add({}, "droplet-half", "Alphas: the brush tip's shape, shared with sculpting", kShelfAlphas);
-    d->shelfKind->add({}, "photo", "Textures: your images; click one to paint through it", kShelfTextures);
+    d->shelfKind->add({}, "photo", "Textures: click one of your images to paint through it", kShelfTextures);
     d->shelfKind->setCurrent(kShelfMaterials);
     connect(d->shelfKind, &controls::Segmented::picked, this, [this](int) { d->filterShelf(); });
     shelfHead->addWidget(d->shelfKind);
@@ -2981,7 +2981,7 @@ TextureSetPanel::TextureSetPanel(QWidget* parent) : QWidget(parent), d(std::make
         {
             if (layerId.empty())
             {
-                log::warn("Smart mask {}: drop it onto a layer; the mask goes on that layer", name);
+                log::warn("Smart mask {}: drop it onto a layer to put the mask on that layer", name);
                 return;
             }
             d->selLayer = layerId;
@@ -3423,7 +3423,7 @@ void TextureSetPanel::applySmartMaterial(const std::string& name)
     {
         if (!d->layer(d->selLayer))
         {
-            log::warn("Smart mask {}: select a layer first; the mask goes on the selected layer", name);
+            log::warn("Smart mask {}: select a layer first, because the mask goes on the selected layer", name);
             return;
         }
         call["layer"] = d->selLayer;
@@ -3615,7 +3615,7 @@ bool dropSmartOnViewport(const QMimeData& mime, const viewportHooks::DropTarget&
         panel->setTextureSet(set);
     if (kind == "mask")
     {
-        log::warn("Smart mask {}: drop it onto a layer in the Texture Set panel; masks go on a layer, not a mesh", name);
+        log::warn("Smart mask {}: drop it onto a layer in the Texture Set panel, because masks go on a layer, not a mesh", name);
         return true;
     }
     if (panel)
@@ -3664,7 +3664,7 @@ void registerTextureSetPanel()
                   .label = "Add Layer Folder",
                   .category = "Texture",
                   .run = onPanel([](TextureSetPanel& p) { p.addLayer("folder"); }),
-                  .doc = "Add a folder above the selection in the Texture Set panel; drop layers onto it to put them inside.",
+                  .doc = "Add a folder above the selection in the Texture Set panel. Drop layers onto it to put them inside.",
                   .python = "lila.ops.texAddLayer(\"RockTex\", \"folder\")"});
     actions::add({.id = "textureSets.addIdLayers",
                   .label = "Add Layers per ID",

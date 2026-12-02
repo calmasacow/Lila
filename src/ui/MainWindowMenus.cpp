@@ -6,6 +6,7 @@
 #include "ui/CreditsDialog.h"
 #include "ui/DocsUi.h"
 #include "ui/FileDialog.h"
+#include "ui/BasicRenderer.h"
 #include "ui/GpuDriverCheck.h"
 #include "ui/HeightfieldDisplay.h"
 #include "ui/LicensesDialog.h"
@@ -172,7 +173,8 @@ void MainWindow::buildMenus()
     menus::addActions("Mesh", {"#Cleanup", "mesh.repair", "mesh.selectIssues", "#Nodes", "window.nodeEditor", "nodeEditor.showHistory"});
 
     menu("Topology", "Topology", Area::MenuBar, syncChecks, "topology", {"Model", "Sculpt"});
-    menus::addActions("Topology", {"#Session", "retopo.setReference", "window.topologyToolkit", "#Draw", "retopo.draw", "topo.pencil", "topo.patch",
+    menus::addActions("Topology", {"#Session", "retopo.newMesh", "retopo.editExisting", "retopo.pickReference", "retopo.pickMesh",
+                                   "retopo.setReference", "retopo.conform", "retopo.smartConform", "retopo.smartInterior", "retopo.smartBorders", "window.topologyToolkit", "#Draw", "retopo.draw", "topo.pencil", "topo.patch",
                                    "topo.strip", "topo.stroke", "topo.cylinder", "topo.cap", "#Shape", "topo.handles", "topo.relax", "topo.settle", "mesh.relax",
                                    "#Auto Retopo", "topo.region", "topo.runRegion", "mesh.quadRemesh", "retopo.poles", "mesh.voxelRemesh",
                                    "#Constructs", "topo.freezeAll", "#Display", "topo.qualityOverlay", "topo.xrayReference", "topo.referenceWire"});
@@ -273,7 +275,7 @@ void MainWindow::buildMenus()
     menus::addActions("Deform", {"#Morph Targets", "deform.morph", "deform.addMorphTarget", "window.morphTargets"});
     addSubmenu("Deform", "Morph Tools");
     menus::addActions("Deform/Morph Tools", {"deform.editMorphTarget", "deform.extractMorphTarget", "deform.setMorphTarget", "deform.addInBetween",
-                                             "", "deform.flipMorphTarget", "deform.symmetrizeMorphTarget", "", "deform.removeMorphTarget"});
+                                             "", "deform.flipMorphTarget", "deform.symmetrizeMorphTarget", "", "deform.showMorphPaths", "", "deform.removeMorphTarget"});
     addSubmenu("Deform", "Correctives");
     menus::addActions("Deform/Correctives", {"deform.sculptCorrective", "deform.addCorrective", "", "deform.poseDriver", "deform.setPoseDriverTarget"});
     menus::addActions("Deform", {"deform.driveChannel", "window.drivenChannels", "#Deformers", "deform.lattice"});
@@ -331,7 +333,10 @@ void MainWindow::buildMenus()
     menus::addActions("Display/Antialiasing Samples", {"viewport.aaSamples2", "viewport.aaSamples4", "viewport.aaSamples8"});
     addSubmenu("Display", "Environment", [](QMenu* env) { connect(env, &QMenu::aboutToShow, env, [env] { fillEnvironmentMenu(env); }); });
     menus::addActions("Display", {"viewport.toggleEnvBackground", "#Visibility", "display.toggleVisibility", "display.hide", "display.show", "display.showLastHidden", "display.showAll",
-                           "viewport.isolate", "viewport.isolateAdd", "viewport.isolateRemove"});
+                           "viewport.isolate", "viewport.isolateAdd", "viewport.isolateRemove",
+                           "#Object", "display.lock", "display.lockObject", "display.unlockAll", "display.template", "display.boundingBox"});
+    addSubmenu("Display", "Rendering", syncChecks);
+    menus::addActions("Display/Rendering", {"display.castShadows", "display.receiveShadows", "display.renderable"});
     addSubmenu("Display", "Level of Detail", syncChecks);
     menus::addActions("Display/Level of Detail", {"viewport.lod.screenSize", "viewport.lod.all", "", "viewport.lod.level0", "viewport.lod.level1",
                                                   "viewport.lod.level2", "viewport.lod.level3", "viewport.lod.level4", "viewport.lod.level5",
@@ -643,6 +648,7 @@ void MainWindow::buildStatusBar()
     statusBar()->addPermanentWidget(prefs);
     progressui::install(this);
     gpuDriver::install(this);
+    basicRenderer::install(this);
 }
 
 void MainWindow::refreshWorkspaceLabel()

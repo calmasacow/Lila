@@ -845,7 +845,7 @@ void registerTypes()
                   {vec3("inputTranslate", "it", glm::dvec3(0.0), "Translation."), vec3("inputRotate", "ir", glm::dvec3(0.0), "Rotation, degrees."),
                    vec3("inputScale", "is", glm::dvec3(1.0), "Scale."), vec3("inputShear", "ish", glm::dvec3(0.0), "Shear xy, xz, yz."),
                    enumAttr("inputRotateOrder", "ro", 0, orders, "Order of inputRotate."),
-                   boolean("useEulerRotation", "uer", true, "Use inputRotate; off uses the quaternion."),
+                   boolean("useEulerRotation", "uer", true, "Use inputRotate. When off, the quaternion is used."),
                    scalar("inputQuatX", "iqwx", 0.0, "Quaternion x."), scalar("inputQuatY", "iqwy", 0.0, "Quaternion y."),
                    scalar("inputQuatZ", "iqwz", 0.0, "Quaternion z."), scalar("inputQuatW", "iqw", 1.0, "Quaternion w."),
                    output(matrix("outputMatrix", "omat", "The matrix."))},

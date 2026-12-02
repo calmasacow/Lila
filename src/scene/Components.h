@@ -49,6 +49,8 @@ LILA_SCENE_API const Ids& selected(NodeId node, ComponentMode kind);
 LILA_SCENE_API std::vector<std::pair<NodeId, uint32_t>> ordered(ComponentMode kind);
 /** Changes whenever a component selection or the mode does, so drawings of it can be cached. */
 LILA_SCENE_API uint64_t serial();
+/** Whether the object selection has changed since the last component change. */
+LILA_SCENE_API bool objectsSelectedSince();
 
 enum class Op
 {

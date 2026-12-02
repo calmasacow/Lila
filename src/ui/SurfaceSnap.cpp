@@ -334,7 +334,7 @@ void registerCommands()
     });
     ops::registerCommand({
         .name = "snapSurface",
-        .doc = "The meshes set as the snap surface; empty when none is set.",
+        .doc = "The meshes set as the snap surface. Empty when none is set.",
         .undoable = false,
         .run = [](const Args&) -> json { return paths(surfaces()); },
     });

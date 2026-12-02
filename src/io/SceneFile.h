@@ -20,6 +20,11 @@ namespace lila::ext
 class Context;
 }
 
+namespace lila::scene
+{
+class Graph;
+}
+
 namespace lila::io
 {
 /**
@@ -38,6 +43,9 @@ namespace lila::io
  * arrays as packed:: binary values, which only encodeBinary takes; packed::unpackAll turns them back into plain json.
  */
 LILA_SCENE_API nlohmann::json serialize(const std::filesystem::path& sceneDir = {}, bool packed = false);
+
+/** A graph's nodes and connections as a packed document for instantiate, file paths unchanged. */
+LILA_SCENE_API nlohmann::json serializeGraph(scene::Graph& graph);
 
 /** A mesh attr serialize left as null for fillMeshes to write later, off the main thread. */
 struct DeferredMesh
@@ -93,6 +101,9 @@ LILA_SCENE_API void registerUiSection(const std::string& key, std::function<nloh
 /** For extensions: owned by ctx and removed when it unloads. False, with a log message, if the key is taken. */
 LILA_SCENE_API bool registerUiSection(ext::Context& ctx, const std::string& key, std::function<nlohmann::json()> save,
                                       std::function<void(const nlohmann::json&)> load);
+/** A registered section's current state, null when there is none, and loadUiSection() to put one back. */
+LILA_SCENE_API nlohmann::json uiSection(const std::string& key);
+LILA_SCENE_API void loadUiSection(const std::string& key, const nlohmann::json& section);
 /** The section's current value stays in the scene document, written back like any unregistered section. */
 LILA_SCENE_API bool unregisterUiSection(const std::string& key);
 
@@ -101,6 +112,13 @@ LILA_SCENE_API void save(const std::filesystem::path& path);
 LILA_SCENE_API void saveCopy(const std::filesystem::path& path);
 /** Can be cancelled (progress::Cancelled) at any point, which leaves the current scene as it was (see SceneSnapshot). */
 LILA_SCENE_API void load(const std::filesystem::path& path);
+
+/** The scene a version was opened from, and the version's file. Both empty unless the open scene is a version. */
+struct VersionSource
+{
+    std::filesystem::path scene;
+    std::filesystem::path file;
+};
 
 /**
  * The open scene held in memory, for an open that replaces it to put it back when aborted: its nodes, references,
@@ -119,6 +137,7 @@ private:
     std::filesystem::path mPath;
     std::filesystem::path mDir; // what the document's relative paths resolve against
     std::string mTitle;
+    VersionSource mVersion;
     SceneOrigin mOrigin;
     bool mModified = false;
 };
@@ -174,6 +193,24 @@ LILA_SCENE_API void acceptUi(const std::string& key);
  */
 LILA_SCENE_API void loadVersion(const std::filesystem::path& file, const std::filesystem::path& scene, bool keepPath,
                  const std::string& title = {});
+
+/** What the open scene was opened from in File > Versions. */
+LILA_SCENE_API const VersionSource& versionSource();
+/** Marks the open scene as a version. Forgotten when another scene opens or this one is saved. */
+LILA_SCENE_API void setVersionSource(VersionSource source);
+
+/** True when undoable or untracked work is unsaved, so moving a camera doesn't count. */
+LILA_SCENE_API bool edited();
+/** edited(), leaving out work already unsaved when it was opened (see markOpenedUnsaved). */
+LILA_SCENE_API bool editedSinceOpened();
+/** Takes the scene as it is as the opened state, but still unsaved: kept work that came back from its version file. */
+LILA_SCENE_API void markOpenedUnsaved();
+
+/**
+ * Writes the open scene beside scene's autosaves as an "unsaved" version, keeping the newest ten. Throws on failure.
+ * Never touches the scene file or the modified flag.
+ */
+LILA_SCENE_API std::filesystem::path keepUnsaved(const std::filesystem::path& scene);
 
 /** What the window title shows: the version title from loadVersion, the file name, or "untitled". */
 LILA_SCENE_API std::string displayName();

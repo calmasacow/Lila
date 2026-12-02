@@ -134,10 +134,10 @@ void registerUi(ext::Context& ctx)
                        .python = "tailorSew('Garment', sideA='Front:1:2', sideB='Back:3:4')", .command = "tailorSew",
                        .call = nlohmann::json::object()});
     actions::add(ctx, {.id = "tailor.mannequin", .label = "Mannequin", .category = "Tailor",
-                       .doc = "Make a stand-in body to drape garments onto; blocks fit whatever body they drape onto.",
+                       .doc = "Make a stand-in body to drape garments onto. Blocks fit whatever body they drape onto.",
                        .python = "tailorMannequin(height=180, chest=96)", .command = "tailorMannequin", .call = nlohmann::json::object()});
     actions::add(ctx, {.id = "tailor.addStitching", .label = "Add Stitching", .category = "Tailor",
-                       .doc = "Sew thread along the selected garment's seams, laid out on the pattern and bending with the cloth.",
+                       .doc = "Sew thread along the selected garment's seams. It is laid out on the pattern and bends with the cloth.",
                        .python = "tailorAddStitching('Garment', preset='topstitch')", .command = "tailorAddStitching",
                        .call = nlohmann::json::object(), .icon = "needle"});
     actions::add(ctx, {.id = "tailor.bake", .label = "Bake to Game Mesh", .category = "Tailor",
@@ -174,7 +174,7 @@ void registerUi(ext::Context& ctx)
                        .icon = "pencil"});
     actions::add(ctx, {.id = "tailor.grab", .label = "Grab Cloth", .category = "Tailor",
                        .run = [] { viewportTools::activate("tailor.grab"); },
-                       .doc = "Pull a live garment around in the viewport; the selected garment goes live if none is.",
+                       .doc = "Pull a live garment around in the viewport. The selected garment goes live if none is.",
                        .icon = "hand-grab"});
     actions::add(ctx, {.id = "tailor.freeze", .label = "Freeze Garment", .category = "Tailor",
                        .doc = "Freeze the selected garment's panels: they collide but no longer move.", .python = "tailorFreeze('Garment')",

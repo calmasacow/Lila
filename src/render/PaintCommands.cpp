@@ -527,7 +527,7 @@ std::shared_ptr<const PaintImage> limitImage(Node& set, const json& limits, std:
             image::Image img = mapImage(key);
             if (img.width <= 0)
             {
-                log::warn("texPaintStroke: brush limit {} needs the set's {} map, which it doesn't have; the limit is ignored", key, key);
+                log::warn("texPaintStroke: brush limit {} needs the set's {} map, which it doesn't have, so the limit is ignored", key, key);
                 continue;
             }
             tests.push_back({std::move(img), [lo, hi](const float* t) {
@@ -542,7 +542,7 @@ std::shared_ptr<const PaintImage> limitImage(Node& set, const json& limits, std:
         const float tol = limits["id"].value("tolerance", 0.05f);
         image::Image img = mapImage("id");
         if (img.width <= 0)
-            log::warn("texPaintStroke: the ID brush limit needs the set's id map, which it doesn't have; the limit is ignored");
+            log::warn("texPaintStroke: the ID brush limit needs the set's id map, which it doesn't have, so the limit is ignored");
         else
             tests.push_back({std::move(img), [want, tol](const float* t) { return glm::length(glm::vec3(t[0], t[1], t[2]) - want) <= tol ? 1.0f : 0.0f; }});
     }
@@ -743,7 +743,7 @@ std::shared_ptr<const PaintImage> projectionImage(const json& img, const Node& s
     }
     const json spec = img.is_string() ? json{{"path", img}} : img;
     if (!spec.is_object() || !spec.contains("path"))
-        throw CommandError("texPaintStroke: project payloads need image: a file path, {path, rect}, or {width, height, data}");
+        throw CommandError("texPaintStroke: project payloads need image, which is a file path, {path, rect}, or {width, height, data}");
     const std::string path = spec["path"].get<std::string>();
     std::string err;
     image::Image pic = image::read(paths::fromUtf8(path), &err);
@@ -852,7 +852,7 @@ Stroke strokeFromArgs(const Args& a, Node& set, std::shared_ptr<const PaintImage
     {
         stencilImage = j["stencil"].value("image", json());
         if (stencilImage.is_null())
-            throw CommandError("texPaintStroke: stencil needs image: a file path, an image key or {width, height, data}");
+            throw CommandError("texPaintStroke: stencil needs image, which is a file path, an image key or {width, height, data}");
         j["stencil"]["image"] = "pending";
     }
     if (!j.contains("payload"))
@@ -1082,7 +1082,7 @@ Stroke strokeFromArgs(const Args& a, Node& set, std::shared_ptr<const PaintImage
     if (s.stencil)
     {
         if (!s.view)
-            throw CommandError("texPaintStroke: a stencil is pinned to the view; the stroke needs view (screen points or a recorded view)");
+            throw CommandError("texPaintStroke: a stencil is pinned to the view, so the stroke needs view (screen points or a recorded view)");
         std::shared_ptr<const PaintImage> img = stencilPicture(stencilImage, set, s.stencil->mode == "color" ? s.stencil->colorChannel : std::string());
         s.stencil->image = img->key();
         holdImage(img);
@@ -1235,25 +1235,25 @@ void registerCommands()
     ops::registerCommand({
         .name = "texPaintStroke",
         .doc = "Paint a stroke into a texture set's paint layer (layer=, else the active one, else the stack's top paint layer, else a new "
-               "paint layer). The stroke is a record: {mesh, brush (radius, strength, flow, spacing, falloff, roundness, angle, alpha, "
+               "paint layer). The stroke is a record {mesh, brush (radius, strength, flow, spacing, falloff, roundness, angle, alpha, "
                "strokeMode line, lazyRadius, mirror...), payload {kind, channels {baseColor: [r, g, b], roughness: 0.3, ...}, blend "
-               "normal|erase|add|subtract|multiply, mask}, occlusion, particles}, plus either space=surface with dabs [{triangle, bary [u, v], "
+               "normal|erase|add|subtract|multiply, mask}, occlusion, particles}. With it goes either space=surface with dabs [{triangle, bary [u, v], "
                "radius, pressure, opacity, angle}] or [{position [x, y, z], radius}] (object space), or space=screen with points [[x, y, "
-               "pressure]] and view {width, height, camera | view + proj | viewProj + eye | eye + lookAt + fov}. Payload kinds: paint; "
-               "direction (tilt, channel: normal, or another channel for a flow map); smudge (amount), blur and sharpen (filterRadius texels, "
-               "amount), clone and heal (sourceOffset [du, dv] or cloneFrom [x, y, z]); fill (fillBy mesh|island|material|polygon|triangle|selection with at "
-               "[x, y, z], triangle, material or faces; no dabs); project (image: a file path, {path, rect [x, y, w, h], opacity}, or "
-               "{width, height, data}, through view; facingFade, colorChannel; no dabs); normal (normalMode bump|stamp, stampImage, intensity, "
+               "pressure]] and view {width, height, camera | view + proj | viewProj + eye | eye + lookAt + fov}. Payload kinds are paint, "
+               "direction (tilt, channel normal, or another channel for a flow map), smudge (amount), blur and sharpen (filterRadius texels, "
+               "amount), clone and heal (sourceOffset [du, dv] or cloneFrom [x, y, z]), fill (fillBy mesh|island|material|polygon|triangle|selection with at "
+               "[x, y, z], triangle, material or faces, without dabs), project (image, which is a file path, {path, rect [x, y, w, h], opacity}, or "
+               "{width, height, data}, through view, with facingFade and colorChannel, without dabs) and normal (normalMode bump|stamp, stampImage, intensity, "
                "channel). paint and fill take source {library id (scene/<set> for a texture set) | graph | node type, values, resolution, "
                "scale, tiling {rotate 0-1, contrast 0-1, jitter 0-1} for hex-tiled variation} to paint a material's channels, and any kind tip {node | graph, values, resolution} for a texture graph brush tip. particles {kind drips|rain|sparks, "
                "count, length, size, spread, rate, seed} adds particle dabs. stencil {image (file, image key or {width, height, data}), "
                "offset [x, y] view pixels, scale, rotation radians, invert, tile, mode mask|color, colorChannel} paints through a picture "
-               "pinned to the stroke's view: mask scales the amount by its luminance, color paints its rgb into colorChannel. Each stroke is one undo step and is kept, so texRasterize can "
+               "pinned to the stroke's view. mask scales the amount by its luminance and color paints its rgb into colorChannel. Each stroke is one undo step and is kept, so texRasterize can "
                "replay it. Returns {layer, stroke, dabs, pages}.",
         .positionalDoc = "set [layer]",
         .flags = {{"stroke", "", T::Any, nullptr, "The stroke record (an object, or its JSON text)."},
                   {"layer", "", T::String, nullptr, "The paint layer (its id)."},
-                  nodeFlag({"mesh", "", T::String, nullptr, "The painted mesh; default the first using the set's material."}, "mesh"),
+                  nodeFlag({"mesh", "", T::String, nullptr, "The painted mesh. The default is the first using the set's material."}, "mesh"),
                   {"payload", "", T::Any, nullptr, "What the stroke writes, when stroke has none."},
                   {"brush", "", T::Any, nullptr, "Brush settings, when stroke has none."},
                   {"points", "", T::List, nullptr, "Screen points [[x, y, pressure]], when stroke has none."},
@@ -1297,7 +1297,7 @@ void registerCommands()
                   {"file", "", T::String, nullptr, "The PNG to write."},
                   {"channel", "", T::String, "baseColor", "The channel."},
                   {"layer", "", T::String, nullptr, "A paint layer's own paint instead of the stack."},
-                  {"mesh", "", T::String, nullptr, "The mesh; default the first using the set's material."},
+                  {"mesh", "", T::String, nullptr, "The mesh. The default is the first using the set's material."},
                   {"scale", "", T::Float, 1.0, "Pixels per view pixel."}},
         .undoable = false,
         .run = captureView,
@@ -1305,7 +1305,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "texProjectionView",
         .doc = "Save a projection view on a texture set by name (view=, a screen view as texPaintStroke takes it), remove it (remove=True), "
-               "or recall it (neither): projecting from a saved view lands the same every time. texPaintStroke and texCaptureView "
+               "or recall it (neither). Projecting from a saved view gives the same result each time. texPaintStroke and texCaptureView "
                "take the name as view. Returns the view, or every saved view after a change.",
         .positionalDoc = "set name",
         .flags = {{"view", "", T::Any, nullptr, "The view to save."}, {"remove", "", T::Bool, false, "Remove it."}},
@@ -1407,7 +1407,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "texBrushPresets",
         .doc = "Texture brush presets (.lilabrush) from every tier: built-in, extensions, the user's and the workspace's. name= returns one "
-               "preset with its brush, payload and particles; otherwise a list of {id, name, category, tier, kind}.",
+               "preset with its brush, payload and particles. Otherwise it returns a list of {id, name, category, tier, kind}.",
         .flags = {{"name", "n", T::String, nullptr, "One preset, by id or name."}, {"reload", "", T::Bool, nullptr, "Rescan the folders first."}},
         .undoable = false,
         .run = [](const Args& a) -> json {

@@ -137,7 +137,7 @@ bool registerFastenerNodes(ext::Context& ctx)
         fastenerParam("spacing", PlugType::Float, 3.0, "Distance between fasteners along a line, cm.", 0.05),
         fastenerParam("inset", PlugType::Float, 0.8, "Distance from the line or the corner, cm.", 0.0),
         {.name = "set", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
-         .doc = "Only lines in this line set; empty for every line."},
+         .doc = "Only lines in this line set. Leave empty for every line."},
         fastenerParam("sink", PlugType::Float, 0.05, "How far each head sinks into the surface, cm."),
         fastenerParam("recess", PlugType::Float, 0.0, "Depth of a round recess pressed under each head, cm; 0 for none. Needs a dense mesh.", 0.0),
         {.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden},
@@ -154,8 +154,8 @@ void registerFastenerCommands(ext::Context& ctx)
     using T = ArgType;
     ctx.registerCommand({
         .name = "fasteners",
-        .doc = "Set fasteners along each mesh's Panel Layout: rivets, bolts, screws or washers on the lines, beside them, or in panel "
-               "corners, seated on plates when there are some. Kept live. Returns the fasteners modifiers.",
+        .doc = "Set rivets, bolts, screws or washers along each mesh's Panel Layout. They go on the lines, beside them or in panel "
+               "corners, and are seated on plates when there are some. They update live. Returns the fasteners modifiers.",
         .positionalDoc = "meshes",
         .flags = {{"kind", "", T::String, nullptr, "rivet, hexBolt, screw or washer.", kKinds},
                   {"placement", "", T::String, nullptr, "onLines, bothSides or corners.", kPlacements},
@@ -174,7 +174,7 @@ void registerFastenerCommands(ext::Context& ctx)
                     continue;
                 Node* lay = layout::findLayoutNode(g, mesh->id());
                 if (!lay)
-                    throw CommandError("fasteners: " + mesh->name() + " has no panel layout; draw one with the Layout Pencil first");
+                    throw CommandError("fasteners: " + mesh->name() + " has no panel layout. Draw one with the Layout Pencil first");
                 json params = json::object();
                 for (const char* k : {"size", "height", "spacing", "inset", "set"})
                     if (a.has(k))

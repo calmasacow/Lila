@@ -47,6 +47,7 @@ struct ShadedKey
     float roughness;
     float wireWidth;       // 0 unless the mesh shader draws the wire
     float drawOffset;
+    uint32_t shadows;      // DrawNoCast and DrawNoReceive
 
     bool operator==(const ShadedKey&) const = default;
 };
@@ -160,7 +161,7 @@ DrawBatches batchDraws(const FrameState& s, bool shaderWire)
         if ((d.flags & DrawShaded) && !d.mesh->indices.empty())
         {
             const ShadedKey key{d.mesh.get(), uint32_t(d.vertexColors) | uint32_t(d.colorChannel) << 8, d.baseColor, d.roughness,
-                                wireDrawnInShader(d, shaderWire) ? std::max(d.wireWidth, 1.0f) : 0.0f, d.drawOffset};
+                                wireDrawnInShader(d, shaderWire) ? std::max(d.wireWidth, 1.0f) : 0.0f, d.drawOffset, d.flags & (DrawNoCast | DrawNoReceive)};
             std::vector<size_t>& candidates = shadedIndex[key];
             size_t batch = SIZE_MAX;
             for (size_t c : candidates)

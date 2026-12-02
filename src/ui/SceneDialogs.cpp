@@ -2,9 +2,11 @@
 
 #include "core/CrashHandler.h"
 #include "core/CrashReport.h"
+#include "core/Events.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 #include "core/PrefStore.h"
+#include "core/Progress.h"
 #include "core/Workspace.h"
 #include "io/Examples.h"
 #include "io/SceneFile.h"
@@ -54,6 +56,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QTabWidget>
 #include <QTimer>
 #include <QToolButton>
@@ -65,6 +68,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <utility>
 
 namespace lila::ui
 {
@@ -381,6 +385,8 @@ QString historyKindLabel(history::Kind k)
         return "Autosave";
     case history::Kind::Emergency:
         return "Emergency save";
+    case history::Kind::Unsaved:
+        return "Unsaved";
     case history::Kind::Backup:
         return "Backup";
     case history::Kind::Increment:
@@ -1590,65 +1596,194 @@ void StartupDialog::openSelected(QTreeWidget* list)
         open(p);
 }
 
+namespace
+{
+/** Held while the dialog replaces the scene itself, so it ignores the state changes that causes. */
+struct BusyScope
+{
+    explicit BusyScope(bool& b) : busy(b) { busy = true; }
+    ~BusyScope() { busy = false; }
+    bool& busy;
+};
+
+constexpr const char* kCurrentKey = "current";
+
+QString versionKey(const fs::path& file)
+{
+    return QString::fromStdWString(file.generic_wstring());
+}
+} // namespace
+
 VersionsDialog::VersionsDialog(const fs::path& scene, Hooks hooks, QWidget* parent)
     : QDialog(parent), mScene(scene), mHooks(std::move(hooks))
 {
-    setWindowTitle("Versions of " + QString::fromStdString(history::stemFor(scene)) +
-                   (scene.empty() ? QString() : qpath(scene.extension())));
+    const QString name = QString::fromStdString(history::stemFor(scene)) + (scene.empty() ? QString() : qpath(scene.extension()));
+    setWindowTitle("Versions of " + name);
     setAttribute(Qt::WA_DeleteOnClose);
     auto* layout = new QVBoxLayout(this);
-    mList = makeList(this, {"Kind", "Date", "Size", "Details"});
+    mList = makeList(this, {"Kind", "Date", "Size", "State", "Details"});
     mList->setSortingEnabled(false);
     layout->addWidget(mList, 1);
 
     auto* row = new QHBoxLayout();
-    auto* note = new QLabel("Open loads a version as a new untitled scene. Restore replaces the current scene; "
-                            "nothing is written until you save.",
+    auto* note = new QLabel("Open shows a version and leaves this list up. Restore puts the selected version in place of " + name +
+                                ", but nothing is written until you save.",
                             this);
     note->setWordWrap(true);
     row->addWidget(note, 1);
+    mBack = new QPushButton("Go Back", this);
+    mBack->setToolTip("Go Back\nReturn to what was open before this list, with its unsaved changes");
     mOpen = new QPushButton("Open", this);
     mRestore = new QPushButton("Restore", this);
     auto* close = new QPushButton("Close", this);
-    row->addWidget(mOpen);
-    row->addWidget(mRestore);
-    row->addWidget(close);
+    for (QPushButton* b : {mBack, mOpen, mRestore, close})
+    {
+        // Enter in the list opens the row; a default button would run it a second time.
+        b->setAutoDefault(false);
+        row->addWidget(b);
+    }
     layout->addLayout(row);
 
     connect(close, &QPushButton::clicked, this, &QDialog::reject);
-    connect(mOpen, &QPushButton::clicked, this, [this] { act(false); });
-    connect(mRestore, &QPushButton::clicked, this, [this] { act(true); });
-    connect(mList, &QTreeWidget::itemActivated, this, [this] { act(false); }, Qt::QueuedConnection);
-    auto refresh = [this] {
-        QTreeWidgetItem* item = mList->currentItem();
-        bool ok = item && item->data(0, kKindRole).isValid();
-        mOpen->setEnabled(ok);
-        mRestore->setEnabled(ok);
+    connect(mBack, &QPushButton::clicked, this, [this] { act(mHome, false); });
+    connect(mOpen, &QPushButton::clicked, this, [this] { act(selectedKey(), false); });
+    connect(mRestore, &QPushButton::clicked, this, [this] { act(selectedKey(), true); });
+    connect(mList, &QTreeWidget::itemActivated, this, [this] { act(selectedKey(), false); }, Qt::QueuedConnection);
+    connect(mList, &QTreeWidget::currentItemChanged, this, [this] { refreshButtons(); });
+
+    mOpenKey = needsKeeping() ? QString(kCurrentKey) : versionKey(io::currentPath().empty() ? io::versionSource().file : mScene);
+    mHome = mOpenKey;
+
+    // Queued, because a load changes the path and the version in separate steps.
+    auto later = [self = QPointer<VersionsDialog>(this)](void (VersionsDialog::*fn)()) {
+        if (self)
+            QMetaObject::invokeMethod(self.data(), [self, fn] { (self.data()->*fn)(); }, Qt::QueuedConnection);
     };
-    connect(mList, &QTreeWidget::currentItemChanged, this, refresh);
+    mSubscriptions = {events::subscribe(events::Event::SceneStateChanged, [later](const events::EventData&) { later(&VersionsDialog::closeIfOtherScene); }),
+                      events::subscribe(events::Event::SceneSaved, [later](const events::EventData&) { later(&VersionsDialog::sceneSaved); })};
+
     populate();
-    refresh();
+    fetchRevisions();
     resize(820, 420);
+}
+
+VersionsDialog::~VersionsDialog()
+{
+    for (uint64_t id : mSubscriptions)
+        events::unsubscribe(id);
+}
+
+bool VersionsDialog::needsKeeping() const
+{
+    // Home put back by Go Back already has its file.
+    if (mHomeUnsavedInPlace && mOpenKey == mHome)
+        return io::editedSinceOpened();
+    return io::edited() || (io::currentPath().empty() && io::versionSource().file.empty());
+}
+
+QString VersionsDialog::selectedKey() const
+{
+    QTreeWidgetItem* item = mList->currentItem();
+    return item ? item->data(0, kPathRole).toString() : QString();
+}
+
+void VersionsDialog::closeIfOtherScene()
+{
+    const io::VersionSource& version = io::versionSource();
+    const bool ours = version.file.empty() ? io::currentPath() == mScene : version.scene == mScene;
+    if (!mBusy && !ours)
+        close();
+}
+
+void VersionsDialog::sceneSaved()
+{
+    if (mBusy || mScene.empty() || io::currentPath() != mScene)
+        return;
+    mOpenKey = mHome = versionKey(mScene);
+    populate();
+}
+
+void VersionsDialog::refreshButtons()
+{
+    const QString key = selectedKey();
+    const bool loadable = !mBusy && !key.isEmpty() && key != kCurrentKey;
+    mOpen->setEnabled(loadable);
+    mRestore->setEnabled(loadable);
+    mBack->setEnabled(!mBusy && mOpenKey != mHome);
 }
 
 void VersionsDialog::populate()
 {
-    for (const history::Version& v : history::list(mScene))
-    {
+    const QString selected = selectedKey();
+    const QSignalBlocker block(mList);
+    mList->clear();
+    auto add = [&](const QString& key, const QString& kind, int64_t time, const QString& size, const QString& details) {
         auto* item = new QTreeWidgetItem(mList);
-        item->setText(0, historyKindLabel(v.kind));
-        item->setText(1, when(v.time));
-        item->setText(2, QLocale().formattedDataSize(qint64(v.size)));
-        item->setText(3, qpath(v.path.filename()));
-        item->setToolTip(3, qpath(v.path));
-        item->setData(0, kPathRole, qpath(v.path));
-        item->setData(0, kKindRole, int(v.kind));
+        item->setText(0, kind);
+        item->setText(1, when(time));
+        item->setText(2, size);
+        item->setText(4, details);
+        item->setData(0, kPathRole, key);
+        return item;
+    };
+    auto sized = [](uintmax_t n) { return QLocale().formattedDataSize(qint64(n)); };
+    if (mOpenKey == kCurrentKey)
+        add(kCurrentKey, "Current", 0, {}, "Unsaved changes");
+    std::error_code ec;
+    if (!mScene.empty() && fs::is_regular_file(mScene, ec))
+        add(versionKey(mScene), "Saved", history::unixTime(mScene), sized(fs::file_size(mScene, ec)), qpath(mScene.filename()))
+            ->setToolTip(4, qpath(mScene));
+    for (const history::Version& v : history::list(mScene))
+        add(versionKey(v.path), historyKindLabel(v.kind), v.time, sized(v.size), qpath(v.path.filename()))->setToolTip(4, qpath(v.path));
+    for (const json& r : mRevisions)
+    {
+        std::string rev = r.value("revision", "");
+        std::string change = r.value("change", "");
+        std::string desc = r.value("description", "");
+        if (size_t nl = desc.find('\n'); nl != std::string::npos)
+            desc.resize(nl);
+        auto* item = add("revision:" + QString::fromStdString(rev), historyKindLabel(history::Kind::Revision), r.value("time", int64_t(0)), {},
+                         QString::fromStdString((change.empty() ? "#" + rev : change) + "  " + r.value("user", "") + ": " + desc));
+        item->setData(0, kRevisionRole, QString::fromStdString(rev));
     }
-    if (mList->topLevelItemCount())
+    if (QTreeWidgetItem* item = rowFor(selected.isEmpty() ? mOpenKey : selected))
+        mList->setCurrentItem(item);
+    else if (mList->topLevelItemCount())
         mList->setCurrentItem(mList->topLevelItem(0));
-    for (int col = 0; col < 3; ++col)
+    markRows();
+    for (int col = 0; col < 4; ++col)
         mList->resizeColumnToContents(col);
+}
 
+QTreeWidgetItem* VersionsDialog::rowFor(const QString& key) const
+{
+    for (int i = 0; i < mList->topLevelItemCount(); ++i)
+        if (mList->topLevelItem(i)->data(0, kPathRole).toString() == key)
+            return mList->topLevelItem(i);
+    return nullptr;
+}
+
+void VersionsDialog::markRows()
+{
+    for (int i = 0; i < mList->topLevelItemCount(); ++i)
+    {
+        QTreeWidgetItem* item = mList->topLevelItem(i);
+        const QString key = item->data(0, kPathRole).toString();
+        const bool open = key == mOpenKey, viewed = mViewed.contains(key);
+        item->setText(3, open ? "Open now" : viewed ? "Viewed" : "");
+        for (int col = 0; col < mList->columnCount(); ++col)
+        {
+            QFont f = mList->font();
+            f.setBold(open);
+            item->setFont(col, f);
+            item->setData(col, Qt::ForegroundRole, viewed && !open ? QVariant(themeColor("dimText")) : QVariant());
+        }
+    }
+    refreshButtons();
+}
+
+void VersionsDialog::fetchRevisions()
+{
     if (mScene.empty())
         return;
     QPointer<VersionsDialog> self = this;
@@ -1666,97 +1801,150 @@ void VersionsDialog::populate()
         [self](const vcs::AsyncResult& r) {
             if (!self)
                 return;
-            if (r.ok)
-                self->addRevisions(r.value);
-            else
+            if (!r.ok)
+            {
                 log::warn("versions: {}", r.error);
+                return;
+            }
+            self->mRevisions = r.value;
+            self->populate();
         });
 }
 
-void VersionsDialog::addRevisions(const json& revisions)
+void VersionsDialog::act(const QString& key, bool restore)
 {
-    for (const json& r : revisions)
-    {
-        auto* item = new QTreeWidgetItem(mList);
-        std::string rev = r.value("revision", "");
-        std::string change = r.value("change", "");
-        std::string desc = r.value("description", "");
-        if (size_t nl = desc.find('\n'); nl != std::string::npos)
-            desc.resize(nl);
-        item->setText(0, historyKindLabel(history::Kind::Revision));
-        item->setText(1, when(r.value("time", int64_t(0))));
-        item->setText(3, QString::fromStdString((change.empty() ? "#" + rev : change) + "  " + r.value("user", "") + ": " + desc));
-        item->setData(0, kKindRole, int(history::Kind::Revision));
-        item->setData(0, kRevisionRole, QString::fromStdString(rev));
-    }
-    if (!mList->currentItem() && mList->topLevelItemCount())
-        mList->setCurrentItem(mList->topLevelItem(0));
-}
-
-void VersionsDialog::act(bool restore)
-{
-    QTreeWidgetItem* item = mList->currentItem();
-    if (!item || !item->data(0, kKindRole).isValid())
+    QTreeWidgetItem* item = rowFor(key);
+    if (mBusy || !item || key == kCurrentKey)
         return;
-    auto kind = history::Kind(item->data(0, kKindRole).toInt());
-    QString label = historyKindLabel(kind).toLower() + " " + item->text(1).simplified();
-    if (restore)
+    const QString label = item->text(0).toLower() + " " + item->text(1).simplified();
+    // Restoring what is open keeps the edits made to it since.
+    if (restore && key == mOpenKey)
     {
-        QString text = "Replace the current scene with the " + label + "?\n\nThe scene file is only changed when you save; "
-                       "reopen it to go back.";
-        if (io::modified())
-            text += "\n\nUnsaved changes to the current scene will be lost.";
-        if (QMessageBox::question(this, "Restore Version", text) != QMessageBox::Yes)
-            return;
-    }
-    else if (mHooks.confirmDiscard && !mHooks.confirmDiscard())
+        if (!io::versionSource().file.empty())
+        {
+            const BusyScope busy(mBusy);
+            io::setCurrentPath(mScene);
+            io::markModified();
+        }
+        restored(label);
         return;
+    }
 
-    if (kind != history::Kind::Revision)
+    const QString rev = item->data(0, kRevisionRole).toString();
+    if (rev.isEmpty())
     {
-        load(fs::path(item->data(0, kPathRole).toString().toStdWString()), restore, label);
+        load(fs::path(key.toStdWString()), key, restore, label);
         return;
     }
     // Source control revisions are fetched to a cache next to the autosaves first.
-    std::string rev = item->data(0, kRevisionRole).toString().toStdString();
     fs::path scene = mScene;
-    std::string safeRev = rev.substr(0, 12);
-    fs::path dest = history::baseDir("versions") / (scene.stem().string() + "." + safeRev + scene.extension().string());
+    fs::path dest = history::baseDir("versions") / (scene.stem().string() + "." + rev.left(12).toStdString() + scene.extension().string());
+    mBusy = true;
+    refreshButtons();
     QPointer<VersionsDialog> self = this;
     vcs::SourceControl::get().async(
-        [scene, rev, dest]() -> json {
+        [scene, rev = rev.toStdString(), dest]() -> json {
             auto provider = vcs::SourceControl::get().providerFor(scene.parent_path());
             if (!provider)
                 throw vcs::VcsError("the scene is no longer under source control");
             provider->fetchRevision(scene, rev, dest);
             return dest.string();
         },
-        [self, restore, label, dest](const vcs::AsyncResult& r) {
+        [self, key, restore, label, dest](const vcs::AsyncResult& r) {
             if (!self)
+                return;
+            self->mBusy = false;
+            self->refreshButtons();
+            // Another scene can open while the revision downloads.
+            self->closeIfOtherScene();
+            if (!self->isVisible())
                 return;
             if (!r.ok)
             {
                 QMessageBox::warning(self, "Versions", QString::fromStdString(r.error));
                 return;
             }
-            self->load(dest, restore, label);
+            self->load(dest, key, restore, label);
         });
 }
 
-void VersionsDialog::load(const fs::path& file, bool restore, const QString& label)
+void VersionsDialog::keepWork()
 {
-    try
+    if (!needsKeeping())
+        return;
+    const bool inPlace = io::versionSource().file.empty();
+    const QString key = versionKey(io::keepUnsaved(mScene));
+    if (mOpenKey != mHome)
+        return;
+    mHome = key;
+    mHomeUnsavedInPlace = inPlace;
+}
+
+void VersionsDialog::load(const fs::path& file, const QString& key, bool restore, const QString& label)
+{
+    QString error;
     {
-        std::string title = history::stemFor(mScene) + (mScene.empty() ? "" : mScene.extension().string()) + " (" +
-                            label.toStdString() + ")";
-        io::loadVersion(file, mScene, restore, title);
-        if (mHooks.opened)
-            mHooks.opened();
-        accept();
+        const BusyScope busy(mBusy);
+        refreshButtons();
+        try
+        {
+            keepWork();
+            const bool saved = !mScene.empty() && key == versionKey(mScene);
+            const bool home = mHomeUnsavedInPlace && key == mHome;
+            const bool inPlace = restore || saved || home;
+            const json views = io::uiSection("viewports");
+            const std::string title = history::stemFor(mScene) + (mScene.empty() ? "" : mScene.extension().string()) + " (" + label.toStdString() + ")";
+            const QString before = std::exchange(mOpenKey, QString());
+            try
+            {
+                io::loadVersion(file, mScene, inPlace, title);
+            }
+            catch (const progress::Cancelled&)
+            {
+                mOpenKey = before;
+                throw;
+            }
+            mOpenKey = key;
+            mViewed.insert(key);
+            // The same view in every version, so they can be compared.
+            io::loadUiSection("viewports", views);
+            if (mHooks.opened)
+                mHooks.opened();
+            io::acceptUi("viewports");
+            // A version only looked at is already on disk, so there is nothing to ask about or autosave.
+            if (saved || !inPlace)
+                io::markClean();
+            else if (home && !restore)
+                io::markOpenedUnsaved();
+            if (!inPlace)
+                io::setVersionSource({mScene, file});
+            if (restore)
+            {
+                restored(label);
+                return;
+            }
+        }
+        catch (const progress::Cancelled&)
+        {
+            log::info("opening the {} was cancelled", label.toStdString());
+        }
+        catch (const std::exception& e)
+        {
+            error = QString::fromStdString(e.what());
+        }
     }
-    catch (const std::exception& e)
-    {
-        QMessageBox::warning(this, "Versions", QString::fromStdString(e.what()));
-    }
+    populate();
+    raise();
+    activateWindow();
+    mList->setFocus();
+    if (!error.isEmpty())
+        QMessageBox::warning(this, "Versions", error);
+}
+
+void VersionsDialog::restored(const QString& label)
+{
+    if (mHooks.restored)
+        mHooks.restored(label);
+    accept();
 }
 } // namespace lila::ui

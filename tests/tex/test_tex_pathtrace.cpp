@@ -366,7 +366,7 @@ TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, unt
     driverGuard::setDevice("test gpu driver 1");
     CHECK_FALSE(driverGuard::blocked(what));
 
-    // A marker left by a process that is no longer running is a crash; this process's own marker reads the same way.
+    // A marker left by a process that is no longer running is a crash; setDevice stands in for the next launch.
     driverGuard::begin(what);
     driverGuard::setDevice("test gpu driver 1");
     CHECK(driverGuard::blocked(what));
@@ -378,5 +378,89 @@ TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, unt
     driverGuard::setDevice("test gpu driver 1");
     CHECK_FALSE(driverGuard::blocked(what));
 
+    driverGuard::setContent(what, "shader 1");
+    driverGuard::begin(what);
+    driverGuard::setDevice("test gpu driver 1");
+    CHECK(driverGuard::blocked(what));
+    driverGuard::setContent(what, "shader 2");
+    CHECK_FALSE(driverGuard::blocked(what));
+
+    // clear() lifts a block; a finished scope leaves none behind.
+    driverGuard::begin(what);
+    driverGuard::setDevice("test gpu driver 1");
+    driverGuard::setContent(what, "shader 2");
+    CHECK(driverGuard::blocked(what));
+    driverGuard::clear(what);
+    driverGuard::setContent(what, "shader 2");
+    CHECK_FALSE(driverGuard::blocked(what));
+    {
+        driverGuard::Scope scope(what);
+    }
+    driverGuard::setContent(what, "shader 2");
+    CHECK_FALSE(driverGuard::blocked(what));
+
     driverGuard::setDevice(saved);
+}
+
+TEST_CASE("compute shaders that crashed the driver are listed by entry point until cleared")
+{
+    const std::string saved = driverGuard::device();
+    driverGuard::setDevice("test gpu driver 1");
+    driverGuard::clearCompute();
+    const std::string dab = driverGuard::computeName("guardTestCS", 0x1234);
+
+    // A build still running on another thread of this run is not a crash.
+    driverGuard::begin(dab);
+    CHECK(driverGuard::blockedCompute().empty());
+    CHECK_FALSE(driverGuard::blocked(dab));
+
+    // The next run finds the marker that one left behind.
+    driverGuard::setDevice("test gpu driver 1");
+    CHECK(driverGuard::blockedCompute() == std::vector<std::string>{"guardTestCS"});
+    CHECK(driverGuard::blocked(dab));
+    CHECK_FALSE(driverGuard::blocked(driverGuard::computeName("guardTestCS", 0x5678)));
+
+    driverGuard::clearCompute();
+    CHECK(driverGuard::blockedCompute().empty());
+    CHECK_FALSE(driverGuard::blocked(dab));
+    driverGuard::setDevice(saved);
+}
+
+TEST_CASE("traced shadows follow the draws that cast none and the ones none fall on")
+{
+    if (!tracing())
+        return;
+    FrameState s = sphereFrame(uniformHdr(0.0f), 5, 8);
+    s.meshes.edit()[0].materials[0].baseColor = glm::vec3(0.8f);
+    // Beside the view, on the line from the receiver to the light.
+    MeshDraw caster = s.meshes[0];
+    caster.mesh = sphere(20.0f, 16, 32);
+    caster.world = glm::translate(glm::dmat4(1.0), glm::dvec3(95.0, 0.0, 95.0));
+    s.meshes.push_back(caster);
+    LightDraw sun;
+    sun.kind = LightDraw::Directional;
+    sun.direction = glm::normalize(glm::vec3(-1.0f, 0.0f, -1.0f));
+    sun.radiance = glm::vec3(2.0f);
+    sun.castsShadows = true;
+    s.lights = {sun};
+
+    auto lit = [&](bool path, uint32_t receiver, uint32_t casts) {
+        s.pathTrace.on = path;
+        s.pathTrace.bounces = 1;
+        s.rtShadows = true;
+        s.meshes.edit()[0].flags = DrawShaded | receiver;
+        s.meshes.edit()[1].flags = DrawShaded | casts;
+        const std::vector<float> hdr = trace(s, 8);
+        // Where the line from the caster meets the receiver.
+        return hdr[(size_t(32) * 64 + 46) * 4 + 1];
+    };
+    for (bool path : {true, false})
+    {
+        CAPTURE(path);
+        const float shadowed = lit(path, 0, 0);
+        const float open = lit(path, 0, DrawNoCast);
+        CHECK(open > 0.05f);
+        CHECK(shadowed < open * 0.5f);
+        CHECK(lit(path, DrawNoReceive, 0) == doctest::Approx(open).epsilon(0.02));
+    }
 }

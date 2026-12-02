@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -230,11 +231,32 @@ struct FlipbookOptions
     int loopFrames = 0;        // crossfade the last frames into the first
     double motionScale = 0.0;  // cm/s mapped to full motion vector range; 0 picks from the content
     bool color = true, emissive = true, normal = true, motion = true;
+    /** The smoke lit from each of the six view axes, for lighting the sprite in a game engine. */
+    bool sixWay = false;
     double lightAzimuth = 45.0, lightElevation = 45.0; // degrees, the key light for the lit colour
     std::string format = "png";
 };
 /** Renders the sheets; returns the files written and the metadata (rows, columns, frames, motion scale). */
 json renderFlipbook(lila::scene::Graph& g, lila::scene::NodeId domain, const std::filesystem::path& base, const FlipbookOptions& o);
+
+// Box volumes (Box.cpp) ---------------------------------------------------------------------------------------------
+
+/** A sequence written as one atlas per frame: Z slices tiled left to right, then top to bottom, BGRA8 (R density, G heat). */
+struct BoxAtlas
+{
+    glm::ivec3 dims{1};      // voxels along the box's axes
+    int columns = 1, rows = 1, width = 1, height = 1, frames = 0;
+    /** The density a full R channel stands for; R holds the square root of density over it. */
+    float peakDensity = 0.0f;
+    /** World space: the box's corner and its three full edges, along the grid's X, Y and Z. */
+    glm::dvec3 corner{0.0};
+    std::array<glm::dvec3, 3> axes{};
+};
+/** Slices per atlas row that keep its longer side shortest. */
+int boxColumns(const glm::ivec3& dims);
+/** Resamples the frames into the union of their crops, at most maxVoxels along its longest side, and writes every layer to file. */
+BoxAtlas writeBoxAtlas(const std::vector<std::shared_ptr<const Frame>>& frames, const glm::dmat4& world, const Look& look, int maxVoxels,
+                       const std::filesystem::path& file);
 
 // Presets (Presets.cpp) ----------------------------------------------------------------------------------------------
 

@@ -1,5 +1,6 @@
 #include "maya/Maya.h"
 
+#include "core/FileBytes.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 #include "core/Profile.h"
@@ -1183,9 +1184,12 @@ private:
             lodSizes(mn, id);
         if (instanceXform)
             mPendingInstances.emplace_back(id, mInstanceOf.at(i));
+        objectDisplay(mn, id);
+        for (int m : meshes)
+            objectDisplay(mIx.node(m), id);
         bool visible = num(mn, {"v", "visibility"}, 1.0) != 0.0;
         if (num(mn, {"it", "inheritsTransform"}, 1.0) == 0.0)
-            mR.warnings.push_back(std::format("{}: inheritsTransform off is not supported; it inherits", n->path()));
+            mR.warnings.push_back(std::format("{}: inheritsTransform off is not supported, so it inherits", n->path()));
 
         if (!meshes.empty())
         {
@@ -1448,10 +1452,10 @@ private:
                 file = text(mIx.node(tex->node), {"ftn", "fileTextureName"});
             }
             else
-                mR.warnings.push_back(std::format("{}: texture image plane without a file texture; its image name is used", name));
+                mR.warnings.push_back(std::format("{}: texture image plane without a file texture, so its image name is used", name));
         }
         else if (kind == 2)
-            mR.warnings.push_back(std::format("{}: movie image planes are not supported; the file is kept but won't show", name));
+            mR.warnings.push_back(std::format("{}: movie image planes are not supported. The file is kept but won't show", name));
         set(ImagePlane::kImageName, resolveImage(file, name));
         set(ImagePlane::kUseFrameExtension, num(n, {"ufe", "useFrameExtension"}, 0.0) != 0.0);
         // Lila sequences follow the time slider, which is what Maya's time-driven frame extension does.
@@ -1538,7 +1542,7 @@ private:
                 continue;
             }
             if (cam >= 0 && num(n, {"dlc", "lockedToCamera"}, 1.0) == 0.0)
-                mR.warnings.push_back(std::format("{}: not locked to its camera; placed as if it were", mayaName));
+                mR.warnings.push_back(std::format("{}: not locked to its camera, but placed as if it were", mayaName));
 
             const MNode& cn = cam >= 0 ? mIx.node(cam) : n;
             const bool ortho = cam >= 0 && num(cn, {"o", "orthographic"}, 0.0) != 0.0;
@@ -1617,11 +1621,11 @@ private:
                 set(ImagePlane::kWidth, size.x * perInch);
                 set(ImagePlane::kHeight, size.y * perInch);
                 set(ImagePlane::kMaintainRatio, false);
-                mR.warnings.push_back(std::format("{}: placed under camera '{}' at its depth (Lila attaches image planes only to its views); "
-                                                  "it follows the camera, sized for the lens at import",
+                mR.warnings.push_back(std::format("{}: placed under camera '{}' at its depth (Lila attaches image planes only to its views). "
+                                                  "It follows the camera, sized for the lens at import",
                                                   pn->path(), camName));
                 if (mIx.input(cam, {"fl", "focalLength"}))
-                    mR.warnings.push_back(std::format("{}: camera '{}' has a driven focal length; the plane keeps its import-time size", pn->path(), camName));
+                    mR.warnings.push_back(std::format("{}: camera '{}' has a driven focal length, so the plane keeps its import-time size", pn->path(), camName));
                 continue;
             }
             const glm::dmat4 camWorld = std::get<glm::dmat4>(mG.value({mCameraNode[cam], scene::Transform::kWorldMatrix, -1}));
@@ -1987,9 +1991,9 @@ private:
             {
                 const AttrValue* ics = lastAttr(n, {"ics", "inputComponents"});
                 if (ics && !coversAll(ics->strs) && !ics->strs.empty())
-                    log.warnings.push_back(std::format("{}: {} smooths only some faces in Maya; the whole mesh was smoothed", shape, n.name));
+                    log.warnings.push_back(std::format("{}: {} smooths only some faces in Maya, but the whole mesh was smoothed", shape, n.name));
                 if (num(n, {"mth", "method"}, 0.0) != 0.0)
-                    log.warnings.push_back(std::format("{}: {} uses linear smoothing; converted as Catmull-Clark", shape, n.name));
+                    log.warnings.push_back(std::format("{}: {} uses linear smoothing and was converted as Catmull-Clark", shape, n.name));
                 int levels = std::clamp(int(num(n, {"dv", "divisions"}, 1.0)), 0, 4);
                 if (levels > 0)
                 {
@@ -2029,7 +2033,7 @@ private:
                 {
                     edges = edgesOf(*g, ics->strs);
                     if (edges.empty())
-                        log.warnings.push_back(std::format("{}: {} edges could not be matched; applied to every edge", shape, n.name));
+                        log.warnings.push_back(std::format("{}: {} edges could not be matched, so it was applied to every edge", shape, n.name));
                 }
                 geo::setHardEdgesByAngle(g->mesh, num(n, {"a", "angle"}, 30.0) * mU.ang, edges);
             }
@@ -2291,7 +2295,7 @@ private:
             {
                 if (bumpOnly)
                     *bumpOnly = true;
-                mR.warnings.push_back(std::format("{}: bump map (height) not converted; only tangent-space normal maps are", matName));
+                mR.warnings.push_back(std::format("{}: bump map (height) not converted. Only tangent-space normal maps are.", matName));
                 return {};
             }
             auto f = mIx.input(s, t == "bump2d" ? Names{"bv", "bumpValue"} : Names{"input", "i"});
@@ -2386,7 +2390,7 @@ private:
                     if (const std::optional<bool> srgb = materials::srgbFromName(space))
                         s.colorSpace = materials::colorSpaceFor(attr, *srgb);
                     else if (!space.empty())
-                        mR.warnings.push_back(std::format("{}: texture colour space {} is unknown; read as {}", name, space,
+                        mR.warnings.push_back(std::format("{}: texture colour space {} is unknown and was read as {}", name, space,
                                                           materials::colorMap(attr) ? "sRGB" : "linear"));
                     materials::setSampling(mG, id, attr, s);
                 }
@@ -2598,7 +2602,7 @@ private:
         std::optional<Geom> g = evalNode(p.shape, "o", p.name, 0, p.log);
         if (!g)
         {
-            p.log.warnings.push_back(std::format("{}: no geometry could be read; left empty", p.name));
+            p.log.warnings.push_back(std::format("{}: no geometry could be read, so it was left empty", p.name));
             return;
         }
         geo::Mesh& m = g->mesh;
@@ -2624,7 +2628,7 @@ private:
             }
             if (perFace && g->faceOf.empty())
             {
-                p.log.warnings.push_back(std::format("{}: per-face materials could not be matched after history; the first one covers the mesh", p.name));
+                p.log.warnings.push_back(std::format("{}: per-face materials could not be matched after history, so the first one covers the mesh", p.name));
                 std::fill(mat.begin(), mat.end(), 0);
             }
             scene::materials::pruneSlots(m);
@@ -2703,8 +2707,8 @@ private:
         }
         mPending.clear();
         if (earlier > 0)
-            mR.warnings.push_back(std::format("{} mesh{} came in as an earlier shape: Maya history Lila can't replay. They are flagged in the "
-                                              "Outliner and the Validation panel; delete their history in Maya and import again.",
+            mR.warnings.push_back(std::format("{} mesh{} came in as an earlier shape because of Maya history Lila can't replay. They are flagged in the "
+                                              "Outliner and the Validation panel. Delete their history in Maya and import again.",
                                               earlier, earlier == 1 ? "" : "es"));
     }
 
@@ -2978,7 +2982,7 @@ private:
             for (size_t v = 0; v < count; ++v)
                 verts.push_back(int(v));
         if (verts.size() != count)
-            mR.warnings.push_back(std::format("{}: {} stored offsets for {} vertices; the extra ones were dropped", what, count, verts.size()));
+            mR.warnings.push_back(std::format("{}: {} stored offsets for {} vertices, so the extra ones were dropped", what, count, verts.size()));
         for (size_t k = 0; k < count && k < verts.size(); ++k)
         {
             const int v = verts[k];
@@ -3113,7 +3117,7 @@ private:
                     mG.setValue({morph, DeformerNode::kEnvelope, -1}, envelope);
             }
             else if (envelope != 1.0)
-                mR.warnings.push_back(std::format("blendShape '{}' shares {}'s morph; its envelope {} was dropped", bsName, mG.node(mesh)->path(), envelope));
+                mR.warnings.push_back(std::format("blendShape '{}' shares {}'s morph, so its envelope {} was dropped", bsName, mG.node(mesh)->path(), envelope));
             blend.morphs.push_back(morph);
             mG.evaluate();
             const MeshPtr base = std::get<MeshPtr>(mG.value({morph, DeformerNode::kInMesh, -1}));
@@ -3135,7 +3139,7 @@ private:
                     if (item.stored)
                         return storedDeltas(item, pointOf, what);
                     if (item.geom)
-                        mR.warnings.push_back(std::format("{}: its target geometry could not be matched to the base's points; left empty", what));
+                        mR.warnings.push_back(std::format("{}: its target geometry could not be matched to the base's points, so it was left empty", what));
                     return std::make_shared<MorphDeltas>();
                 };
 
@@ -3153,7 +3157,7 @@ private:
                 else
                     full = std::make_shared<MorphDeltas>();
                 if (!target.items.contains(6000))
-                    mR.warnings.push_back(std::format("{}: no full shape (only in-betweens); its full shape is left empty", what));
+                    mR.warnings.push_back(std::format("{}: no full shape (only in-betweens), so its full shape is left empty", what));
                 const double weight = weights.contains(w) ? weights.at(w) : 0.0;
                 const NodeId t = morphs::addTarget(mG, morph, name, full, weight);
                 if (live != kNoNode)
@@ -3559,7 +3563,7 @@ private:
                 continue;
             }
             if (group == 1 && mRotateAxisFolded.contains(c.dst.node))
-                mR.warnings.push_back(std::format("{}: rotate is animated and rotateAxis was folded in; the curve keeps Maya's values",
+                mR.warnings.push_back(std::format("{}: rotate is animated and rotateAxis was folded in, but the curve keeps Maya's values",
                                                   mG.node(target->first)->path()));
 
             // Maya channel `axis` lands on Lila channel to[axis], negated where the swap mirrors it.
@@ -4004,9 +4008,7 @@ private:
                 if (!out || !out.write(bytes.data(), std::streamsize(bytes.size())) || !out.flush())
                     throw std::runtime_error("can't write " + utf8Of(part));
             }
-            std::error_code ec;
-            fs::rename(part, target, ec);
-            if (ec)
+            if (const std::error_code ec = renameRetrying(part, target))
                 throw std::runtime_error("can't replace " + utf8Of(target) + ": " + ec.message());
         }
         catch (const std::exception& e)
@@ -4218,6 +4220,30 @@ private:
         }
         if (!links.empty())
             mR.lightingChannels = scene::lightingChannels::bakeLinks(mG, links);
+    }
+
+    /** A transform's or shape's template, drawing overrides and render stats onto the object it became. */
+    void objectDisplay(const MNode& n, NodeId id)
+    {
+        using scene::Transform;
+        auto set = [&](int attr, scene::PlugValue v) {
+            if (mG.node(id)->value(attr) != v)
+                mG.setValue({id, attr, -1}, std::move(v));
+        };
+        const bool overridden = num(n, {"ove", "overrideEnabled"}, 0.0) != 0.0;
+        const int type = overridden ? int(num(n, {"ovdt", "overrideDisplayType"}, 0.0)) : 0;
+        if (type == 1 || num(n, {"tmp", "template"}, 0.0) != 0.0)
+            set(Transform::kTemplate, true);
+        if (type == 2)
+            set(Transform::kSelectLock, int64_t(1));
+        if (overridden && num(n, {"ovlod", "overrideLevelOfDetail"}, 0.0) != 0.0)
+            set(Transform::kBoundingBox, true);
+        if (num(n, {"csh", "castsShadows"}, 1.0) == 0.0)
+            set(Transform::kCastsShadows, false);
+        if (num(n, {"rcsh", "receiveShadows"}, 1.0) == 0.0)
+            set(Transform::kReceiveShadows, false);
+        if (num(n, {"vis", "primaryVisibility"}, 1.0) == 0.0)
+            set(Transform::kRenderable, false);
     }
 
     void buildDisplayLayers()

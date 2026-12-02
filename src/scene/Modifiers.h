@@ -69,6 +69,8 @@ inline const ModifierNode* asModifier(const Node* n) { return n && (n->traits() 
 
 /** Modifiers feeding a mesh node, first applied first. */
 LILA_SCENE_API std::vector<NodeId> stack(Graph& g, NodeId mesh);
+/** Adds a modifier to the top of the mesh's stack with {param: value} set. On an instance it goes on the root's stack, which every member shares. */
+LILA_SCENE_API NodeId add(Graph& g, NodeId mesh, const std::string& kind, const nlohmann::json& params);
 
 /** True when a subdivision modifier comes after the modifier in its stack. */
 LILA_SCENE_API bool feedsSubdivision(const ModifierNode& mod);

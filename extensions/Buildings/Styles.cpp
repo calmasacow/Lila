@@ -221,7 +221,7 @@ fs::path saveStyle(const Style& s, const std::string& scope)
 {
     const fs::path dir = scope == "workspace" ? workspaceStyleDir() : userStyleDir();
     if (dir.empty())
-        throw std::runtime_error("no workspace is open; save the style to the user folder");
+        throw std::runtime_error("no workspace is open. Save the style to the user folder");
     fs::create_directories(dir);
     std::string file;
     for (char c : s.id)

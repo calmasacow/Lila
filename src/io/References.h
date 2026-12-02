@@ -44,6 +44,8 @@ struct Reference
     /** Edits held while unloaded, and scene nodes parented under referenced ones as [child, parent] paths. */
     nlohmann::json edits = nlohmann::json::array();
     nlohmann::json children = nlohmann::json::array();
+    /** Held while unloaded: the parent links (AttrInherits) between its nodes and others, as [source, destination] plugs. */
+    nlohmann::json links = nlohmann::json::array();
 };
 
 /** Reads any scene file format into the scene document. */

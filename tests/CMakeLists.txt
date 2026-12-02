@@ -79,6 +79,7 @@ add_executable(lila_tests
     test_features.cpp
     test_visibility.cpp
     test_display_layers.cpp
+    test_object_display.cpp
     test_object_sets.cpp
     test_turntable.cpp
     test_create_select.cpp
@@ -207,6 +208,7 @@ add_subdirectory(large_world)
 add_subdirectory(viewport_renderers)
 add_subdirectory(fbxskin)
 add_subdirectory(maya)
+add_subdirectory(mayacompat)
 add_subdirectory(blend)
 add_subdirectory(agentic)
 add_subdirectory(foliage)

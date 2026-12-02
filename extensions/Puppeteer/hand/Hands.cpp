@@ -632,7 +632,7 @@ std::vector<NodeId> targetsOf(Graph& g, const Args& a, const char* command)
     else if (!side.empty() && side != "selected")
         throw CommandError(std::string(command) + ": side is left, right, both, opposite or selected");
     if (hands.empty())
-        throw CommandError(std::string(command) + ": no hands found; a hand needs at least two finger chains under it");
+        throw CommandError(std::string(command) + ": no hands found. A hand needs at least two finger chains under it");
     return hands;
 }
 
@@ -663,7 +663,7 @@ json editHands(const Args& a, const char* command, const std::function<Pose(cons
         {
             const std::optional<Hand> h = load(g, hn);
             if (!h)
-                throw CommandError(std::string(command) + ": " + g.node(hn)->path() + "'s joints are gone; run puppeteerHandSetup again");
+                throw CommandError(std::string(command) + ": " + g.node(hn)->path() + "'s joints are gone. Run puppeteerHandSetup again");
             // A live hand's pose is edited open, as it was before gripping, and grips again from there.
             const Pose base = gripStart(g, *h);
             writePose(g, *h, edit(*h, base, mask), mask, &written);
@@ -1325,9 +1325,9 @@ json gripCmd(const Args& a)
     return out;
 }
 
-const FlagDef kFingersFlag{"fingers", "fi", ArgType::Any, nullptr, "Fingers to pose (thumb, index, middle, ring, pinky); default all."};
+const FlagDef kFingersFlag{"fingers", "fi", ArgType::Any, nullptr, "Fingers to pose (thumb, index, middle, ring, pinky). Defaults to all."};
 const FlagDef kSideFlag{"side", "sd", ArgType::String, nullptr, "selected (default), left, right, both or opposite: which of the character's hands."};
-const FlagDef kKeyFlag{"key", "k", ArgType::Bool, nullptr, "Key what changes at the current time; default follows auto key."};
+const FlagDef kKeyFlag{"key", "k", ArgType::Bool, nullptr, "Key what changes at the current time. By default it follows auto key."};
 
 void registerHandType(ext::Context& ctx)
 {
@@ -1355,8 +1355,8 @@ void registerHandCommands(ext::Context& ctx)
     using T = ArgType;
     ctx.registerCommand({
         .name = "puppeteerHandSetup",
-        .doc = "Finds a character's hands in its skeleton (fingers by name, else by layout; jointed or rubber hose) and makes a "
-               "hand node for each under the character, replacing any it had. The pose now is the hands' rest. Returns the hands.",
+        .doc = "Finds a character's hands in its skeleton (fingers by name, else by layout, jointed or rubber hose) and makes a "
+               "hand node for each under the character, replacing any it had. The current pose becomes the hands' rest. Returns the hands.",
         .positionalDoc = "character or a node in it (default the selection's)",
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -1384,8 +1384,8 @@ void registerHandCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerHandInfo",
-        .doc = "The hands of the selection or the given nodes: side, fingers and their joints, and the pose's shape (curl, spread, "
-               "thumb, cup, each finger's curl and spread) and joint angles (bend, splay, twist in degrees, per finger).",
+        .doc = "The hands of the selection or the given nodes. Each gives the side, the fingers and their joints, the pose's shape "
+               "(curl, spread, thumb, cup, each finger's curl and spread) and its joint angles (bend, splay, twist in degrees, per finger).",
         .positionalDoc = "hands, fingers or a character (default the selection)",
         .flags = {kSideFlag},
         .undoable = false,
@@ -1401,9 +1401,9 @@ void registerHandCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerHandPose",
-        .doc = "Puts hands into a pose: a built-in one (relaxed, fist, point, grip, pinch, ok, flat, spread, claw, thumbsUp, peace, "
-               "cup, hook, trigger, ball, pen, gun, blade, horns, tense), a saved one, or rest. weight applies it partly; blendTo "
-               "and mix blend it with a second pose first. Poses are anatomical, so one pose fits either hand and any character.",
+        .doc = "Puts hands into a built-in pose, a saved one or rest. The built-in poses are relaxed, fist, point, grip, pinch, ok, "
+               "flat, spread, claw, thumbsUp, peace, cup, hook, trigger, ball, pen, gun, blade, horns and tense. weight applies it "
+               "partly. blendTo and mix blend it with a second pose first. Poses are anatomical, so one pose fits either hand and any character.",
         .positionalDoc = "hands, fingers or a character (default the selection)",
         .flags = {
             {"pose", "p", T::String, nullptr, "The pose."},
@@ -1436,10 +1436,10 @@ void registerHandCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerHandShape",
-        .doc = "Shapes hands by hand-level values: curl (0 straight, 1 a fist), spread (1 fanned, negative squeezed), thumb (-1 out, "
-               "1 across the palm), cup (1 the palm hollowed), relax (toward the relaxed pose, negative toward tense), and per "
-               "finger curl and spread. Each spreads over the joints the natural way and keeps whatever else the pose holds. "
-               "add makes the values changes instead.",
+        .doc = "Shapes hands by hand-level values. They are curl (0 straight, 1 a fist), spread (1 fanned, negative squeezed), thumb "
+               "(-1 out, 1 across the palm), cup (1 the palm hollowed) and relax (toward the relaxed pose, negative toward tense). "
+               "Each finger also has curl and spread. Each value spreads over the joints the natural way and leaves the rest of the "
+               "pose alone. add makes the values changes instead.",
         .positionalDoc = "hands, fingers or a character (default the selection)",
         .flags = {
             {"curl", "cu", T::Float, nullptr, "Curl of the fingers in fingers (the thumb has its own)."},
@@ -1533,7 +1533,7 @@ void registerHandCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "puppeteerHandSavePose",
         .doc = "Saves a hand's pose under a name, for any hand of any character (poses are anatomical). fingers saves only those, "
-               "so applying it leaves the others. Saved poses live in the user preferences.",
+               "so applying it leaves the others. Saved poses are in the user preferences.",
         .positionalDoc = "the hand, a finger or its character (default the selection)",
         .flags = {{"name", "n", T::String, nullptr, "The pose's name."}, kFingersFlag, kSideFlag},
         .run = [](const Args& a) -> json {
@@ -1601,14 +1601,14 @@ void registerHandCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerHandGrip",
-        .doc = "Closes hands' fingers onto a mesh or another character until they touch: each finger curls the natural way and, "
+        .doc = "Closes hands' fingers onto a mesh or another character until they touch. Each finger curls the natural way and, "
                "as a bone touches, the joints before it stop and the rest carry on, so it wraps the surface. Thickness is how far "
-               "the finger's skin is from its bones, by default measured from the character's own mesh. live keeps gripping as the "
-               "target or the hand moves, from the pose the hand had before it gripped; posing a live hand changes that pose. "
-               "Returns each hand's fingers: touching, startedInside, stayed, curl, thickness.",
+               "the finger's skin is from its bones. By default it is measured from the character's mesh. live keeps gripping as "
+               "the target or the hand moves, from the pose the hand had before it gripped. Posing a live hand changes that pose. "
+               "Returns touching, startedInside, stayed, curl and thickness for each hand's fingers.",
         .positionalDoc = "hands, fingers or a character (default the selection)",
         .flags = {
-            nodeFlag({"target", "tg", T::Any, nullptr, "Mesh, group or character to grip; default what else is selected."}, "mesh"),
+            nodeFlag({"target", "tg", T::Any, nullptr, "Mesh, group or character to grip. Defaults to what else is selected."}, "mesh"),
             {"thickness", "tk", T::Float, nullptr, "Finger skin thickness, cm."},
             {"live", "lv", T::Bool, nullptr, "True keeps gripping: the fingers grip again whenever the target or the hand moves. False stops."},
             kFingersFlag, kSideFlag, kKeyFlag,

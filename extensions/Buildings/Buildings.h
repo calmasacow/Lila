@@ -281,6 +281,8 @@ struct Spec
     std::vector<int> sides; // per edge: 0 street, 1 party, 2 open
     /** Per edge: cm from the edge to the nearest other building in front of it; empty when not measured. */
     std::vector<double> clearance;
+    /** Per edge: the wall top (world Y) of the lowest building standing against it; empty when not measured, 1e9 where none does. */
+    std::vector<double> neighbourTop;
     std::vector<Ring> holes;
     struct Tier
     {

@@ -70,6 +70,11 @@ public:
     virtual bool editsWhileFlying() const { return false; }
     /** Cancels a shape, drag or stroke in progress; true when there was one. Esc in a flight tries it before landing. */
     virtual bool cancelStep() { return false; }
+    /** True while the tool waits for an object: a click on an Outliner row goes to pickNode, and selects nothing. */
+    virtual bool picksNodes() const { return false; }
+    virtual void pickNode(scene::NodeId id) { (void)id; }
+    /** Ends a pick that picksNodes, as its Esc in the viewport does. */
+    virtual void cancelPick() {}
 };
 
 /** An X: the cursor while a modifier click deletes what is under it. */

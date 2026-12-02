@@ -1,8 +1,10 @@
 #include "scene/GeoSidecar.h"
+#include "scene/MeshFiles.h"
 #include "scene/MeshNodes.h"
 #include "ops/Command.h"
 #include "core/FileBytes.h"
 #include "core/Paths.h"
+#include "core/Profile.h"
 #include "core/Progress.h"
 #include "geo/ColorSets.h"
 #include "geo/Ops.h"
@@ -36,14 +38,10 @@ double unitScale(const std::string& unit, const char* cmd)
     throw CommandError(std::string(cmd) + ": unit must be mm, cm, m or in");
 }
 
-/** File space to the scene's: unit scale plus the turn between the file's up axis and the scene's. */
-glm::dmat4 fileToScene(const Args& a, const char* cmd)
+/** s: centimetres per file unit. */
+glm::dmat4 fileToScene(double s, bool fileZ)
 {
-    const double s = unitScale(a.get<std::string>("unit"), cmd);
-    const std::string up = a.get<std::string>("upAxis");
-    if (up != "y" && up != "z")
-        throw CommandError(std::string(cmd) + ": upAxis must be y or z");
-    const bool fileZ = up == "z", sceneZ = math::upAxis() == math::UpAxis::Z;
+    const bool sceneZ = math::upAxis() == math::UpAxis::Z;
     glm::dmat4 m(s);
     m[3][3] = 1.0;
     if (fileZ && !sceneZ) // (x, y, z) -> (x, z, -y)
@@ -53,6 +51,16 @@ glm::dmat4 fileToScene(const Args& a, const char* cmd)
     return m;
 }
 
+/** File space to the scene's: unit scale plus the turn between the file's up axis and the scene's. */
+glm::dmat4 fileToScene(const Args& a, const char* cmd)
+{
+    const double s = unitScale(a.get<std::string>("unit"), cmd);
+    const std::string up = a.get<std::string>("upAxis");
+    if (up != "y" && up != "z")
+        throw CommandError(std::string(cmd) + ": upAxis must be y or z");
+    return fileToScene(s, up == "z");
+}
+
 std::string readPath(const Args& a, const char* cmd)
 {
     if (a.positional.empty() || !a.positional[0].is_string())
@@ -60,9 +68,8 @@ std::string readPath(const Args& a, const char* cmd)
     return a.positional[0].get<std::string>();
 }
 
-json addMeshes(std::vector<std::pair<std::string, geo::Mesh>>& meshes)
+json addMeshes(std::vector<std::pair<std::string, geo::Mesh>>& meshes, Graph& g = Graph::current())
 {
-    Graph& g = Graph::current();
     Graph::Batch batch(g);
     json names = json::array();
     std::vector<NodeId> ids;
@@ -132,8 +139,52 @@ void writeFile(const std::string& path, const std::string& data, const char* cmd
 }
 
 FlagDef unitFlag(const char* fallback, const char* doc) { return {"unit", "", ArgType::String, fallback, doc, {"mm", "cm", "m", "in"}}; }
-FlagDef upFlag() { return {"upAxis", "", ArgType::String, "z", "The file's up axis; converted to the scene's.", {"y", "z"}}; }
+FlagDef upFlag() { return {"upAxis", "", ArgType::String, "z", "The file's up axis, converted to the scene's.", {"y", "z"}}; }
 } // namespace
+
+namespace meshFiles
+{
+void readStl(Graph& g, const fs::path& path, std::vector<std::string>&)
+{
+    LILA_ZONE();
+
+    const std::string file = paths::toUtf8(path);
+    geo::StlReadResult r;
+    progress::runOnWorker([&] {
+        r = geo::readStlFile(file);
+        for (geo::StlSolid& s : r.solids)
+            geo::transformMesh(s.mesh, fileToScene(unitScale("mm", "importStl"), true));
+    });
+    if (!r.ok())
+        throw std::runtime_error(r.error);
+    std::vector<std::pair<std::string, geo::Mesh>> meshes;
+    for (geo::StlSolid& s : r.solids)
+        meshes.emplace_back(s.name.empty() || r.binary ? paths::toUtf8(path.stem()) : s.name, std::move(s.mesh));
+    addMeshes(meshes, g);
+}
+
+void readPly(Graph& g, const fs::path& path, std::vector<std::string>& warnings)
+{
+    LILA_ZONE();
+
+    const std::string file = paths::toUtf8(path);
+    geo::PlyReadResult r;
+    progress::runOnWorker([&] {
+        r = geo::readPlyFile(file);
+        if (r.ok())
+            geo::transformMesh(r.mesh, fileToScene(unitScale("m", "importPly"), true));
+    });
+    if (!r.ok())
+        throw std::runtime_error(r.error);
+    for (const std::string& s : r.skipped)
+        warnings.push_back("not read: " + s);
+    if (geoSidecar::find(file))
+        warnings.push_back("the georeference beside it isn't applied to a reference");
+    std::vector<std::pair<std::string, geo::Mesh>> meshes;
+    meshes.emplace_back(paths::toUtf8(path.stem()), std::move(r.mesh));
+    addMeshes(meshes, g);
+}
+} // namespace meshFiles
 
 void registerMeshFileCommands()
 {
@@ -176,7 +227,7 @@ void registerMeshFileCommands()
                "merges them into one solid; ASCII writes a solid per mesh. Returns the path.",
         .positionalDoc = "path objects...",
         .flags = {unitFlag("mm", "The file's length unit. 3D printing assumes mm."), upFlag(),
-                  {"binary", "", T::Bool, true, "Binary STL; off writes ASCII."},
+                  {"binary", "", T::Bool, true, "Binary STL. Off writes ASCII."},
                   {"colors", "", T::Bool, false, "Binary only: the current color set as per-triangle VisCAM colors."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -242,7 +293,7 @@ void registerMeshFileCommands()
                "points and edges are written too. Returns the path.",
         .positionalDoc = "path objects...",
         .flags = {unitFlag("m", "The file's length unit."), upFlag(),
-                  {"binary", "", T::Bool, true, "Binary little endian; off writes ASCII."},
+                  {"binary", "", T::Bool, true, "Binary little endian. Off writes ASCII."},
                   {"normals", "", T::Bool, true, "Write normals."},
                   {"uvs", "", T::Bool, true, "Write uv0 as s, t."},
                   {"colors", "", T::Bool, true, "Write the current color set as 8-bit RGBA."}},

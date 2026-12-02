@@ -128,6 +128,9 @@ private:
     std::unique_ptr<QObject> mFilter;
 };
 
+/** The Knife's snap step as a fraction of an edge; kept in the general prefs. */
+double snapStepFraction();
+
 /** Registers "mesh.knife" and "mesh.insertLoop". */
 LILA_UI_API void registerKnifeActions();
 } // namespace lila::ui

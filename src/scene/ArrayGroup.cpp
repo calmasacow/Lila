@@ -232,11 +232,11 @@ void registerTypes()
     t.icon = "layout-grid";
     t.base = types::find("transform");
     t.dag = true;
-    t.doc = "A live array: shows its children repeated in a row, around a circle or in a grid about its pivot, drawn and exported as "
-            "instances of them. Edit a child and every copy follows; bakeArray makes the copies real objects.";
+    t.doc = "A live array that shows its children repeated in a row, around a circle or in a grid about its pivot. They draw and export as "
+            "instances. Edit a child and every copy follows. bakeArray makes the copies real objects.";
     t.ownAttrs = {
         {.name = "mode", .shortName = "amd", .type = PlugType::Enum, .defaultValue = int64_t(0), .enumNames = kModeNames,
-         .doc = "linear steps each copy by offset; radial turns copies about the pivot; grid fills rows, columns and layers.",
+         .doc = "linear steps each copy by offset, radial turns copies about the pivot, grid fills rows, columns and layers.",
          .category = "Array"},
         {.name = "count", .shortName = "acn", .type = PlugType::Int, .defaultValue = int64_t(5), .flags = kKeyed,
          .doc = "Copies including the original. In grid mode, copies along x.", .minValue = 1.0, .maxValue = double(kMaxCount),
@@ -250,7 +250,7 @@ void registerTypes()
          .doc = "Degrees the copies span, or between neighbours when angleMode is step. A whole turn closes the ring.", .softMin = -360.0,
          .softMax = 360.0, .category = "Radial"},
         {.name = "angleMode", .shortName = "aam", .type = PlugType::Enum, .defaultValue = int64_t(0), .enumNames = kAngleModeNames,
-         .doc = "total spreads count copies over angle; step puts angle between neighbours.", .category = "Radial"},
+         .doc = "total spreads count copies over angle, step puts angle between neighbours.", .category = "Radial"},
         {.name = "rise", .shortName = "ars", .type = PlugType::Float, .defaultValue = 0.0, .flags = kKeyed,
          .doc = "Distance each copy climbs along the axis, cm, for spirals and stairs.", .category = "Radial"},
         {.name = "countY", .shortName = "acy", .type = PlugType::Int, .defaultValue = int64_t(3), .flags = kKeyed,
@@ -271,12 +271,12 @@ void registerCommands()
     ops::registerCommand({
         .name = "array",
         .doc = "Make a live array of objects, or edit the array named. The objects become its children and it shows them repeated "
-               "in a row, around a circle or in a grid about its pivot, drawn and exported as instances. Editing an object updates "
-               "every copy; bakeArray makes them real objects. Returns the array's path.\n\n"
+               "in a row, around a circle or in a grid about its pivot. They draw and export as instances. Editing an object updates "
+               "every copy. bakeArray makes them real objects. Returns the array's path.\n\n"
                "Settings left out keep the array's current values (a new array's defaults: linear, 5 copies 100 cm apart).",
         .positionalDoc = "objects, or one array to edit",
         .flags = {{"mode", "m", T::String, nullptr, "linear, radial or grid.", kModeNames},
-                  {"count", "c", T::Int, nullptr, "Copies including the original, 1 to 10000; along x in grid mode.", {}, {}, 1.0, double(kMaxCount)},
+                  {"count", "c", T::Int, nullptr, "Copies including the original, 1 to 10000. In grid mode, copies along x.", {}, {}, 1.0, double(kMaxCount)},
                   {"offset", "o", T::Vec3, nullptr, "Linear: step between copies in the array's space, cm."},
                   {"rotate", "r", T::Vec3, nullptr, "Rotation per copy about the centre, degrees (XYZ)."},
                   {"scale", "s", T::Vec3, nullptr, "Scale per copy about the centre."},
@@ -290,7 +290,7 @@ void registerCommands()
                   {"radius", "rad", T::Float, nullptr,
                    "Radial, new array: distance from the objects to the centre, cm, across the axis. Ignored when center is given."},
                   {"centerAt", "cat", T::String, nullptr,
-                   "Radial, new array with a radius: original puts the centre where the objects are and moves them out onto the ring; "
+                   "For a new radial array with a radius. original puts the centre where the objects are and moves them out onto the ring. "
                    "side (the default) leaves them where they are with the centre a radius away.",
                    {"original", "side"}},
                   {"center", "ce", T::Vec3, nullptr,
@@ -401,9 +401,9 @@ void registerCommands()
         .doc = "Turn arrays into plain groups holding their sources and a real object per copy, placed where the copies were. "
                "Returns the groups' paths.",
         .positionalDoc = "arrays",
-        .flags = {{"mode", "m", T::String, "instance", "What each copy's meshes share with the source's: copy shares nothing. "
-                   "instance shares the mesh and its whole modifier stack: every copy looks the same and exports as one mesh. "
-                   "reference shares only the base mesh and keeps a modifier stack of its own (same shape, a different bevel). "
+        .flags = {{"mode", "m", T::String, "instance", "What each copy's meshes share with the source's. copy shares nothing. "
+                   "With instance they share the mesh and its modifier stack, so every copy looks the same and exports as one mesh. "
+                   "With reference they share only the base mesh and have their own modifier stack (same shape, a different bevel). "
                    "Component edits on a shared mesh reach every copy.",
                    {"instance", "copy", "reference"}}},
         .run = [](const Args& a) -> json {

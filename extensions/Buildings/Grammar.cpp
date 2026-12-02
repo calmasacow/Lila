@@ -60,6 +60,7 @@ struct TierPlan
     bool roofed = true; // gets the building's roof (else a terrace or a tower cap)
     std::string cap;    // tower caps: dome, pyramid
     std::vector<double> clear; // per edge: cm to the nearest neighbour in front of it (huge when unknown)
+    std::vector<double> neighbourTop; // per edge: wall top of the lowest neighbour against it (1e9 when none or unknown)
 };
 
 struct Ctx
@@ -398,7 +399,7 @@ std::vector<TierPlan> planTiers(Ctx& c)
 
     const int podium = c.st.podium;
     if (podium > 0 && c.floors > podium + 2 && c.st.towerInset > 0.0 && !sp.holes.empty())
-        c.r.warnings.push_back("a courtyard lot takes no tower over a podium; built as one block round the courtyard");
+        c.r.warnings.push_back("a courtyard lot takes no tower over a podium, so it was built as one block round the courtyard");
     else if (podium > 0 && c.floors > podium + 2 && c.st.towerInset > 0.0)
     {
         TierPlan base;
@@ -442,7 +443,7 @@ std::vector<TierPlan> planTiers(Ctx& c)
             }
             return tiers;
         }
-        c.r.warnings.push_back("the tower inset leaves too little floor; built without a podium");
+        c.r.warnings.push_back("the tower inset leaves too little floor, so it was built without a podium");
     }
     TierPlan t;
     t.ring = ring;
@@ -603,6 +604,7 @@ void measureTier(const Ctx& c, TierPlan& tier)
     const Ring& fp = c.spec.footprint;
     const size_t n = tier.ring.size();
     tier.clear.assign(n, 1e9);
+    tier.neighbourTop.assign(n, 1e9);
     if (c.spec.clearance.size() != fp.size())
         return;
     for (size_t e = 0; e < n; ++e)
@@ -622,6 +624,8 @@ void measureTier(const Ctx& c, TierPlan& tier)
             if (off(a) < 5.0 && off(b) < 5.0)
             {
                 tier.clear[e] = c.spec.clearance[k];
+                if (c.spec.neighbourTop.size() == fp.size())
+                    tier.neighbourTop[e] = c.spec.neighbourTop[k];
                 break;
             }
         }
@@ -1166,8 +1170,13 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
             auto stoop = [&](double oc, double ow) {
                 if (!ground)
                     return;
-                const Vec3 front = f.at(oc, 0.0, -60.0);
-                const double local = c.spec.groundAt({front.x, front.z});
+                // The lowest ground over the first metre out, where a step down from the sill would land.
+                double local = 1e30;
+                for (const double out : {-40.0, -60.0, -80.0, -100.0})
+                {
+                    const Vec3 front = f.at(oc, 0.0, out);
+                    local = std::min(local, c.spec.groundAt({front.x, front.z}));
+                }
                 if (o.t0 - local <= 35.0)
                     return;
                 Module s = wallModule(f, oc, local, -1.0, "steps", "steps", bpath + "/steps", {ow + 40.0, o.t0 - local, std::min(140.0, (o.t0 - local) * 1.6)});
@@ -1200,7 +1209,8 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                         if (r.enterable && !courtyard)
                             d.data = {{"entry", true}, {"interior", c.spec.id}};
                         c.addModule(std::move(d));
-                        stoop(oc, ow);
+                        // In front of the door, which stands at one end of the shopfront.
+                        stoop(o.s1 - dw * 0.5 - 20.0, dw);
                     }
                     op.kind = kind == "shopdoor" ? "shopdoor" : "shopfront";
                     op.slot = "shopfront";
@@ -1363,10 +1373,29 @@ void flatCap(Ctx& c, const Ring& outer, const std::vector<Ring>& holes, double y
     }
 }
 
-/** A parapet round a roof, mitred at its corners: none along party walls, where it stops short with an end cap. */
-void parapet(Ctx& c, const Ring& ring, const std::vector<int>& sides, double y, double h, int owner)
+/** cm: a party wall whose neighbour's walls stop this far or more below the roof gets the parapet along its top. */
+constexpr double kRisesAbove = 60.0;
+
+/**
+ * A parapet round a roof, mitred at its corners. None along party walls, where it stops short with an end cap, unless the
+ * neighbour there is lower than the roof (neighbourTop per edge), so the wall stands clear above it.
+ */
+Ring edgesMovedIn(const Ring& ring, const std::vector<double>& in);
+
+void parapet(Ctx& c, const Ring& wallRing, std::vector<int> sides, double y, double h, int owner, const std::vector<double>& neighbourTop = {})
 {
     const double t = 25.0;
+    // Held back from the party line by the coping's overhang and the party gap, so it never meets a neighbour's own.
+    std::vector<double> in(wallRing.size(), 0.0);
+    bool held = false;
+    for (size_t e = 0; e < sides.size() && e < neighbourTop.size() && e < in.size(); ++e)
+        if (sides[e] == 1 && neighbourTop[e] < y - kRisesAbove)
+        {
+            sides[e] = 2;
+            in[e] = 3.0 + kPartyGap + 1.0;
+            held = true;
+        }
+    const Ring ring = held ? edgesMovedIn(wallRing, in) : wallRing;
     for (size_t e = 0; e < ring.size(); ++e)
     {
         if (e < sides.size() && sides[e] == 1)
@@ -1548,9 +1577,9 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
     c.r.warnings.insert(c.r.warnings.end(), rr.warnings.begin(), rr.warnings.end());
     if (rr.mesh.numFaces() == 0)
     {
-        c.r.warnings.push_back("the " + kind + " roof could not be built on this footprint; a flat roof stands in");
+        c.r.warnings.push_back("the " + kind + " roof could not be built on this footprint, so a flat roof was used");
         flatCap(c, tier.ring, tier.holes, y, MatRooftop, PartRooftop, owner, c.cRoof);
-        parapet(c, tier.ring, tier.sides, y, std::max(40.0, c.st.parapet), owner);
+        parapet(c, tier.ring, tier.sides, y, std::max(40.0, c.st.parapet), owner, tier.neighbourTop);
         return;
     }
     const auto* partAttr = rr.mesh.faceAttrs().find("part");
@@ -1670,13 +1699,29 @@ void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
                 c.addModule(groundModule(*p, face, "roof.clutter.antenna", "antenna", tierPath + "/roof/antenna" + std::to_string(k), {30.0, 300.0, 30.0}));
         }
     if (c.rnd(tierPath + "/rebar") < st.rebar)
-        for (int k = 0; k < 4; ++k)
+    {
+        // Rebar stands at the outer corners of the top, where the next floor's columns would rise: 45 cm in from both
+        // sides (clear of a parapet), and only where that lands on the roof (an L-shaped top's inner corner is left out).
+        const Ring& ring = tier.ring;
+        const size_t n = ring.size();
+        int placed = 0;
+        const double sign = signedArea(ring) >= 0.0 ? 1.0 : -1.0;
+        for (size_t k = 0; k < n && placed < 4; ++k)
         {
-            // Rebar stands at the corners of the top, where the next floor's columns would rise.
-            const Vec2 q = tier.ring[size_t(k) % tier.ring.size()];
-            const Vec2 in = glm::normalize(centroid(tier.ring) - q) * 30.0;
-            c.addModule(groundModule({q.x + in.x, tier.top, q.y + in.y}, face, "rebar", "rebar", tierPath + "/roof/rebar" + std::to_string(k), {20.0, 90.0, 20.0}));
+            const Vec2 p = ring[(k + n - 1) % n], q = ring[k], r = ring[(k + 1) % n];
+            const Vec2 u = q - p, v = r - q;
+            if ((u.x * v.y - u.y * v.x) * sign <= 1e-6 || glm::length(u) < 1.0 || glm::length(v) < 1.0)
+                continue;
+            const Vec2 a = glm::normalize(p - q), b = glm::normalize(r - q);
+            const Vec2 bis = glm::normalize(a + b);
+            const double half = 0.5 * std::acos(std::clamp(glm::dot(a, b), -1.0, 1.0));
+            const Vec2 at = q + bis * std::min(300.0, 45.0 / std::max(std::sin(half), 0.15));
+            if (!inside(ring, at))
+                continue;
+            c.addModule(groundModule({at.x, tier.top, at.y}, face, "rebar", "rebar", tierPath + "/roof/rebar" + std::to_string(placed), {20.0, 90.0, 20.0}));
+            ++placed;
         }
+    }
 }
 
 void roofs(Ctx& c, std::vector<TierPlan>& tiers)
@@ -1748,7 +1793,7 @@ void roofs(Ctx& c, std::vector<TierPlan>& tiers)
             const double ph = tier.roofed ? c.st.parapet : std::max(c.st.parapet, 100.0);
             if (ph > 1.0)
             {
-                parapet(c, tier.ring, tier.sides, tier.top, ph, owner);
+                parapet(c, tier.ring, tier.sides, tier.top, ph, owner, tier.neighbourTop);
                 for (const Ring& h : tier.holes)
                     parapet(c, cleanRing(h, false), {}, tier.top, ph, owner);
             }

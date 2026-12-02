@@ -486,6 +486,8 @@ bool canTrace()
 /** Why the path-traced view is off on this machine, for messages. */
 QString cantTraceReason()
 {
+    if (render::Renderer::get().gpuInfo().basic)
+        return "Path Traced is off in the Basic renderer";
     return driverCrashed() ? "Path Traced is off: the GPU driver crashed building it. Update the driver to try again"
                            : "Path Traced needs a GPU with ray tracing";
 }
@@ -501,6 +503,22 @@ void drawPathTrace(render::FrameState& s, OverlayPainter& painter, const ViewInf
     }
 }
 
+/** Says why a scene's volumes aren't drawn. */
+void drawVolumesNotice(render::FrameState& s, OverlayPainter& painter, const ViewInfo& view)
+{
+    if (s.volumes.empty() || s.externalScene)
+        return;
+    QString text;
+    if (render::Renderer::get().gpuInfo().basic)
+        text = "Volumes are off in the Basic renderer";
+    else if (const std::string outcome = render::driverGuard::outcome(render::kVolumesGuard); outcome == "blocked")
+        text = "Volumes are off: the GPU driver crashed building them. Update the driver to try again";
+    else if (outcome == "failed")
+        text = "Volumes are off: the GPU driver could not build them";
+    if (!text.isEmpty())
+        painter.label(QPointF(view.width * 0.5 - OverlayPainter::textWidth(text) * 0.5, 64.0), text, {1.0f, 0.75f, 0.35f, 1.0f});
+}
+
 json pathTraceState()
 {
     const render::FrameState::PathTrace t = pathTraceSettings();
@@ -511,9 +529,9 @@ void registerPathTrace()
 {
     ops::registerCommand({
         .name = "pathTracedView",
-        .doc = "Show every viewport path traced: light bounces through the scene (environment, lights, materials and texture sets) "
-               "and the image refines while nothing changes, starting over on any camera, scene or paint change. Needs a GPU with "
-               "ray tracing; without one the views stay shaded and say so. With no flags, reports the settings. Returns "
+        .doc = "Show every viewport path traced. Light bounces through the scene (environment, lights, materials and texture sets) "
+               "and the image refines until a camera, scene or paint change starts it over. Needs a GPU with "
+               "ray tracing. Without one the views stay shaded and say so. With no flags, reports the settings. Returns "
                "{enabled, bounces, samples, denoise, supported}.",
         .flags =
             {
@@ -543,6 +561,7 @@ void registerPathTrace()
         .examples = {"pathTracedView(enable=True)", "pathTracedView(bounces=8, samples=4096)"},
     });
     viewportHooks::addDrawer("lila.pathTracedView", drawPathTrace);
+    viewportHooks::addDrawer("lila.volumesNotice", drawVolumesNotice);
 }
 
 void registerPathTraceActions()
@@ -567,7 +586,7 @@ void registerPathTraceActions()
                   .label = "Path Traced Denoise",
                   .category = "Display",
                   .run = [] { ops::execute("pathTracedView", {{"denoise", !pathTraceSettings().denoise}}, CallSource::UI); },
-                  .doc = "Smooth the path-traced view's early noise; it fades out as samples come in.",
+                  .doc = "Smooth the path-traced view's early noise. The smoothing fades out as samples come in.",
                   .python = "pathTracedView(denoise=False)",
                   .checked = [] { return pathTraceSettings().denoise; },
                   .keywords = {"noise", "denoiser"}});
@@ -606,7 +625,7 @@ void registerShadingChannelActions()
                           }
                           ops::execute("texAddShadingChannels", {{"args", {set}}}, CallSource::UI);
                       },
-                  .doc = "Give the current texture set sheen, coat, subsurface, anisotropy, transmission, IOR and specular channels: paint or "
+                  .doc = "Give the current texture set sheen, coat, subsurface, anisotropy, transmission, IOR and specular channels. Paint or "
                          "fill them like any other, and the viewport and exports use them.",
                   .python = "texAddShadingChannels(\"RockTex\")",
                   .icon = "layers-subtract",

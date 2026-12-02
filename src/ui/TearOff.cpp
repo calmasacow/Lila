@@ -92,10 +92,10 @@ bool inTearOffRow(QMenu* menu, QPoint pos)
 {
     if (!menu->isTearOffEnabled() || !menu->rect().contains(pos))
         return false;
-    for (QAction* a : menu->actions())
-        if (a->isVisible())
-            return pos.y() < menu->actionGeometry(a).top();
-    return false;
+    // Measured from the style, not the first row: a scrolled menu keeps the tear-off row at its top while its rows move.
+    const QStyle* s = menu->style();
+    const int top = s->pixelMetric(QStyle::PM_MenuPanelWidth, nullptr, menu) + s->pixelMetric(QStyle::PM_MenuVMargin, nullptr, menu);
+    return pos.y() < top + s->pixelMetric(QStyle::PM_MenuTearoffHeight, nullptr, menu);
 }
 
 /** The titled separator under the click, whose section tears off on its own. */
@@ -359,10 +359,31 @@ QString dockNameFor(QMenu* menu, const QString& section)
     return QString::fromStdString(dockName(path));
 }
 
-/** The top-left that puts a window of this size at `pos`, kept on the screen under it. */
-QPoint onScreen(QPoint pos, QSize size)
+/** The screen under `pos`, or the nearest one when `pos` is past every screen's edge. */
+QScreen* nearestScreen(QPoint pos)
 {
     if (QScreen* screen = QGuiApplication::screenAt(pos))
+        return screen;
+    QScreen* best = nullptr;
+    int bestDistance = 0;
+    for (QScreen* s : QGuiApplication::screens())
+    {
+        const QRect g = s->geometry();
+        const QPoint inside(std::clamp(pos.x(), g.left(), g.right()), std::clamp(pos.y(), g.top(), g.bottom()));
+        const int distance = (inside - pos).manhattanLength();
+        if (!best || distance < bestDistance)
+        {
+            best = s;
+            bestDistance = distance;
+        }
+    }
+    return best;
+}
+
+/** The top-left that puts a window of this size at `pos`, kept on the screen nearest it. */
+QPoint onScreen(QPoint pos, QSize size)
+{
+    if (QScreen* screen = nearestScreen(pos))
     {
         QRect avail = screen->availableGeometry();
         pos.setX(std::clamp(pos.x(), avail.left(), std::max(avail.left(), avail.right() - size.width())));

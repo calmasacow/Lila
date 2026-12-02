@@ -17,7 +17,7 @@ gn::SocketDecl numberSocket(const char* id, double value, const char* doc = "", 
     return {.id = id, .type = gn::SocketType::Float, .defaultValue = value, .field = true, .doc = doc, .min = min, .max = max};
 }
 gn::SocketDecl vector(const char* id, json value, const char* doc = "") { return {.id = id, .type = gn::SocketType::Vector, .defaultValue = std::move(value), .field = true, .doc = doc}; }
-gn::SocketDecl position(const char* doc = "Domain space, cm; the voxel's own position when nothing is wired in.")
+gn::SocketDecl position(const char* doc = "Domain space, cm. Uses the voxel's position when unconnected.")
 {
     return {.id = "position", .type = gn::SocketType::Vector, .defaultValue = nullptr, .field = true, .implicit = gn::Implicit::Position, .doc = doc};
 }
@@ -26,7 +26,7 @@ gn::PropDecl prop(const char* id, std::vector<std::string> options, const char* 
 
 const json kZero = json::array({0, 0, 0});
 const std::vector<std::string> kStages = {"emit", "advect", "burn", "forces", "dissipate"};
-constexpr const char* kStageDoc = "When in the step it runs: after emitting, after the flow moves the gas, after burning, with the forces, or at the end.";
+constexpr const char* kStageDoc = "When in the step it runs. It can run after emitting, after the flow moves the gas, after burning, with the forces or at the end.";
 
 void add(ext::Context& ctx, gn::NodeDecl d)
 {
@@ -82,7 +82,7 @@ void registerGraphNodes(ext::Context& ctx)
               .doc = "A soft mask of a closed mesh: 1 inside, 0 outside, following its animation. A graph holds up to four meshes.",
               .props = {prop("mesh", {}, "", "The mesh.")},
               .sockets = {.inputs = {position(), numberSocket("softness", 5.0, "Width of its edge, cm.", 0.0)},
-                          .outputs = {out("mask", gn::SocketType::Float), out("distance", gn::SocketType::Float, "Signed, cm; capped eight voxels from the surface.")}}});
+                          .outputs = {out("mask", gn::SocketType::Float), out("distance", gn::SocketType::Float, "Signed, cm. Capped eight voxels from the surface.")}}});
     add(ctx, {.type = "PlumeCurve",
               .label = "Plume Curve",
               .doc = "Remaps 0 to 1 through a curve. Divide Age by a lifetime first for a curve over life.",
@@ -95,7 +95,7 @@ void registerGraphNodes(ext::Context& ctx)
     add(ctx, {.type = "PlumeSource",
               .label = "Plume Source",
               .doc = "Puts smoke, heat and fuel where the mask is, and can set the gas moving.",
-              .props = {prop("mode", {"set", "add"}, "set", "Set raises the gas to the values; add pours them in per second."),
+              .props = {prop("mode", {"set", "add"}, "set", "Set raises the gas to the values. Add pours them in per second."),
                         prop("useVelocity", {"false", "true"}, "false", "Pull the gas to the velocity too.")},
               .dynamicSockets =
                   [](const gn::Group&, const gn::GNode& n) {
@@ -131,8 +131,8 @@ void registerGraphNodes(ext::Context& ctx)
                   }});
     add(ctx, {.type = "PlumeWrangle",
               .label = "Plume Wrangle",
-              .doc = "Slang run at every voxel. Read and write density, temperature, fuel, flame, velocity and custom grids by name; read position, "
-                     "a, b, vec, time, frame and dt. pAt(0, p) samples the scalars, pAt(1, p).xyz the velocity.",
+              .doc = "Slang run at every voxel. It can read and write grids by name (density, temperature, fuel, flame, velocity and custom). "
+                     "It can also read position, a, b, vec, time, frame and dt. pAt(0, p) samples the scalars, pAt(1, p).xyz the velocity.",
               .props = {prop("stage", kStages, "forces", kStageDoc), {"code", {}, "velocity.y += 50.0 * temperature * dt;", "Slang statements.", "code"}},
               .sockets = {.inputs = {numberSocket("a", 0.0), numberSocket("b", 0.0), vector("vector", kZero)}}});
 }

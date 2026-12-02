@@ -1034,7 +1034,7 @@ json sendClothAsset(Graph& g, Node& op, link::RpcClient& client, const std::stri
     const std::span<const glm::vec2> fabric = m.cornerAttrs().get<glm::vec2>(geo::attr::uvName(1));
     const std::span<const float> dist = m.pointAttrs().get<float>("clothMaxDistance");
     if (panel.empty() || fabric.empty())
-        throw CommandError("tailorSendToUnreal: the drape carries no pattern");
+        throw CommandError("tailorSendToUnreal: the drape has no pattern");
     json v2 = json::array(), v3 = json::array(), tris = json::array(), pattern = json::array(), maxDist = json::array(), stitches = json::array();
     std::map<geo::Index, std::vector<int>> onPoint;
     std::map<std::tuple<int, int64_t, int64_t>, int> point2;
@@ -1183,11 +1183,11 @@ void registerCommands(ext::Context& ctx)
         .doc = "Start a garment from a parametric block (tee, tunic, cloak, ...) and drape it onto a collider mesh.\n\n"
                "Makes a tailorGarment node feeding a new mesh. With no collider, the first selected mesh is used. Returns [mesh, garment].",
         .flags = {{"block", "b", T::String, "tee", "The block to start from.", blockNames()},
-                  nodeFlag({"collider", "c", T::String, json(), "The body mesh to drape onto; empty for none."}, "mesh"),
+                  nodeFlag({"collider", "c", T::String, json(), "The body mesh to drape onto. Leave empty for none."}, "mesh"),
                   {"name", "n", T::String, "Garment", "Name of the new mesh."},
-                  {"fabric", "fab", T::String, json(), "Fabric preset; the block's own when left out.", presetChoices()},
+                  {"fabric", "fab", T::String, json(), "Fabric preset. Defaults to the block's own.", presetChoices()},
                   {"particleDistance", "pd", T::Float, 2.0, "Target cloth edge length, cm.", {}, {}, 0.1, 50.0},
-                  {"simulate", "sim", T::Bool, true, "Drape it; off leaves the panels where the block placed them."},
+                  {"simulate", "sim", T::Bool, true, "Drape it. When off, the panels are left where the block placed them."},
                   {"frames", "fr", T::Int, int64_t(90), "Solver frames run to settle the drape.", {}, {}, 0.0, 10000.0},
                   {"wait", "w", T::Bool, false, "Drape before returning instead of in the background."},
                   {"fit", "ft", T::Bool, true, "Size the block to the collider's measurements and stand it where the collider stands."},
@@ -1229,11 +1229,11 @@ void registerCommands(ext::Context& ctx)
         .doc = "Import a GarmentCode / ChatGarment sewing pattern (pygarment JSON) as a garment and drape it onto a collider mesh.\n\n"
                "Makes a tailorGarment node feeding a new mesh. With no collider, the first selected mesh is used. Returns [mesh, garment].",
         .flags = {{"file", "f", T::String, json(), "The pattern specification JSON."},
-                  nodeFlag({"collider", "c", T::String, json(), "The body mesh to drape onto; empty for none."}, "mesh"),
+                  nodeFlag({"collider", "c", T::String, json(), "The body mesh to drape onto. Leave empty for none."}, "mesh"),
                   {"name", "n", T::String, "Garment", "Name of the new mesh."},
                   {"fabric", "fab", T::String, "Cotton", "Fabric preset.", presetChoices()},
                   {"particleDistance", "pd", T::Float, 2.0, "Target cloth edge length, cm.", {}, {}, 0.1, 50.0},
-                  {"simulate", "sim", T::Bool, true, "Drape it; off leaves the panels where the file placed them."},
+                  {"simulate", "sim", T::Bool, true, "Drape it. When off, the panels are left where the file placed them."},
                   {"frames", "fr", T::Int, int64_t(90), "Solver frames run to settle the drape.", {}, {}, 0.0, 10000.0},
                   {"wait", "w", T::Bool, false, "Drape before returning instead of in the background."}},
         .run = [](const Args& a) -> json {
@@ -1253,7 +1253,7 @@ void registerCommands(ext::Context& ctx)
         .doc = "Drape a garment: run the solver for a number of frames from its placed panels and keep the result.\n\n"
                "Returns the draped mesh's vertex and triangle counts and any warning.",
         .positionalDoc = "garment",
-        .flags = {{"frames", "fr", T::Int, json(), "Solver frames to run; the garment's own setting when left out.", {}, {}, 0.0, 10000.0},
+        .flags = {{"frames", "fr", T::Int, json(), "Solver frames to run. Defaults to the garment's own setting.", {}, {}, 0.0, 10000.0},
                   {"simulate", "sim", T::Bool, true, "Off shows the panels undraped."},
                   {"wait", "w", T::Bool, false, "Drape before returning instead of in the background."}},
         .run = [](const Args& a) -> json {
@@ -1276,10 +1276,10 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "tailorSetFabric",
         .doc = "Set the fabric of a garment, or of some of its panels.\n\n"
-               "Without panels it sets the garment's fabric preset; with them, those panels get the preset as their own fabric.",
+               "Without panels it sets the garment's fabric preset. With them, those panels get the preset as their own fabric.",
         .positionalDoc = "garment",
         .flags = {{"fabric", "fab", T::String, "Cotton", "Fabric preset.", presetChoices()},
-                  {"panel", "p", T::List, json(), "Panels by name or index; all panels' shared fabric when left out."}},
+                  {"panel", "p", T::List, json(), "Panels by name or index. Leave out for all panels' shared fabric."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& op = garmentArg(g, a, "tailorSetFabric");
@@ -1387,15 +1387,15 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "tailorBake",
-        .doc = "Turn a draped garment into a plain mesh for the game: the drape as it stands, seams welded and thickness "
-               "applied as set on the garment, uv0 packed, uv1 the fabric pattern, and point attribute clothMaxDistance (cm from the body) as a runtime cloth mask "
-               "unless clothMask is off, for garments that hold their shape with no cloth at runtime.\n\n"
+        .doc = "Turn a draped garment into a plain mesh for the game. It is the drape as it stands, with seams welded and thickness "
+               "applied as set on the garment. uv0 is packed and uv1 is the fabric pattern. Point attribute clothMaxDistance (cm from the body) is a "
+               "runtime cloth mask. Turn clothMask off to leave it out, for garments that hold their shape with no cloth at runtime.\n\n"
                "When the collider is skinned, the new mesh is bound to the same joints and takes its weights by closest "
                "point, ready to export with the character. Returns the new mesh.",
         .positionalDoc = "garment",
-        .flags = {{"name", "n", T::String, json(), "Name of the new mesh; the garment mesh's name plus _baked when left out."},
+        .flags = {{"name", "n", T::String, json(), "Name of the new mesh. Defaults to the garment mesh's name plus _baked."},
                   {"skin", "sk", T::Bool, true, "Bind to the collider's joints and copy its weights when it is skinned."},
-                  {"clothMask", "cm", T::Bool, true, "Write clothMaxDistance for runtime cloth; off for a mesh that only follows the skin."},
+                  {"clothMask", "cm", T::Bool, true, "Write clothMaxDistance for runtime cloth. Turn off for a mesh that only follows the skin."},
                   {"maxInfluences", "mi", T::Int, int64_t(4), "Influences per point.", {}, {}, 1.0, 16.0},
                   {"retopo", "rt", T::Int, int64_t(0), "Quad remesh to about this many faces, seams kept as edge loops; 0 keeps the cloth triangles.",
                    {}, {}, 0.0, 200000.0},
@@ -1404,7 +1404,7 @@ void registerCommands(ext::Context& ctx)
                    "Texture maps to bake from the drape onto the game mesh (ids from bakeMaps: normal, ao, curvature, id, ...). id "
                    "colours each panel. The drape is kept, hidden, as the bake's high."},
                   {"mapSize", "ms", T::Int, int64_t(2048), "Map width and height, texels.", {}, {}, 16.0, 16384.0},
-                  {"mapFolder", "mf", T::String, "textures", "Where the maps go; relative paths are under the workspace."}},
+                  {"mapFolder", "mf", T::String, "textures", "Where the maps go. Relative paths are under the workspace."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& op = garmentArg(g, a, "tailorBake");
@@ -1512,7 +1512,7 @@ void registerCommands(ext::Context& ctx)
                "Points are pattern space, cm, counter-clockwise. Seams keep their vertex indices. Returns the panel's name.",
         .positionalDoc = "garment",
         .flags = {{"panel", "p", T::String, json(), "Panel by name or index."},
-                  {"outline", "o", T::List, json(), "Outline points [[x, y], ...], cm; the count must match."},
+                  {"outline", "o", T::List, json(), "Outline points [[x, y], ...], cm. The count must match."},
                   {"grainAngle", "ga", T::Float, json(), "Warp direction in pattern space, degrees."},
                   {"particleDistance", "pd", T::Float, json(), "This panel's cloth edge length, cm.", {}, {}, 0.1, 50.0},
                   {"layer", "l", T::Int, json(), "Layer: higher layers sit outside lower ones."},
@@ -1557,7 +1557,7 @@ void registerCommands(ext::Context& ctx)
                "sewing the same stretch of outline. Returns the new point's index.",
         .positionalDoc = "garment",
         .flags = {{"panel", "p", T::String, json(), "Panel by name or index."},
-                  {"index", "i", T::Int, json(), "The new point's index; the old point there moves up one."},
+                  {"index", "i", T::Int, json(), "The new point's index. The old point there moves up one."},
                   {"position", "pos", T::List, json(), "[x, y], cm."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -1579,7 +1579,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "tailorDeletePoint",
-        .doc = "Delete an outline point from a panel (it keeps at least 3). Seams ending there end at the next point; a seam "
+        .doc = "Delete an outline point from a panel (it keeps at least 3). Seams ending there end at the next point, and a seam "
                "left without length is removed. Returns the number of seams removed.",
         .positionalDoc = "garment",
         .flags = {{"panel", "p", T::String, json(), "Panel by name or index."}, {"index", "i", T::Int, json(), "The point to delete."}},
@@ -1607,11 +1607,11 @@ void registerCommands(ext::Context& ctx)
         .doc = "Add a rectangular panel, or one with a drawn outline, placed flat in front of the garment's other panels, ready to reshape and sew.\n\n"
                "Returns the new panel's name.",
         .positionalDoc = "garment",
-        .flags = {{"name", "n", T::String, "Panel", "Name; made unique."},
+        .flags = {{"name", "n", T::String, "Panel", "Name. Made unique."},
                   {"width", "w", T::Float, 40.0, "cm.", {}, {}, 1.0, 1000.0},
                   {"height", "ht", T::Float, 60.0, "cm.", {}, {}, 1.0, 1000.0},
                   {"layer", "l", T::Int, int64_t(0), "Layer: higher layers sit outside lower ones."},
-                  {"outline", "o", T::List, json(), "Outline points [[x, y], ...], cm, instead of a rectangle; either winding."}},
+                  {"outline", "o", T::List, json(), "Outline points [[x, y], ...], cm, instead of a rectangle. Either winding works."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& op = garmentArg(g, a, "tailorAddPanel");
@@ -1791,7 +1791,7 @@ void registerCommands(ext::Context& ctx)
         .positionalDoc = "garment",
         .flags = {{"panel", "p", T::String, json(), "Panel by name or index."},
                   {"link", "lk", T::Bool, true, "Keep the two outlines mirrored as either is edited."},
-                  {"planeX", "px", T::Float, json(), "The mirror plane's x, cm; the middle of the garment's other panels when left out."}},
+                  {"planeX", "px", T::Float, json(), "The mirror plane's x, cm. Defaults to the middle of the garment's other panels."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& op = garmentArg(g, a, "tailorMirrorPanel");
@@ -1841,13 +1841,13 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "tailorAutoSew",
-        .doc = "Sew the unsewn edges that meet: outline edges (corner to corner) whose lengths match within 15% and that face "
-               "each other within maxGap as placed, closest first; with a collider, also edges that both open upwards over the "
-               "body (shoulders, a hood's crown). Hems, necklines and armholes stay open. Returns the seams as {a, b, reversed} "
+        .doc = "Sew the unsewn edges that meet. These are outline edges (corner to corner) whose lengths match within 15% and that "
+               "face each other within maxGap as placed, closest first. With a collider, edges that both open upwards over the "
+               "body (shoulders, a hood's crown) are sewn too. Hems, necklines and armholes stay open. Returns the seams as {a, b, reversed} "
                "in tailorSew's panel:from:to form, each with its index when applied.",
         .positionalDoc = "garment",
         .flags = {{"maxGap", "mg", T::Float, 8.0, "Furthest apart two edges may be placed, on average, cm.", {}, {}, 0.1, 100.0},
-                  {"apply", "ap", T::Bool, true, "Sew them; off only lists them."}},
+                  {"apply", "ap", T::Bool, true, "Sew them. When off, they are only listed."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& op = garmentArg(g, a, "tailorAutoSew");
@@ -1895,7 +1895,7 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "tailorPin",
         .doc = "Pin the cloth near points on a garment's drape where it hangs now, or unpin it (remove=True). Pins hold in "
-               "every drape, live or not, follow pattern edits and ride the body as it moves. Returns the garment's pin count.",
+               "every drape, live or not, follow pattern edits and move with the body. Returns the garment's pin count.",
         .positionalDoc = "garment",
         .flags = {{"points", "pts", T::List, json(), "Brush points [[x, y, z], ...], world cm."},
                   {"radius", "r", T::Float, 3.0, "Brush radius, cm.", {}, {}, 0.1, 100.0},
@@ -1943,11 +1943,11 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "tailorFold",
-        .doc = "Press a fold along a stroke on a garment's drape: the stroke becomes a fold line on each panel it crosses, "
-               "held at the angle. Returns the number of fold lines added.",
+        .doc = "Press a fold along a stroke on a garment's drape. On each panel it crosses, the stroke becomes a fold line, "
+               "and the fold keeps the angle. Returns the number of fold lines added.",
         .positionalDoc = "garment",
         .flags = {{"points", "pts", T::List, json(), "The stroke [[x, y, z], ...], world cm, on or near the cloth."},
-                  {"angle", "a", T::Float, 90.0, "Fold angle, degrees; negative folds the other way.", {}, {}, -179.0, 179.0},
+                  {"angle", "a", T::Float, 90.0, "Fold angle, degrees. Negative folds the other way.", {}, {}, -179.0, 179.0},
                   {"reach", "rc", T::Float, 5.0, "How far a stroke point may lie off the cloth, cm.", {}, {}, 0.1, 100.0}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -2089,12 +2089,12 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "tailorSendToUnreal",
-        .doc = "Ship a garment to Unreal with Chaos Cloth. as=clothAsset builds a Chaos Cloth Asset from the sewing pattern "
+        .doc = "Ship a garment to Unreal with Chaos Cloth. With as=clothAsset it builds a Chaos Cloth Asset from the sewing pattern "
                "itself (panels as sim patterns, seams welded, the drape as its rest shape), ready for the Cloth Editor and a "
-               "Chaos Cloth Component on your character. as=skeletalMesh bakes it (skinned like its collider, which must be "
-               "skinned), imports it and adds clothing data to the mesh. Both paint max distance from how far the cloth hangs "
-               "off the body and carry the fabric's mass, stiffness, damping and friction. as=skinnedMesh bakes and imports "
-               "it the same way with no cloth at all: the drape holds its shape and follows the skin. Returns what was made.",
+               "Chaos Cloth Component on your character. With as=skeletalMesh it bakes the garment (skinned like its collider, "
+               "which must be skinned), imports it and adds clothing data to the mesh. Both paint max distance from how far the "
+               "cloth hangs off the body and include the fabric's mass, stiffness, damping and friction. With as=skinnedMesh it "
+               "bakes and imports the garment the same way with no cloth at all. The drape holds its shape and follows the skin. Returns what was made.",
         .positionalDoc = "garment",
         .flags = {{"contentPath", "cp", T::String, json(), "The skeletal mesh asset, like /Game/Characters/Hero/SK_Hero_Cloak; /Game/Tailor/SK_<garment mesh> when left out."},
                   {"skeleton", "sk", T::String, json(), "Skeleton asset to reuse, like /Game/Characters/Hero/SK_Hero_Skeleton."},
@@ -2105,13 +2105,13 @@ void registerCommands(ext::Context& ctx)
                   {"as", "", T::String, "clothAsset", "clothAsset, skeletalMesh with clothing, or skinnedMesh with no cloth.",
                    {"clothAsset", "skeletalMesh", "skinnedMesh"}},
                   {"skeletalMesh", "skm", T::String, json(), "Cloth asset: the character's skeletal mesh in Unreal it is made for."},
-                  {"material", "mat", T::String, json(), "Cloth asset: the render material, like /Game/Cloth/M_Wool; a debug material when left out."}},
+                  {"material", "mat", T::String, json(), "The cloth asset's render material, like /Game/Cloth/M_Wool. Defaults to a debug material."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& op = garmentArg(g, a, "tailorSendToUnreal");
             std::shared_ptr<link::RpcClient> client = link::Link::get().client();
             if (!client)
-                throw CommandError("tailorSendToUnreal: not connected to Unreal; run unrealConnect first");
+                throw CommandError("tailorSendToUnreal: not connected to Unreal. Run unrealConnect first");
             std::string path = a.has("contentPath") ? a.get<std::string>("contentPath") : std::string();
             if (path.empty())
             {
@@ -2188,9 +2188,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "tailorAddTrim",
-        .doc = "Put copies of a trim on a garment's drape at points, or spaced along edges, each standing on the cloth with "
-               "its +Z out of it and riding the cloth rigidly from then on: your mesh (eyes, teeth, spines, plates), or a "
-               "built-in shape (button, grommet, rivet, toggle, buckle, zipTooth, slider). Along edges, each copy's +Y "
+        .doc = "Put copies of a trim on a garment's drape at points, or spaced along edges. Each copy stands on the cloth with "
+               "its +Z out of it and moves rigidly with the cloth from then on. The trim is your mesh (eyes, teeth, spines, "
+               "plates) or a built-in shape (button, grommet, rivet, toggle, buckle, zipTooth, slider). Along edges, each copy's +Y "
                "follows the edge. The copies make one new mesh. Returns [mesh, binding].",
         .positionalDoc = "garment",
         .flags = {nodeFlag({"mesh", "m", T::String, json(), "Your trim, modelled at the origin with +Z facing out of the cloth, cm."}, "mesh"),
@@ -2264,13 +2264,13 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "tailorAddStitching",
-        .doc = "Topstitch a garment: thread sewn along its seams (every seam, or the ones given) or along any edges, laid out on "
-               "the flat pattern so rows keep their spacing however the cloth drapes, and latched to the cloth so it bends with "
-               "it. Real geometry with plies and UVs along the thread, as the stitch command makes along curves. Returns "
+        .doc = "Topstitch a garment. The thread is sewn along its seams (every seam, or the ones given) or along any edges. Rows "
+               "follow the flat pattern, so they keep their spacing however the cloth drapes, and the thread bends with the cloth. "
+               "It is real geometry with plies and UVs along the thread, as the stitch command makes along curves. Returns "
                "[mesh, binding, stitches].",
         .positionalDoc = "garment",
         .flags = {{"preset", "p", T::String, json(), "Starting settings (flags given as well win).", curve::stitchPresetNames()},
-                  {"seams", "s", T::List, json(), "Seam indices to stitch; default every seam."},
+                  {"seams", "s", T::List, json(), "Seam indices to stitch. Defaults to every seam."},
                   {"seamSide", "ss", T::String, "both", "Which side of each seam: both, a or b.", {"both", "a", "b"}},
                   {"along", "al", T::String, json(), "Edges to stitch instead of seams, as tailorSew sides, e.g. \"Hood L:0:1\" (hems, pockets)."},
                   {"inset", "in", T::Float, 0.4, "First row in from the edge, cm.", {}, {}, -5.0, 20.0},
@@ -2285,7 +2285,7 @@ void registerCommands(ext::Context& ctx)
                   {"flatten", "fl", T::Float, json(), "0 round, toward 1 pressed flat.", {}, {}, 0.0, 0.95},
                   {"plies", "pl", T::Int, json(), "Strands twisted into the thread.", {}, {}, 1.0, 3.0},
                   {"twist", "tw", T::Float, json(), "Ply turns per cm.", {}, {}, 0.0, 20.0},
-                  {"restHeight", "rh", T::Float, json(), "Thread's underside off the cloth, cm; negative sinks it in.", {}, {}, -1.0, 1.0},
+                  {"restHeight", "rh", T::Float, json(), "Thread's underside off the cloth, cm. Negative sinks it in.", {}, {}, -1.0, 1.0},
                   {"insetDepth", "id", T::Float, json(), "How deep the thread dives into its holes, cm.", {}, {}, 0.0, 2.0},
                   {"jitter", "j", T::Float, json(), "Hand-sewn wobble; 0 is machine-even.", {}, {}, 0.0, 1.0},
                   {"seed", "sd", T::Int, json(), "The wobble's seed."},
@@ -2358,7 +2358,7 @@ void registerCommands(ext::Context& ctx)
                 }
             }
             if (chains.empty())
-                throw CommandError("tailorAddStitching: the garment has no seams; sew some or give along");
+                throw CommandError("tailorAddStitching: the garment has no seams. Sew some or give along");
             return stitchAlong(g, op, gm, chains, drapedMesh(g, op, "tailorAddStitching"), o, a.get<double>("inset"), a.get<std::string>("name"));
         },
         .examples = {"tailorAddStitching('Jacket', preset='denim')", "tailorAddStitching('Onesie', seams=[0, 3], seamSide='a', rows=2)",
@@ -2370,7 +2370,7 @@ void registerCommands(ext::Context& ctx)
         .doc = "Add a patch pocket on a panel, tacked round all but its mouth, with an optional flap over the mouth. "
                "Returns the pocket panel's name.",
         .positionalDoc = "garment",
-        .flags = {{"panel", "p", T::String, json(), "The panel it sits on, by name or index."},
+        .flags = {{"panel", "p", T::String, json(), "The panel it goes on, by name or index."},
                   {"position", "pos", T::List, json(), "Its lower left corner, [x, y] cm in the panel's pattern."},
                   {"width", "w", T::Float, 14.0, "cm.", {}, {}, 1.0, 100.0},
                   {"height", "ht", T::Float, 16.0, "cm.", {}, {}, 1.0, 100.0},
@@ -2421,8 +2421,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "tailorAddCollar",
-        .doc = "Add a collar sewn to the neckline: the garment's open edges round its top, opening upwards and joined at the "
-               "shoulders, unless given. A band stands up; a shirt collar folds its fall down over the stand. Returns the "
+        .doc = "Add a collar sewn to the neckline. Unless given, that is the garment's open edges round its top, opening upwards "
+               "and joined at the shoulders. A band stands up, and a shirt collar folds its fall down over the stand. Returns the "
                "collar panel's name.",
         .positionalDoc = "garment",
         .flags = {{"height", "ht", T::Float, 7.0, "cm.", {}, {}, 1.0, 40.0},
@@ -2435,7 +2435,7 @@ void registerCommands(ext::Context& ctx)
             const std::vector<SeamSide> neck =
                 a.has("neckline") ? parseSides(gm, a.get<std::string>("neckline"), "tailorAddCollar") : findNeckline(gm);
             if (neck.empty())
-                throw CommandError("tailorAddCollar: found no neckline; give neckline as tailorSew sides");
+                throw CommandError("tailorAddCollar: found no neckline. Give neckline as tailorSew sides");
             const int k = addCollar(gm, neck, float(a.get<double>("height") / kCmPerM), a.get<std::string>("style") == "shirt");
             if (k < 0)
                 throw CommandError("tailorAddCollar: couldn't make the collar");
@@ -2655,7 +2655,7 @@ void registerCommands(ext::Context& ctx)
         .flags = {{"points", "pts", T::List, json(), "The path, [[x, y, z], ...] world cm."},
                   nodeFlag({"curve", "cv", T::String, json(), "A curve to follow instead of points (its points, world space)."}, "curve"),
                   {"width", "w", T::Float, 4.0, "Strap width, cm.", {}, {}, 0.5, 100.0},
-                  {"name", "n", T::String, "Strap", "Panel name; made unique."},
+                  {"name", "n", T::String, "Strap", "Panel name. Made unique."},
                   {"fabric", "fab", T::String, "Leather", "Fabric preset of the strap.", presetChoices()},
                   {"closed", "cl", T::Bool, false, "The path closes on itself (a belt round the waist)."}},
         .run = [](const Args& a) -> json {
@@ -2744,11 +2744,11 @@ void registerCommands(ext::Context& ctx)
                "function for your own materials (and M_LilaTensionWrinkles, a material built on it, with material=True). "
                "Returns {files, unreal}.",
         .positionalDoc = "garment",
-        .flags = {{"fabric", "fab", T::String, json(), "A fabric preset; the garment's first fabric when left out.", presetChoices()},
+        .flags = {{"fabric", "fab", T::String, json(), "A fabric preset. Defaults to the garment's first fabric.", presetChoices()},
                   {"size", "s", T::Int, int64_t(512), "Map width and height, texels.", {}, {}, 32.0, 4096.0},
                   {"tile", "tl", T::Float, 20.0, "The square of cloth one map covers, cm.", {}, {}, 2.0, 200.0},
                   {"compress", "c", T::Float, 0.25, "How far the square is squeezed, 0 to 0.6.", {}, {}, 0.05, 0.6},
-                  {"folder", "fo", T::String, "textures", "Where the maps go; relative paths are beside the scene file."},
+                  {"folder", "fo", T::String, "textures", "Where the maps go. Relative paths are beside the scene file."},
                   {"send", "sd", T::Bool, false, "Send them to Unreal and build MF_LilaTensionWrinkles there."},
                   {"unrealFolder", "uf", T::String, "/Game/Lila/Wrinkles", "Unreal folder for the maps and the function."},
                   {"material", "mat", T::Bool, false, "Also build M_LilaTensionWrinkles on the function."}},
@@ -2784,7 +2784,7 @@ void registerCommands(ext::Context& ctx)
                 return out;
             std::shared_ptr<link::RpcClient> client = link::Link::get().client();
             if (!client)
-                throw CommandError("tailorBakeWrinkleMaps: not connected to Unreal; run unrealConnect first");
+                throw CommandError("tailorBakeWrinkleMaps: not connected to Unreal. Run unrealConnect first");
             const std::string ufolder = a.get<std::string>("unrealFolder");
             json textures = json::array();
             for (const json& f : files)
@@ -2827,23 +2827,23 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "tailorDrawPanel",
-        .doc = "Make a panel from a closed outline drawn on the body: the points (world, cm) are unrolled around the body's "
+        .doc = "Make a panel from a closed outline drawn on the body. The points (world, cm) are unrolled around the body's "
                "vertical axis into a flat pattern piece that wraps back onto the body at a clearance.\n\n"
-               "Adds to the named or selected garment; with none, starts a garment on the selected mesh. Returns [garment, "
+               "Adds to the named or selected garment. With none, it starts a garment on the selected mesh. Returns [garment, "
                "panel names].",
         .positionalDoc = "garment",
         .flags = {{"points", "pt", T::List, json(), "The outline, [[x, y, z], ...] in world cm, at least 3."},
-                  {"name", "n", T::String, "Panel", "Panel name; made unique."},
+                  {"name", "n", T::String, "Panel", "Panel name. Made unique."},
                   {"mirror", "m", T::Bool, false, "Also add the mirror image across the body's centre."},
                   {"clearance", "cl", T::Float, 1.5, "How far the panel starts outside the body, cm.", {}, {}, 0.0, 50.0},
                   {"layer", "l", T::Int, int64_t(0), "Layer: higher layers sit outside lower ones."},
-                  nodeFlag({"collider", "c", T::String, json(), "The body, when a new garment is started; the selected mesh otherwise."}, "mesh"),
+                  nodeFlag({"collider", "c", T::String, json(), "The body, when a new garment is started. Defaults to the selected mesh."}, "mesh"),
                   {"fabric", "fab", T::String, "Cotton", "Fabric preset of a new garment.", presetChoices()},
                   {"particleDistance", "pd", T::Float, 2.0, "Cloth edge length of a new garment, cm.", {}, {}, 0.1, 50.0},
                   {"simulate", "sim", T::Bool, true, "Drape a new garment."},
                   {"frames", "fr", T::Int, int64_t(90), "Solver frames for a new garment.", {}, {}, 0.0, 10000.0},
                   {"wait", "w", T::Bool, false, "Drape before returning instead of in the background."},
-                  {"flatten", "fl", T::Bool, true, "Flatten the panel as the body curves under it (lengths true on the body); off unrolls it round the body's axis."},
+                  {"flatten", "fl", T::Bool, true, "Flatten the panel as the body curves under it (lengths true on the body). When off, it unrolls round the body's axis."},
                   {"sew", "sw", T::Bool, true, "Sew the new panels to edges of the garment's panels that meet them."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -2981,7 +2981,7 @@ void registerCommands(ext::Context& ctx)
                         shape = std::move(flat);
                     }
                     else
-                        log::warn("tailorDrawPanel: couldn't cut the body out under the outline; unrolled it instead");
+                        log::warn("tailorDrawPanel: couldn't cut the body out under the outline, so it was unrolled instead");
                 }
             }
             const size_t firstNew = op ? readGarment(*op).panels.size() : 0;
@@ -3037,9 +3037,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "tailorBindRenderMesh",
-        .doc = "Latch a render mesh to a garment's cloth, like APEX's latch to nearest: every render point follows the "
+        .doc = "Latch a render mesh to a garment's cloth, like APEX's latch to nearest. Every render point follows the "
                "nearest cloth triangle with its offset kept, so a thick, sculpted or retopologised mesh moves with the drape, "
-               "live drapes included. Both meshes are taken as they are now; keep their transforms the same (freeze them). "
+               "live drapes included. Both meshes are taken as they are now, so keep their transforms the same (freeze them). "
                "Returns the tailorBinding node.",
         .positionalDoc = "garment",
         .flags = {nodeFlag({"mesh", "m", T::String, json(), "The render mesh to latch."}, "mesh")},
@@ -3087,14 +3087,14 @@ void registerCommands(ext::Context& ctx)
                "Alembic file (an Unreal Geometry Cache) or vertex animation textures. Returns what the exporter returns.",
         .positionalDoc = "garment",
         .flags = {{"format", "fmt", T::String, "alembic", "alembic or vat.", {"alembic", "vat"}},
-                  {"start", "st", T::Int, json(), "First frame; the garment's startFrame when left out."},
+                  {"start", "st", T::Int, json(), "First frame. Defaults to the garment's startFrame."},
                   {"end", "e", T::Int, json(), "Last frame, inclusive."},
                   {"path", "p", T::String, json(), "Alembic: the .abc file. VAT: the output folder."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& op = garmentArg(g, a, "tailorExportAnimation");
             if (!op.as<bool>(plugIndex(op, "animate")))
-                throw CommandError("tailorExportAnimation: " + op.name() + " isn't animated; turn on its animate attribute");
+                throw CommandError("tailorExportAnimation: " + op.name() + " isn't animated. Turn on its animate attribute");
             const std::vector<PlugRef> fed = g.destinations({op.id(), plugIndex(op, "outMesh")});
             const Node* mesh = fed.empty() ? nullptr : g.node(fed.front().node);
             if (!mesh)
@@ -3122,7 +3122,7 @@ void registerCommands(ext::Context& ctx)
                "there. Returns the scale factors used.",
         .positionalDoc = "garment",
         .flags = {nodeFlag({"collider", "c", T::String, json(), "The new body mesh."}, "mesh"),
-                  {"grade", "gr", T::Bool, true, "Scale the pattern to the new body; off only moves it."}},
+                  {"grade", "gr", T::Bool, true, "Scale the pattern to the new body. When off, it is only moved."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& op = garmentArg(g, a, "tailorRefit");
@@ -3165,7 +3165,7 @@ void registerCommands(ext::Context& ctx)
         .doc = "Freeze panels so they collide without moving, or set them back to active, deactivated or strengthened.\n\n"
                "Returns the panels changed.",
         .positionalDoc = "garment",
-        .flags = {{"panel", "p", T::List, json(), "Panels by name or index; all when left out."},
+        .flags = {{"panel", "p", T::List, json(), "Panels by name or index. Defaults to all."},
                   {"state", "s", T::String, "frozen", "What the panels become.", {"active", "frozen", "deactivated", "strengthened"}}},
         .run = [](const Args& a) -> json {
             PanelState state;

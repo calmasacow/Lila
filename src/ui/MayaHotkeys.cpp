@@ -822,7 +822,7 @@ void registerCommands()
         .positionalDoc = "file",
         .flags = {
             {"file", "f", ArgType::String, nullptr, "Maya hotkey file"},
-            {"keymap", "k", ArgType::String, "Maya", "Name for the new keymap; a number is added when it's taken."},
+            {"keymap", "k", ArgType::String, "Maya", "Name for the new keymap. A number is added when it's taken."},
         },
         .undoable = false,
         .run = [](const Args& a) -> json {

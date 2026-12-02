@@ -237,7 +237,7 @@ void registerUi(ext::Context& ctx)
                                gShowLinks = !gShowLinks;
                                viewportTools::requestRedraw();
                            },
-                       .doc = "Draw the links holding the selected destruction's pieces together, coloured by strength; broken links disappear.",
+                       .doc = "Draw the links holding the selected destruction's pieces together, coloured by strength. Broken links disappear.",
                        .checked = [] { return gShowLinks; }});
     viewportTools::add(ctx, {.id = "destruction.impact", .label = "Break Apart", .icon = "bolt", .create = [] {
                                  return std::unique_ptr<ViewportTool>(std::make_unique<ImpactTool>());

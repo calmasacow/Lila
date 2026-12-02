@@ -365,7 +365,7 @@ Collapsed collapse(Group& outer, const std::vector<std::string>& names, const st
             if (sd.type == SocketType::Geometry)
             {
                 if (geometryIn && geometryInSource != key)
-                    throw CommandError(std::string(cmd) + ": the nodes take geometry from more than one place; a group has one geometry input");
+                    throw CommandError(std::string(cmd) + ": the nodes take geometry from more than one place, but a group has one geometry input");
                 geometryIn = true;
                 geometryInSource = key;
                 name = "geometry";
@@ -397,7 +397,7 @@ Collapsed collapse(Group& outer, const std::vector<std::string>& names, const st
             if (sd.type == SocketType::Geometry)
             {
                 if (geometryOut && geometryOutSource != key)
-                    throw CommandError(std::string(cmd) + ": more than one geometry leaves the nodes; a group has one geometry output");
+                    throw CommandError(std::string(cmd) + ": more than one geometry leaves the nodes, but a group has one geometry output");
                 geometryOut = true;
                 geometryOutSource = key;
                 name = "geometry";
@@ -845,15 +845,15 @@ const std::vector<FlagDef>& infoFlags()
         {"label", "", Arg::String, nullptr, "Nice name shown in editors."},
         {"description", "", Arg::String, nullptr, "Tooltip and description."},
         {"tooltip", "", Arg::String, nullptr, "Same as description."},
-        {"subtype", "", Arg::String, nullptr, "factor, percentage, angle (float in degrees, radians in the graph), distance, color; empty clears.",
+        {"subtype", "", Arg::String, nullptr, "factor, percentage, angle (float in degrees, radians in the graph), distance, color. Empty clears it.",
          {"", "factor", "percentage", "angle", "distance", "color"}},
-        {"min", "", Arg::Any, nullptr, "Hard minimum; empty string clears."},
-        {"max", "", Arg::Any, nullptr, "Hard maximum; empty string clears."},
-        {"softMin", "", Arg::Any, nullptr, "Slider minimum; empty string clears."},
-        {"softMax", "", Arg::Any, nullptr, "Slider maximum; empty string clears."},
-        {"step", "", Arg::Any, nullptr, "Drag and spin step; empty string clears."},
+        {"min", "", Arg::Any, nullptr, "Hard minimum. An empty string clears it."},
+        {"max", "", Arg::Any, nullptr, "Hard maximum. An empty string clears it."},
+        {"softMin", "", Arg::Any, nullptr, "Slider minimum. An empty string clears it."},
+        {"softMax", "", Arg::Any, nullptr, "Slider maximum. An empty string clears it."},
+        {"step", "", Arg::Any, nullptr, "Drag and spin step. An empty string clears it."},
         {"default", "", Arg::Any, nullptr, "Default value."},
-        {"panel", "", Arg::String, nullptr, "Panel (category) the input shows under; empty for none."},
+        {"panel", "", Arg::String, nullptr, "Panel (category) the input shows under. Empty for none."},
     };
     return f;
 }
@@ -962,7 +962,7 @@ void registerGroupCommands()
         .doc = "Move an exposed input (or, with output=True, a group output) to a position in the interface order (0 is first), "
                "optionally into a panel.",
         .positionalDoc = "group input index",
-        .flags = {{"panel", "", Arg::String, nullptr, "Panel to put it in; empty for none."},
+        .flags = {{"panel", "", Arg::String, nullptr, "Panel to put it in. Empty for none."},
                   {"output", "", Arg::Bool, false, "Move a group output instead."}},
         .run = [](const Args& a) -> json {
             std::string name = positional(a, 1, "gnMoveInput", "input");
@@ -1055,7 +1055,7 @@ void registerGroupCommands()
         .doc = "Collapse nodes into a new group and put a Group node running it in their place. Links crossing the boundary become "
                "the new group's inputs and outputs. Returns {group, node}.",
         .positionalDoc = "group nodes...",
-        .flags = {{"name", "", Arg::String, "NodeGroup", "Name for the new group; made unique."}},
+        .flags = {{"name", "", Arg::String, "NodeGroup", "Name for the new group. It is made unique."}},
         .run = [](const Args& a) -> json {
             Node& n = groupNodeOf(positional(a, 0, "gnGroupNodes", "group"), "gnGroupNodes");
             Group outer = readOrFail(n, "gnGroupNodes");
@@ -1197,8 +1197,8 @@ void registerGroupCommands()
         .doc = "Create a group, or replace one's whole definition, from a compact spec: {name, description, inputs: [{name, type, "
                "default, label, description, subtype, min, max, softMin, softMax, step, panel}], outputs: [{name, type}], nodes: "
                "[{name, type, props: {...}, values: {...}, group (for Group nodes), position}], links: ['A.out -> B.in', ...], "
-               "dependencies: [spec, ...]}. GroupInput and GroupOutput are added when missing; positions are laid out when "
-               "omitted. Nothing changes unless the whole spec is valid; the error lists every problem with the valid socket "
+               "dependencies: [spec, ...]}. GroupInput and GroupOutput are added when missing, and positions are laid out when "
+               "omitted. Nothing changes unless the whole spec is valid. The error lists every problem with the valid socket "
                "names. Modifiers already using the group keep their values. Returns the group info.",
         .positionalDoc = "spec",
         .flags = {{"replace", "", Arg::Bool, true, "Replace an existing group of that name; False fails instead."}},

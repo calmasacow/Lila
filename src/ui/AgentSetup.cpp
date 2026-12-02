@@ -78,7 +78,7 @@ bool run(QWidget* parent, bool firstTime)
     mcpOn->setVisible(mcpOff);
     auto* mcpJson = new QCheckBox("Register Lila in .mcp.json (the token is read from Lila's settings when the agent connects, never "
                                   "written)");
-    auto* instructions = new QCheckBox("Add a Lila section to CLAUDE.md and AGENTS.md (a marked block; your text is left alone)");
+    auto* instructions = new QCheckBox("Add a Lila section to CLAUDE.md and AGENTS.md (a marked block, your text is left alone)");
     auto* skill = new QCheckBox("Install Lila's skills in .claude/skills");
     for (QCheckBox* c : {mcpOn, mcpJson, instructions, skill})
     {

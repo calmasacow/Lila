@@ -84,7 +84,7 @@ void MainWindow::registerActions()
                   nullptr, "Deletes the scenes recovered after crashes, listed under File > Recovered Scenes.", "clearRecoveredScenes()"});
     actions::add({"file.openFolder", "Open Folder...", "File", [this] { openFolder(); }, nullptr,
                   "Opens a project folder: file browsing, source control and workspace layouts work from it."});
-    actions::add({"file.closeFolder", "Close Folder", "File", [] { Workspace::get().close(); }, nullptr, "Closes the project folder; the scene stays open."});
+    actions::add({"file.closeFolder", "Close Folder", "File", [] { Workspace::get().close(); }, nullptr, "Closes the project folder. The scene stays open."});
     actions::add({"file.exit", "Exit", "File", [this] { close(); }, nullptr, "Quits Lila, asking to save changes first."});
     actions::add({.id = "viewport.escape",
                   .label = "Escape",
@@ -97,19 +97,15 @@ void MainWindow::registerActions()
                               mViewports->active()->escape();
                       },
                   .doc = "Stops playback, else cancels what the view is doing, else drops the object selection."});
-    actions::add({"viewport.frameSelected", "Frame Selected", "View", [this] { mViewports->active()->frameSelection(false); }, nullptr,
-                  "Moves the active view's camera to fit the selection."});
-    actions::add({"viewport.frameAll", "Frame All", "View", [this] { mViewports->active()->frameSelection(true); }, nullptr,
-                  "Moves the active view's camera to fit everything in the scene."});
+    actions::add({"viewport.frameSelected", "Frame Selected", "View", [this] { mViewports->underCursor()->frameSelection(false); }, nullptr,
+                  "Fits the selection, or everything when nothing is selected, in the view under the cursor, else the active one."});
+    actions::add({"viewport.frameAll", "Frame All", "View", [this] { mViewports->underCursor()->frameSelection(true); }, nullptr,
+                  "Fits everything in the scene in the view under the cursor, else the active one."});
     actions::add({"viewport.frameUnderCursor", "Frame Under Cursor", "View",
                   [this] {
                       if (frameUvUnderCursor())
                           return;
-                      ViewportWidget* view = mViewports->active();
-                      for (ViewportWidget* v : mViewports->views())
-                          if (v->isVisible() && v->rect().contains(v->mapFromGlobal(QCursor::pos())))
-                              view = v;
-                      view->frameUnderCursor();
+                      mViewports->underCursor()->frameUnderCursor();
                   },
                   nullptr,
                   "Centres the view on the surface under the cursor (in the UV Editor, the UV point under it), keeping its distance unless Preferences > Viewport sets it to zoom in too. From the menu, click the surface "
@@ -130,8 +126,8 @@ void MainWindow::registerActions()
                   "interactively, lit by the viewport's HDRI, for uploading to a portfolio site.",
                   "exportWebViewer(folder, title=\"Ship\", author=\"Name\")"});
     actions::add({"file.createReference", "Create Reference...", "File", [this] { ReferenceEditor::createReferenceDialog(this); }, nullptr,
-                  "References a Lila scene or a Maya .ma / .mb file into this one under a namespace; Maya files are converted to a .lila beside them.",
-                  "createReference(path)  # or mayaReference(path) for .ma / .mb"});
+                  "References a file into this scene under a namespace: a Lila, Maya or Blender scene, or an FBX, glTF, COLLADA, OBJ, STL or PLY file. Maya files are converted to a .lila beside them.",
+                  "createReference(path)"});
     actions::add({"unreal.send", "Send to Unreal", "Unreal", [this] { sendToUnreal(); }, nullptr,
                   "Maps the selection to Unreal assets and exports it to the connected editor.",
                   "unrealMap(node, contentPath=\"/Game/Meshes/SM_Name\"); unrealSync()"});
@@ -162,7 +158,7 @@ void MainWindow::registerActions()
         actions::add({std::string("viewport.switch.") + (std::string(view) == "right" ? "side" : view), label, "View",
                       [this, view] { mViewports->active()->switchView(view); }, nullptr,
                       std::string(view) == "persp" ? "Switches the active view to the perspective camera."
-                                                   : "Switches the active view to that side; again for the opposite side, as the View Switcher does.",
+                                                   : "Switches the active view to that side. Again for the opposite side, as the View Switcher does.",
                       std::string("lila.ui.run_action(\"viewport.switch.") + (std::string(view) == "right" ? "side" : view) + "\")"});
     auto selectedCamera = []() -> scene::Node* {
         scene::Graph& g = scene::Graph::current();
@@ -176,7 +172,7 @@ void MainWindow::registerActions()
                       if (scene::Node* n = selectedCamera())
                           run("lookThru", {{"args", {n->path()}}});
                   },
-                  [selectedCamera] { return selectedCamera() != nullptr; }, "The active view looks through the selected camera; navigating it then moves the camera.",
+                  [selectedCamera] { return selectedCamera() != nullptr; }, "The active view looks through the selected camera. Navigating it then moves the camera.",
                   "lila.ops.lookThru(\"camera1\")"});
     actions::add({"create.cameraFromView", "Camera from View", "Create", [this] { createCameraFromView(); }, nullptr,
                   "Creates a camera where the active view's camera is, with its lens, and selects it."});
@@ -184,7 +180,7 @@ void MainWindow::registerActions()
     ops::registerCommand({
         .name = "lookThru",
         .doc = "Make the active view look through a camera node, or switch it to a view (persp, top, front, side, ...). "
-               "Returns the name of what the active view looks through; with no argument it only returns it.",
+               "Returns the name of what the active view looks through. With no argument it only returns it.",
         .positionalDoc = "camera",
         .undoable = false,
         .run = [this](const Args& a) -> json {
@@ -203,7 +199,7 @@ void MainWindow::registerActions()
         },
     });
     actions::add({"edit.rename", "Rename...", "Edit", [this] { renameSelection(); }, actions::hasSelection,
-                  "Renames the selected objects at the cursor; several get numbered names."});
+                  "Renames the selected objects at the cursor. Several get numbered names."});
     actions::add({"window.resetLayout", "Reset Layout", "Windows", [this] {
                       std::string current = layouts::current();
                       if (current.empty() || !layouts::find(current))
@@ -223,7 +219,7 @@ void MainWindow::registerActions()
                   }, nullptr, "Puts every panel back where the current layout has it, keeping that layout picked. With none picked, "
                               "back to the default arrangement."});
     actions::add({"window.toggleChannelBox", "Toggle Channel Box", "Windows", [this] { toggleChannelBox(); }, nullptr,
-                  "Brings the channel box to the front of its tabs; again to go back to the tab shown before it, or to the attribute "
+                  "Brings the channel box to the front of its tabs. Again to go back to the tab shown before it, or to the attribute "
                   "editor when Preferences > Interface says so."});
     actions::add({"window.toggleUvEditor", "Toggle UV Editor", "Windows", [this] { toggleUvEditor(); }, nullptr,
                   "Shows the UV editor, or tucks it back into its sidebar when it is showing."});
@@ -245,7 +241,7 @@ void MainWindow::registerActions()
                   "Finds any object in the scene by name, wildcard, type: or path, selects it and reveals it in the outliner. "
                   "With a panel focused, finds in that panel instead."});
     actions::add({"window.searchTearOffs", "Search Tear-offs...", "Windows", [this] { menuSearch::openTearOffSearch(menuBar(), this); }, nullptr,
-                  "Finds any menu or menu section by name and tears it off under the cursor as a palette; the next click drops it."});
+                  "Finds any menu or menu section by name and tears it off under the cursor as a palette. The next click drops it."});
     auto scriptEditor = [this]() -> ScriptEditor* {
         QDockWidget* d = findChild<QDockWidget*>(kScriptEditorDock);
         return d ? qobject_cast<ScriptEditor*>(d->widget()) : nullptr;
@@ -432,7 +428,7 @@ void MainWindow::registerActions()
                       for (auto& [d, showing] : mMaximizeHidden)
                           d->hide();
                       scheduleLayoutSave();
-                  }, nullptr, "Hides every docked panel so the viewports fill the window; again to bring them back."});
+                  }, nullptr, "Hides every docked panel so the viewports fill the window. Again to bring them back."});
     actions::add({"help.about", "About Lila", "Help", [this] { showAbout(); }, nullptr, "Version and copyright."});
     actions::add({"help.licenses", "Licenses", "Help", [this] { showLicenses(this); }, nullptr,
                   "The third-party components in Lila and their licenses."});

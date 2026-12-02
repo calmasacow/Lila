@@ -27,6 +27,7 @@ lila_module(lila_geo Scene
     OpsLoop.cpp
     PlyIO.cpp
     PointWeld.cpp
+    PrimitiveOrder.cpp
     Primitives.cpp
     Reduce.cpp
     Slide.cpp
@@ -34,6 +35,7 @@ lila_module(lila_geo Scene
     SplitNgons.cpp
     SurfaceNets.cpp
     StlIO.cpp
+    QuadPairing.cpp
     RenderMesh.cpp
     Subdivide.cpp
     Symmetry.cpp

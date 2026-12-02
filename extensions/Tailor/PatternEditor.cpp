@@ -910,10 +910,10 @@ QWidget* makePatternEditor(QWidget* parent)
     bar->setSpacing(2);
     auto* view = new PatternView(w);
     panelkit::Segmented modes = panelkit::segmented(w);
-    modes.add("Edit", "Edit: drag points; double-click an edge to add a point; Delete removes the hovered point.", int(PatternView::Mode::Edit));
-    modes.add("Sew", "Sew: click one edge, then another, to sew them; hold Shift on the second to sew them the same way round.",
+    modes.add("Edit", "Edit: drag points. Double-click an edge to add a point. Delete removes the hovered point.", int(PatternView::Mode::Edit));
+    modes.add("Sew", "Sew: click one edge, then another, to sew them. Hold Shift on the second to sew them the same way round.",
                int(PatternView::Mode::Sew));
-    modes.add("Pen", "Pen: click to place outline points, drag to curve through them; click the first point, double-click or "
+    modes.add("Pen", "Pen: click to place outline points, drag to curve through them. Click the first point, double-click or "
                           "press Enter to close the new panel. Esc cancels.", int(PatternView::Mode::Pen));
     modes.add("Notch", "Notch: click an edge to mark a notch. Seams with as many notches on each side sew notch to notch.",
                int(PatternView::Mode::Notch));

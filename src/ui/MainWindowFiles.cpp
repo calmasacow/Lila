@@ -1,5 +1,6 @@
 #include "ui/MainWindowDetail.h"
 #include "ui/AchievementRules.h"
+#include "ui/BasicRenderer.h"
 #include "ui/FileDialog.h"
 #include "ui/FileDrop.h"
 #include "ui/Shelf.h"
@@ -195,33 +196,51 @@ void MainWindow::incrementAndSave()
 
 void MainWindow::showVersions()
 {
-    auto* dialog = new VersionsDialog(io::currentPath(),
-                                      {[this] { return confirmDiscard(); },
-                                       [this] {
-                                           refreshSourceStatus();
-                                           mViewports->frameUnlessRestored();
-                                       }},
-                                      this);
+    // While a version is open, the list is still the one of the scene it came from.
+    const io::VersionSource& version = io::versionSource();
+    const std::filesystem::path scene = version.file.empty() ? io::currentPath() : version.scene;
+    if (auto* shown = findChild<VersionsDialog*>(); shown && shown->isVisible() && shown->scene() == scene)
+    {
+        shown->raise();
+        shown->activateWindow();
+        return;
+    }
+    auto* dialog = new VersionsDialog(
+        scene,
+        {.opened =
+             [this] {
+                 refreshSourceStatus();
+                 mViewports->frameUnlessRestored();
+             },
+         .restored = [](const QString& label) { viewportToast::showActive("Restored " + label + ". Save to keep it."); }},
+        this);
     dialog->show();
 }
 
 void MainWindow::startup(const std::vector<io::recovery::Session>& stale, bool showStartup)
 {
     const bool firstRun = themeChooserPending();
+    // Offscreen or scripted runs (test instances, agents) have nobody to answer a modal dialog, which would stall
+    // startup and every call queued behind it.
+    const char* noUi = std::getenv("LILA_CRASH_NO_UI");
+    const bool interactive = QGuiApplication::platformName() != "offscreen" && !(noUi && *noUi && *noUi != '0');
+    // A restart from here comes before recovery is read, so the next start still offers it.
     if (firstRun)
-        runFirstRunSetup(this);
+    {
+        if (runFirstRunSetup(this) && basicRenderer::restart())
+            return;
+    }
+    else if (interactive && basicRenderer::explainCrash(this))
+        return;
     std::vector<io::recovery::Candidate> candidates = io::recovery::findRecoverable(stale);
     io::recovery::keep(candidates);
     io::recovery::forget(stale);
     io::recovery::prune(PrefStore::get().value<int>("general", "/recovery/keepDays", 30));
     std::filesystem::path crashReport = pendingCrashReport(stale, !candidates.empty());
-    // Offscreen or scripted runs (test instances, agents) have nobody to answer a modal dialog, which would stall
-    // startup and every call queued behind it.
-    const char* noUi = std::getenv("LILA_CRASH_NO_UI");
-    if (QGuiApplication::platformName() == "offscreen" || (noUi && *noUi && *noUi != '0'))
+    if (!interactive)
     {
         if (!candidates.empty() || !crashReport.empty())
-            log::info("recovery: {} recoverable scene(s) kept, no dialog in a non-interactive run; File > Recovered Scenes opens them",
+            log::info("recovery: {} recoverable scene(s) kept without a dialog (non-interactive run). File > Recovered Scenes opens them",
                       candidates.size());
         candidates.clear();
         crashReport.clear();
@@ -439,7 +458,7 @@ void MainWindow::exportWebViewer()
     try
     {
         ops::execute("exportWebViewer", {{"args", {dir.toStdString()}}}, CallSource::UI);
-        statusBar()->showMessage("Web viewer written to " + dir + " (upload the folder; index.html needs a web server)", 8000);
+        statusBar()->showMessage("Web viewer written to " + dir + " (upload the folder, because index.html needs a web server)", 8000);
     }
     catch (const CommandError& e)
     {

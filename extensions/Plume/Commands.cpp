@@ -12,6 +12,7 @@
 #include <lila/Transform.h>
 
 #include <filesystem>
+#include <fstream>
 
 using namespace lila;
 using namespace lila::scene;
@@ -57,7 +58,7 @@ NodeId domainArg(Graph& g, const Args& a, const char* command)
             only = id;
         }
     if (!only)
-        throw CommandError(std::string(command) + ": the scene has no Plume domain; make one with plumeCreate");
+        throw CommandError(std::string(command) + ": the scene has no Plume domain. Make one with plumeCreate");
     return only;
 }
 
@@ -199,7 +200,7 @@ void registerCommands(ext::Context& ctx)
                "the world origin or from the selected meshes. Returns the domain and its sources.",
         .flags = {{"preset", "p", T::String, "smoke", "Starting setup.", presetIds()},
                   {"name", "n", T::String, "plume1", "Domain name."},
-                  {"voxelSize", "vs", T::Float, nullptr, "Voxel size, cm; the preset's when left out.", {}, {}, 0.1},
+                  {"voxelSize", "vs", T::Float, nullptr, "Voxel size, cm. Defaults to the preset's.", {}, {}, 0.1},
                   {"position", "pos", T::Vec3, nullptr, "World position of the domain's floor."},
                   {"fromSelection", "fs", T::Bool, false, "Emit from the selected meshes instead of the preset's own shape."}},
         .run = [](const Args& a) -> json {
@@ -251,7 +252,7 @@ void registerCommands(ext::Context& ctx)
     auto addSource = [&ctx](const char* name, const char* type, const char* doc, const char* defaultName, std::vector<FlagDef> extra,
                             std::function<void(Graph&, NodeId, const Args&)> configure) {
         std::vector<FlagDef> flags = {{"name", "n", T::String, defaultName, "Name."},
-                                      nodeFlag({"mesh", "m", T::String, nullptr, "A mesh to shape it like; default the selected meshes."}, "mesh"),
+                                      nodeFlag({"mesh", "m", T::String, nullptr, "A mesh to shape it like. Defaults to the selected meshes."}, "mesh"),
                                       {"meshShape", "ms", T::String, "volume", "With a mesh: its volume, a shell on its surface, or its points.",
                                        {"volume", "surface", "points"}}};
         for (FlagDef& f : extra)
@@ -448,9 +449,9 @@ void registerCommands(ext::Context& ctx)
         .doc = "Write a Plume domain's frames as a VDB sequence (density, temperature, flames, vel grids), simulating them as "
                "needed. Returns the files written.",
         .positionalDoc = "domain (default the selected or only one)",
-        .flags = {{"path", "p", T::String, nullptr, "File pattern with #### for the frame; default plume/<domain>/<domain>.####.vdb next to the scene."},
-                  {"start", "s", T::Int, nullptr, "First frame; default the domain's start frame."},
-                  {"end", "e", T::Int, nullptr, "Last frame; default the playback end."},
+        .flags = {{"path", "p", T::String, nullptr, "File pattern with #### for the frame. Defaults to plume/<domain>/<domain>.####.vdb next to the scene."},
+                  {"start", "s", T::Int, nullptr, "First frame. Defaults to the domain's start frame."},
+                  {"end", "e", T::Int, nullptr, "Last frame. Defaults to the playback end."},
                   {"space", "sp", T::String, "world", "Where the files put it: in the world, or relative to the domain.", {"world", "domain"}}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -503,23 +504,26 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "plumeExportFlipbook",
-        .doc = "Render a Plume domain's frames into flipbook sheets for game sprites: lit colour with alpha, emissive, normals "
-               "and motion vectors, with a JSON of the layout. Returns the files and layout.",
+        .doc = "Render a Plume domain's frames into flipbook sheets for game sprites: lit colour with alpha, emissive, normals, "
+               "motion vectors and six-way light, with a JSON of the layout. Returns the files and layout.",
         .positionalDoc = "domain (default the selected or only one)",
-        .flags = {{"path", "p", T::String, nullptr, "Base path; each sheet adds _Color, _Emissive, _Normal or _Motion. Default next to the scene."},
-                  {"start", "s", T::Int, nullptr, "First frame; default the domain's start frame."},
-                  {"end", "e", T::Int, nullptr, "Last frame; default start + 31."},
+        .flags = {{"path", "p", T::String, nullptr, "Base path. Each sheet adds _Color, _Emissive, _Normal, _Motion, _LightA or _LightB. Defaults to next to the scene."},
+                  {"start", "s", T::Int, nullptr, "First frame. Defaults to the domain's start frame."},
+                  {"end", "e", T::Int, nullptr, "Last frame. Default start + 31."},
                   {"columns", "c", T::Int, 0, "Frames across; 0 picks a square-ish layout.", {}, {}, 0.0, 64.0},
                   {"rows", "r", T::Int, 0, "Frames down; 0 fits the frames.", {}, {}, 0.0, 64.0},
                   presetFlag({"cellSize", "cs", T::Int, 256, "Pixels per frame.", {}, {}, 16.0, 2048.0}, {64, 128, 256, 512, 1024}),
-                  nodeFlag({"camera", "cam", T::String, nullptr, "Camera to view it from; default looking along -Z (from the front)."}, "camera"),
+                  nodeFlag({"camera", "cam", T::String, nullptr, "Camera to view it from. Default looks along -Z (from the front)."}, "camera"),
                   {"view", "v", T::String, "front", "Without a camera: the side it is seen from.", {"front", "back", "left", "right", "top", "bottom"}},
                   {"loop", "l", T::Int, 0, "Frames at the end crossfaded into the start, so it loops.", {}, {}, 0.0},
                   {"motionScale", "mv", T::Float, 0.0, "Motion vector range in cell widths per frame; 0 fits the motion."},
                   {"channels", "ch", T::String, "all", "Sheets to write.", {"all", "color", "colorEmissive", "colorMotion"}},
                   {"format", "fmt", T::String, "png", "Image format.", {"png", "exr", "tga"}},
                   {"lightAzimuth", "laz", T::Float, 45.0, "Key light direction around the vertical, degrees."},
-                  {"lightElevation", "lel", T::Float, 45.0, "Key light height, degrees.", {}, {}, -90.0, 90.0}},
+                  {"lightElevation", "lel", T::Float, 45.0, "Key light height, degrees.", {}, {}, -90.0, 90.0},
+                  {"sixWay", "sw", T::Bool, true,
+                   "With all channels: six-way light sheets, the smoke lit from the right, above and front (_LightA) and the left, below "
+                   "and behind (_LightB), so a game lights it from any direction."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -541,6 +545,7 @@ void registerCommands(ext::Context& ctx)
             o.emissive = ch == "all" || ch == "colorEmissive";
             o.normal = ch == "all";
             o.motion = ch == "all" || ch == "colorMotion";
+            o.sixWay = ch == "all" && a.get<bool>("sixWay", true);
             o.format = a.get<std::string>("format", "png");
             o.lightAzimuth = a.get<double>("lightAzimuth", 45.0);
             o.lightElevation = a.get<double>("lightElevation", 45.0);
@@ -561,6 +566,60 @@ void registerCommands(ext::Context& ctx)
     });
 
     ctx.registerCommand({
+        .name = "plumeExportBox",
+        .doc = "Write a Plume domain's frames as a box volume for a game to ray march: one BGRA8 atlas per frame, back to back in one "
+               "file, Z slices tiled across each (R the square root of density over peakDensity, G heat), with a JSON of the layout and "
+               "the box's world corner and edges. Returns the layout.",
+        .positionalDoc = "domain (default the selected or only one)",
+        .flags = {{"path", "p", T::String, nullptr, "The file. Defaults to <domain>.box next to the scene."},
+                  {"start", "s", T::Int, nullptr, "First frame. Defaults to the domain's start frame."},
+                  {"end", "e", T::Int, nullptr, "Last frame. Default start + 59."},
+                  {"resolution", "res", T::Int, 64, "Voxels along the box's longest side.", {}, {}, 8.0, 256.0}},
+        .undoable = false,
+        .run = [](const Args& a) -> json {
+            Graph& g = graph();
+            const NodeId id = domainArg(g, a, "plumeExportBox");
+            g.evaluate();
+            const Node& n = *g.node(id);
+            const int64_t start = a.has("start") ? a.get<int64_t>("start") : whole(n, "startFrame");
+            const int64_t end = a.has("end") ? a.get<int64_t>("end") : start + 59;
+            std::vector<std::shared_ptr<const Frame>> frames;
+            forFrames(g, id, start, end, [&](int64_t, const Frame& f) { frames.push_back(std::make_shared<Frame>(f)); });
+            const fs::path file = a.has("path") ? paths::fromUtf8(a.get<std::string>("path")) : defaultDir(n) / (n.name() + ".box");
+            BoxAtlas b;
+            try
+            {
+                b = writeBoxAtlas(frames, n.as<glm::dmat4>(Transform::kWorldMatrix), lookOf(n), int(a.get<int64_t>("resolution", 64)), file);
+            }
+            catch (const progress::Cancelled&)
+            {
+                throw;
+            }
+            catch (const std::exception& e)
+            {
+                throw CommandError(std::string("plumeExportBox: ") + e.what());
+            }
+            const auto vec = [](const glm::dvec3& v) { return json::array({v.x, v.y, v.z}); };
+            json out = {{"file", paths::toUtf8(file)},
+                        {"dims", {b.dims.x, b.dims.y, b.dims.z}},
+                        {"columns", b.columns},
+                        {"rows", b.rows},
+                        {"width", b.width},
+                        {"height", b.height},
+                        {"frames", b.frames},
+                        {"frameRate", fps()},
+                        {"peakDensity", b.peakDensity},
+                        {"corner", vec(b.corner)},
+                        {"axes", json::array({vec(b.axes[0]), vec(b.axes[1]), vec(b.axes[2])})}};
+            fs::path meta = file;
+            meta += ".json";
+            std::ofstream(meta) << out.dump(2);
+            out["json"] = paths::toUtf8(meta);
+            return out;
+        },
+    });
+
+    ctx.registerCommand({
         .name = "plumePresets",
         .doc = "The Plume presets: id, label and what each makes.",
         .undoable = false,
@@ -574,7 +633,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "plumeApplyPreset",
-        .doc = "Set a Plume domain from a preset; with sources, also add the preset's emitters and forces.",
+        .doc = "Set a Plume domain from a preset. With sources, also add the preset's emitters and forces.",
         .positionalDoc = "domain (default the selected or only one)",
         .flags = {{"preset", "p", T::String, "smoke", "The preset.", presetIds()},
                   {"sources", "s", T::Bool, false, "Also add the preset's emitters and forces."}},

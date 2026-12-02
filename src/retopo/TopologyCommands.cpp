@@ -422,7 +422,7 @@ void registerTopologyCommands()
 
     ops::registerCommand({
         .name = "retopoSetGuides",
-        .doc = "Topology: replace the retopo mesh's guides, the planning lines the Pencil draws. Guides never export; quad "
+        .doc = "Topology: replace the retopo mesh's guides, the planning lines the Pencil draws. Guides never export. Quad "
                "remeshing a region follows the ones inside it. Returns the mesh name.",
         .flags = {meshFlag,
                   {"guides", "", T::List, json::array(), "Each a dict: points (world [x, y, z] list), color ([r, g, b] sRGB 0-1), closed."},
@@ -462,13 +462,13 @@ void registerTopologyCommands()
     ops::registerCommand({
         .name = "retopoConstruct",
         .doc = "Topology: make a live construct (patch, strip, stroke, bridge, sweep, cylinder or auto region) on the retopo "
-               "mesh, or change one by id: its faces are regenerated from the new spec and settled on the reference. A "
+               "mesh, or change one by id. Its faces are regenerated from the new spec and settled on the reference. A "
                "construct whose faces were edited by hand since is frozen instead (left as plain geometry). Returns "
                "{mesh, id, faces, variants, sideCounts, frozen}.",
         .flags = {meshFlag,
                   {"kind", "", T::String, "patch", std::string("What to make: ") + kKindChoicesDoc + ".",
                    {"patch", "strip", "stroke", "bridge", "sweep", "cylinder", "region"}},
-                  {"spec", "", T::Any, json::object(), "The construct's inputs and settings, world space; see the Topology docs per kind."},
+                  {"spec", "", T::Any, json::object(), "The construct's inputs and settings, in world space. See the Topology docs per kind."},
                   {"id", "", T::Int, 0, "The construct to change; 0 makes a new one.", {}, {}, 0.0},
                   {"edgeLength", "", T::Float, 0.0, "Edge length for counts left on auto, cm; 0 takes a fortieth of the reference's size.", {}, {}, 0.0},
                   {"settle", "", T::Int, 40, "Live relax steps on the new points; 0 leaves them as generated.", {}, {}, 0.0, 1000.0},
@@ -485,7 +485,7 @@ void registerTopologyCommands()
             Node& n = target(a, "retopoConstruct");
             const ReferenceSurface* surface = referenceSurface(n);
             if (!surface && kind != ConstructKind::Stroke)
-                throw CommandError("retopoConstruct: " + n.path() + " has no reference surface; give reference=");
+                throw CommandError("retopoConstruct: " + n.path() + " has no reference surface. Give reference=");
             PlugRef base = scene::modifiers::editPlug(g, n.id());
             geo::Mesh m = baseMesh(base);
             json records = loadRecords(n);
@@ -616,7 +616,7 @@ void registerTopologyCommands()
         .name = "retopoConstructFreeze",
         .doc = "Topology: freeze constructs, leaving their faces as plain geometry that no setting regenerates. No ids "
                "freezes them all.",
-        .flags = {meshFlag, {"ids", "", T::List, json::array(), "Construct ids; empty for all."}},
+        .flags = {meshFlag, {"ids", "", T::List, json::array(), "Construct ids. Empty for all."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& n = meshArg(a.get<std::string>("mesh"), "retopoConstructFreeze");
@@ -640,15 +640,15 @@ void registerTopologyCommands()
 
     ops::registerCommand({
         .name = "retopoSettle",
-        .doc = "Topology: live relax the retopo mesh to rest on its reference: faces even out toward squares of a common "
-               "size, points stay on the surface, borders stay put, symmetry is kept exactly. points= limits it to those "
+        .doc = "Topology: live relax the retopo mesh to rest on its reference. Faces even out toward squares of a common "
+               "size and points stay on the surface. Borders don't move and symmetry is kept exactly. points= limits it to those "
                "base mesh point ids.",
         .flags = {meshFlag,
-                  {"points", "", T::List, nullptr, "Point ids to move; all when not given."},
+                  {"points", "", T::List, nullptr, "Point ids to move. Moves all when not given."},
                   {"steps", "", T::Int, 100, "Relax steps, 1 to 5000.", {}, {}, 1.0, 5000.0},
                   {"evenSize", "", T::Float, 0.5, "0 keeps each face's size, 1 pulls every face to the same size.", {}, {}, 0.0, 1.0},
                   {"squareness", "", T::Float, 0.7, "0 only evens spacing, 1 pulls faces fully square.", {}, {}, 0.0, 1.0},
-                  {"pinBoundary", "", T::Bool, true, "Keep border points fixed; off lets them slide along the border."}},
+                  {"pinBoundary", "", T::Bool, true, "Keep border points fixed. Off lets them slide along the border."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& n = meshArg(a.get<std::string>("mesh"), "retopoSettle");

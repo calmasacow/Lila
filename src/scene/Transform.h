@@ -70,6 +70,12 @@ public:
         kSpaceFrames,
         kLinkId,
         kOffsetParentMatrix,
+        kSelectLock,
+        kTemplate,
+        kBoundingBox,
+        kCastsShadows,
+        kReceiveShadows,
+        kRenderable,
         kCount
     };
 

@@ -33,7 +33,7 @@
     {
       "id": "alpha",
       "type": "gray",
-      "doc": "The frame's alpha; 1 where the files have none."
+      "doc": "The frame's alpha. 1 where the files have none."
     }
   ],
   "params": [
@@ -51,7 +51,7 @@
         "speed",
         "frame"
       ],
-      "doc": "speed: plays from Start Frame at Speed. frame: shows the sequence frame Frame names, and ignores Start Frame and Speed; key Frame (right-click > Make Keyable) to place the sequence over time."
+      "doc": "speed: plays from Start Frame at Speed. frame: shows the sequence frame Frame names, and ignores Start Frame and Speed. Key Frame (right-click > Make Keyable) to place the sequence over time."
     },
     {
       "id": "frame",
@@ -80,7 +80,7 @@
       "type": "int",
       "default": 0,
       "min": 0,
-      "doc": "How many frames play before looping or holding; 0 plays every file found."
+      "doc": "How many frames play before looping or holding. 0 plays every file found."
     },
     {
       "id": "speed",

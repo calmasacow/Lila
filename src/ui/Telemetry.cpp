@@ -11,6 +11,7 @@
 #include "io/Recovery.h"
 #include "link/UnrealLink.h"
 #include "ops/Command.h"
+#include "render/DriverGuard.h"
 #include "render/Renderer.h"
 #include "ui/Theme.h"
 
@@ -234,7 +235,9 @@ json Session::toJson() const
             {"otherCommands", otherCommands},
             {"sources", sources},
             {"unrealCalls", unrealCalls},
-            {"unrealVersions", unrealVersions}};
+            {"unrealVersions", unrealVersions},
+            {"gpuDriver", gpuDriver},
+            {"pathTracer", pathTracer}};
 }
 
 Session Session::fromJson(const json& j)
@@ -252,6 +255,8 @@ Session Session::fromJson(const json& j)
     s.sources = j.value("sources", std::map<std::string, int>{});
     s.unrealCalls = j.value("unrealCalls", 0);
     s.unrealVersions = j.value("unrealVersions", std::vector<std::string>{});
+    s.gpuDriver = j.value("gpuDriver", std::string());
+    s.pathTracer = j.value("pathTracer", std::string());
     return s;
 }
 
@@ -284,7 +289,9 @@ json sessionEndEvent(const Session& s, const std::string& distinctId, bool crash
                   {"other_commands", s.otherCommands},
                   {"command_sources", s.sources},
                   {"unreal_calls", s.unrealCalls},
-                  {"unreal_versions", s.unrealVersions}};
+                  {"unreal_versions", s.unrealVersions},
+                  {"gpu_driver", s.gpuDriver},
+                  {"path_tracer", s.pathTracer}};
     return makeEvent("session_end", distinctId, s.updatedMs, std::move(props));
 }
 
@@ -510,10 +517,17 @@ void flush()
     });
 }
 
+void sampleRenderer(Session& s)
+{
+    s.gpuDriver = render::driverGuard::driver();
+    s.pathTracer = render::driverGuard::outcome(render::kPathTracerGuard);
+}
+
 /** The session file for the next start, and the crashed session_end for the watchdog if Lila dies first. */
 void saveSession()
 {
     State& st = state();
+    sampleRenderer(st.session);
     st.store->writeSession(st.session);
     st.store->writeCrashEvent(st.session.pid, endpoint(), sessionEndEvent(st.session, installId(), true));
 }
@@ -562,6 +576,7 @@ void endSession(bool keepEvents)
     if (keepEvents)
     {
         st.session.updatedMs = io::recovery::nowMs();
+        sampleRenderer(st.session);
         st.store->enqueue(sessionEndEvent(st.session, installId(), false));
     }
 }
@@ -703,6 +718,7 @@ void showPending(QWidget* parent)
     {
         Session preview = st.session;
         preview.updatedMs = io::recovery::nowMs();
+        sampleRenderer(preview);
         shown["this session, when Lila closes"] = sessionEndEvent(preview, installId(), false);
     }
     else

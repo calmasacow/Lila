@@ -565,8 +565,8 @@ void registerArrayHandles()
                     log::error("{}", e.what());
                 }
             },
-        .doc = "Makes a live array of the selected objects: a row of five to start. Pick Row, Ring or Grid and the counts in the "
-               "popup; drag the handles on the selected array for spacing, count, angle and rise. Undo removes it; Bake Array makes the copies real.",
+        .doc = "Makes a live array of the selected objects, starting with a row of five. Pick Row, Ring or Grid and the counts in the "
+               "popup. Drag the handles on the selected array for spacing, count, angle and rise. Undo removes it. Bake Array makes the copies real.",
         .python = "lila.nodes.array(*lila.nodes.selected(), mode=\"radial\", count=8, radius=100)",
         .keywords = {"repeat", "duplicate", "clone", "cloner", "radial", "circular", "grid", "linear", "instances", "mash"},
     });

@@ -740,8 +740,8 @@ void registerCommands()
     ops::registerCommand({
         .name = "renderMaterialThumbnail",
         .doc = "Render a material's thumbnail offscreen on the preview ball (or mesh= of the scene, at the material's "
-               "real-world scale) and cache it by graph hash. material is a library id, .lilamat path, texture set or "
-               "smart:<name> (a smart material or mask); all=True "
+               "real-world scale) and cache it by graph hash. The material is a library id, .lilamat path, texture set or "
+               "smart:<name> (a smart material or mask). all=True "
                "renders every library material. Returns {file, cached} (a list with all).",
         .positionalDoc = "material",
         .flags = {{"size", "", T::Int, 256, "Image size, px.", {}, {}, 32.0, 2048.0},

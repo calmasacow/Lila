@@ -455,12 +455,12 @@ lila::gn::NodeDecl siteDecl()
         .type = "SiteKit",
         .label = "Site Kit",
         .category = "Open World",
-        .doc = "A site kit laid out on the ground: a cargo port, cruise terminal, cemetery, airstrip, farm, village, compound, private island "
-               "or lighthouse from its spec (siteCreate writes it). Buildings come out as greybox massing of their envelopes (siteEnvelopes "
-               "lists them for a building generator); every other part is an instance published as a typed slot with a stable id under "
-               "the site's owner id, so slot rules and overrides swap them. Ground is the terrain the parts stand on.",
+        .doc = "A site kit laid out on the ground from its spec (siteCreate writes it). Kits are cargo port, cruise terminal, cemetery, "
+               "airstrip, farm, village, compound, private island and lighthouse. Buildings come out as greybox massing of their envelopes "
+               "(siteEnvelopes lists them for a building generator). Every other part is an instance published as a typed slot with a "
+               "stable id under the site's owner id, so slot rules and overrides swap them. Ground is the terrain the parts stand on.",
         .sockets = {.inputs = {{.id = "spec", .type = Socket::String, .defaultValue = "{}", .doc = "The site spec, JSON.", .editor = "multiline"},
-                               {.id = "ground", .type = Socket::Geometry, .doc = "The terrain, world space; none stands the site at height 0."},
+                               {.id = "ground", .type = Socket::Geometry, .doc = "The terrain, in world space. With none, the site stands at height 0."},
                                {.id = "massing", .type = Socket::Bool, .defaultValue = true, .doc = "Draw the buildings' envelopes as greybox massing."}},
                     .outputs = {{.id = "geometry", .type = Socket::Geometry}}},
         .exec =

@@ -41,9 +41,9 @@ void registerMeshEditMeshOpsCommands()
                "the mesh's symmetry: one half (or one radial wedge) is reduced and mirrored (or repeated).",
         .positionalDoc = "objects",
         .flags = {{"ratio", "", T::Float, 0.5, "Fraction of triangles to keep, 0 to 1.", {}, {}, 0.0, 1.0},
-                  {"targetTriangles", "", T::Int, 0, "Triangles to keep; above 0 it overrides ratio.", {}, {}, 0.0},
-                  {"keepBorders", "", T::Bool, true, "Open borders stay exactly where they are."},
-                  {"keepHardEdges", "", T::Bool, true, "Hard edges stay intact, as UV seams and material borders always do; off lets them collapse for a lower count."},
+                  {"targetTriangles", "", T::Int, 0, "Triangles to keep. Above 0 it overrides ratio.", {}, {}, 0.0},
+                  {"keepBorders", "", T::Bool, true, "Open borders don't move."},
+                  {"keepHardEdges", "", T::Bool, true, "Hard edges stay intact, as UV seams and material borders always do. Off lets them collapse for a lower count."},
                   {"symmetry", "", T::String, "auto", "auto (the mesh's symmetry setting), off, x, y or z.", {"auto", "off", "x", "y", "z"}},
                   {"quads", "", T::Bool, false, "Join triangle pairs back into quads where they make good ones."}},
         .run = [](const Args& a) -> json {
@@ -112,13 +112,23 @@ void registerMeshEditMeshOpsCommands()
 
     ops::registerCommand({
         .name = "polyQuadrangulate",
-        .doc = "Join neighbouring triangles into quads.",
+        .doc = "Join neighbouring triangles of the selected faces (the whole mesh in object mode) into quads with even edge flow. "
+               "Hard edges, seams, uv borders and material borders stay. With symmetry on, the mirrored faces join the mirrored way.",
         .flags = {{"maxAngle", "", T::Float, 40.0, "Largest angle between the two triangles, degrees.", {}, {}, 0.0, 180.0}},
         .run = [](const Args& a) -> json {
-            return editSelected("Quadrangulate", K::Face, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap*) {
+            return editSelected("Quadrangulate", K::Face, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
                 geo::QuadrangulateOptions o;
                 o.maxFaceAngle = a.get<double>("maxAngle");
-                return faces(geo::quadrangulateFaces(m, sel, o));
+                Ids all = withMirror(m, s, sel, K::Face);
+                if (all.empty())
+                    for (Index f = 0; f < m.faceCapacity(); ++f)
+                        if (m.faceValid(f))
+                            all.push_back(f);
+                const Index before = m.numFaces();
+                Ids made = geo::quadrangulateFaces(m, all, o, s);
+                if (m.numFaces() == before)
+                    log::warn("Quadrangulate: no triangles could be joined");
+                return sel.empty() ? EditResult{} : faces(std::move(made));
             }, true);
         },
     });
@@ -128,8 +138,9 @@ void registerMeshEditMeshOpsCommands()
         .doc = "Catmull-Clark subdivide whole meshes (crease-aware).",
         .positionalDoc = "objects",
         .flags = {{"levels", "", T::Int, 1, "Subdivision levels.", {}, {}, 1.0, 5.0},
-                  {"keepHardEdges", "", T::Bool, false, "Keep normals split along hard edges; off smooths the shading across them."},
-                  {"uvs", "", T::String, "fitSurface", "Island interior uvs: fitSurface spreads them evenly over the smoothed surface; blend smooths them like the points.",
+                  {"keepHardEdges", "", T::Bool, false, "Keep normals split along hard edges. Off smooths the shading across them."},
+                  {"uvs", "", T::String, "fitSurface", "Island interior uvs: fitSurface spreads them evenly over the smoothed surface. blend smooths them "
+                                                       "like the points.",
                    {"fitSurface", "blend"}},
                   {"uvCorners", "", T::String, "keep", "Island corner uvs: keep or smooth.", {"keep", "smooth"}}},
         .run = [](const Args& a) -> json {
@@ -153,10 +164,11 @@ void registerMeshEditMeshOpsCommands()
 
     ops::registerCommand({
         .name = "polyMirror",
-        .doc = "Mirror whole meshes across a plane facing an axis, welding along the seam. The plane passes through the object's "
-               "pivot, the centre of its bounding box or the world origin. direction positive keeps the + side and rebuilds the "
-               "- side from it, cutting faces that cross the plane; negative does the reverse; both adds a mirrored copy of the "
-               "whole mesh. flip=True reflects the mesh across the plane instead, keeping nothing of the original.",
+        .doc = "Mirror whole meshes across a plane facing an axis, welding along the seam. The plane passes through "
+               "the object's pivot, the centre of its bounding box or the world origin. The direction positive keeps "
+               "the + side and rebuilds the - side from it, cutting faces that cross the plane. negative does the "
+               "reverse. both adds a mirrored copy of the whole mesh. flip=True reflects the mesh across the plane "
+               "and keeps nothing of the original.",
         .positionalDoc = "objects",
         .flags = {{"axis", "", T::String, "x", "x, y or z.", {"x", "y", "z"}},
                   {"direction", "", T::String, "positive", "positive (+ to -), negative (- to +) or both.", {"positive", "negative", "both"}},

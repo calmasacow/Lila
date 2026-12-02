@@ -202,13 +202,13 @@ void registerCommands()
             if (a.positional.size() != 1 || !a.positional[0].is_string())
                 throw CommandError("openSample: give one name");
             if (io::modified() && !a.get<bool>("force"))
-                throw CommandError("openSample: the scene has unsaved changes; save it or pass force=True");
+                throw CommandError("openSample: the scene has unsaved changes. Save it or pass force=True");
             const std::vector<Sample> all = list();
             const Sample* s = find(all, a.positional[0].get<std::string>());
             if (!s)
                 throw CommandError("openSample: no sample named " + a.positional[0].get<std::string>());
             if (!installed(*s))
-                throw CommandError("openSample: " + s->name + " is not downloaded; get it from the Welcome screen's Sample Scenes");
+                throw CommandError("openSample: " + s->name + " is not downloaded. Get it from the Welcome screen's Sample Scenes");
             try
             {
                 open(*s);

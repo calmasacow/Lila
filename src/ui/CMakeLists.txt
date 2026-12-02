@@ -168,6 +168,7 @@ lila_module(lila_ui UI
     Tools.cpp Tools.h
     Outliner.cpp Outliner.h
     OutlinerFilter.cpp OutlinerFilter.h
+    OutlinerStates.cpp OutlinerStates.h
     TokenCompleter.cpp TokenCompleter.h
     WheelGuard.cpp WheelGuard.h
     SetsUi.cpp SetsUi.h
@@ -176,6 +177,7 @@ lila_module(lila_ui UI
     PreferencesDialog.cpp PreferencesDialog.h
     Telemetry.cpp Telemetry.h
     GpuDriverCheck.cpp GpuDriverCheck.h
+    BasicRenderer.cpp BasicRenderer.h
     SupportBundle.cpp SupportBundle.h
     IssueReport.cpp IssueReport.h
     PerfTrace.cpp PerfTrace.h

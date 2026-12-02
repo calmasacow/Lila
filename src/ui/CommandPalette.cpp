@@ -635,9 +635,9 @@ void registerActions(QWidget* over)
                           toggle(window);
                   },
                   .doc = "Type to find any action or command and press Enter to run it, or type Python and press Enter to run "
-                         "it like the script editor does. Tab on a command starts its call; inside the call the palette lists "
+                         "it like the script editor does. Tab on a command starts its call. Inside the call the palette lists "
                          "its arguments and Tab fills one in. Shift+Enter always runs the text as Python. Opens on the last "
-                         "line, or on the text left unrun when it was dismissed; Up and Down walk the history.",
+                         "line, or on the text left unrun when it was dismissed. Up and Down walk the history.",
                   .python = "lila.ui.run_action(\"window.commandPalette\")"});
 }
 } // namespace lila::ui::commandPalette

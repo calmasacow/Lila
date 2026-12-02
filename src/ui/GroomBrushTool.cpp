@@ -576,7 +576,7 @@ public:
         mAttribute = new QComboBox(fields);
         mAttribute->setEditable(true);
         mAttribute->addItems({"clump", "density", "length", "width", "curl", "frizz"});
-        mAttribute->setToolTip("Map: the attribute or scalp map painted; type a name for a new one.");
+        mAttribute->setToolTip("Map: the attribute or scalp map painted. Type a name for a new one.");
         connect(mAttribute, &QComboBox::currentTextChanged, this, [](const QString& t) {
             Set s = groomBrushSettings();
             s.attribute = t.trimmed().toStdString();
@@ -828,8 +828,8 @@ void registerGroomBrushTool()
                   .label = "Groom Brushes",
                   .category = "Groom",
                   .run = [] { viewportTools::activate(kToolId); },
-                  .doc = "Places, draws, combs, slides, smooths, lifts, swings, attracts, shapes, cuts, lengthens, erases and paints the selected "
-                         "groom's guides, parts and flow with brushes.",
+                  .doc = "Edits the selected groom's guides, parts and flow with brushes. You can place, draw, comb, slide and smooth. There are "
+                         "also brushes to lift, swing, attract and shape, and to cut, lengthen, erase and paint.",
                   .python = "lila.ui.run_action(\"groom.brushes\")",
                   .keywords = {"hair", "groom", "brush", "comb", "sculpt", "xgen", "yeti", "ornatrix", "place", "part", "flow"}});
     for (const groom::GroomBrushEntry& e : groom::groomBrushCatalog())

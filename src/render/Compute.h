@@ -64,6 +64,11 @@ LILA_UI_API uint64_t spirvHash(std::span<const uint32_t> code);
 LILA_UI_API VkShaderModule shaderModule(VulkanContext& vk, std::span<const uint32_t> code);
 /** Null when the driver rejects it. */
 LILA_UI_API VkPipeline computePipeline(VulkanContext& vk, VkPipelineLayout layout, VkShaderModule module, const char* entry);
+/**
+ * computePipeline under a driver guard for this shader, so a driver crash while building it happens once: on later
+ * launches with the same GPU, driver and shader it is null, with a warning, until the block is cleared.
+ */
+LILA_UI_API VkPipeline guardedPipeline(VulkanContext& vk, VkPipelineLayout layout, VkShaderModule module, uint64_t codeHash, const char* entry);
 /** One push constant range of pushBytes for stages, and the set layouts in order. */
 LILA_UI_API VkPipelineLayout pipelineLayout(VulkanContext& vk, uint32_t pushBytes, VkShaderStageFlags stages,
                                             std::span<const VkDescriptorSetLayout> sets = {});

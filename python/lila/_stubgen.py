@@ -4,9 +4,9 @@ ops.pyi holds the built-in commands only. Each loaded extension's commands go to
 extensions load (ops.refresh), and _extops/__init__.pyi star-imports the loaded ones, which ops.pyi re-exports.
 
 Also writes _namespace/_lila/*.pyi, stubs of the compiled module the lila package wraps (lila.math, lila.debug_draw
-and others re-export from it), and _namespace/__builtins__.pyi, which the script editor's language server reads as extra builtins: the
-bare names _startup puts in the interactive namespace (xform(), Node, ...), so calls to them get signatures and
-keyword completions. _namespace/ruff_builtins.toml declares the same names to ruff, so it does not flag them as
+and others re-export from it), and _namespace/__builtins__.pyi. The script editor's language server reads that as
+extra builtins. They are the bare names _startup puts in the interactive namespace (xform(), Node, ...), so calls to
+them get signatures and keyword completions. _namespace/ruff_builtins.toml declares the same names to ruff, so it does not flag them as
 undefined (F821).
 """
 
@@ -166,7 +166,7 @@ def _write_if_changed(path, text, force):
 
 
 def namespace_dir():
-    """The directory holding __builtins__.pyi; the script editor adds it to the language server's extraPaths."""
+    """The directory holding __builtins__.pyi. The script editor adds it to the language server's extraPaths."""
     return os.path.join(os.path.dirname(__file__), "_namespace")
 
 

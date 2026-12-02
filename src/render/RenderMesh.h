@@ -505,6 +505,8 @@ enum MeshDrawFlags : uint32_t
     DrawPreselect = 1 << 4, // under the cursor: a click would select it
     DrawWireDepth = 1 << 5, // wire without shading still hides behind other surfaces (templated objects)
     DrawSelectedOther = 1 << 6, // with DrawSelected: selected, but not the last selected
+    DrawNoCast = 1 << 7,        // casts no shadows
+    DrawNoReceive = 1 << 8,     // no shadows fall on it
 };
 
 /** How a draw shows its vertex colors: multiplied into the lit base color, or flat and unlit. */

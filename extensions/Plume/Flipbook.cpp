@@ -9,6 +9,7 @@
 #include <lila/Transform.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 
@@ -78,9 +79,16 @@ struct Cell
     std::vector<vec3> emissive, normal;
     std::vector<glm::vec2> motion; // cell widths per frame
     std::vector<float> weight;
+    /** Six-way light, premultiplied: from the right, above and front (A, with coverage), the left, below and behind (B). */
+    std::vector<glm::vec4> lightA;
+    std::vector<vec3> lightB;
 };
 
-Cell render(const Frame& f, const glm::dmat4& world, const Shot& view, const Look& look, const vec3& toLight, double secondsPerFrame, int n)
+/** World directions towards the six-way lights: right, left, above, below, front (the camera's side), behind. */
+using SixWay = std::array<vec3, 6>;
+
+Cell render(const Frame& f, const glm::dmat4& world, const Shot& view, const Look& look, const vec3& toLight, const SixWay* six,
+            double secondsPerFrame, int n)
 {
     Cell out;
     const size_t count = size_t(n) * n;
@@ -89,6 +97,11 @@ Cell render(const Frame& f, const glm::dmat4& world, const Shot& view, const Loo
     out.normal.assign(count, vec3(0.0f));
     out.motion.assign(count, glm::vec2(0.0f));
     out.weight.assign(count, 0.0f);
+    if (six)
+    {
+        out.lightA.assign(count, glm::vec4(0.0f));
+        out.lightB.assign(count, vec3(0.0f));
+    }
     if (f.voxels() == 0)
         return out;
     const std::vector<float> density = f.decode(f.density);
@@ -101,22 +114,31 @@ Cell render(const Frame& f, const glm::dmat4& world, const Shot& view, const Loo
     const glm::dmat3 toIndex(worldToIndex), velToWorld(world);
     const float voxel = float(std::cbrt(std::abs(glm::determinant(glm::dmat3(indexToWorld)))));
 
-    std::vector<float> lit(density.size(), 1.0f);
-    const vec3 lightStep = vec3(toIndex * dvec3(toLight)) * (voxel * 2.0f);
-    tbb::parallel_for(0, f.size.z, [&](int k) {
-        for (int j = 0; j < f.size.y; ++j)
-            for (int i = 0; i < f.size.x; ++i)
-            {
-                float depth = 0.0f;
-                vec3 p = vec3(i, j, k) + lightStep * 0.5f;
-                while (depth < 8.0f && glm::all(glm::greaterThan(p, vec3(-1.0f))) && glm::all(glm::lessThan(p, vec3(f.size))))
+    // Transmittance from each voxel towards a light.
+    const auto shadowed = [&](const vec3& towards) {
+        std::vector<float> lit(density.size(), 1.0f);
+        const vec3 lightStep = vec3(toIndex * dvec3(towards)) * (voxel * 2.0f);
+        tbb::parallel_for(0, f.size.z, [&](int k) {
+            for (int j = 0; j < f.size.y; ++j)
+                for (int i = 0; i < f.size.x; ++i)
                 {
-                    depth += sampleGrid(f, density, p) * look.smokeDensity * voxel * 2.0f;
-                    p += lightStep;
+                    float depth = 0.0f;
+                    vec3 p = vec3(i, j, k) + lightStep * 0.5f;
+                    while (depth < 8.0f && glm::all(glm::greaterThan(p, vec3(-1.0f))) && glm::all(glm::lessThan(p, vec3(f.size))))
+                    {
+                        depth += sampleGrid(f, density, p) * look.smokeDensity * voxel * 2.0f;
+                        p += lightStep;
+                    }
+                    lit[f.at(i, j, k)] = std::exp(-depth);
                 }
-                lit[f.at(i, j, k)] = std::exp(-depth);
-            }
-    });
+        });
+        return lit;
+    };
+    const std::vector<float> lit = shadowed(toLight);
+    std::array<std::vector<float>, 6> sixLit;
+    if (six)
+        for (size_t d = 0; d < 6; ++d)
+            sixLit[d] = shadowed((*six)[d]);
     const vec3 albedo = look.smokeColor * (1.0f - look.absorption);
     tbb::parallel_for(0, n, [&](int y) {
         for (int x = 0; x < n; ++x)
@@ -130,6 +152,7 @@ Cell render(const Frame& f, const glm::dmat4& world, const Shot& view, const Loo
             const size_t px = size_t(y) * n + x;
             float T = 1.0f, weight = 0.0f;
             vec3 color(0.0f), glow(0.0f), normal(0.0f), vel(0.0f);
+            std::array<float, 6> sixSum{};
             const float dt = voxel * 0.75f;
             for (float t = t0 + dt * 0.5f; t < t1 && T > 0.003f; t += dt)
             {
@@ -140,6 +163,9 @@ Cell render(const Frame& f, const glm::dmat4& world, const Shot& view, const Loo
                     continue;
                 const float seg = std::exp(-rho * look.smokeDensity * dt), opacity = T * (1.0f - seg);
                 color += albedo * opacity * (0.25f + 0.9f * sampleGrid(f, lit, idx));
+                if (six)
+                    for (size_t l = 0; l < 6; ++l)
+                        sixSum[l] += opacity * sampleGrid(f, sixLit[l], idx);
                 if (h > 1e-4f)
                     glow += T * look.fireTint * blackbody(h * look.fireTemperature) * (look.fireIntensity * kFireRadiance * h * h * h * h * dt);
                 const float w = opacity + T * h * dt * 0.02f;
@@ -157,6 +183,11 @@ Cell render(const Frame& f, const glm::dmat4& world, const Shot& view, const Loo
                 T *= seg;
             }
             out.color[px] = glm::vec4(color, 1.0f - T);
+            if (six)
+            {
+                out.lightA[px] = glm::vec4(sixSum[0], sixSum[2], sixSum[4], 1.0f - T);
+                out.lightB[px] = vec3(sixSum[1], sixSum[3], sixSum[5]);
+            }
             out.emissive[px] = glow;
             if (weight > 0.0f)
             {
@@ -250,11 +281,12 @@ json renderFlipbook(Graph& g, NodeId id, const fs::path& base, const FlipbookOpt
     const double az = glm::radians(o.lightAzimuth), el = glm::radians(o.lightElevation);
     const dvec3 toLight = view.right * (std::sin(az) * std::cos(el)) + view.up * std::sin(el) - view.forward * (std::cos(az) * std::cos(el));
     const double secondsPerFrame = num(n, "timeScale") / fps();
+    const SixWay six = {vec3(view.right), vec3(-view.right), vec3(view.up), vec3(-view.up), vec3(-view.forward), vec3(view.forward)};
     std::vector<Cell> cells;
     for (const auto& f : source)
     {
         progress::checkCancel();
-        cells.push_back(render(*f, world, view, look, vec3(toLight), secondsPerFrame, o.cell));
+        cells.push_back(render(*f, world, view, look, vec3(toLight), o.sixWay ? &six : nullptr, secondsPerFrame, o.cell));
         scope.step();
     }
     // The frames past the loop's end fade into its first ones, so the last frame runs on into the first.
@@ -268,6 +300,11 @@ json renderFlipbook(Graph& g, NodeId id, const fs::path& base, const FlipbookOpt
             a.color[p] = glm::mix(b.color[p], a.color[p], w);
             a.emissive[p] = glm::mix(b.emissive[p], a.emissive[p], w);
             a.normal[p] = glm::mix(b.normal[p], a.normal[p], w);
+            if (o.sixWay)
+            {
+                a.lightA[p] = glm::mix(b.lightA[p], a.lightA[p], w);
+                a.lightB[p] = glm::mix(b.lightB[p], a.lightB[p], w);
+            }
             const float wa = a.weight[p] * w, wb = b.weight[p] * (1.0f - w);
             if (wa + wb > 0.0f)
                 a.motion[p] = (a.motion[p] * wa + b.motion[p] * wb) / (wa + wb);
@@ -332,8 +369,15 @@ json renderFlipbook(Graph& g, NodeId id, const fs::path& base, const FlipbookOpt
             const glm::vec2 m = glm::clamp(c.motion[p] / motionScale, -1.0f, 1.0f) * 0.5f + 0.5f;
             return glm::vec4(m, 0.0f, 1.0f);
         });
+    if (o.sixWay)
+    {
+        sheet("lightA", "_LightA", glm::vec4(0.0f), [&](const Cell& c, size_t p) { return glm::vec4(colour(vec3(c.lightA[p])), c.lightA[p].w); });
+        sheet("lightB", "_LightB", {0, 0, 0, 1}, [&](const Cell& c, size_t p) { return glm::vec4(colour(c.lightB[p]), 1.0f); });
+    }
+    const vec3 albedo = look.smokeColor * (1.0f - look.absorption);
     json out = {{"textures", textures}, {"columns", columns}, {"rows", rows}, {"frames", frames}, {"frameRate", fps()},
-                {"cellSize", o.cell}, {"worldWidth", view.width}, {"motionScale", motionScale}, {"emissiveScale", glowScale}};
+                {"cellSize", o.cell}, {"worldWidth", view.width}, {"motionScale", motionScale}, {"emissiveScale", glowScale},
+                {"smokeColor", {albedo.x, albedo.y, albedo.z}}};
     fs::path meta = base;
     meta += ".json";
     std::ofstream(meta) << out.dump(2);

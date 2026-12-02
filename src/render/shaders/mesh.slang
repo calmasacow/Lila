@@ -58,7 +58,7 @@ struct MeshPush
     float wireWidth;    // meshWirePS: pixels
     GpuLight* lights; // the frame's fog (as a GpuFrame), then its lights
     uint lightCount;
-    uint lightPad; // the draw's lighting channel bits; 0 lights it with every light
+    uint lightPad; // the draw's lighting channel bits (0 lights it with every light); top bit: no shadows fall on it
     float4 extra;   // x: live bevel radius (cm), y: 1 when the bevel pass ran this frame
     float4 eye;     // xyz camera position, w the draw's offset toward the camera (cm, MeshDraw::drawOffset)
     float4 base;    // rgb base color (linear), a: roughness. Background: x blur lod, y saturation, z exposure
@@ -853,6 +853,8 @@ float shadowFilterRadius(GpuLight l, float2 at, float2 lo, float2 hi, float2 tex
 
 float shadowFactor(GpuLight l, uint index, float3 P, float3 ng)
 {
+    if ((pc.lightPad & 0x80000000u) != 0)
+        return 1.0;
     const float4 traced = ((GpuFrame*)pc.lights)->shadowing;
     float rt = 1.0;
     for (uint c = 0; c < 4; ++c)
@@ -1009,7 +1011,8 @@ float3 directLights(float3 n, float3 v, Surface s, float3 P, float3 ng)
         GpuLight l = pc.lights[k + 1];
         const uint packed = uint(l.position.w + 0.5);
         const uint kind = packed & 15;
-        if (pc.lightPad != 0 && ((packed >> 4) & pc.lightPad) == 0)
+        const uint channels = pc.lightPad & 0xFFFFF;
+        if (channels != 0 && ((packed >> 4) & channels) == 0)
             continue;
         float3 L;
         float atten = 1.0;

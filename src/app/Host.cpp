@@ -205,6 +205,17 @@ Options parse(int argc, char** argv)
             }
             o.exportArgs = argv[++i];
         }
+        else if (a == "--translate-maya")
+        {
+            o.batch = true;
+            if (i + 2 >= argc)
+            {
+                o.error = "--translate-maya takes the folder of Maya tools and an output folder: --translate-maya <folder> <out>";
+                break;
+            }
+            o.translateFrom = argv[++i];
+            o.translateTo = argv[++i];
+        }
         else if (a == "--from-setup")
             o.fromSetup = true;
         else if ((a == "-c" || a == "--command") && i + 1 < argc)
@@ -227,19 +238,20 @@ std::string usage()
 {
     return "Usage: lilabatch [options] [scene | workspace folder]\n"
            "\n"
-           "Runs Lila without a window: opens the scene or workspace given, runs what the options ask, then exits.\n"
+           "Runs Lila without a window. It opens the scene or workspace given, runs what the options ask, then exits.\n"
            "\n"
            "Options:\n"
            "  -h, --help                        Show this help and exit.\n"
            "  --version                         Print the version and exit.\n"
-           "  -b, --batch <script> [args...]    Run a Python script; the arguments after it are its sys.argv[1:].\n"
+           "  -b, --batch <script> [args...]    Run a Python script. The arguments after it are its sys.argv[1:].\n"
            "  -c, --command <python>            Run Python code, e.g. -c \"print(ls())\".\n"
            "  --export <scene> <out>            Open the scene and export all of it to out, in the format its extension\n"
            "                                    names (.fbx, .glb, .gltf, .obj, .dae, .stl, .ply, ...). Alias: --convert.\n"
            "  --export-args \"<kwargs>\"          Flags for that format's export command as Python keyword arguments,\n"
            "                                    e.g. \"profile='unity', units='m'\" for exportFbx.\n"
+           "  --translate-maya <folder> <out>   Rewrite a folder of Maya Python tools as Lila scripts.\n"
            "  -q, --quiet                       Print only warnings and errors (LILA_LOG_LEVEL=warning does the same).\n"
-           "  --batch-run <inputs...> [flags]   Run a script over many files in parallel workers; --batch-run --help\n"
+           "  --batch-run <inputs...> [flags]   Run a script over many files in parallel workers. --batch-run --help\n"
            "                                    lists its flags. Takes the rest of the command line.\n"
            "  --change-stream [port]            Serve the change stream on 127.0.0.1 while the batch runs.\n"
            "\n"
@@ -425,6 +437,12 @@ int runBatch(const Options& o, bool pythonOk)
         rc = 1;
     if (!o.batchScript.empty() && !python::runFile(o.batchScript).ok)
         rc = 1;
+    if (!o.translateTo.empty())
+    {
+        const std::string args = json::array({o.translateFrom, o.translateTo}).dump();
+        if (!python::run("from maya import translate as _translate\n_code = _translate.main(" + args + ")\nif _code: raise SystemExit(_code)", "<translate-maya>").ok)
+            rc = 1;
+    }
     if (o.batchRunCli)
         rc = std::max(rc, batch::runCli(o.batchRun));
     mainq::drain();

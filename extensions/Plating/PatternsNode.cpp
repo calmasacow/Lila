@@ -115,9 +115,9 @@ bool registerPatternNodes(ext::Context& ctx)
     NodeType t;
     t.name = kPatternType;
     t.icon = "grid-pattern";
-    t.doc = "Surface Pattern: hex, squares, diamond plate, slots, dots or grille pressed into the panels of the mesh's Panel Layout, "
-            "following each panel's own direction and fading out near the lines. Every panel, or only those picked in the Layout "
-            "Pencil. Needs a mesh dense enough to show the pattern.";
+    t.doc = "Surface Pattern presses a pattern (hex, squares, diamond plate, slots, dots or grille) into the panels of the mesh's Panel "
+            "Layout, following each panel's own direction. The pattern fades out near the lines. It applies to every panel, or "
+            "only those picked in the Layout Pencil. Needs a mesh dense enough to show the pattern.";
     t.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
         patternParam("enabled", PlugType::Bool, true, "Turn the pattern off without removing it."),
@@ -127,7 +127,7 @@ bool registerPatternNodes(ext::Context& ctx)
         patternEnum("pattern", kPatterns, "Hex, squares, diamond plate, slots, dots or grille."),
         patternEnum("projection", kProjections, "Panel: rows follow each panel. Triplanar: the mesh's own axes."),
         patternParam("scale", PlugType::Float, 2.0, "Size of one cell, cm.", 0.01),
-        patternParam("depth", PlugType::Float, 0.1, "How far the pattern presses in, cm; negative raises it."),
+        patternParam("depth", PlugType::Float, 0.1, "How far the pattern presses in, cm. Negative raises it."),
         patternParam("width", PlugType::Float, 0.12, "Line width or feature size, as a fraction of a cell.", 0.01, 0.9),
         patternParam("rotation", PlugType::Float, 0.0, "Turn of the pattern, degrees."),
         patternParam("margin", PlugType::Float, 0.5, "The pattern fades out this far from the lines, cm.", 0.0),
@@ -145,13 +145,13 @@ void registerPatternCommands(ext::Context& ctx)
     using T = ArgType;
     ctx.registerCommand({
         .name = "surfacePattern",
-        .doc = "Press a pattern into the panels of each mesh's Panel Layout: hex, squares, diamond plate, slots, dots or grille, "
-               "following each panel. Kept live. Returns the pattern modifiers.",
+        .doc = "Press a pattern (hex, squares, diamond plate, slots, dots or grille) into the panels of each mesh's Panel Layout, "
+               "following each panel. The result is live. Returns the pattern modifiers.",
         .positionalDoc = "meshes",
         .flags = {{"pattern", "", T::String, nullptr, "hex, squares, diamondPlate, slots, dots or grille.", kPatterns},
                   {"projection", "", T::String, nullptr, "panel or triplanar.", kProjections},
                   {"scale", "", T::Float, nullptr, "Cell size, cm.", {}, {}, 0.01},
-                  {"depth", "", T::Float, nullptr, "How far it presses in, cm; negative raises."},
+                  {"depth", "", T::Float, nullptr, "How far it presses in, cm. Negative raises it."},
                   {"width", "", T::Float, nullptr, "Line width or feature size, fraction of a cell.", {}, {}, 0.01, 0.9},
                   {"rotation", "", T::Float, nullptr, "Degrees."},
                   {"margin", "", T::Float, nullptr, "Fade distance from the lines, cm.", {}, {}, 0.0},
@@ -166,7 +166,7 @@ void registerPatternCommands(ext::Context& ctx)
                     continue;
                 Node* lay = layout::findLayoutNode(g, mesh->id());
                 if (!lay)
-                    throw CommandError("surfacePattern: " + mesh->name() + " has no panel layout; draw one with the Layout Pencil first");
+                    throw CommandError("surfacePattern: " + mesh->name() + " has no panel layout. Draw one with the Layout Pencil first");
                 json params = json::object();
                 for (const char* k : {"scale", "depth", "width", "rotation", "margin", "pickedOnly"})
                     if (a.has(k))

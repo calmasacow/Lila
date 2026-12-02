@@ -721,7 +721,7 @@ public:
 
     void activate() override
     {
-        log::info("Cut Image Plane: click either side of a joint, then around the limb, Enter or RMB cuts, X mirrors across world X, "
+        log::info("Cut Image Plane: click either side of a joint, then around the limb. Enter or RMB cuts, X mirrors across world X, "
                   "Backspace removes a point, Esc cancels or exits. Rotate a piece's Z to repose it.");
     }
 
@@ -1353,7 +1353,7 @@ void install(std::function<ViewportWidget*()> active)
                   .label = "Image Plane...",
                   .category = "Create",
                   .run = [] { importImage(QApplication::activeWindow(), {}); },
-                  .doc = "Creates a free image plane from an image file, placed by its transform like any object.",
+                  .doc = "Creates a free image plane from an image file. Its transform places it like any object.",
                   .python = "lila.ops.imagePlane(fileName=\"refs/side.png\")"});
     actions::add({.id = "viewport.imagePlaneImport",
                   .label = "Import Image...",

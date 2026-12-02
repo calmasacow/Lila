@@ -23,6 +23,8 @@ struct Options
     /** --batch-run: everything after it, for batch::runCli. */
     std::vector<std::string> batchRun;
     bool batchRunCli = false;
+    /** --translate-maya: the folder of Maya tools, and where their Lila versions go. */
+    std::string translateFrom, translateTo;
     /** --batch-run-worker <job> <index>: one file of a batch run. */
     std::string workerJob;
     size_t workerIndex = 0;

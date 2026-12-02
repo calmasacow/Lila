@@ -323,7 +323,7 @@ void addKeyActions(QMenu* menu, const PlugRef& ref)
  * work, as in the channel box); drag sideways with the left or middle button to scrub. A middle click restores the
  * default. Its row label drags and resets it too.
  */
-constexpr const char* kScrubHint = "Drag to scrub (Ctrl slow, Shift fast); middle-drag up or down to pick the step";
+constexpr const char* kScrubHint = "Drag to scrub (Ctrl slow, Shift fast). Middle-drag up or down to pick the step";
 
 class ScrubEdit : public QLineEdit
 {

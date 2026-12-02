@@ -78,7 +78,7 @@ struct Root
 
 const std::vector<NodeSetting> kNodeSettings = {
     {"outputSize", "Size", {"eighth", "quarter", "half", "set", "double", "quadruple"}, "set", "Resolution of the node's output against the set's."},
-    {"bitDepth", "Bit Depth", {"set", "8", "16", "32"}, "set", "Bits per channel the node's output is stored at; set keeps the set's."},
+    {"bitDepth", "Bit Depth", {"set", "8", "16", "32"}, "set", "Bits per channel the node's output is stored at. set keeps the set's."},
 };
 
 /** The option index a node's value picks for a setting, -1 when it has none or an unknown one. */

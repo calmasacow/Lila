@@ -107,6 +107,7 @@
 #include "ui/VertexPaintTool.h"
 #include "ui/PaintSelect.h"
 #include "ui/ViewportTool.h"
+#include "ui/BasicRenderer.h"
 #include "ui/ViewportToast.h"
 #include "ui/UserMenus.h"
 
@@ -174,6 +175,7 @@ void registerUi()
     registerCurveToolkitActions();
     registerKnifeActions();
     gpuDriver::registerActions();
+    basicRenderer::registerActions();
     registerTargetWeldActions();
     registerSlideActions();
     arrayHandles::registerArrayHandles();
@@ -363,6 +365,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     stream::stopServer();
     render::Renderer::get().stop();
     mainq::setWakeup(nullptr);
+    basicRenderer::relaunchIfAsked();
     return rc;
 }
 } // namespace lila::ui

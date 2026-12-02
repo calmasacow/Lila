@@ -81,6 +81,7 @@ enum Surface : int32_t
     SurfYard,
     SurfField,
     SurfCemetery,
+    SurfCurb,
 };
 
 constexpr SurfaceMaterial kSurfaces[] = {
@@ -88,7 +89,7 @@ constexpr SurfaceMaterial kSurfaces[] = {
     {"Settlement_Dirt", {0.26f, 0.19f, 0.12f}, 0.95f},     {"Settlement_Paving", {0.4f, 0.33f, 0.26f}, 0.85f},
     {"Settlement_Concrete", {0.3f, 0.29f, 0.27f}, 0.85f},  {"Settlement_Grass", {0.075f, 0.13f, 0.04f}, 0.95f},
     {"Settlement_Yard", {0.25f, 0.22f, 0.18f}, 0.9f},      {"Settlement_Field", {0.13f, 0.14f, 0.06f}, 0.95f},
-    {"Settlement_Cemetery", {0.2f, 0.19f, 0.15f}, 0.9f},
+    {"Settlement_Cemetery", {0.2f, 0.19f, 0.15f}, 0.9f},  {"Settlement_Curb", {0.58f, 0.56f, 0.52f}, 0.85f},
 };
 
 double townDistance(const Layout& l, Vec2 q) { return std::clamp(glm::length(q - l.center) / std::max(l.radius, 1.0), 0.0, 1.0); }
@@ -881,6 +882,8 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
     // the town ends at a turning head.
     constexpr double kEdgeReach = 3000.0;
     auto runsOut = [&](Vec2 p) { return l.outline.size() >= 3 && (!contains(l.outline.pts, p) || boundaryDistance(l.outline.pts, p) < kEdgeReach); };
+    /** Whether a street ending here gets a turning head: not alleys and paths, which just stop, nor ends at the edge of town. */
+    auto headed = [&](const NodeEnd& x, Vec2 p) { return x.cls != StreetClass::Alley && x.cls != StreetClass::Path && !runsOut(p); };
     /** cm: a turning head's carriageway radius on a street of this carriageway half-width. */
     auto headRadius = [](double inner) { return std::min(std::max(inner + 250.0, 1.6 * inner), inner + 1200.0); };
     // How far each street's strips stop short of its ends: past its curb returns and sidewalk corners.
@@ -891,7 +894,7 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
             for (size_t nd = range.begin(); nd < range.end(); ++nd)
             {
                 const std::vector<NodeEnd>& es = ends[nd];
-                if (es.size() == 1 && !runsOut(g.nodes[nd].p))
+                if (es.size() == 1 && headed(es[0], g.nodes[nd].p))
                 {
                     const double r = headRadius(es[0].inner);
                     trims[size_t(es[0].edge)][size_t(es[0].side)] = std::sqrt(r * r - es[0].inner * es[0].inner);
@@ -994,9 +997,21 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
             s.walks[k] = cr.walks;
             if (!cr.lines)
             {
-                const int n = std::clamp(int(std::ceil(glm::length(oR[k1] - oL[k]) / kCornerStep)), 1, 16);
-                s.curbs[k] = around(c, L[k], R[k1], n);
-                s.outers[k] = around(c, oL[k], oR[k1], n);
+                // The outside of a bend: back along each street's own curb to the junction, and round its centre between
+                // them, so the corner never swings out past the streets however far their strips stop short.
+                const Vec2 na(-es[k].dir.y, es[k].dir.x), nb(-es[k1].dir.y, es[k1].dir.x);
+                auto bend = [&](Vec2 from, Vec2 footA, Vec2 footB, Vec2 to, int legSteps, int arc) {
+                    std::vector<Vec2> out = resample({from, footA}, legSteps);
+                    const std::vector<Vec2> round = around(c, footA, footB, arc);
+                    out.insert(out.end(), round.begin() + 1, round.end());
+                    const std::vector<Vec2> back = resample({footB, to}, legSteps);
+                    out.insert(out.end(), back.begin() + 1, back.end());
+                    return out;
+                };
+                const int legSteps = std::clamp(int(std::ceil(std::max(trim[k], trim[k1]) / (2.0 * kCornerStep))), 1, 8);
+                const int arc = std::clamp(int(std::ceil(glm::length(oR[k1] - oL[k]) / kCornerStep)), 1, 16);
+                s.curbs[k] = bend(L[k], c + na * es[k].inner, c - nb * es[k1].inner, R[k1], legSteps, arc);
+                s.outers[k] = bend(oL[k], c + na * es[k].left, c - nb * es[k1].right, oR[k1], legSteps, arc);
                 continue;
             }
             std::vector<Vec2> line{L[k]};
@@ -1083,7 +1098,7 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
             if (s.outline.size() >= 3)
                 areas.push_back({s.outline});
         for (size_t nd = 0; nd < ends.size(); ++nd)
-            if (ends[nd].size() == 1 && !runsOut(g.nodes[nd].p))
+            if (ends[nd].size() == 1 && headed(ends[nd][0], g.nodes[nd].p))
             {
                 Area head;
                 const double r = headRadius(ends[nd][0].inner);
@@ -1184,6 +1199,18 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
         makeShapes();
     }
 
+    /** Whether a ring in plan turns both ways at its corners: folded over itself, or bent past straight. */
+    auto folded = [](std::initializer_list<Vec2> ring) {
+        const std::vector<Vec2> r(ring);
+        int left = 0, right = 0;
+        for (size_t k = 0; k < r.size(); ++k)
+        {
+            const double t = cross(r[(k + 1) % r.size()] - r[k], r[(k + 2) % r.size()] - r[(k + 1) % r.size()]);
+            left += t > 1e-6 ? 1 : 0;
+            right += t < -1e-6 ? 1 : 0;
+        }
+        return left > 0 && right > 0;
+    };
     /** Adds a face wound so its normal points along want (up when want is zero); slivers are dropped. */
     auto orient = [](Polys& m, std::vector<uint32_t> ids, Vec2 want, const FaceTags& t) {
         glm::dvec3 n(0.0);
@@ -1224,7 +1251,7 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
             const double inner = half - walkWidth(l, int(e), 2.0 * half, medieval);
             const bool walk = half - inner > 1e-6;
             const FaceTags road{int32_t(e), int32_t(x.cls), int32_t(x.path), streetSurface(l, x, (a + b) * 0.5, medieval)};
-            const FaceTags side{road[0], road[1], road[2], SurfSidewalk}, curb{road[0], road[1], road[2], SurfConcrete};
+            const FaceTags side{road[0], road[1], road[2], SurfSidewalk}, curb{road[0], road[1], road[2], SurfCurb};
             Polys& m = edgePolys[e];
             const int steps = std::max(1, int(std::ceil(glm::length(b - a) / seg)));
             // Per station: the curb lines at road level, then each side's curb and outer edge at sidewalk level and its foot.
@@ -1306,9 +1333,12 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
         const NodeEnd& x = ends[nd][0];
         const Vec2 c = g.nodes[nd].p, n(-x.dir.y, x.dir.x);
         const FaceTags tag{int32_t(x.edge), int32_t(x.cls), -1, x.surface};
-        const FaceTags side{tag[0], tag[1], -1, SurfSidewalk}, curb{tag[0], tag[1], -1, SurfConcrete}, dirt{tag[0], tag[1], -1, SurfDirt};
+        const FaceTags side{tag[0], tag[1], -1, SurfSidewalk}, curb{tag[0], tag[1], -1, SurfCurb}, dirt{tag[0], tag[1], -1, SurfDirt};
         const int across = std::clamp(int(std::ceil(2.0 * x.inner / seg)), 1, 8);
         auto lifted = [&](Vec2 p, double lift) { return m.point(glm::dvec3(p.x, ground.surfaceHeight(p) + lift, p.y)); };
+        // An alley or path inside the town just stops.
+        if (!runsOut(c) && !headed(x, c))
+            return;
         if (runsOut(c))
         {
             for (const double s : {1.0, -1.0})
@@ -1401,7 +1431,7 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
                 if (x.cls < top->cls)
                     top = &x;
             const FaceTags road{-1, int32_t(top->cls), -1, top->surface}, side{-1, int32_t(top->cls), -1, SurfSidewalk},
-                curb{-1, int32_t(top->cls), -1, SurfConcrete};
+                curb{-1, int32_t(top->cls), -1, SurfCurb};
             const size_t count = es.size();
             Polys& m = nodePolys[nd];
             // The carriageway: a fan from the centre over its outline, cut in rings so it follows the ground.
@@ -1453,7 +1483,8 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
                 }
                 for (size_t i = 0; i + 1 < in.size(); ++i)
                 {
-                    if (pieceOnRoad({in[i], out[i], out[i + 1], in[i + 1]}))
+                    // A piece whose corners turn both ways is folded over itself; the gap paving below fills its place.
+                    if (pieceOnRoad({in[i], out[i], out[i + 1], in[i + 1]}) || folded({in[i], out[i], out[i + 1], in[i + 1]}))
                         continue;
                     orient(m, {walkIn[i], walkOut[i], walkOut[i + 1], walkIn[i + 1]}, Vec2(0.0), side);
                     const Vec2 along = in[i + 1] - in[i], ahead = out[i + 1] - out[i];
@@ -1493,7 +1524,7 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
             const std::vector<double> margin(island.size(), 150.0);
             const Polygon core = inset(island, margin);
             const FaceTags top{-1, int32_t(StreetClass::Local), -1, core.size() >= 3 && area(core) > kM2 ? SurfGrass : SurfSidewalk};
-            const FaceTags curb{-1, int32_t(StreetClass::Local), -1, SurfConcrete};
+            const FaceTags curb{-1, int32_t(StreetClass::Local), -1, SurfCurb};
             Polys& m = islandPolys[k];
             addDraped(m, island, std::max(2.0 * seg, 400.0), ground.lattice(), [&](Vec2 q) { return at(q, islandLift); }, top);
             for (size_t i = 0; i < island.size(); ++i)
@@ -1510,6 +1541,98 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
             }
         }
     });
+    // Whatever ground the pieces above leave bare inside the streets' width (an acute corner's tip, a crack between a
+    // junction patch and a strip) is paved: road inside a carriageway, else sidewalk with a curb round it.
+    auto paveGaps = [&](const std::vector<Polys>& a, const std::vector<Polys>& b, const std::vector<Polys>& c) {
+        std::vector<std::vector<Vec2>> covered, footprint, carriage;
+        for (const std::vector<Polys>* set : {&a, &b, &c})
+            for (size_t k = 0; k < set->size(); ++k)
+            {
+                if (set == &a && g.edges[k].alive && g.edges[k].cls == StreetClass::Water)
+                    continue;
+                const Polys& m = (*set)[k];
+                for (size_t f = 0, off = 0; f < m.sizes.size(); off += m.sizes[f], ++f)
+                {
+                    // As the faces are drawn: a fan of triangles, so a quad bent or folded covers what it shows.
+                    const glm::dvec3& p0 = m.pts[m.idx[off]];
+                    for (uint32_t i = 1; i + 1 < m.sizes[f]; ++i)
+                    {
+                        const glm::dvec3 &p1 = m.pts[m.idx[off + i]], &p2 = m.pts[m.idx[off + i + 1]];
+                        const glm::dvec3 n = glm::cross(p1 - p0, p2 - p0);
+                        if (std::abs(n.y) > 0.5 * glm::length(n))
+                            covered.push_back({{p0.x, p0.z}, {p1.x, p1.z}, {p2.x, p2.z}});
+                    }
+                }
+            }
+        std::vector<double> nodeHalf(g.nodes.size(), 1e30), nodeInner(g.nodes.size(), 1e30);
+        std::vector<int> degree(g.nodes.size(), 0);
+        for (size_t e = 0; e < g.edges.size(); ++e)
+        {
+            const StreetEdge& x = g.edges[e];
+            if (!g.isStreet(int(e)))
+                continue;
+            const Vec2 pa = g.nodes[size_t(x.a)].p, pb = g.nodes[size_t(x.b)].p;
+            const double len = glm::length(pb - pa);
+            if (len < 1e-6)
+                continue;
+            const double half = 0.5 * edgeWidth(l, int(e)), inner = half - walkWidth(l, int(e), 2.0 * half, medieval);
+            const Vec2 d = (pb - pa) / len, n(-d.y, d.x);
+            footprint.push_back({pa + n * half, pb + n * half, pb - n * half, pa - n * half});
+            carriage.push_back({pa + n * inner, pb + n * inner, pb - n * inner, pa - n * inner});
+            for (const int nd : {x.a, x.b})
+            {
+                nodeHalf[size_t(nd)] = std::min(nodeHalf[size_t(nd)], half);
+                nodeInner[size_t(nd)] = std::min(nodeInner[size_t(nd)], inner);
+                ++degree[size_t(nd)];
+            }
+        }
+        // Round each junction, as wide as its narrowest street, so the outside of a bend is inside the footprint too.
+        for (size_t nd = 0; nd < g.nodes.size(); ++nd)
+        {
+            if (degree[nd] < 2)
+                continue;
+            std::vector<Vec2> outer, inner;
+            for (int k = 0; k < 24; ++k)
+            {
+                const Vec2 u(std::cos(k * kPi / 12.0), std::sin(k * kPi / 12.0));
+                outer.push_back(g.nodes[nd].p + u * nodeHalf[nd]);
+                inner.push_back(g.nodes[nd].p + u * nodeInner[nd]);
+            }
+            footprint.push_back(std::move(outer));
+            carriage.push_back(std::move(inner));
+        }
+        Polys m;
+        const StreetGaps gaps = streetGaps(footprint, carriage, covered, 0.25, std::max(seg, 100.0));
+        const FaceTags road{-1, int32_t(StreetClass::Local), -1, medieval ? SurfPaving : SurfAsphalt};
+        const FaceTags walk{-1, int32_t(StreetClass::Local), -1, SurfSidewalk}, curb{-1, int32_t(StreetClass::Local), -1, SurfCurb};
+        // Each piece draped at its corners: the pieces are cut no larger than the drape step.
+        auto pave = [&](const std::vector<Vec2>& piece, double lift, const FaceTags& tags) {
+            std::vector<uint32_t> ids;
+            for (const Vec2& q : piece)
+                ids.push_back(m.point(at(q, lift)));
+            if (signedArea(piece) > 0.0)
+                std::reverse(ids.begin(), ids.end());
+            m.face(ids, tags);
+        };
+        for (const std::vector<Vec2>& r : gaps.carriagewayPieces)
+            pave(r, roadLift, road);
+        for (const std::vector<Vec2>& r : gaps.sidewalkPieces)
+            pave(r, walkLift, walk);
+        for (const std::vector<Vec2>& r : gaps.sidewalk)
+        {
+            const double sign = signedArea(r) >= 0.0 ? 1.0 : -1.0;
+            for (size_t i = 0; i < r.size(); ++i)
+            {
+                const Vec2 p = r[i], q = r[(i + 1) % r.size()], d = q - p;
+                if (glm::length(d) < 1.0)
+                    continue;
+                const uint32_t p0 = m.point(at(p, skirtLift)), q0 = m.point(at(q, skirtLift)), p1 = m.point(at(p, walkLift)), q1 = m.point(at(q, walkLift));
+                orient(m, {p0, q0, q1, p1}, Vec2(d.y, -d.x) * sign, curb);
+            }
+        }
+        return m;
+    };
+    Polys gapPolys = paveGaps(edgePolys, nodePolys, islandPolys);
     std::vector<int32_t> streetId, streetClass, streetPath, streetMat, waterId;
     for (size_t e = 0; e < edgePolys.size(); ++e)
     {
@@ -1543,6 +1666,12 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
             streetMat.push_back(t[3]);
         });
     islandPolys = {};
+    gapPolys.appendTo(out.streets, [&](const FaceTags& t) {
+        streetId.push_back(t[0]);
+        streetClass.push_back(t[1]);
+        streetPath.push_back(t[2]);
+        streetMat.push_back(t[3]);
+    });
     // Surface paths: ribbons on the walkable surface, level with each point, -1 for the street id.
     for (const SurfacePath& s : l.surfacePaths)
     {
@@ -1709,6 +1838,14 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
         tagFace(2);
     }
     setFaceInts(out.envelopes, {{"lot", envLot}, {"use", envUse}, {"floors", envFloors}, {"part", envPart}});
+    out.trims = trims;
+    out.carriageHalf.assign(g.edges.size(), 0.0);
+    for (size_t e = 0; e < g.edges.size(); ++e)
+        if (g.isStreet(int(e)))
+        {
+            const double half = 0.5 * edgeWidth(l, int(e));
+            out.carriageHalf[e] = half - walkWidth(l, int(e), 2.0 * half, medieval);
+        }
     if (!flatRoofs.empty())
     {
         std::string lots;

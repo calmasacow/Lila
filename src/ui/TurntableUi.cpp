@@ -275,7 +275,7 @@ void drawTurntableKeys(OverlayPainter& p, QPointF bottomLeft, float alpha)
 {
     drawKeyList(p, bottomLeft, {
         {turntableKeyOr("turntable.spin", "Alt+Shift+T"), "Spin or pause"},
-        {"Alt+Shift + drag", generalPref(kPitchPref, true) ? "Turn by hand; up and down tilts" : "Turn by hand"},
+        {"Alt+Shift + drag", generalPref(kPitchPref, true) ? "Turn by hand, up and down tilts" : "Turn by hand"},
         {"Alt+Shift+Ctrl + drag", "Turn, snapping to the stops"},
         {"Alt+Shift + wheel", "Faster or slower"},
         {turntableKeyOr("turntable.stepBack", "Alt+Shift+Left") + " / " + turntableKeyOr("turntable.stepNext", "Alt+Shift+Right"), "Previous or next stop"},
@@ -534,7 +534,7 @@ void registerTurntableActions()
     actions::add({.id = "turntable.takeOff",
                   .label = "Take off Turntable",
                   .category = "Modify",
-                  .doc = "Take the selected objects off their turntable; they go back to where they stand unturned.",
+                  .doc = "Take the selected objects off their turntable. They go back to where they stand unturned.",
                   .command = "takeOffTurntable",
                   .icon = "rotate-360"});
     actions::add({.id = "turntable.spin",

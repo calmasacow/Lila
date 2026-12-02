@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/MainWindow.h"
+#include "ui/LayoutsUi.h"
 
 
 #include "ops/Command.h"

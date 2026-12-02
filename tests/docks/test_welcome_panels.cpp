@@ -197,7 +197,7 @@ TEST_CASE("material editor filters by name and shows icon-only buttons in order"
     for (QPushButton* b : editor.findChildren<QPushButton*>(Qt::FindDirectChildrenOnly))
         if (b->text().isEmpty() && !b->icon().isNull())
             tips << b->toolTip().section(' ', 0, 0).remove(':');
-    CHECK(tips == QStringList{"Assign", "New", "Delete", "Show", "Select"});
+    CHECK(tips == QStringList{"Assign", "New", "Create", "Delete", "Show", "Select"});
 }
 
 TEST_CASE("material editor lists the read-only Default and filters unused and selection")

@@ -107,6 +107,10 @@ public:
     /** Reference this node was loaded from; 0 for nodes owned by the scene. */
     uint32_t referenceId() const { return mReference; }
 
+    /** A transient node belongs to the session: it is left out of saved scenes. DG nodes only. */
+    bool transient() const { return mTransient; }
+    void setTransient(bool on) { mTransient = on; }
+
     const PlugValue& value(int attr) const { return mValues[attr]; }
     /** An array's elements (index, value), by ascending index: connected ones carry what was pulled. Empty for other attrs. */
     LILA_SCENE_API const std::vector<std::pair<int, PlugValue>>& elements(int attr) const;
@@ -151,6 +155,17 @@ public:
         kModifier = 1, // a ModifierNode
         kDeformer = 2, // a DeformerNode
     };
+    /**
+     * Called by Graph::setValue just before an edit changes a plug of this node (p, or one component of it) to v, never
+     * by undo or evaluation. Edits it makes record undo with the one that caused it.
+     */
+    virtual void beforeSet(Graph& g, const PlugRef& p, const PlugValue& v)
+    {
+        (void)g;
+        (void)p;
+        (void)v;
+    }
+
     /** Trait bits, so code can tell a node's C++ base without dynamic_cast, which fails across libraries on some platforms. */
     virtual uint32_t traits() const { return 0; }
 
@@ -171,6 +186,7 @@ private:
     std::shared_ptr<NodeType> mOwnType; // the private type copy holding user attrs, once one is added
     std::vector<uint8_t> mLocks; // per attr, empty until something is locked
     bool mDirty = true;
+    bool mTransient = false;
     /** In the pass it last evaluated in, with cached playback on: 0 restored, 1 computed and kept, 2 computed, not kept. */
     uint8_t mPlayback = 0;
     uint64_t mEvaluatedPass = 0;

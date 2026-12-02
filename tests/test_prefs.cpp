@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "core/FileBytes.h"
 #include "core/MainQueue.h"
 #include "core/PrefStore.h"
 #include "ops/Command.h"
@@ -72,7 +73,7 @@ TEST_CASE("studio prefs are defaults, locked keys win, and an offline share uses
     CHECK(p.studioFiles("shelves/") == std::vector<std::string>{"shelves/Studio Tools"});
 
     // The share goes offline: the cached copy keeps the values and the lock.
-    fs::rename(studio, moved);
+    REQUIRE_FALSE(renameRetrying(studio, moved));
     p.setStudioDirs({studio});
     CHECK(p.isLocked("test_studio", "/b/c"));
     CHECK(p.value<int>("test_studio", "/b/c", 0) == 2);

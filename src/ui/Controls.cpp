@@ -279,7 +279,7 @@ QToolButton* overflow(const std::vector<std::string>& actionIds, QWidget* parent
     b->setText(QString("%1 more").arg(actionIds.size()));
     b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     b->setPopupMode(QToolButton::InstantPopup);
-    b->setToolTip("More commands; every one is also in the menus and Ctrl+T search");
+    b->setToolTip("More commands, also in the menus and Ctrl+T search");
     b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     b->setFixedHeight(kRowHeight);
     setRole(b, "overflow");

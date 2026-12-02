@@ -151,7 +151,7 @@ void TopBar::refreshUnreal()
     mUnreal->setToolTip(connected ? QString("Send the selection to Unreal%1. The arrow has Sync, Send Bake and the rest.")
                                         .arg(project.empty() ? QString() : " (" + QString::fromStdString(project) + ")")
                                   : QString("Unreal is not connected: sending connects first. Start the Unreal Editor with the LilaLink "
-                                            "plugin; the arrow has Connect to Unreal."));
+                                            "plugin. The arrow has Connect to Unreal."));
 }
 
 void TopBar::relayout()

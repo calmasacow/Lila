@@ -207,9 +207,10 @@ void registerTypes()
     NodeType t;
     t.name = "splitRingsModifier";
     t.icon = "stack-2";
-    t.doc = "Subdivides one way, kept live: loops across the rings of the edges or faces selected when it was added, curved to "
-            "the surface. Without a selection it splits the whole mesh.";
-    AttrDef direction = splitRingsImpl::param("direction", PlugType::Enum, int64_t(0), "Edges: along adds loops parallel to them either side, across cuts every ring through them. Faces: along adds loops down the selection's long way, across its short way.");
+    t.doc = "Subdivides one way as a live modifier. It adds loops across the rings of the edges or faces selected when it was added, "
+            "curved to the surface. Without a selection it splits the whole mesh.";
+    AttrDef direction = splitRingsImpl::param("direction", PlugType::Enum, int64_t(0), "Edges: along adds loops parallel to them either side, across cuts every ring through them. Faces: "
+    "along adds loops down the selection's long way, across its short way.");
     direction.enumNames = {"along", "across"};
     t.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},

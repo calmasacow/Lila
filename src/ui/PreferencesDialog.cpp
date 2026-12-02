@@ -1,9 +1,12 @@
 #include "ui/PreferencesDialog.h"
+#include "ui/BasicRenderer.h"
 
 #include "ops/Command.h"
 #include "core/ExtensionContext.h"
 #include "core/Log.h"
 #include "core/Paths.h"
+#include "render/Renderer.h"
+#include "render/VulkanContext.h"
 #include "core/PrefStore.h"
 #include "core/TextMatch.h"
 #include "io/FileTypes.h"
@@ -18,6 +21,7 @@
 #include "ui/CommandPreview.h"
 #include "ui/HotkeyChord.h"
 #include "ui/Icons.h"
+#include "ui/OutlinerStates.h"
 #include "ui/Issues.h"
 #include "ui/LocateFlash.h"
 #include "ui/SceneDialogs.h"
@@ -396,7 +400,7 @@ void sectionHeader(Page& p, const char* title)
     p.section = std::move(s);
 }
 
-void choiceField(Page& p, const char* label, const char* key, std::vector<std::pair<QString, std::string>> options, const std::string& fallback)
+QComboBox* choiceField(Page& p, const char* label, const char* key, std::vector<std::pair<QString, std::string>> options, const std::string& fallback)
 {
     auto* box = new QComboBox;
     std::string current = PrefStore::get().value<std::string>(p.file, key, fallback);
@@ -411,10 +415,11 @@ void choiceField(Page& p, const char* label, const char* key, std::vector<std::p
                      [box, file, k](int) { PrefStore::get().set(file, k, box->currentData().toString().toStdString()); });
     setComboDefault(box, box->findData(QString::fromStdString(fallback)));
     addRow(p, label, box, k, fallback);
+    return box;
 }
 
 /** A combo of whole-number values. A stored value that isn't among them (set from a script) joins the list. */
-void intChoiceField(Page& p, const char* label, const char* key, std::vector<std::pair<QString, int>> options, int fallback)
+QComboBox* intChoiceField(Page& p, const char* label, const char* key, std::vector<std::pair<QString, int>> options, int fallback)
 {
     auto* box = new QComboBox;
     const int current = PrefStore::get().value<int>(p.file, key, fallback);
@@ -430,6 +435,15 @@ void intChoiceField(Page& p, const char* label, const char* key, std::vector<std
     QObject::connect(box, &QComboBox::currentIndexChanged, box, [box, file, k](int) { PrefStore::get().set(file, k, box->currentData().toInt()); });
     setComboDefault(box, box->findData(fallback));
     addRow(p, label, box, k, fallback);
+    return box;
+}
+
+/** The UI scale this run started with, in percent. */
+int runningUiScale()
+{
+    bool ok = false;
+    const double factor = qEnvironmentVariable("QT_SCALE_FACTOR").toDouble(&ok);
+    return ok ? qRound(factor * 100.0) : 100;
 }
 
 void toggleField(Page& p, const char* label, const char* key, bool fallback)
@@ -716,7 +730,13 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         sectionHeader(ui, "Theme");
         addWideRow(ui, "Theme", makeThemeEditor(), themes::kThemePref);
         sectionHeader(ui, "Chrome");
-        intChoiceField(ui, "UI scale (applies after restart)", kUiScalePref, {{"100%", 100}, {"125%", 125}, {"150%", 150}, {"175%", 175}, {"200%", 200}}, 100);
+        QComboBox* scale = intChoiceField(ui, "UI scale (applies after restart)", kUiScalePref,
+                                          {{"100%", 100}, {"125%", 125}, {"150%", 150}, {"175%", 175}, {"200%", 200}}, 100);
+        // activated, unlike currentIndexChanged, is the user's pick alone: resetting every pref doesn't ask.
+        QObject::connect(scale, &QComboBox::activated, scale, [scale] {
+            if (scale->currentData().toInt() != runningUiScale() && basicRenderer::askRestart(scale->window(), "The UI scale"))
+                QTimer::singleShot(0, qApp, [] { basicRenderer::restart(); });
+        });
         toggleField(ui, "Show menu bar (the hotbox still has the menus)", "/ui/showMenuBar", true);
         toggleField(ui, "Show shelf (` still opens the floating shelf)", "/ui/showShelf", false);
         toggleField(ui, "Show all menus (otherwise the menu bar follows what you are doing)", menuSets::kAllMenusPref, false);
@@ -733,6 +753,12 @@ void addBuiltIns(Registry<prefPages::Page>& r)
                {{"Key labels", "labels"}, {"Key positions (US layout)", "positions"}}, "labels");
         choiceField(ui, "Toggle Channel Box (Ctrl+A) switches to", "/ui/channelBoxToggle",
                {{"The tab shown before it", "lastTab"}, {"The attribute editor (Maya)", "attributeEditor"}}, "lastTab");
+        sectionHeader(ui, "Outliner Icons");
+        for (int i = 0; i < outlinerStates::kCount; ++i)
+        {
+            const outlinerStates::Def& d = outlinerStates::def(outlinerStates::Id(i));
+            toggleField(ui, d.label, outlinerStates::prefKey(d.id).c_str(), d.icon);
+        }
         sectionHeader(ui, "Issues");
         toggleField(ui, "Badge info in the outliner (warnings and errors always are)", issues::kBadgeInfoPref, false);
         choiceField(ui, "Color outliner names by their issues", issues::kTintRowsPref,
@@ -782,6 +808,28 @@ void addBuiltIns(Registry<prefPages::Page>& r)
     });
 
     builtIn(r, "viewport", "Viewport", "general", [](Page& viewport) {
+        sectionHeader(viewport, "Renderer");
+        QComboBox* renderer = choiceField(viewport, "Renderer (applies after restart)", render::VulkanContext::kRendererPref,
+                                          {{"Automatic", "auto"}, {"Basic: no ray tracing, AO, post effects or volumes", "basic"}}, "auto");
+        QObject::connect(renderer, &QComboBox::activated, renderer, [renderer] {
+            const bool basic = renderer->currentData().toString() == "basic";
+            if (!basicRenderer::needsRestart(basic) || !basicRenderer::askRestart(renderer->window(), "The renderer"))
+                return;
+            basicRenderer::choose(basic);
+            QTimer::singleShot(0, qApp, [] { basicRenderer::restart(); });
+        });
+        if (render::Renderer::get().gpuInfo().basic)
+        {
+            auto* full = new QPushButton("Use Full Renderer and Restart");
+            QObject::connect(full, &QPushButton::clicked, full, [full] {
+                full->window()->close();
+                QTimer::singleShot(0, qApp, [] {
+                    basicRenderer::choose(false);
+                    basicRenderer::restart();
+                });
+            });
+            addRow(viewport, "Basic is on", full, "");
+        }
         sectionHeader(viewport, "Environment");
         text(viewport, "HDRI", "/viewport/env/path", "", true);
         numberField(viewport, "Rotation", "/viewport/env/rotation", 0.0, -360.0, 360.0, 5.0, 0);
@@ -795,8 +843,8 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         numberField(viewport, "Ground shadow", "/viewport/groundShadow", 0.5, 0.0, 1.0, 0.05);
         toggleField(viewport, "Ambient occlusion", "/viewport/ao/enabled", true);
         choiceField(viewport, "AO method", "/viewport/ao/mode",
-               {{"Accurate: darkens ambient light only", "accurate"}, {"Fast: darkens the whole surface, no extra geometry pass", "fast"},
-                {"Ray traced: against the scene itself, no halos (RTX-class GPUs)", "raytraced"}},
+               {{"Accurate: darkens ambient light only", "accurate"}, {"Fast: darkens the whole surface without an extra geometry pass", "fast"},
+                {"Ray traced: against the scene itself, halo-free (RTX-class GPUs)", "raytraced"}},
                "accurate");
         numberField(viewport, "AO radius (cm)", "/viewport/ao/radius", 30.0, 0.1, 10000.0, 1.0, 1);
         numberField(viewport, "AO intensity", "/viewport/ao/intensity", 1.0, 0.0, 4.0, 0.1);
@@ -1119,7 +1167,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         toggleField(script, "Fix all on save", fk::fixAllOnSave, d.fixAllOnSave);
         tip("Applies ruff's safe fixes, such as removing unused imports.");
         toggleField(script, "Format on paste", fk::onPaste, d.onPaste);
-        tip("Formats the statements the pasted text lands in.");
+        tip("Formats the statements you paste into.");
         toggleField(script, "Format on type", fk::onType, d.onType);
         tip("Formats a statement once it is complete: on Enter at the end of a line, or on typing the bracket or colon that ends it.");
         toggleField(script, "Format on focus loss", fk::onFocusLoss, d.onFocusLoss);

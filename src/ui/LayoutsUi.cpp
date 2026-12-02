@@ -31,6 +31,7 @@
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QMainWindow>
 #include <QMenu>
@@ -147,7 +148,7 @@ LayoutController::LayoutController(QMainWindow* window, DockSidebars* sidebars, 
     mMore->setIcon(icon("plus"));
     mMore->setPopupMode(QToolButton::InstantPopup);
     mMore->setMenu(mMenu);
-    mMore->setToolTip("More layouts: Effects, Groom, Print, Script, your own; save and manage layouts");
+    mMore->setToolTip("More layouts: Effects, Groom, Print, Script, your own. Save and manage layouts");
     mMore->setProperty("layoutMore", true);
     row->addWidget(mMore);
     refreshSwitcher();
@@ -472,6 +473,17 @@ void LayoutController::applyColumns(const json& columns)
         d->setVisible(on);
 }
 
+bool restoreDockState(QMainWindow* window, const QByteArray& state)
+{
+    QLayout* layout = window->layout();
+    const bool enabled = layout->isEnabled();
+    layout->setEnabled(false);
+    const bool ok = window->restoreState(state);
+    layout->setEnabled(enabled);
+    layout->activate();
+    return ok;
+}
+
 void LayoutController::applyPreset(const json& preset)
 {
     // Qt's dock layout must not re-enter the event loop while it rearranges: events run there can delete what it uses.
@@ -533,7 +545,7 @@ void LayoutController::apply(const json& layout)
         const std::vector<std::string> palettes = panels::shownToolPalettes(mWindow);
         // The state already places panels that keep their own column; rearranging them now would undo it.
         holdOwnColumns(mWindow);
-        mWindow->restoreState(QByteArray::fromBase64(QByteArray::fromStdString(layout["state"].get<std::string>())));
+        restoreDockState(mWindow, QByteArray::fromBase64(QByteArray::fromStdString(layout["state"].get<std::string>())));
         toolBox::place(mWindow);
         for (QDockWidget* d : mWindow->findChildren<QDockWidget*>())
         {

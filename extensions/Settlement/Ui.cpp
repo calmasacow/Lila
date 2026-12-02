@@ -201,8 +201,8 @@ void registerUi(ext::Context& ctx)
                                    }
                                actions::runWithOptions("settlementFromOsm", call);
                            },
-                       .doc = "Lay out a town from an OpenStreetMap file on the selected terrain: its streets, every building as a lot "
-                              "and envelope, shops as businesses, areas as uses and landmarks, all with fictional names.",
+                       .doc = "Lay out a town from an OpenStreetMap file on the selected terrain, with fictional names. Buildings become "
+                              "lots and envelopes, shops become businesses and areas become uses and landmarks. Streets come in too.",
                        .python = "settlementFromOsm('town.osm', ground='Terrain')",
                        .keywords = {"openstreetmap", "osm", "import", "buildings", "real place", "city", "map", "gta", "cityengine",
                                     "blosm", "streets", "footprints"}});

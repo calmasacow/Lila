@@ -279,9 +279,9 @@ void registerMeshEditCommands()
         loop.editors = {{"mode", "segmented"}};
         loop.choices = {{"mode", {{"selected", "Selected Edge"}, {"relative", "Relative"}, {"equalDistance", "Equal Distance"}}}};
         loop.choiceDocs = {{"mode",
-                            {{"selected", "Loops across the selected edge's ring, placed by Fraction, Count and Spacing."},
-                             {"relative", "A tool: drag along an edge; the loop keeps the same fraction of every edge in the ring."},
-                             {"equalDistance", "A tool: drag along an edge; the loop keeps the same distance from the nearer side."}}}};
+                            {{"selected", "Loops across the selected edge's ring. Fraction, Count and Spacing place them."},
+                             {"relative", "A tool. Drag along an edge, and the loop keeps the same fraction of every edge in the ring."},
+                             {"equalDistance", "A tool. Drag along an edge, and the loop keeps the same distance from the nearer side."}}}};
         // In the option box the tool modes place the loop by dragging, so distance comes from the drag; the adjust popup edits it.
         loop.hidden = {"distance", "fromEnd", "mesh", "edge"};
         loop.popupHidden = {"mesh", "edge"};

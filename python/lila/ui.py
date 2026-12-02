@@ -202,7 +202,7 @@ class Button(_Node):
 
 
 class _Bound(_Node):
-    """A widget bound to "node.attr": edits run setAttr (undoable, echoed); scene changes flow back."""
+    """A widget bound to "node.attr". Edits run setAttr (undoable, echoed), and scene changes update the widget."""
 
     def __init__(self, plug=None, on_change=None, label=None):
         self.plug, self.on_change, self.label = plug, on_change, label
@@ -338,7 +338,7 @@ class Choice(_Bound):
 
 
 def panel(name, area="right"):
-    """Decorator: the function returns a layout (or a QWidget); show_panel(name) docks it in the main window."""
+    """Decorator for a function that returns a layout (or a QWidget). show_panel(name) docks it in the main window."""
 
     def wrap(fn):
         _panels[name] = (fn, area)
@@ -430,7 +430,7 @@ def _call(op, fns=(), **args):
 
 def add_action(id, fn, label=None, category="Python", doc="", owner=None, icon="", checked=None):
     """Register fn as the UI action `id`, so menus, hotkeys, marking menus and shelves can run it. `icon` is a Tabler icon name for menu rows.
-    checked makes it a toggle: a function returning whether it is on, shown as a check in menus and icon bars. For a choice
+    Pass checked to make it a toggle. It is a function returning whether it is on, shown as a check in menus and icon bars. For a choice
     of several, add an action per option, each checked when its option is the current one."""
     return _call("action.add", [lambda: fn(), checked], id=id, label=label or id, category=category,
                  doc=doc or (fn.__doc__ or "").strip(), owner=_owner(owner), icon=icon)
@@ -448,18 +448,18 @@ def add_menu(id, title=None, area="menuBar", before="", docs="", sets=None, owne
 
 
 def add_menu_item(menu, action=None, label=None, kind=None, id="", after="", before="", owner=None):
-    """Add a row to a menu path: a menu's id as add_menu was given it, then any submenu labels ("Mesh", "Mesh/Symmetry",
-    "my.menu/Sync"). A path naming no menu logs a warning. kind: "action" (default with an action), "separator",
-    "section" (a separator titled by label) or "submenu" (label names it; its rows use the path "<menu>/<label>"). Returns the item's id."""
+    """Add a row to a menu path. The path is a menu's id as add_menu was given it, then any submenu labels ("Mesh",
+    "Mesh/Symmetry", "my.menu/Sync"). A path naming no menu logs a warning. kind is "action" (default with an action), "separator",
+    "section" (a separator titled by label) or "submenu" (label names it and its rows use the path "<menu>/<label>"). Returns the item's id."""
     kind = kind or ("action" if action else "submenu" if label else "separator")
     return _call("menu.addItem", menu=menu, action=action or "", label=label or "", kind=kind, id=id, after=after, before=before,
                  owner=_owner(owner))
 
 
 def add_bar_item(bar="toolBox", action=None, icon="", label="", kind=None, actions=None, id="", after="", before="", owner=None):
-    """Add a button to an icon bar: "toolBox" (the left edge of the window), "outliner", or a bar of your own. kind:
-    "action" (a button running action), "menu" (a dropdown of the action ids in actions, "" for a separator, "#Title" for
-    a section; with an action too, a click runs it and holding opens the menu) or "separator". icon is a Tabler icon name.
+    """Add a button to an icon bar, either "toolBox" (the left edge of the window), "outliner", or a bar of your own. kind is
+    "action" (a button running action), "menu" (a dropdown of the action ids in actions) or "separator". In actions, "" is
+    a separator and "#Title" a section. A menu given an action too runs it on a click and opens when held. The icon is a Tabler icon name.
     Returns the item's id."""
     kind = kind or ("menu" if actions else "action" if action else "separator")
     return _call("iconBar.addItem", bar=bar, action=action or "", icon=icon, label=label, kind=kind, actions=list(actions or []), id=id,
@@ -489,7 +489,7 @@ def remove_menu_item(id):
 
 
 def add_panel(id, build, title=None, area="right", icon="", open=True, docs="", owner=None):
-    """A dockable panel. build() returns a QWidget or a Column/Row; it is called when the dock is made. A
+    """A dockable panel. build() returns a QWidget or a Column/Row and is called when the dock is made. A
     window.<id> action toggles it. docs names a docs page ("topology", "curves?id=pipes-and-hoses") that a help button
     in the panel's title bar opens."""
     QtCore, QtWidgets = _qt()
@@ -509,8 +509,8 @@ def remove_panel(id, owner=None):
 
 def add_mode(id, label=None, doc="", layout="", hotkeys=None, marking_menu_set="", shelf="", gizmo_provider="",
              selection_handler="", on_enter=None, on_exit=None, icon="", owner=None):
-    """A mode: entering it applies its layout, hotkey layer, marking-menu set and shelf, then calls on_enter().
-    hotkeys is shaped like the hotkeys prefs' "contexts"; naming only "press" or only "hold" for a key keeps its
+    """A mode. Entering it applies its layout, hotkey layer, marking-menu set and shelf, then calls on_enter().
+    The hotkeys dict is shaped like the hotkeys prefs' "contexts". Naming only "press" or only "hold" for a key keeps its
     other slots, so {"viewport": {"Space": {"press": "my.action"}}} rebinds Space's tap and keeps the hotbox."""
     return _call("mode.add", [on_enter, on_exit], id=id, label=label or id, doc=doc, layout=layout, hotkeys=hotkeys or {},
                  markingMenuSet=marking_menu_set, shelf=shelf, gizmoProvider=gizmo_provider, selectionHandler=selection_handler,
@@ -591,9 +591,9 @@ def remove_shelf(name):
 
 
 def add_preferences_page(id, title, rows, file="general", build=None, owner=None):
-    """A Preferences tab whose rows the search finds. rows: {"section": "Title"} or {"type": "toggle" | "number" |
-    "choice" | "text" | "color", "label", "key", "default", ...} ("number" takes min, max, step, decimals; "choice"
-    takes options [[text, value]]). build() may return one more QWidget for anything the rows can't express."""
+    """A Preferences tab whose rows the search finds. Each row is {"section": "Title"} or {"type": "toggle" | "number" |
+    "choice" | "text" | "color", "label", "key", "default", ...}. A "number" row takes min, max, step and decimals. A "choice" row
+    takes options [[text, value]]. build() may return one more QWidget for anything the rows can't express."""
     fill = None
     if build is not None:
         QtCore, QtWidgets = _qt()

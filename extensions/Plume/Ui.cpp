@@ -50,8 +50,9 @@ QString statusText(NodeId id)
         t += QString("\n%1, %2 ms per step").arg(QString::fromStdString(s.device)).arg(s.msPerStep, 0, 'f', 1);
     if (!s.deviceNote.empty())
         t += " (" + QString::fromStdString(s.deviceNote) + ")";
-    if (s.cachedTo >= s.cachedFrom)
-        t += QString("\nFrames %1 to %2, %3 MB").arg(s.cachedFrom).arg(s.cachedTo).arg(double(s.cacheBytes) / 1048576.0, 0, 'f', 0);
+    t += s.cachedTo >= s.cachedFrom
+             ? QString("\nFrames %1 to %2, %3 MB").arg(s.cachedFrom).arg(s.cachedTo).arg(double(s.cacheBytes) / 1048576.0, 0, 'f', 0)
+             : QString("\nNothing cached");
     return t;
 }
 
@@ -119,7 +120,7 @@ void registerUi(ext::Context& ctx)
                            Entry{nullptr, nullptr, nullptr, nullptr},
                            Entry{"plume.exportFlipbook", "Export Flipbook", "Sprite sheets of the selected domain.", "plumeExportFlipbook"},
                            Entry{"plume.exportVdb", "Export VDB Sequence", "The selected domain's frames as .vdb files.", "plumeExportVDB"},
-                           Entry{"plume.send", "Send to Unreal", "The selected domain as an animated Heterogeneous Volume.", "unrealSendPlume"},
+                           Entry{"plume.send", "Send to Unreal", "The selected domain as an animated volume: a Heterogeneous Volume, or a ray-marched box with forward shading.", "unrealSendPlume"},
                            Entry{"plume.sendFlipbook", "Send Flipbook to Unreal", "The selected domain as a flipbook material.", "unrealSendPlumeFlipbook"}})
     {
         if (!e.id)

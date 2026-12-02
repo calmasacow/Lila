@@ -299,7 +299,8 @@ uint8_t Graph::upstreamPlayback(const Node& n, uint64_t pass) const
     if (NodeId p = parent(n.id()); p != kNoNode)
         visit(p);
     for (auto it = mInputs.lower_bound({n.id(), 0, -1}); it != mInputs.end() && it->first.node == n.id(); ++it)
-        visit(it->second.node);
+        if (!mLoose.contains(it->first))
+            visit(it->second.node);
     return most;
 }
 
@@ -355,6 +356,7 @@ void Graph::clear()
     mRel.clear();
     mRoots.clear();
     mInputs.clear();
+    mLoose.clear();
     mOutgoingDst.clear();
     mSelection.clear();
     ++mSelectionSerial;
@@ -405,12 +407,14 @@ std::string Graph::uniqueName(std::string_view wanted, NodeId parent, NodeId sel
     while (digits > 0 && base[digits - 1] >= '0' && base[digits - 1] <= '9')
         --digits;
     std::string stem = base.substr(0, digits);
+    const size_t width = base.size() - digits;
     int n = 1;
-    if (digits < base.size())
+    if (width)
         std::from_chars(base.data() + digits, base.data() + base.size(), n);
     for (;; ++n)
     {
-        std::string candidate = stem + std::to_string(n);
+        std::string number = std::to_string(n);
+        std::string candidate = stem + std::string(width > number.size() ? width - number.size() : 0, '0') + number;
         if (!taken(candidate))
             return candidate;
     }
@@ -431,7 +435,7 @@ std::string Graph::conformName(const NodeType& type, std::string_view wanted, bo
         log::warn("'{}' breaks the naming convention (expected '{}')", wanted, fixed);
         return std::string(wanted);
     case NamingPolicy::Mode::Block:
-        throw std::invalid_argument("'" + std::string(wanted) + "' breaks the naming convention; use '" + fixed + "'");
+        throw std::invalid_argument("'" + std::string(wanted) + "' breaks the naming convention. Use '" + fixed + "'");
     }
     return fixed;
 }
@@ -753,10 +757,27 @@ std::string Graph::rename(NodeId id, std::string_view name)
     Node* n = node(id);
     if (!n)
         throw std::invalid_argument("no such node");
-    if (!validName(name))
+    // A run of '#' is the first free number, padded to the run's length, wherever the run sits in the name.
+    std::string wanted(name);
+    if (size_t hash = wanted.find('#'); hash != std::string::npos)
+    {
+        size_t end = wanted.find_first_not_of('#', hash);
+        end = end == std::string::npos ? wanted.size() : end;
+        const std::string head = wanted.substr(0, hash), tail = wanted.substr(end);
+        for (int i = 1;; ++i)
+        {
+            std::string number = std::to_string(i);
+            wanted = head + std::string(end - hash > number.size() ? end - hash - number.size() : 0, '0') + number + tail;
+            // Free means free once the naming convention has had its say, which can move the digits.
+            std::string conformed = mNaming.mode == NamingPolicy::Mode::Warn ? wanted : mNaming.conform(n->type(), wanted);
+            if (uniqueName(conformed, parent(id), id, mNaming.uniqueNames) == conformed)
+                break;
+        }
+    }
+    if (!validName(wanted))
         throw std::invalid_argument("invalid name '" + std::string(name) + "'");
     std::string oldName = n->mName;
-    std::string newName = uniqueName(conformName(n->type(), name, true), parent(id), id, mNaming.uniqueNames);
+    std::string newName = uniqueName(conformName(n->type(), wanted, true), parent(id), id, mNaming.uniqueNames);
     if (newName == oldName)
         return newName;
     renameRaw(id, newName);
@@ -1099,6 +1120,8 @@ void Graph::setValue(const PlugRef& p, PlugValue v)
     PlugValue old = p.component >= 0 ? PlugValue(std::get<glm::dvec3>(n->mValues[p.attr])[p.component]) : n->mValues[p.attr];
     if (old == v)
         return;
+    // First, so a listener that evaluates on the change finds the node ready for the new value.
+    n->beforeSet(*this, p, v);
     setRaw(p, v);
     std::vector<PlugValue> held;
     if (std::holds_alternative<MeshPtr>(v) || std::holds_alternative<DataPtr>(v) || std::holds_alternative<std::string>(v))
@@ -1113,6 +1136,30 @@ void Graph::setValue(const PlugRef& p, PlugValue v)
             if (auto src = source(comp); src && now != std::get<glm::dvec3>(old)[c])
                 setDriven(comp, *src, now);
         }
+}
+
+void Graph::setInputsRaw(NodeId id, const std::vector<std::pair<int, PlugValue>>& values)
+{
+    Node* n = node(id);
+    if (!n)
+        return;
+    for (const auto& [attr, v] : values)
+        n->mValues[size_t(attr)] = v;
+    markDirty(id);
+    changed(Change::Value, id);
+}
+
+void Graph::recordInputs(NodeId id)
+{
+    const Node* n = node(id);
+    if (!n || !UndoStack::get().enabled())
+        return;
+    std::vector<std::pair<int, PlugValue>> values;
+    const auto& defs = n->type().attrs;
+    for (int i = 0; i < int(defs.size()); ++i)
+        if (const uint32_t flags = defs[size_t(i)].flags; (flags & AttrInput) && (flags & AttrStorable) && !(flags & AttrArray))
+            values.emplace_back(i, n->mValues[size_t(i)]);
+    recordUndo([this, id, values] { setInputsRaw(id, values); }, [this, id, values] { setInputsRaw(id, values); });
 }
 
 bool Graph::setDriven(const PlugRef& dst, const PlugRef& src, double v)
@@ -1197,7 +1244,62 @@ PlugValue Graph::value(const PlugRef& p)
     return v;
 }
 
-bool Graph::dependsOn(NodeId n, NodeId upstream) const
+bool Graph::passive(const PlugRef& src) const
+{
+    const Node* n = node(src.node);
+    if (!n || src.element >= 0)
+        return false;
+    const AttrDef& a = n->type().attrs[size_t(src.attr)];
+    // Meshes and data flow through chains that code follows to their end, so they never loop.
+    if (a.type == PlugType::Mesh || a.type == PlugType::Data)
+        return false;
+    if (!(a.flags & AttrInput) || !(a.flags & AttrStorable) || (a.flags & (AttrOutput | AttrArray)))
+        return false;
+    // One component is read and written apart from the others.
+    for (int c = -1; c < 3; ++c)
+        if ((c < 0 || src.component < 0 || c == src.component) && mInputs.contains({src.node, src.attr, c}))
+            return false;
+    return true;
+}
+
+void Graph::loosen(const PlugRef& src, const PlugRef& dst)
+{
+    if (passive(src))
+    {
+        mLoose.insert(dst);
+        return;
+    }
+    std::vector<PlugRef> candidates;
+    for (const auto& [d, s] : mInputs)
+        if (passive(s) && (s.node == d.node || dependsOn(s.node, d.node)))
+            candidates.push_back(d);
+    mLoose.insert(candidates.begin(), candidates.end());
+}
+
+void Graph::reconnect(const PlugRef& src, const PlugRef& dst)
+{
+    connectRaw(src, dst);
+    if (loops(src, dst))
+        loosen(src, dst);
+}
+
+void Graph::firm(const PlugRef& plug, NodeId driver)
+{
+    std::vector<PlugRef> out;
+    for (const auto& [d, s] : outgoing(plug.node))
+        if (s.attr == plug.attr && (s.component < 0 || plug.component < 0 || s.component == plug.component) && mLoose.contains(d))
+            out.push_back(d);
+    for (const PlugRef& d : out)
+        mLoose.erase(d);
+    for (const PlugRef& d : out)
+        if (d.node == plug.node || d.node == driver || dependsOn(plug.node, d.node) || dependsOn(driver, d.node))
+        {
+            mLoose.insert(out.begin(), out.end());
+            throw std::invalid_argument("connection would create a cycle");
+        }
+}
+
+bool Graph::dependsOn(NodeId n, NodeId upstream, bool ignorePassive) const
 {
     std::vector<NodeId> stack{n};
     std::unordered_set<NodeId> seen;
@@ -1209,13 +1311,30 @@ bool Graph::dependsOn(NodeId n, NodeId upstream) const
             return true;
         if (!seen.insert(cur).second)
             continue;
-        for (auto& [dst, src] : mInputs)
-            if (dst.node == cur)
-                stack.push_back(src.node);
+        for (auto it = mInputs.lower_bound({cur, 0, -1}); it != mInputs.end() && it->first.node == cur; ++it)
+            if (!mLoose.contains(it->first) && !(ignorePassive && passive(it->second)))
+                stack.push_back(it->second.node);
         if (NodeId p = parent(cur); p != kNoNode)
             stack.push_back(p);
     }
     return false;
+}
+
+std::vector<std::pair<PlugRef, PlugRef>> Graph::incoming(NodeId node) const
+{
+    std::vector<std::pair<PlugRef, PlugRef>> out;
+    for (auto it = mInputs.lower_bound({node, 0, -1}); it != mInputs.end() && it->first.node == node; ++it)
+        out.emplace_back(it->first, it->second);
+    return out;
+}
+
+std::vector<std::pair<PlugRef, PlugRef>> Graph::outgoing(NodeId node) const
+{
+    std::vector<std::pair<PlugRef, PlugRef>> out;
+    if (auto it = mOutgoingDst.find(node); it != mOutgoingDst.end())
+        for (const PlugRef& dst : it->second)
+            out.emplace_back(dst, mInputs.at(dst));
+    return out;
 }
 
 void Graph::connectRaw(const PlugRef& src, const PlugRef& dst)
@@ -1236,6 +1355,7 @@ void Graph::disconnectRaw(const PlugRef& dst)
         return;
     std::erase(mOutgoingDst[it->second.node], dst);
     mInputs.erase(it);
+    mLoose.erase(dst);
     mHeld.erase(dst);
     Node* n = node(dst.node);
     if (n && size_t(dst.attr) >= n->type().attrs.size())
@@ -1287,8 +1407,12 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
     auto numeric = [](PlugType t) { return t == PlugType::Float || t == PlugType::Int || t == PlugType::Bool || t == PlugType::Enum; };
     if (st != dt && !(numeric(st) && numeric(dt)))
         throw std::invalid_argument(std::string("type mismatch: ") + typeName(st) + " -> " + typeName(dt));
-    if (src.node == dst.node || dependsOn(src.node, dst.node))
+    const bool loop = loops(src, dst);
+    if (loop && mAllowLoops == 0 && !batching())
         throw std::invalid_argument("connection would create a cycle");
+    if (loop && !passive(src) && (src.node == dst.node || dependsOn(src.node, dst.node, true)))
+        throw std::invalid_argument("connection would create a cycle");
+    firm(dst, src.node);
 
     std::vector<PlugRef> clashing;
     if (dst.component >= 0)
@@ -1303,7 +1427,7 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
     if (!clashing.empty())
     {
         if (!force)
-            throw std::invalid_argument(plugName(dst) + " overlaps a driven plug; use force");
+            throw std::invalid_argument(plugName(dst) + " overlaps a driven plug. Use force");
         for (const PlugRef& c : clashing)
             disconnect(c);
     }
@@ -1313,7 +1437,7 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
         if (*existing == src)
             return dst;
         if (!force)
-            throw std::invalid_argument(plugName(dst) + " is already connected; use force");
+            throw std::invalid_argument(plugName(dst) + " is already connected. Use force");
         disconnect(dst);
     }
     // Undo puts back the value the plug held before it was driven, not the last one pulled through the connection.
@@ -1332,7 +1456,18 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
         const PlugValue& v = node(dst.node)->value(dst.attr);
         before = dst.component >= 0 ? PlugValue(std::get<glm::dvec3>(v)[dst.component]) : v;
     }
+    if (da.flags & AttrInherits)
+        recordInputs(dst.node);
     connectRaw(src, dst);
+    if (loop)
+    {
+        loosen(src, dst);
+        if (!mLoose.contains(dst) && dependsOn(src.node, dst.node))
+        {
+            disconnectRaw(dst);
+            throw std::invalid_argument("connection would create a cycle");
+        }
+    }
     recordUndo(
         [this, dst, before, newElement] {
             disconnectRaw(dst);
@@ -1341,7 +1476,7 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
             else if (before && node(dst.node))
                 setRaw(dst, *before);
         },
-        [this, src, dst] { connectRaw(src, dst); });
+        [this, src, dst] { reconnect(src, dst); });
     return dst;
 }
 
@@ -1351,8 +1486,13 @@ void Graph::disconnect(const PlugRef& dst)
     if (!src)
         return;
     PlugRef s = *src;
+    if (attr(dst).flags & AttrInherits)
+    {
+        evaluateUpstream({dst.node});
+        recordInputs(dst.node);
+    }
     disconnectRaw(dst);
-    recordUndo([this, s, dst] { connectRaw(s, dst); }, [this, dst] { disconnectRaw(dst); });
+    recordUndo([this, s, dst] { reconnect(s, dst); }, [this, dst] { disconnectRaw(dst); });
 }
 
 std::optional<PlugRef> Graph::source(const PlugRef& dst) const
@@ -1487,10 +1627,13 @@ void Graph::remapAttrRefs(NodeId id, const std::function<int(int)>& map)
     for (auto& [srcNode, dsts] : mOutgoingDst)
         for (PlugRef& d : dsts)
             d = moved(d);
-    std::set<PlugRef> held;
-    for (const PlugRef& h : mHeld)
-        held.insert(moved(h));
-    mHeld = std::move(held);
+    for (std::set<PlugRef>* refs : {&mHeld, &mLoose})
+    {
+        std::set<PlugRef> now;
+        for (const PlugRef& r : *refs)
+            now.insert(moved(r));
+        *refs = std::move(now);
+    }
 }
 
 void Graph::insertAttrRaw(NodeId id, int index, const AttrState& s)
@@ -1569,7 +1712,7 @@ void Graph::deleteAttr(const PlugRef& p)
     if (!n)
         throw std::invalid_argument("no such node");
     if (!(n->type().attrs[size_t(p.attr)].flags & AttrUser))
-        throw std::invalid_argument(plugName({p.node, p.attr}) + " belongs to the node's type; only attributes added with addAttr can be deleted");
+        throw std::invalid_argument(plugName({p.node, p.attr}) + " belongs to the node's type. Only attributes added with addAttr can be deleted");
     std::vector<PlugRef> touching;
     for (const auto& [dst, src] : mInputs)
         if ((dst.node == p.node && dst.attr == p.attr) || (src.node == p.node && src.attr == p.attr))
@@ -1684,7 +1827,7 @@ void Graph::editAttr(const PlugRef& p, AttrDef def)
         throw std::invalid_argument("no such node");
     const AttrDef old = n->type().attrs[size_t(p.attr)];
     if (!(old.flags & AttrUser))
-        throw std::invalid_argument(plugName({p.node, p.attr}) + " belongs to the node's type; only attributes added with addAttr can be edited");
+        throw std::invalid_argument(plugName({p.node, p.attr}) + " belongs to the node's type. Only attributes added with addAttr can be edited");
     const size_t dot = def.name.find('.');
     if (!validName(def.name.substr(0, dot)) || (dot != std::string::npos && !validName(def.name.substr(dot + 1))))
         throw std::invalid_argument("invalid attribute name '" + def.name + "'");
@@ -1794,6 +1937,7 @@ std::vector<PlugRef> Graph::destinations(const PlugRef& src) const
 void Graph::markDirty(NodeId id)
 {
     std::vector<NodeId> stack{id};
+    bool first = true;
     while (!stack.empty())
     {
         NodeId cur = stack.back();
@@ -1802,8 +1946,9 @@ void Graph::markDirty(NodeId id)
         if (!n)
             continue;
         // Already dirty means everything downstream already is.
-        if (n->mDirty && cur != id)
+        if (n->mDirty && !first)
             continue;
+        first = false;
         n->mDirty = true;
         if (auto it = mOutgoingDst.find(cur); it != mOutgoingDst.end())
             for (const PlugRef& dst : it->second)
@@ -2010,7 +2155,7 @@ void Graph::evaluateDirty(const std::vector<NodeId>* only)
             addEdge(p, n->id());
     }
     for (auto& [dst, src] : mInputs)
-        if (pending.contains(dst.node))
+        if (pending.contains(dst.node) && !mLoose.contains(dst))
             addEdge(src.node, dst.node);
 
     std::vector<Node*> level;

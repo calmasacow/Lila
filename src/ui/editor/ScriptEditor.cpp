@@ -143,9 +143,9 @@ ScriptEditor::ScriptEditor(QWidget* parent) : QWidget(parent)
         connect(button, &QToolButton::clicked, this, fn);
         bar->addWidget(button);
     };
-    addMenuButton("Open", "folder-open", "Open file (Ctrl+O); the arrow lists scene, project and global scripts", [this] { openFileDialog(); },
+    addMenuButton("Open", "folder-open", "Open file (Ctrl+O). The arrow lists scene, project and global scripts", [this] { openFileDialog(); },
                   &ScriptEditor::fillOpenMenu);
-    addMenuButton("Save", "device-floppy", "Save (Ctrl+S, Ctrl+Shift+S to save as); the arrow picks where", [this] { saveTab(mTabs->currentIndex()); },
+    addMenuButton("Save", "device-floppy", "Save (Ctrl+S, Ctrl+Shift+S to save as). The arrow picks where", [this] { saveTab(mTabs->currentIndex()); },
                   &ScriptEditor::fillSaveMenu);
     bar->addSeparator();
     add("Run", "player-play", "Run the selection or the whole tab (Ctrl+Enter, numpad Enter)", [this] { runCurrent(false); });
@@ -154,7 +154,7 @@ ScriptEditor::ScriptEditor(QWidget* parent) : QWidget(parent)
     add("Batch Run", "file-stack", "Batch Script Execution: run a script over many scene files in background workers",
         [this] { Q_EMIT batchRunRequested(); });
     bar->addSeparator();
-    addMenuButton("Format", "align-left", "Format the selection or the tab with ruff (Ctrl+Alt+L); the arrow has imports and fixes",
+    addMenuButton("Format", "align-left", "Format the selection or the tab with ruff (Ctrl+Alt+L). The arrow has imports and fixes",
                   [this] {
                       if (CodeEditor* e = currentEditor())
                           e->formatDocument();
@@ -445,7 +445,7 @@ void ScriptEditor::updateTabTitle(CodeEditor* editor)
         const scene::scripts::Script* s = scene::scripts::find(name.toStdString());
         tip = QString("Scene script '%1', stored in the scene file").arg(name);
         if (!s)
-            tip += " (not in the open scene; saving adds it)";
+            tip += " (not in the open scene, saving adds it)";
         else if (s->runOnOpen)
             tip += ", runs when the scene opens";
         break;

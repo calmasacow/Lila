@@ -98,6 +98,8 @@ public:
         bool discrete = false;
         uint64_t vramBytes = 0; // device-local heaps
         bool rayTracing = false; // ray queries: traced shadows, AO and the path-traced view
+        bool basic = false;          // the Basic renderer draws (VulkanContext::basic)
+        bool basicFromCrash = false; // because the driver crashed building the full one
         uint32_t vendorId = 0; // PCI ids, as DXGI reports them too
         uint32_t deviceId = 0;
     };

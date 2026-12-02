@@ -280,7 +280,7 @@ MeshPtr exportMesh(Graph& g, NodeId mesh)
             continue;
         if (!mod->apply)
         {
-            log::warn("{}: can't re-run for export after an earlier modifier changed; exported without it", mod->path());
+            log::warn("{}: can't re-run for export after an earlier modifier changed, so it was exported without it", mod->path());
             continue;
         }
         try
@@ -308,7 +308,7 @@ void registerStackCommands()
 {
     ops::registerCommand({
         .name = "modifierStack",
-        .doc = "A mesh's stack as data: its source (generator, meshSource or null) and each modifier, applied first first, with "
+        .doc = "A mesh's stack as data. Returns its source (generator, meshSource or null) and the modifiers in applied order. Each has "
                "name, type, enabled, exportEnabled and its last evaluation error.",
         .positionalDoc = "mesh",
         .undoable = false,
@@ -441,7 +441,7 @@ void registerStackCommands()
 
     ops::registerCommand({
         .name = "bakeModifierStack",
-        .doc = "Bake meshes to their current result, deleting the generator and modifiers feeding them. Curves likewise keep what their history makes and lose the history; other objects are skipped.",
+        .doc = "Bake meshes to their current result, deleting the generator and modifiers feeding them. Curves likewise keep what their history makes and lose the history. Other objects are skipped.",
         .positionalDoc = "objects",
         .run = [](const Args& a) -> json {
             Graph& g = graph();

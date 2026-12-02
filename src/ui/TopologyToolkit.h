@@ -56,6 +56,8 @@ private:
 
     QLabel* mReference = nullptr;
     QLabel* mRetopo = nullptr;
+    /** Conform, then smart conform for all points, the interior and the borders. */
+    std::vector<QToolButton*> mConform;
     controls::Segmented* mSymmetry = nullptr;
     QDoubleSpinBox* mDrawOffset = nullptr;
     QCheckBox* mXray = nullptr;

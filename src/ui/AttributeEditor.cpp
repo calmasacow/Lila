@@ -1651,7 +1651,7 @@ void AttributeEditor::rebuild()
             {
                 scrubbed.push_back({ref, component, target, def.minValue, def.maxValue, def.type == PlugType::Int});
                 new NumberScrub(e, {scrubbed.back()}, commit, e, span);
-                setUsageHint(e, "Drag sideways to scrub; Ctrl for fine steps, Shift for coarse; middle-drag up or down to pick the step");
+                setUsageHint(e, "Drag sideways to scrub, with Ctrl for fine steps or Shift for coarse. Middle-drag up or down to pick the step");
                 if (std::optional<json> d = valueReset::plugDefault(def, component))
                     onMiddleClickReset(e, [this, target, v = *d] { set(target, v); }, QString::fromStdString(valueReset::describe(*d)));
             }
@@ -2369,7 +2369,7 @@ void AttributeEditor::rebuild()
             auto* heading = new QLabel(label);
             heading->setObjectName("componentHeading");
             aeBold(heading);
-            heading->setToolTip(QString::fromStdString(c) + "\nDrag onto another heading to move its attributes; right-click for more");
+            heading->setToolTip(QString::fromStdString(c) + "\nDrag onto another heading to move its attributes. Right-click for more");
             QLabel* tag = nullptr;
             if (usd)
             {
