@@ -544,6 +544,9 @@ Outliner::Outliner(QWidget* parent) : QTreeWidget(parent)
         try
         {
             ops::execute("rename", {{"args", {n->path(), to}}}, CallSource::UI);
+            // Numbering or the naming convention can change the name, or keep the old one without a change event.
+            if (n->name() != to)
+                scheduleRebuild();
         }
         catch (const CommandError& e)
         {

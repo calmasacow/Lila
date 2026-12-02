@@ -407,12 +407,14 @@ std::string Graph::uniqueName(std::string_view wanted, NodeId parent, NodeId sel
     while (digits > 0 && base[digits - 1] >= '0' && base[digits - 1] <= '9')
         --digits;
     std::string stem = base.substr(0, digits);
+    const size_t width = base.size() - digits;
     int n = 1;
-    if (digits < base.size())
+    if (width)
         std::from_chars(base.data() + digits, base.data() + base.size(), n);
     for (;; ++n)
     {
-        std::string candidate = stem + std::to_string(n);
+        std::string number = std::to_string(n);
+        std::string candidate = stem + std::string(width > number.size() ? width - number.size() : 0, '0') + number;
         if (!taken(candidate))
             return candidate;
     }
@@ -755,10 +757,27 @@ std::string Graph::rename(NodeId id, std::string_view name)
     Node* n = node(id);
     if (!n)
         throw std::invalid_argument("no such node");
-    if (!validName(name))
+    // A run of '#' is the first free number, padded to the run's length, wherever the run sits in the name.
+    std::string wanted(name);
+    if (size_t hash = wanted.find('#'); hash != std::string::npos)
+    {
+        size_t end = wanted.find_first_not_of('#', hash);
+        end = end == std::string::npos ? wanted.size() : end;
+        const std::string head = wanted.substr(0, hash), tail = wanted.substr(end);
+        for (int i = 1;; ++i)
+        {
+            std::string number = std::to_string(i);
+            wanted = head + std::string(end - hash > number.size() ? end - hash - number.size() : 0, '0') + number + tail;
+            // Free means free once the naming convention has had its say, which can move the digits.
+            std::string conformed = mNaming.mode == NamingPolicy::Mode::Warn ? wanted : mNaming.conform(n->type(), wanted);
+            if (uniqueName(conformed, parent(id), id, mNaming.uniqueNames) == conformed)
+                break;
+        }
+    }
+    if (!validName(wanted))
         throw std::invalid_argument("invalid name '" + std::string(name) + "'");
     std::string oldName = n->mName;
-    std::string newName = uniqueName(conformName(n->type(), name, true), parent(id), id, mNaming.uniqueNames);
+    std::string newName = uniqueName(conformName(n->type(), wanted, true), parent(id), id, mNaming.uniqueNames);
     if (newName == oldName)
         return newName;
     renameRaw(id, newName);
