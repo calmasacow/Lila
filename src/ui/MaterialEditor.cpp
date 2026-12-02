@@ -701,11 +701,13 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
     };
     mAssign = iconButton("brush", "Assign: to the selected objects, or the selected faces in face mode.");
     auto* add = iconButton("plus", "New: create a material. With objects or faces selected, also assign it to them.");
+    auto* instance = mInstance = iconButton("copy-plus", "Create Material Instance: a material that follows this one in every input you don't override.");
+    instance->setObjectName("materialCreateInstance");
     auto* del = mDelete = iconButton("trash", "Delete: the material.");
     auto* showAssigned = iconButton("target", "Show Assigned: the material assigned to the selected object.");
     auto* selectUsers = mSelectUsers =
         iconButton("pointer", "Select Users: what this material is assigned to, whole objects or just the faces where it covers part of a mesh.");
-    for (QPushButton* b : {mAssign, add, del, showAssigned, selectUsers})
+    for (QPushButton* b : {mAssign, add, instance, del, showAssigned, selectUsers})
         buttons->addWidget(b);
     buttons->addStretch();
     top->addLayout(buttons);
@@ -747,6 +749,11 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
             runUi("delete", {{"args", paths}});
     };
     connect(del, &QPushButton::clicked, this, deleteMaterial);
+    connect(instance, &QPushButton::clicked, this, [this] {
+        if (scene::Node* n = current())
+            if (const json made = createInstances(json::array({n->path()})); !made.empty())
+                showMaterial(made.back().get<std::string>());
+    });
     deletion::claim(mList, deleteMaterial);
     connect(mAssign, &QPushButton::clicked, this, [this] {
         if (std::string name = currentName(); !name.empty())
@@ -861,7 +868,7 @@ void MaterialEditor::showMaterial(const std::string& name)
     refreshList();
     auto items = mList->findItems(QString::fromStdString(name), Qt::MatchExactly);
     if (!items.isEmpty())
-        mList->setCurrentItem(items.front());
+        mList->setCurrentItem(items.front(), QItemSelectionModel::ClearAndSelect);
 }
 
 void MaterialEditor::followSelection()
@@ -1031,6 +1038,7 @@ void MaterialEditor::rebuild()
     mAssign->setEnabled(n || mDefaultShown);
     mSelectUsers->setEnabled(n || mDefaultShown);
     mDelete->setEnabled(n != nullptr);
+    mInstance->setEnabled(n != nullptr);
     if (!n && mDefaultShown)
     {
         mPreview->setPixmap(defaultPreviewBall());

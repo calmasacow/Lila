@@ -74,6 +74,7 @@ private:
     QVBoxLayout* mBodyLayout = nullptr;
     QPushButton* mAssign = nullptr;
     QPushButton* mDelete = nullptr;
+    QPushButton* mInstance = nullptr;
     QPushButton* mSelectUsers = nullptr;
     QToolButton* mFilterMenu = nullptr;
     scene::NodeId mNode = scene::kNoNode;
