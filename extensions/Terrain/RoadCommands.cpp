@@ -745,6 +745,8 @@ std::vector<std::pair<double, double>> surfaceProfile(const Road& rd, double ski
     std::vector<std::pair<double, double>> out = left;
     for (auto it = left.rbegin(); it != left.rend(); ++it)
         out.push_back({-it->first, it->second});
+    // Right to left, so the sweep's faces face up and out.
+    std::reverse(out.begin(), out.end());
     return out;
 }
 
