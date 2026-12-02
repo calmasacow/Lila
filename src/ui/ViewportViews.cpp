@@ -919,6 +919,20 @@ double frameZoom(const char* key)
 
 void ViewportWidget::frameSelection(bool all)
 {
+    // Destroyed on every way out, so a frame that stops early is logged too.
+    struct LogFrame
+    {
+        const ViewportWidget& view;
+        Camera before;
+        bool all;
+        ~LogFrame()
+        {
+            const Camera& c = view.mCamera;
+            log::info("frame: {} in '{}'{}, {} selected; target ({:.2f}, {:.2f}, {:.2f}) at {:.2f} to ({:.2f}, {:.2f}, {:.2f}) at {:.2f}", all ? "all" : "selection",
+                      view.mViewName, view.isVisible() ? "" : " (hidden)", scene::Graph::current().selection().size(), before.target.x, before.target.y,
+                      before.target.z, before.distance, c.target.x, c.target.y, c.target.z, c.distance);
+        }
+    } logFrame{*this, mCamera, all};
     // Components stay picked on a mesh after another object is selected; then the object is what F means. A selected
     // material or other node with no place in the scene leaves nothing to frame, as an empty selection does.
     bool anyPicked = false, pickedSelected = false, anyPlaced = false;
