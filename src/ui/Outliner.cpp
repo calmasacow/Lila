@@ -399,6 +399,7 @@ void registerOutlinerActions()
     using iconBars::Kind;
     const std::string bar = iconBars::kOutliner;
     iconBars::add({.id = "outliner/rename", .bar = bar, .action = "window.rename", .icon = "forms", .label = "Batch Rename"});
+    iconBars::add({.id = "outliner/removeNumberSuffix", .bar = bar, .action = "edit.removeNumberSuffix", .icon = "eraser"});
     iconBars::add({.id = "outliner/naming", .bar = bar, .kind = Kind::Menu, .icon = "text-spellcheck", .label = "Naming Conventions",
                    .menuActions = {"edit.checkNames", "edit.conformNames", "", "naming.toggleEnforce"}});
     iconBars::add({.id = "outliner/-view", .bar = bar, .kind = Kind::Separator});
@@ -1696,8 +1697,12 @@ QWidget* filteredOutliner(QWidget* parent, bool primary)
     {
         row->addSpacing(4);
         auto* add = outlinerMenuButton(pane, "plus", "<b>New</b><br>Group the selection, or make an empty group or a set.", "outlinerAdd");
-        iconBars::addActionRows(add->menu(), {"edit.group", "create.emptyGroup", "", "sets.create", "sets.createQuickSelect"},
-                                outlinerActionState);
+        // Filled on open: the sets actions register after the Outliner is built.
+        QObject::connect(add->menu(), &QMenu::aboutToShow, add, [m = add->menu()] {
+            m->clear();
+            iconBars::addActionRows(m, {"edit.group", "create.emptyGroup", "", "sets.create", "sets.createQuickSelect"},
+                                    outlinerActionState);
+        });
         row->addWidget(add);
         auto* more = outlinerMenuButton(pane, "dots", "<b>More</b><br>Rename, naming, expand and collapse, copy names.", "outlinerMore");
         QObject::connect(more->menu(), &QMenu::aboutToShow, more, [m = more->menu()] { fillOutlinerMore(m); });

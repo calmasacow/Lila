@@ -197,6 +197,7 @@ lila_module(lila_ui UI
     SceneDialogs.cpp SceneDialogs.h
     SourceControlPanel.cpp SourceControlPanel.h
     TearOff.cpp TearOff.h TearOffLogic.h
+    MenuColumns.cpp MenuColumns.h
     Terminal.cpp Terminal.h
     TexLive.cpp TexLive.h
     MaterialBrowser.cpp MaterialBrowser.h MaterialThumbnails.cpp MaterialThumbnails.h

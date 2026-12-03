@@ -114,9 +114,6 @@ public:
     SectionMenu(const QString& title, QWidget* parent) : QMenu(title, parent)
     {
         setProperty("lilaMenuSectionColumns", true);
-        // QMenu caches the scrolling style hint during construction.
-        QEvent styleChange(QEvent::StyleChange);
-        QGuiApplication::sendEvent(this, &styleChange);
         // Keep XWayland taskbars from advertising a menu as another application window.
         if (QGuiApplication::platformName() == "xcb")
             setWindowFlag(Qt::BypassWindowManagerHint);

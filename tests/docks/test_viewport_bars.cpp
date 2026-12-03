@@ -1,7 +1,9 @@
 #include <doctest/doctest.h>
 
+#include "core/MainQueue.h"
 #include "core/PrefStore.h"
 #include "ui/Controls.h"
+#include "ui/Tools.h"
 #include "ui/ViewOverlays.h"
 #include "ui/ViewportDisplay.h"
 #include "ui/ViewportHeader.h"
@@ -10,6 +12,7 @@
 #include "ui/ViewportTool.h"
 #include "ui/ViewportWidget.h"
 
+#include <QApplication>
 #include <QDoubleSpinBox>
 #include <QMenu>
 #include <QToolButton>
@@ -43,20 +46,53 @@ TEST_CASE("viewport header drops labels, then folds items into the chevron as it
     header.show();
     QToolButton* chevron = chevronOf(header);
     REQUIRE(chevron);
-    QToolButton* snap = buttonWithText(header, "Snap");
+    QToolButton* overlays = buttonWithText(header, "Overlays");
     QToolButton* symmetry = buttonWithText(header, "Symmetry");
-    REQUIRE(snap);
+    REQUIRE(overlays);
     REQUIRE(symmetry);
     CHECK_FALSE(chevron->isVisible());
-    CHECK(snap->toolButtonStyle() == Qt::ToolButtonTextBesideIcon);
+    CHECK(overlays->toolButtonStyle() == Qt::ToolButtonTextBesideIcon);
 
     header.resize(520, header.height());
-    CHECK(snap->toolButtonStyle() == Qt::ToolButtonIconOnly);
+    CHECK(overlays->toolButtonStyle() == Qt::ToolButtonIconOnly);
 
     header.resize(260, header.height());
     CHECK(chevron->isVisible());
     Q_EMIT chevron->menu()->aboutToShow();
     CHECK_FALSE(chevron->menu()->actions().isEmpty());
+}
+
+TEST_CASE("the header's snap button lights and names each snap that is on")
+{
+    lila::mainq::init();
+    lila::PrefStore& p = lila::PrefStore::get();
+    p.set("general", "/manipulator/snap/rotate/enabled", false);
+    ViewportWidget view;
+    ViewportHeader header(&view);
+    header.resize(2000, header.sizeHint().height());
+    header.show();
+    // A pref change can rebuild the header's buttons, so look the button up after each one.
+    auto snapButton = [&header]() -> QToolButton* {
+        lila::mainq::drain();
+        QApplication::processEvents();
+        for (QToolButton* b : header.findChildren<QToolButton*>())
+            if (b->toolTip().startsWith("Snap") && b->popupMode() == QToolButton::MenuButtonPopup)
+                return b;
+        return nullptr;
+    };
+    REQUIRE(snapButton());
+    CHECK_FALSE(snapButton()->isChecked());
+    CHECK(snapButton()->text().isEmpty());
+
+    p.set("general", "/manipulator/snap/rotate/step", 15.0);
+    p.set("general", "/manipulator/snap/rotate/enabled", true);
+    REQUIRE(snapButton());
+    CHECK(snapButton()->isChecked());
+    CHECK(snapButton()->text() == QString("15") + QChar(0x00B0));
+    p.set("general", "/manipulator/snap/rotate/enabled", false);
+    REQUIRE(snapButton());
+    CHECK_FALSE(snapButton()->isChecked());
+    p.remove("general", "/manipulator/snap/rotate/step");
 }
 
 TEST_CASE("a saved viewport header layout picks up entries added to the defaults, but not ones the user removed")

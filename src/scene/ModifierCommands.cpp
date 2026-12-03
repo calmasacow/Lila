@@ -12,6 +12,7 @@
 #include "scene/MeshNodes.h"
 
 #include <algorithm>
+#include <iterator>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -109,6 +110,33 @@ json describe(Graph& g, NodeId id)
         j["error"] = m->error();
     }
     return j;
+}
+json& modifierClipboard()
+{
+    static json clipboard;
+    return clipboard;
+}
+
+/** {kind, params} for addModifier, or null for a modifier it can't recreate. */
+json modifierSettings(const ModifierNode& mod)
+{
+    const NodeType& type = mod.type();
+    const std::string& name = type.name;
+    if (!name.ends_with(kSuffix) || type.attrIndex("groupDefinition") >= 0)
+    {
+        log::warn("copyModifiers: {} can't be pasted, so it was left out", mod.path());
+        return nullptr;
+    }
+    json params = json::object();
+    for (int i = 0; i < int(type.attrs.size()); ++i)
+    {
+        const AttrDef& def = type.attrs[i];
+        // Components and data belong to this mesh; arrays hold driver links rather than settings.
+        if (i == mod.inAttr || !(def.flags & AttrInput) || (def.flags & AttrArray) || def.type == PlugType::Mesh || def.type == PlugType::Data)
+            continue;
+        params[def.name] = toJson(mod.value(i));
+    }
+    return {{"kind", name.substr(0, name.size() - kSuffix.size())}, {"params", params}};
 }
 } // namespace
 
@@ -376,6 +404,62 @@ void registerStackCommands()
             for (const PlugRef& d : dsts)
                 g.connect({copy->id(), copy->outAttr, -1}, d);
             return copy->path();
+        },
+    });
+
+    ops::registerCommand({
+        .name = "copyModifiers",
+        .doc = "Copy modifiers with their settings, for pasteModifiers. Give a mesh to copy its whole stack, or modifiers to copy just "
+               "those. Keyed or driven settings copy their current value. Settings holding components of this mesh, "
+               "and geometry-node modifiers, are left out. Returns the copied stack as data.",
+        .positionalDoc = "mesh or modifiers",
+        .undoable = false,
+        .run = [](const Args& a) -> json {
+            if (a.objects().empty())
+                throw CommandError("copyModifiers: give a mesh or modifiers");
+            Graph& g = graph();
+            std::vector<NodeId> mods;
+            for (const std::string& name : a.objects())
+            {
+                Node* n = g.find(name);
+                if (n && n->type().isA("mesh"))
+                    std::ranges::copy(stack(g, n->id()), std::back_inserter(mods));
+                else
+                    mods.push_back(modifierNamed(name, "copyModifiers").id());
+            }
+            g.evaluate();
+            json out = json::array();
+            for (NodeId id : mods)
+                if (json entry = modifierSettings(*static_cast<ModifierNode*>(g.node(id))); !entry.is_null())
+                    out.push_back(std::move(entry));
+            modifierClipboard() = {{"lilaModifiers", 1}, {"modifiers", out}};
+            return modifierClipboard();
+        },
+    });
+
+    ops::registerCommand({
+        .name = "pasteModifiers",
+        .doc = "Add the modifiers copyModifiers copied to the top of each mesh's stack, in their copied order. Returns the new modifiers.",
+        .positionalDoc = "meshes",
+        .flags = {{"data", "", ArgType::Any, nullptr, "A copyModifiers result to paste instead of the last copy."},
+                  {"replace", "", ArgType::Bool, false, "Delete each mesh's modifiers first."}},
+        .run = [](const Args& a) -> json {
+            const json data = a.has("data") ? a.flags["data"] : modifierClipboard();
+            if (!data.is_object() || !data.contains("modifiers") || data["modifiers"].empty())
+                throw CommandError("pasteModifiers: nothing copied");
+            if (a.objects().empty())
+                throw CommandError("pasteModifiers: no mesh");
+            Graph& g = graph();
+            json created = json::array();
+            for (const std::string& name : a.objects())
+            {
+                const NodeId mesh = meshNamed(name, "pasteModifiers").id();
+                if (a.get<bool>("replace"))
+                    ops::execute("removeAllModifiers", {{"args", {name}}});
+                for (const json& entry : data["modifiers"])
+                    created.push_back(g.node(add(g, mesh, entry.at("kind").get<std::string>(), entry.value("params", json::object())))->path());
+            }
+            return created;
         },
     });
 

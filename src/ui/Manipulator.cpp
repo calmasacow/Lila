@@ -1339,10 +1339,15 @@ Manipulator::Saved Manipulator::saveTransform(Graph& g, NodeId id)
 
 void Manipulator::restoreTransform(Graph& g, const Saved& s)
 {
+    // Only what the drag changed: rewriting an untouched plug that is driven by a connection throws.
+    auto restorePlug = [&](const scene::PlugRef& p, const scene::PlugValue& v) {
+        if (!(g.storedValue(p) == v))
+            g.setValue(p, v);
+    };
     for (int k = 0; k < kSavedCount; ++k)
-        g.setValue({s.id, kSavedAttrs[k]}, s.values[k]);
+        restorePlug({s.id, kSavedAttrs[k]}, s.values[k]);
     if (s.jointOrient)
-        g.setValue({s.id, scene::Joint::kJointOrient}, *s.jointOrient);
+        restorePlug({s.id, scene::Joint::kJointOrient}, *s.jointOrient);
 }
 
 glm::dmat4 Manipulator::componentXform() const

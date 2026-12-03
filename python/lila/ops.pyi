@@ -1972,6 +1972,13 @@ def copyKey(*objects: Any, attribute: Any | None = None, time: Any | None = None
         time: Seconds, or (start, end) with None for an open end. Default: all keys. Short form t.
     """
 
+def copyModifiers(*objects: Any) -> Any:
+    """Copy modifiers with their settings, for pasteModifiers. Give a mesh to copy its whole stack, or modifiers to copy just those. Keyed or driven settings copy their current value. Settings holding components of this mesh, and geometry-node modifiers, are left out. Returns the copied stack as data.
+
+    Args:
+        objects: mesh or modifiers.
+    """
+
 def copySkinWeights(*objects: Any, surfaceAssociation: str | None = None, sa: str | None = None) -> Any:
     """Copy weights from one skinned mesh to another by closest surface point (or point id). Influences match by joint name, and missing ones are added to the destination.
 
@@ -6590,6 +6597,15 @@ def pasteKey(*objects: Any, attribute: Any | None = None, time: float | None = N
         attribute: Attribute name or list of names (translate keys all three). Short form at.
         time: Seconds. Default: the current time. Short form t.
         option: merge | replace. Short form o. Default 'merge'.
+    """
+
+def pasteModifiers(*objects: Any, data: Any | None = None, replace: bool | None = None) -> Any:
+    """Add the modifiers copyModifiers copied to the top of each mesh's stack, in their copied order. Returns the new modifiers.
+
+    Args:
+        objects: meshes.
+        data: A copyModifiers result to paste instead of the last copy.
+        replace: Delete each mesh's modifiers first. Default False.
     """
 
 def patchFill(*objects: Any, spansU: int | None = None, spansV: int | None = None, constructionHistory: bool | None = None, name: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:

@@ -178,7 +178,7 @@ Stroke painterlyStroke(VSOut i, float3 ng, bool front)
         return s;
     }
     // The frame is camera-relative: strokes sit on world positions, wrapped so they stay exact far from the origin.
-    const float3 world = i.worldPos + (pc.lights != nullptr ? ((GpuFrame*)pc.lights)->worldOffset.xyz : float3(0.0));
+    const float3 world = i.worldPos + (pc.lights != nullptr ? frameOf(pc.lights)->worldOffset.xyz : float3(0.0));
     if (mapping == kMapWorld)
         return triplanarStroke(world, ng, scale, tilt);
     // Screen: the tile size follows camera distance in octaves, so strokes keep their size on screen without swimming.

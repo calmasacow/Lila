@@ -5,6 +5,7 @@
 #include "render/Renderer.h"
 #include "ui/BasicRenderer.h"
 #include "ui/DocsUi.h"
+#include "ui/MenuColumns.h"
 #include "ui/Telemetry.h"
 #include "ui/ThemeModel.h"
 #include "ui/UiCommon.h"
@@ -92,9 +93,9 @@ public:
     {
         if (hint == SH_MenuBar_AltKeyNavigation)
             return 0;
-        // SectionMenu uses Qt's native columns. Other tall menus scroll to keep their top rows reachable.
+        // Tall menus wrap into columns, either in SectionMenu or through MenuColumns.
         if (hint == SH_Menu_Scrollable)
-            return !widget || !widget->property("lilaMenuSectionColumns").toBool();
+            return 0;
         return QProxyStyle::styleHint(hint, option, widget, ret);
     }
 
@@ -1228,6 +1229,7 @@ void showTelemetrySettings(QWidget* parent)
 void applyTheme(QApplication& app)
 {
     app.setStyle(new NoAltMenuStyle(QStyleFactory::create("Fusion")));
+    menuColumns::install();
 
     PrefStore& prefs = PrefStore::get();
     std::error_code ec;

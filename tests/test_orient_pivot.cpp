@@ -611,3 +611,31 @@ TEST_CASE("MMB drag from a vertex snaps it with V onto another vertex its own fa
     CHECK(missed == 0);
     scene::components::setMode(ComponentMode::Object);
 }
+
+TEST_CASE("move drag on an object with a driven pivot moves it")
+{
+    run("newScene");
+    run("spaceLocator", {{"name", "A"}});
+    run("spaceLocator", {{"name", "B"}});
+    run("connectAttr", {{"args", {"B.translate", "A.scalePivot"}}});
+    ui::tools::setCurrent(ui::Tool::Move);
+    ui::ViewInfo view;
+    view.proj = glm::ortho(-50.0, 50.0, -50.0, 50.0, -100.0, 100.0);
+    view.width = view.height = 100.0;
+    view.ortho = true;
+    view.eye = {0.0, 0.0, 50.0};
+
+    run("select", {{"args", {"A"}}});
+    ui::Manipulator m;
+    m.setView(view);
+    double r = 6.0;
+    while (r < 49.0 && !(m.hover({50 + r, 50}), m.hovering()))
+        r += 0.5;
+    REQUIRE(r < 49.0);
+    REQUIRE(m.press({50 + r, 50}, Qt::LeftButton, Qt::NoModifier));
+    m.drag({50 + r + 5.0, 50}, Qt::NoModifier);
+    m.drag({50 + r + 10.0, 50}, Qt::NoModifier);
+    m.release();
+    CHECK(node("A").as<glm::dvec3>(scene::Transform::kTranslate).x > 1.0);
+    run("undo");
+}
