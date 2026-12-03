@@ -272,7 +272,7 @@ void bridgeHole(C::Path64& ring, const C::Path64& hole, const C::Paths64& rings,
  * A ring split at each corner it passes twice: spikes fall away as flat pieces, a lobe wound the right way is a ring and
  * one wound the other way a hole.
  */
-void splitTouching(C::Path64 ring, C::Paths64& rings, C::Paths64& holes)
+void splitRingAtTouches(C::Path64 ring, C::Paths64& rings, C::Paths64& holes)
 {
     std::vector<C::Path64> stack{std::move(ring)};
     while (!stack.empty())
@@ -316,7 +316,7 @@ void pieceTriangles(const C::Paths64& region, std::vector<std::array<Vec2, 3>>& 
             p.pop_back();
         if (p.size() < 3)
             continue;
-        splitTouching(std::move(p), rings, holes);
+        splitRingAtTouches(std::move(p), rings, holes);
     }
     for (const C::Path64& h : holes)
         for (C::Path64& r : rings)
