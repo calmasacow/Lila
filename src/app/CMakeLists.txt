@@ -13,6 +13,10 @@ target_link_libraries(lilabatch PRIVATE LilaScene)
 add_dependencies(lilabatch LilaUI)
 target_compile_definitions(lilabatch PRIVATE LILA_UI_LIBRARY="$<TARGET_FILE_NAME:LilaUI>")
 add_dependencies(lila lilabatch)
+# Stdio bridge to the MCP server for agents that cannot fetch the token themselves (Help > Set Up Agent Integration).
+add_executable(lila-mcp lilamcp.cpp)
+target_link_libraries(lila-mcp PRIVATE httplib::httplib nlohmann_json::nlohmann_json)
+add_dependencies(lila lila-mcp)
 # Opt-in for source builds: cmake --build build --target register_file_types (unregister_file_types to undo).
 add_custom_target(register_file_types COMMAND lilabatch -c "registerFileTypes()" DEPENDS lila VERBATIM)
 add_custom_target(unregister_file_types COMMAND lilabatch -c "unregisterFileTypes()" VERBATIM)
