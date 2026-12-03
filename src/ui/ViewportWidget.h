@@ -232,8 +232,8 @@ private:
     void updateTabHover(QPointF at);
     /** The skinned mesh under the cursor, or empty. */
     std::string skinnedMeshAt(QPointF at);
-    /** The nearest drawn surface point under the pixel, or nullopt over empty space. */
-    std::optional<glm::dvec3> surfaceAt(QPointF px);
+    /** The nearest drawn surface point under the pixel, or nullopt over empty space. radius gets the hit mesh's world bounding radius. */
+    std::optional<glm::dvec3> surfaceAt(QPointF px, double* radius = nullptr);
     bool frameAt(QPointF px);
     void pick(QPointF a, QPointF b, Qt::KeyboardModifiers mods);
     /** Component-mode picking on the hilited meshes. */

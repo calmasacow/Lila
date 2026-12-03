@@ -911,9 +911,27 @@ std::string ViewportWidget::skinnedMeshAt(QPointF at)
 namespace
 {
 /** How much closer than a plain fit a framing ends, from its Preferences > Viewport factor. */
-double frameZoom(const char* key)
+/** Half the diagonal of the mesh's bounds once placed at world. */
+double worldRadius(const scene::MeshPtr& mesh, const glm::dmat4& world)
 {
-    return std::max(PrefStore::get().value<double>("general", key, 1.0), 0.01);
+    const auto rm = renderMeshFor(mesh);
+    if (!rm || rm->vertices.empty())
+        return 0.0;
+    glm::dvec3 lo(1e300), hi(-1e300);
+    for (int c = 0; c < 8; ++c)
+    {
+        const glm::dvec3 corner((c & 1) ? rm->boundsMax.x : rm->boundsMin.x, (c & 2) ? rm->boundsMax.y : rm->boundsMin.y,
+                                (c & 4) ? rm->boundsMax.z : rm->boundsMin.z);
+        const glm::dvec3 w(world * glm::dvec4(corner, 1.0));
+        lo = glm::min(lo, w);
+        hi = glm::max(hi, w);
+    }
+    return glm::length(hi - lo) * 0.5;
+}
+
+double frameZoom(const char* key, double fallback)
+{
+    return std::max(PrefStore::get().value<double>("general", key, fallback), 0.01);
 }
 } // namespace
 
@@ -948,7 +966,7 @@ void ViewportWidget::frameSelection(bool all)
             anyPlaced = anyPlaced || n->type().dag;
     const bool components = anyPicked && (pickedSelected || !anyPlaced || !scene::components::objectsSelectedSince());
     all = all || (!anyPlaced && !anyPicked);
-    const double zoom = frameZoom(all ? "/viewport/frameAll/zoomFactor" : "/viewport/frameSelected/zoomFactor");
+    const double zoom = (all ? frameZoom("/viewport/frameAll/zoomFactor", 1.0) : frameZoom("/viewport/frameSelected/zoomFactor", 3.0));
     scene::Graph& g = scene::Graph::current();
     g.evaluate();
     if (mLookThrough != scene::kNoNode)
@@ -1106,7 +1124,7 @@ void ViewportWidget::frameSelection(bool all)
     requestFrame();
 }
 
-std::optional<glm::dvec3> ViewportWidget::surfaceAt(QPointF px)
+std::optional<glm::dvec3> ViewportWidget::surfaceAt(QPointF px, double* radius)
 {
     scene::Graph& g = scene::Graph::current();
     g.evaluate();
@@ -1134,7 +1152,11 @@ std::optional<glm::dvec3> ViewportWidget::surfaceAt(QPointF px)
             placed.push_back(c.transform * world);
         for (const glm::dmat4& at : placed)
             if (auto hit = isolate::raycast(&mIsolation, id, mesh, at, o, d, smooth); hit && hit->distance < nearest)
+            {
                 nearest = hit->distance;
+                if (radius)
+                    *radius = worldRadius(mesh, at);
+            }
     }
     if (nearest == 1e300)
         return std::nullopt;
@@ -1143,7 +1165,8 @@ std::optional<glm::dvec3> ViewportWidget::surfaceAt(QPointF px)
 
 bool ViewportWidget::frameAt(QPointF px)
 {
-    std::optional<glm::dvec3> hit = surfaceAt(px);
+    double radius = 0.0;
+    std::optional<glm::dvec3> hit = surfaceAt(px, &radius);
     if (!hit)
         return false;
     if (mLookThrough != scene::kNoNode)
@@ -1154,14 +1177,25 @@ bool ViewportWidget::frameAt(QPointF px)
     }
     CameraView before = cameraView();
     const glm::dvec3 eye = mCamera.eye();
-    mCamera.target = *hit;
-    const double zoom = PrefStore::get().value<bool>("general", "/viewport/frameUnderCursor/zoom", true)
-                            ? std::max(PrefStore::get().value<double>("general", "/viewport/frameUnderCursor/zoomFactor", 8.0), 0.01)
-                            : 1.0;
-    if (mCamera.ortho)
-        mCamera.orthoWidth /= zoom;
+    const double here = glm::length(*hit - eye);
+    if (PrefStore::get().value<bool>("general", "/viewport/frameUnderCursor/zoom", true))
+    {
+        // The zoom is taken from the size of the object under the cursor, so pressing again keeps the same distance.
+        const double zoom = std::max(PrefStore::get().value<double>("general", "/viewport/frameUnderCursor/zoomFactor", 8.0), 0.01);
+        Camera framed = mCamera;
+        framed.frame(*hit, radius / zoom, aspect());
+        mCamera.target = *hit;
+        if (mCamera.ortho)
+            mCamera.orthoWidth = std::min(mCamera.orthoWidth, framed.orthoWidth);
+        else
+            mCamera.distance = std::min(here, framed.distance);
+    }
     else
-        mCamera.distance = std::max(glm::length(*hit - eye) / zoom, 0.5);
+    {
+        mCamera.target = *hit;
+        if (!mCamera.ortho)
+            mCamera.distance = std::max(here, 0.5);
+    }
     if (mLookThrough != scene::kNoNode)
         previewCameraEdit();
     recordCamera(before);
