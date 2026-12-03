@@ -659,6 +659,7 @@ void ViewportHeader::rebuildItems()
     mShading = nullptr;
     mSymmetry = nullptr;
     mSoftSelect = nullptr;
+    mSnap = nullptr;
     mCamera = nullptr;
     mQuad = nullptr;
     mLighting = nullptr;
@@ -692,8 +693,7 @@ void ViewportHeader::buildEntry(const json& e)
             buildCamera();
         else if (id == "snap")
         {
-            QToolButton* snap = popover("magnet", "Snap", [this](QMenu* m) { fillSnapMenu(m); });
-            add(snap, true, 4, [this](QMenu* m) { hdrSubmenu(m, "Snap", [this](QMenu* s) { fillSnapMenu(s); }); }, {snap});
+            buildSnap();
         }
         else if (id == "overlays")
         {
@@ -1017,6 +1017,28 @@ void ViewportHeader::buildSoftSelect()
         {mSoftSelect});
 }
 
+void ViewportHeader::buildSnap()
+{
+    mSnap = button("magnet", "Snap");
+    mSnap->setCheckable(true);
+    mSnap->setPopupMode(QToolButton::MenuButtonPopup);
+    auto* menu = new HeaderMenu(mView, mSnap);
+    mSnap->setMenu(menu);
+    connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+        activateView();
+        menu->clear();
+        fillSnapMenu(menu);
+    });
+    connect(mSnap, &QToolButton::clicked, this, [this] {
+        activateView();
+        const Tool t = tools::current() == Tool::Rotate || tools::current() == Tool::Scale ? tools::current() : Tool::Move;
+        actions::run(std::string("snap.") + tools::snapKey(t) + "Increment");
+        refresh();
+    });
+    // Not in the labelled list: its text is the snap state, shown at every header width.
+    add(mSnap, true, 4, [this](QMenu* m) { hdrSubmenu(m, "Snap", [this](QMenu* s) { fillSnapMenu(s); }); });
+}
+
 void ViewportHeader::buildCamera()
 {
     mCamera = popover("camera", "Camera", [this](QMenu* m) { fillCameraMenu(m); }, false);
@@ -1185,6 +1207,35 @@ void ViewportHeader::fillSoftSelectMenu(QMenu* m, bool withToggle)
     auto* a = new QWidgetAction(m);
     a->setDefaultWidget(panel);
     m->addAction(a);
+}
+
+/** The snap button lights while any snapping is on and names what is: each increment's step, then the snap targets. */
+void ViewportHeader::refreshSnap()
+{
+    QStringList on;
+    auto step = [](double v) { return QString::number(v, 'g', 4); };
+    if (IncrementSnap s = tools::incrementSnap(Tool::Move); s.enabled)
+        on << step(s.step) + " cm";
+    if (IncrementSnap s = tools::incrementSnap(Tool::Rotate); s.enabled)
+        on << step(s.step) + QChar(0x00B0);
+    if (IncrementSnap s = tools::incrementSnap(Tool::Scale); s.enabled)
+        on << QChar(0x00D7) + step(s.step);
+    for (auto [flag, label] : {std::pair{SnapGrid, "Grid"}, {SnapEdge, "Edge"}, {SnapVertex, "Vertex"}, {SnapSurface, "Surface"}})
+        if (tools::snaps() & flag)
+            on << label;
+    const QString text = on.join("  ");
+    {
+        QSignalBlocker block(mSnap);
+        mSnap->setChecked(!on.isEmpty());
+    }
+    if (const QVariant shown = mSnap->property("lilaLabel"); shown.isValid() && shown.toString() == text)
+        return;
+    mSnap->setProperty("lilaLabel", text);
+    mSnap->setText(text);
+    mSnap->setToolButtonStyle(text.isEmpty() ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+    mSnap->setToolTip(text.isEmpty() ? QString("Snap: off\nClick to snap the current tool to its increment")
+                                     : "Snap: " + on.join(", ") + "\nClick to turn the current tool's increment snap on or off");
+    layoutItems();
 }
 
 void ViewportHeader::fillSnapMenu(QMenu* m)
@@ -1558,6 +1609,8 @@ void ViewportHeader::refresh()
         QSignalBlocker block(mSoftSelect);
         mSoftSelect->setChecked(generalPref(scene::softSelect::kEnabled, false));
     }
+    if (mSnap)
+        refreshSnap();
     for (auto& [b, id] : mActionButtons)
     {
         if (std::optional<bool> on = hdrActionState(id, mView))

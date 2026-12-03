@@ -78,6 +78,8 @@ private:
     void buildShading();
     void buildSymmetry();
     void buildSoftSelect();
+    void buildSnap();
+    void refreshSnap();
     void buildCamera();
 
     void fillSymmetryMenu(QMenu* m);
@@ -106,6 +108,7 @@ private:
     controls::Segmented* mShading = nullptr;
     QToolButton* mSymmetry = nullptr;
     QToolButton* mSoftSelect = nullptr;
+    QToolButton* mSnap = nullptr;
     QToolButton* mCamera = nullptr;
     QToolButton* mQuad = nullptr;
     QToolButton* mLighting = nullptr;
