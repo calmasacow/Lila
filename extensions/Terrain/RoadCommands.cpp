@@ -700,38 +700,73 @@ std::vector<size_t> meshStations(const RoadResult& r, size_t from, size_t to, do
 }
 
 /**
- * A sweep along stations of the road: the path curve (tilted by the bank) and a profile laid across the first station in
- * world space, (lateral left +, up) pairs, swept with extrude. Returns the mesh.
+ * The road surface laid station by station with the profile across each, banked as the road is. Where a curve is tighter
+ * than the profile is wide, a point on its inside would run backwards along the road; it stays where it was instead, so the
+ * inside of a hairpin closes to a point rather than folding over itself.
  */
-std::string sweepAlong(const Terrain& f, const RoadResult& r, const std::vector<size_t>& at, const std::vector<std::pair<double, double>>& profile,
-                       double drop, const std::string& name, std::vector<std::string>& made_)
+std::string sweepSurface(const Terrain& p, const RoadResult& r, const std::vector<size_t>& at, const std::vector<std::pair<double, double>>& profile,
+                         double lift, bool middleUp, const std::string& name, std::vector<std::string>& made_)
 {
-    const Terrain& p = f;
     std::vector<glm::dvec3> w;
-    json pts = json::array(), tilt = json::array();
     for (size_t i : at)
     {
         glm::dvec3 q = r.centreline[i];
-        q.y -= drop;
+        q.y += lift;
         w.push_back(p.world(q));
-        pts.push_back(vec3(w.back()));
-        tilt.push_back(std::atan(r.bank[i] * p.vertical() / p.across()));
     }
-    const std::string path = made(ops::execute("curve", {{"points", pts}, {"type", "poly"}, {"tilt", tilt}, {"name", name + "_path"}}));
-    const SweepFrame fr = frameAt(w, 0);
-    const double tau = tilt[0].get<double>();
-    const glm::dvec3 bt = fr.b * std::cos(tau) - fr.n * std::sin(tau), nt = fr.n * std::cos(tau) + fr.b * std::sin(tau);
-    json prof = json::array();
-    for (const auto& [d, up] : profile)
-        prof.push_back(vec3(w[0] + bt * (d * p.across()) + nt * (up * p.vertical())));
-    const std::string profileCurve = made(ops::execute("curve", {{"points", prof}, {"type", "poly"}, {"name", name + "_profile"}}));
-    const json ex = ops::execute("extrude", {{"args", {path, profileCurve}}, {"alignProfile", false}, {"frameMode", "fixedUp"}, {"upVector", vec3(upVector())}, {"name", name}});
-    made_.push_back(path);
-    made_.push_back(profileCurve);
-    const std::string mesh = made(ex);
+    const glm::dvec3 up = upVector();
+    auto plan = [&](glm::dvec3 v) { return v - up * glm::dot(v, up); };
+    const size_t cols = profile.size();
+    std::vector<glm::dvec3> pts;
+    pts.reserve(w.size() * cols);
+    for (size_t s = 0; s < w.size(); ++s)
+    {
+        const SweepFrame fr = frameAt(w, s);
+        const double tau = std::atan(r.bank[at[s]] * p.vertical() / p.across());
+        const glm::dvec3 bt = fr.b * std::cos(tau) - fr.n * std::sin(tau), nt = fr.n * std::cos(tau) + fr.b * std::sin(tau);
+        for (size_t k = 0; k < cols; ++k)
+        {
+            glm::dvec3 q = w[s] + bt * (profile[k].first * p.across()) + nt * (profile[k].second * p.vertical());
+            if (s > 0)
+            {
+                const glm::dvec3 prev = pts[(s - 1) * cols + k];
+                if (glm::dot(plan(q - prev), plan(fr.t)) <= 0.0)
+                    q = prev;
+            }
+            // A surface lies on the formation the ground was stamped to, a lift over it, wherever its point ends up: in a
+            // hairpin that is not where the centreline's bank would put it.
+            if (middleUp)
+            {
+                glm::dvec3 l = p.toLocal(q);
+                l.y = r.surfaceAt({l.x, l.z}).height + lift + profile[k].second;
+                q = p.world(l);
+            }
+            pts.push_back(q);
+        }
+    }
+    std::vector<std::vector<int>> faces;
+    for (size_t s = 1; s < w.size(); ++s)
+        for (size_t k = 0; k + 1 < cols; ++k)
+        {
+            const int a = int((s - 1) * cols + k), b = int(s * cols + k);
+            faces.push_back({a, b, b + 1, a + 1});
+        }
+    // Wound so the profile's middle face faces up (a surface) or down (a deck's underside).
+    if (!faces.empty())
+    {
+        const size_t mid = cols / 2 > 0 ? cols / 2 - 1 : 0;
+        const glm::dvec3 a = pts[mid], b = pts[cols + mid], c = pts[cols + mid + 1];
+        if ((glm::dot(glm::cross(b - a, c - a), up) < 0.0) == middleUp)
+            for (std::vector<int>& f : faces)
+                std::reverse(f.begin(), f.end());
+    }
+    const std::string mesh = makeMesh(pts, faces, name);
     made_.push_back(mesh);
     return mesh;
 }
+
+/** cm the road surface mesh stands over the formation stamped into the ground. */
+constexpr double kSurfaceLift = 6.0;
 
 std::vector<std::pair<double, double>> surfaceProfile(const Road& rd, double skirt)
 {
@@ -743,6 +778,9 @@ std::vector<std::pair<double, double>> surfaceProfile(const Road& rd, double ski
         left.push_back({ph, top});
     left.push_back({ph, 0.0});
     std::vector<std::pair<double, double>> out = left;
+    // Points across the carriageway too, so a banked or warped stretch lies on the formation across its width.
+    for (double f : {0.5, 0.0, -0.5})
+        out.push_back({ph * f, 0.0});
     for (auto it = left.rbegin(); it != left.rend(); ++it)
         out.push_back({-it->first, it->second});
     // Right to left, so the sweep's faces face up and out.
@@ -791,12 +829,14 @@ json buildRoad(const Terrain& f, const RoadEntry& e, const json& propAssets, jso
     const Terrain& p = f;
     std::vector<std::string> nodes;
     const std::string base = layerName(rd.id);
-    const double step = std::max(200.0, r.along.size() > 1 ? r.along[1] - r.along[0] : 200.0);
+    // Every station: the centreline is sampled finely enough for a curve, and the surface and decks follow it.
+    const double step = r.along.size() > 1 ? r.along[1] - r.along[0] : 100.0;
     json out = {{"id", rd.id}};
 
     // The surface: one sweep per stretch on the ground or over a bridge; tunnels keep their road too.
-    const std::string surface = sweepAlong(f, r, meshStations(r, 0, r.centreline.size() - 1, step), surfaceProfile(rd, 50.0 / p.vertical()), 0.0,
-                                           base + "_surface", nodes);
+    // A few cm over the formation the ground is stamped to, so the two never fight for the same depth.
+    const std::string surface = sweepSurface(f, r, meshStations(r, 0, r.centreline.size() - 1, step), surfaceProfile(rd, 50.0 / p.vertical()),
+                                             kSurfaceLift / p.vertical(), true, base + "_surface", nodes);
     out["surface"] = surface;
 
     json bridges = json::array();
@@ -812,8 +852,8 @@ json buildRoad(const Terrain& f, const RoadEntry& e, const json& propAssets, jso
             continue;
         const size_t a = span->from > 0 ? span->from - 1 : span->from, z = std::min(r.centreline.size() - 1, span->to + 1);
         const double half = r.formationHalf + 30.0 / p.across(), dd = rd.design.deckDepth;
-        const std::string deck = sweepAlong(f, r, meshStations(r, a, z, step), {{half, 0.0}, {half, -dd}, {-half, -dd}, {-half, 0.0}}, 1.0 / p.vertical(),
-                                            base + "_bridge" + std::to_string(b + 1), nodes);
+        const std::string deck = sweepSurface(f, r, meshStations(r, a, z, step), {{half, 0.0}, {half, -dd}, {-half, -dd}, {-half, 0.0}}, -1.0 / p.vertical(),
+                                              false, base + "_bridge" + std::to_string(b + 1), nodes);
         json entry = {{"deck", deck}};
         if (!br.pillars.empty())
         {
