@@ -45,6 +45,7 @@ public:
     }
 
     std::optional<QCursor> cursor() const override { return mDrag ? std::optional(QCursor(Qt::SizeAllCursor)) : std::nullopt; }
+    bool selectsLoops() const override { return !mDrag; }
 
     bool mousePress(QMouseEvent* e, const ViewInfo& view) override
     {
