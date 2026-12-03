@@ -26,6 +26,7 @@
 #include "ui/Icons.h"
 #include "ui/ImagePicker.h"
 #include "ui/MaterialDraw.h"
+#include "ui/MaterialThumbnails.h"
 #include "ui/OutlinerFilter.h"
 #include "ui/SpinScrub.h"
 #include "tex/TextureSet.h"
@@ -53,6 +54,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QContextMenuEvent>
 #include <QMenu>
 #include <QPainter>
 #include <QPointer>
@@ -64,6 +66,7 @@
 #include <QSpinBox>
 #include <QStyledItemDelegate>
 #include <QTimer>
+#include <QWheelEvent>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -83,7 +86,79 @@ constexpr int kPreviewThumb = 40;
 constexpr const char* kSetValuePrefix = "texset:";
 
 void dimLabel(QLabel* l) { l->setStyleSheet("color: #8a8a8a;"); }
-constexpr int kPreviewSize = 112;
+constexpr const char* kPreviewSizePref = "/materialEditor/previewSize";
+constexpr const char* kPreviewShapePref = "/materialEditor/previewShape";
+constexpr int kPreviewDefault = 160, kPreviewMin = 96, kPreviewMax = 512;
+/** The preview shape that draws on the first selected mesh. */
+constexpr const char* kSelectedShape = "selected";
+
+int previewSize() { return std::clamp(PrefStore::get().value<int>("general", kPreviewSizePref, kPreviewDefault), kPreviewMin, kPreviewMax); }
+
+/** The material preview: right-click picks the shape and size, Ctrl+wheel resizes. */
+class PreviewLabel : public QLabel
+{
+public:
+    PreviewLabel(QWidget* parent, std::function<void()> changed) : QLabel(parent), mChanged(std::move(changed))
+    {
+        setObjectName("materialPreview");
+        setAlignment(Qt::AlignCenter);
+        setToolTip("<b>Preview</b><br>Right-click for the shape and size. Ctrl+scroll to resize.");
+        applySize();
+    }
+
+    void applySize() { setFixedSize(previewSize(), previewSize()); }
+
+protected:
+    void contextMenuEvent(QContextMenuEvent* e) override
+    {
+        QMenu menu(this);
+        QMenu* shapes = menu.addMenu("Shape");
+        const std::string shape = PrefStore::get().value<std::string>("general", kPreviewShapePref, "ball");
+        const std::vector<std::pair<const char*, std::string>> choices{{"Ball", "ball"},         {"Sphere", "sphere"},
+                                                                       {"Cube", "cube"},         {"Plane", "plane"},
+                                                                       {"Cylinder", "cylinder"}, {"Selected Mesh", kSelectedShape}};
+        for (const auto& [label, id] : choices)
+        {
+            QAction* a = shapes->addAction(label);
+            a->setCheckable(true);
+            a->setChecked(shape == id);
+            connect(a, &QAction::triggered, this, [this, id] { set(kPreviewShapePref, id); });
+        }
+        QMenu* sizes = menu.addMenu("Size");
+        for (auto [label, px] : {std::pair{"Small", 128}, {"Medium", 192}, {"Large", 256}, {"Extra Large", 384}})
+        {
+            QAction* a = sizes->addAction(label);
+            a->setCheckable(true);
+            a->setChecked(previewSize() == px);
+            connect(a, &QAction::triggered, this, [this, px] { set(kPreviewSizePref, px); });
+        }
+        menu.exec(e->globalPos());
+    }
+
+    void wheelEvent(QWheelEvent* e) override
+    {
+        if (!(e->modifiers() & Qt::ControlModifier))
+            return QLabel::wheelEvent(e);
+        mWheel += e->angleDelta().y();
+        if (const int notches = mWheel / 120; notches != 0)
+        {
+            mWheel -= notches * 120;
+            set(kPreviewSizePref, std::clamp(previewSize() + notches * 32, kPreviewMin, kPreviewMax));
+        }
+        e->accept();
+    }
+
+private:
+    void set(const char* key, const nlohmann::json& value)
+    {
+        PrefStore::get().set("general", key, value);
+        applySize();
+        mChanged();
+    }
+
+    std::function<void()> mChanged;
+    int mWheel = 0;
+};
 
 QColor displayColor(const glm::dvec3& linear)
 {
@@ -212,59 +287,6 @@ QIcon swatchIcon(const QColor& c)
     p.setPen(QColor(20, 20, 20));
     p.drawRect(pm.rect().adjusted(0, 0, -1, -1));
     return QIcon(pm);
-}
-
-/** A lit ball, shaded on the CPU like the viewport's key light plus ambient; the base color map wraps it. */
-QPixmap previewBall(glm::vec3 base, float metal, float rough, glm::vec3 emissive, const QImage& map)
-{
-    LILA_ZONE();
-
-    rough = std::clamp(rough, 0.04f, 1.0f);
-    QImage img(kPreviewSize, kPreviewSize, QImage::Format_ARGB32_Premultiplied);
-    img.fill(Qt::transparent);
-    const glm::vec3 l = glm::normalize(glm::vec3(-0.5f, 0.7f, 0.6f)), v(0, 0, 1);
-    const glm::vec3 h = glm::normalize(l + v);
-    float r = kPreviewSize * 0.5f - 2.0f;
-    for (int y = 0; y < kPreviewSize; ++y)
-        for (int x = 0; x < kPreviewSize; ++x)
-        {
-            float px = (x + 0.5f - kPreviewSize * 0.5f) / r, py = (kPreviewSize * 0.5f - y - 0.5f) / r;
-            float d2 = px * px + py * py;
-            if (d2 > 1.0f)
-                continue;
-            glm::vec3 nrm(px, py, std::sqrt(1.0f - d2));
-            glm::vec3 albedo = base;
-            if (!map.isNull())
-            {
-                float u = 0.5f + std::atan2(nrm.x, nrm.z) / (2.0f * 3.14159265f), t = 0.5f - std::asin(nrm.y) / 3.14159265f;
-                QRgb c = map.pixel(std::clamp(int(u * map.width()), 0, map.width() - 1), std::clamp(int(t * map.height()), 0, map.height() - 1));
-                albedo = {srgbToLinear(qRed(c) / 255.0f), srgbToLinear(qGreen(c) / 255.0f), srgbToLinear(qBlue(c) / 255.0f)};
-            }
-            glm::vec3 f0 = glm::mix(glm::vec3(0.04f), albedo, metal);
-            float nl = std::max(glm::dot(nrm, l), 0.0f), nh = std::max(glm::dot(nrm, h), 0.0f);
-            float a2 = rough * rough * rough * rough;
-            float dd = nh * nh * (a2 - 1.0f) + 1.0f;
-            float spec = a2 / (3.14159265f * dd * dd) * 0.25f;
-            glm::vec3 c = (albedo * (1.0f - metal) / 3.14159265f + f0 * spec) * nl * 2.6f;
-            c += (albedo * (1.0f - metal) + f0 * 0.5f) * (0.18f + 0.1f * nrm.y) + emissive;
-            c = c / (c + glm::vec3(0.6f)) * 1.25f;
-            float edge = std::clamp((1.0f - std::sqrt(d2)) * r, 0.0f, 1.0f);
-            img.setPixel(x, y, qPremultiply(qRgba(int(linearToSrgb(c.r) * 255), int(linearToSrgb(c.g) * 255), int(linearToSrgb(c.b) * 255), int(edge * 255))));
-        }
-    return QPixmap::fromImage(img);
-}
-
-QPixmap previewBall(const scene::Node& n)
-{
-    return previewBall(glm::vec3(n.as<glm::dvec3>(kBaseColor)), float(n.as<double>(kMetallic)), float(n.as<double>(kRoughness)),
-                       glm::vec3(n.as<glm::dvec3>(kEmissiveColor)) * float(n.as<double>(kEmissiveIntensity)),
-                       textures::thumbnail(scene::materials::resolvePath(n.as<std::string>(kBaseColorMap)), 128));
-}
-
-QPixmap defaultPreviewBall()
-{
-    const render::Material m;
-    return previewBall(m.baseColor, m.metallic, m.roughness, m.emissive, QImage());
 }
 
 constexpr const char* kHideReferenced = "/materialEditor/hideReferenced";
@@ -711,9 +733,20 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
         buttons->addWidget(b);
     buttons->addStretch();
     top->addLayout(buttons);
-    mPreview = new QLabel(this);
-    mPreview->setFixedSize(kPreviewSize, kPreviewSize);
+    mPreview = new PreviewLabel(this, [this] { requestPreview(); });
     top->addWidget(mPreview);
+    mPreviewTimer = new QTimer(this);
+    mPreviewTimer->setSingleShot(true);
+    mPreviewTimer->setInterval(60);
+    connect(mPreviewTimer, &QTimer::timeout, this, &MaterialEditor::renderPreview);
+    // Maps arriving and edits made elsewhere change what the viewport draws; the preview follows.
+    auto* epochPoll = new QTimer(this);
+    epochPoll->setInterval(400);
+    connect(epochPoll, &QTimer::timeout, this, [this] {
+        if (isVisible() && materialsEpoch() != mPreviewEpoch)
+            requestPreview();
+    });
+    epochPoll->start();
     root->addLayout(top);
 
     auto* scroll = mScroll = new QScrollArea(this);
@@ -1041,7 +1074,7 @@ void MaterialEditor::rebuild()
     mInstance->setEnabled(n != nullptr);
     if (!n && mDefaultShown)
     {
-        mPreview->setPixmap(defaultPreviewBall());
+        requestPreview();
         auto* hint = new QLabel("Built-in neutral material. Read-only.", mBody);
         mBodyLayout->addWidget(hint);
         mBodyLayout->addStretch();
@@ -1049,6 +1082,7 @@ void MaterialEditor::rebuild()
     }
     if (!n)
     {
+        mPreviewGen++;
         mPreview->clear();
         auto* hint = new QLabel("No material. Click + to create one, or pick one in the list.", mBody);
         hint->setForegroundRole(QPalette::PlaceholderText);
@@ -1714,7 +1748,7 @@ void MaterialEditor::updateValues()
     scene::materials::refreshInherited(scene::Graph::current(), *n);
     for (auto& fn : mUpdaters)
         fn();
-    mPreview->setPixmap(previewBall(*n));
+    requestPreview();
     // Rows just added are shown on the next pass of the event loop; until then they take no room.
     QTimer::singleShot(0, this, [this] { fitWidth(); });
 }
@@ -1723,7 +1757,49 @@ void MaterialEditor::fitWidth()
 {
     // Set on the scroll area, not the panel: the dock code relaxes the panel's own minimum while its tab is hidden.
     const int rows = mBody->minimumSizeHint().width() + mScroll->verticalScrollBar()->sizeHint().width();
-    mScroll->setMinimumWidth(std::max(rows, kPreviewSize + fontMetrics().averageCharWidth() * 30));
+    mScroll->setMinimumWidth(std::max(rows, previewSize() + fontMetrics().averageCharWidth() * 30));
+}
+
+void MaterialEditor::requestPreview()
+{
+    mPreviewTimer->start();
+}
+
+void MaterialEditor::renderPreview()
+{
+    const std::string name = currentName();
+    if (name.empty())
+        return;
+    materialThumbs::SceneOptions o;
+    o.size = int(previewSize() * devicePixelRatioF());
+    o.shape = PrefStore::get().value<std::string>("general", kPreviewShapePref, "ball");
+    if (o.shape == kSelectedShape)
+    {
+        o.shape = "ball";
+        scene::Graph& g = scene::Graph::current();
+        for (scene::NodeId id : g.selection())
+            if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
+            {
+                o.mesh = n->path();
+                break;
+            }
+    }
+    mPreviewEpoch = materialsEpoch();
+    const int gen = ++mPreviewGen;
+    materialThumbs::renderSceneAsync(name, o, [self = QPointer<MaterialEditor>(this), gen](const QImage& img, const std::string& err) {
+        if (!self || gen != self->mPreviewGen)
+            return;
+        if (img.isNull())
+        {
+            log::warn("Material preview: {}", err);
+            self->mPreview->setText("No preview");
+            self->mPreview->setToolTip(QString::fromStdString("<b>Preview</b><br>" + err));
+            return;
+        }
+        QPixmap pm = QPixmap::fromImage(img);
+        pm.setDevicePixelRatio(self->devicePixelRatioF());
+        self->mPreview->setPixmap(pm);
+    });
 }
 
 namespace
