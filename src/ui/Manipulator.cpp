@@ -751,7 +751,7 @@ bool Manipulator::press(QPointF px, Qt::MouseButton button, Qt::KeyboardModifier
     // extrude, which leaves the extruded components selected to drag.
     const scene::ComponentMode componentMode = scene::components::mode();
     const bool extrudable = componentMode == scene::ComponentMode::Face || componentMode == scene::ComponentMode::Edge;
-    const bool cloneHeld = tools::cloneShiftSwapped() ? (mods & Qt::ShiftModifier) && button == Qt::LeftButton : tools::cloneDrag();
+    const bool cloneHeld = tools::cloneOnShift() ? (mods & Qt::ShiftModifier) && button == Qt::LeftButton : tools::cloneDrag();
     const bool extrudeDrag = mComponents && button == Qt::LeftButton && !tools::pivotEdit() && !surfaceSlide && cloneHeld;
     const bool clone = !surfaceSlide && !tools::pivotEdit() && (extrudeDrag || (cloneHeld && !mComponents));
     std::string cloneCommand;
@@ -995,7 +995,7 @@ void Manipulator::update(QPointF px, Qt::KeyboardModifiers mods)
     // Shift (Y when swapped with the clone key) slows the drag down for precision, except on Shift+MMB where Shift picks
     // the axis and on a surface slide, which follows the cursor exactly and uses Shift to keep the objects' orientation.
     const bool sliding = d.surfaceSlide || (tools::snaps() & SnapSurface);
-    const bool fineHeld = tools::cloneShiftSwapped() ?tools::cloneDrag() : (mods & Qt::ShiftModifier) && !d.axisFromDrag;
+    const bool fineHeld = tools::cloneOnShift() ?tools::cloneDrag() : (mods & Qt::ShiftModifier) && !d.axisFromDrag;
     double factor = fineHeld && !sliding ? 0.1 : 1.0;
     d.precise = factor < 1.0;
     d.virtualPx += (px - d.lastPx) * factor;
