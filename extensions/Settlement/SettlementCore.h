@@ -933,6 +933,32 @@ struct StreetGaps
 StreetGaps streetGaps(const std::vector<std::vector<Vec2>>& footprint, const std::vector<std::vector<Vec2>>& carriageway,
                       const std::vector<std::vector<Vec2>>& covered, double minArea, double cell);
 
+/** What a street mesh's flat tops are cut from, in plan (x, z): rings in any winding. */
+struct StreetRegionInput
+{
+    std::vector<std::vector<Vec2>> carriage, footprint; // carriageways; every street at its full width
+    std::vector<std::vector<Vec2>> filletZones;         // where the carriageway is closed round its corners (junctions)
+    double fillet = 300.0;                              // cm: the curb return radius there
+    /** In order of precedence: a surface and where it lies; carriageway outside them all takes defaultSurface. */
+    std::vector<std::pair<int32_t, std::vector<std::vector<Vec2>>>> surfaces;
+    int32_t defaultSurface = 0;
+    double islandArea = 0.0; // cm2: a hole in the footprint smaller than this is an island, raised to the sidewalk
+    double plantInset = 150.0, plantArea = 1e4; // an island planted inside this margin where that leaves this much (cm2)
+    double sliver = 40.0;    // cm: sidewalk narrower than twice this is cut back
+    double cell = 100.0;     // cm: every triangle lies inside one cell of this grid from origin
+    Vec2 origin{0.0};
+};
+
+/** Street tops as counter-clockwise triangles in plan: the carriageway per surface, and sidewalks and islands. */
+struct StreetRegions
+{
+    std::vector<std::array<Vec2, 3>> road, walk;
+    std::vector<int32_t> roadSurface;
+    std::vector<uint8_t> walkGrass;
+};
+
+StreetRegions streetRegions(const StreetRegionInput& in);
+
 /** The largest piece of a that lies inside within (counter-clockwise, no tags); empty when none does. */
 Polygon largestInside(const Polygon& a, const Polygon& within);
 /** The largest piece of a left once every ring in cut is taken away (counter-clockwise, no tags); empty when none is. */
