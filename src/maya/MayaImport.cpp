@@ -909,6 +909,7 @@ public:
         const bool refs = mOpts.references != "none" && !mFile.references.empty();
         progress::Scope scope("", 10.0);
         collectInstances();
+        mHumanIkRig = RigBuilder::humanIkControlRig(mIx);
         {
             std::vector<int> roots;
             for (size_t i = 0; i < mFile.nodes.size(); ++i)
@@ -1118,6 +1119,8 @@ private:
     {
         const MNode& mn = mIx.node(i);
         mHandled.insert(i);
+        if (mHumanIkRig.contains(i))
+            return;
         if (isDefaultCamera(i))
         {
             for (int c : mIx.children[size_t(i)])
@@ -1129,7 +1132,9 @@ private:
         for (int c : mIx.children[size_t(i)])
         {
             const std::string& t = mIx.node(c).type;
-            if (isDagTransform(c))
+            if (mHumanIkRig.contains(c))
+                mHandled.insert(c);
+            else if (isDagTransform(c))
                 kids.push_back(c);
             else if (t == "mesh")
             {
@@ -4862,6 +4867,8 @@ private:
     std::unordered_map<int, std::vector<Index>> mPointOf;
     std::unordered_map<int, std::string> mMaterial;
     std::set<int> mHandled;
+    /** The HumanIK control rig, rebuilt as a Puppeteer character instead of imported. */
+    std::set<int> mHumanIkRig;
     std::set<int> mRotateAxisFolded;
     std::map<int, Blend> mBlends; // converted blendShapes by Maya node
     std::unique_ptr<RigBuilder> mRig;
