@@ -1542,6 +1542,7 @@ void revealInOutliners(const std::vector<scene::NodeId>& ids)
 namespace
 {
 constexpr const char* kSplitPref = "/outliner/split";
+constexpr const char* kSecondPref = "/outliner/second";
 
 /** Clicking into it selects all of it, so typing replaces the filter; Esc clears it. */
 class FilterEdit : public QLineEdit
@@ -1654,7 +1655,8 @@ QWidget* isolationBanner(QWidget* parent)
  * An outliner under its filter row: the filter field and its options; the first pane also carries + (new groups and
  * sets) and ... (the rarer outliner actions, extension items included).
  */
-QWidget* filteredOutliner(QWidget* parent, bool primary)
+/** The filter row, then the tree. trailing, when given, ends the filter row. */
+QWidget* filteredOutliner(QWidget* parent, bool primary, QWidget* trailing = nullptr)
 {
     auto* pane = new QWidget(parent);
     auto* v = new QVBoxLayout(pane);
@@ -1708,6 +1710,11 @@ QWidget* filteredOutliner(QWidget* parent, bool primary)
         QObject::connect(more->menu(), &QMenu::aboutToShow, more, [m = more->menu()] { fillOutlinerMore(m); });
         row->addWidget(more);
     }
+    if (trailing)
+    {
+        trailing->setParent(pane);
+        row->addWidget(trailing);
+    }
     v->addLayout(row);
     v->addWidget(isolationBanner(pane));
     auto* tree = new Outliner(pane);
@@ -1729,7 +1736,7 @@ QWidget* filteredOutliner(QWidget* parent, bool primary)
     return pane;
 }
 
-/** A splitter handle with a short grip line, so the collapsed second pane can still be found. */
+/** A splitter handle with a short grip line. */
 class GripHandle : public QSplitterHandle
 {
 public:
@@ -1772,20 +1779,45 @@ OutlinerPanel::OutlinerPanel(QWidget* parent) : QWidget(parent)
     layout->setContentsMargins(0, 0, 0, 0);
     auto* split = new GripSplitter(Qt::Vertical, this);
     split->setHandleWidth(5);
-    split->addWidget(filteredOutliner(split, true));
-    split->addWidget(filteredOutliner(split, false));
+
+    auto* toggle = new QToolButton;
+    toggle->setObjectName("outlinerSplit");
+    toggle->setAutoRaise(true);
+    toggle->setCheckable(true);
+    toggle->setIcon(icon("layout-rows"));
+    toggle->setToolTip("<b>Second Outliner</b><br>A second outliner below this one, with its own filter.");
+    auto* close = new QToolButton;
+    close->setObjectName("outlinerCloseSecond");
+    close->setAutoRaise(true);
+    close->setIcon(icon("x"));
+    close->setToolTip("<b>Close</b><br>Close the second outliner.");
+
+    split->addWidget(filteredOutliner(split, true, toggle));
+    QWidget* second = filteredOutliner(split, false, close);
+    split->addWidget(second);
     split->setCollapsible(0, false);
-    split->setCollapsible(1, true);
+    split->setCollapsible(1, false);
     split->setStretchFactor(0, 1);
     split->setStretchFactor(1, 0);
-    split->handle(1)->setToolTip("Drag up for a second outliner");
     layout->addWidget(split);
 
-    QList<int> sizes{1, 0};
+    QList<int> sizes{1, 1};
     json saved = PrefStore::get().value("general", kSplitPref, json());
-    if (saved.is_array() && saved.size() == 2 && saved[0].is_number_integer() && saved[1].is_number_integer())
-        sizes = {std::max(1, saved[0].get<int>()), std::max(0, saved[1].get<int>())};
+    if (saved.is_array() && saved.size() == 2 && saved[0].is_number_integer() && saved[1].is_number_integer() && saved[1].get<int>() > 0)
+        sizes = {std::max(1, saved[0].get<int>()), saved[1].get<int>()};
     split->setSizes(sizes);
+    auto show = [split, second, toggle, sizes](bool on) {
+        second->setVisible(on);
+        QSignalBlocker block(toggle);
+        toggle->setChecked(on);
+        // A fresh split takes half the height.
+        if (on && split->sizes().value(1) <= 0)
+            split->setSizes(sizes);
+        PrefStore::get().set("general", kSecondPref, on);
+    };
+    show(PrefStore::get().value<bool>("general", kSecondPref, false));
+    connect(toggle, &QToolButton::toggled, this, show);
+    connect(close, &QToolButton::clicked, this, [show] { show(false); });
     connect(split, &QSplitter::splitterMoved, this, [split] {
         QList<int> s = split->sizes();
         if (s.size() == 2)
