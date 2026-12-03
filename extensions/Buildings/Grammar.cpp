@@ -462,8 +462,9 @@ void addTowers(Ctx& c, std::vector<TierPlan>& tiers)
 {
     if (tiers.empty())
         return;
-    const TierPlan& base = tiers.front();
-    const Ring& ring = base.ring;
+    // Copies: each tower is pushed onto tiers, which can move the base tier.
+    const Ring ring = tiers.front().ring;
+    const std::vector<int> sides = tiers.front().sides;
     const size_t n = ring.size();
     const double top = c.r.wallTop;
     auto tower = [&](Vec2 corner, Vec2 inward, Vec2 along, double side, double rise, const std::string& cap) {
@@ -508,7 +509,7 @@ void addTowers(Ctx& c, std::vector<TierPlan>& tiers)
             const double side = std::clamp(glm::length(b - a) * 0.22, 300.0, 700.0);
             const double rise = std::max(600.0, c.H * 2.5);
             // Held back from a party wall, so a neighbour's tower at the same corner never meets this one face to face.
-            const double back0 = base.sides[(size_t(front) + n - 1) % n] == 1 ? 3.0 : 0.0, back1 = base.sides[(size_t(front) + 1) % n] == 1 ? 3.0 : 0.0;
+            const double back0 = sides[(size_t(front) + n - 1) % n] == 1 ? 3.0 : 0.0, back1 = sides[(size_t(front) + 1) % n] == 1 ? 3.0 : 0.0;
             tower(a + along * back0, in, along, side, rise, "dome");
             if (c.st.bellTowers > 1)
                 tower(b - along * (side + back1), in, along, side, rise, "dome");
@@ -520,7 +521,7 @@ void addTowers(Ctx& c, std::vector<TierPlan>& tiers)
         for (size_t i = 0; i < n; ++i)
         {
             const size_t ip = (i + n - 1) % n;
-            if (base.sides[ip] != 0 || base.sides[i] != 0)
+            if (sides[ip] != 0 || sides[i] != 0)
                 continue;
             const Vec2 prev = ring[ip], p = ring[i], next = ring[(i + 1) % n];
             if ((p.x - prev.x) * (next.y - p.y) - (p.y - prev.y) * (next.x - p.x) <= 0.0)
