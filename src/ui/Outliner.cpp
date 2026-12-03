@@ -399,6 +399,7 @@ void registerOutlinerActions()
     using iconBars::Kind;
     const std::string bar = iconBars::kOutliner;
     iconBars::add({.id = "outliner/rename", .bar = bar, .action = "window.rename", .icon = "forms", .label = "Batch Rename"});
+    iconBars::add({.id = "outliner/removeNumberSuffix", .bar = bar, .action = "edit.removeNumberSuffix", .icon = "eraser"});
     iconBars::add({.id = "outliner/naming", .bar = bar, .kind = Kind::Menu, .icon = "text-spellcheck", .label = "Naming Conventions",
                    .menuActions = {"edit.checkNames", "edit.conformNames", "", "naming.toggleEnforce"}});
     iconBars::add({.id = "outliner/-view", .bar = bar, .kind = Kind::Separator});

@@ -76,6 +76,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"edit.unparent", "hierarchy-off"},
     {"edit.rename", "cursor-text"},
     {"edit.batchRename", "forms"},
+    {"edit.removeNumberSuffix", "eraser"},
     {"edit.conformNames", "text-spellcheck"},
     {"window.preferences", "settings"},
     {"window.extensionManager", "puzzle"},

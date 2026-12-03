@@ -343,6 +343,25 @@ void registerRenamePanel()
                   .run = [] { panels::show(kRenameDock); },
                   .doc = "Rename many objects at once: name a chain with padded numbers, find and replace (regex too), strip, "
                          "change case, add a prefix or suffix, with a live preview."});
+    actions::add({.id = "edit.removeNumberSuffix",
+                  .label = "Remove Number Suffix",
+                  .category = "Edit",
+                  .run =
+                      [] {
+                          try
+                          {
+                              ops::execute("batchRename", {{"stripDigits", true}}, CallSource::UI);
+                          }
+                          catch (const CommandError& e)
+                          {
+                              log::warn("{}", e.what());
+                          }
+                      },
+                  .enabled = [] { return !scene::Graph::current().selection().empty(); },
+                  .doc = "Drops the trailing number from the selected objects' names, padding and separator too: thing_01 "
+                         "becomes thing. Names that would clash get a new number.",
+                  .python = "batchRename(stripDigits=True)",
+                  .keywords = {"strip digits", "strip number", "trailing number"}});
     actions::add({.id = "edit.conformNames",
                   .label = "Conform Names",
                   .category = "Edit",
