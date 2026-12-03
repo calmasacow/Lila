@@ -29,6 +29,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QCursor>
 #include <QDockWidget>
@@ -67,6 +68,50 @@ using scene::PlugType;
 
 constexpr const char* kMime = "application/x-lila-modifier";
 constexpr std::string_view kSuffix = "Modifier";
+constexpr const char* kStackMime = "application/x-lila-modifier-stack";
+
+/** Copies modifiers (or a mesh's whole stack) to the system clipboard, so they paste into another scene or Lila too. */
+void copyModifiers(const json& names)
+{
+    json copied;
+    if (!tryRunUi("copyModifiers", {{"args", names}}, &copied))
+        return;
+    const QByteArray bytes = QByteArray::fromStdString(copied.dump());
+    auto* data = new QMimeData;
+    data->setData(kStackMime, bytes);
+    data->setText(QString::fromUtf8(bytes));
+    QApplication::clipboard()->setMimeData(data);
+    log::info("copied {} modifier(s)", copied["modifiers"].size());
+}
+
+json clipboardModifiers()
+{
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    if (!data)
+        return nullptr;
+    const QByteArray bytes = data->hasFormat(kStackMime) ? data->data(kStackMime) : data->text().toUtf8();
+    json j = json::parse(bytes.toStdString(), nullptr, false);
+    return j.is_object() && j.contains("lilaModifiers") && !j.value("modifiers", json::array()).empty() ? j : json(nullptr);
+}
+
+void pasteModifiers(const json& meshes, bool replace)
+{
+    const json data = clipboardModifiers();
+    if (data.is_null())
+        log::error("no modifiers on the clipboard: copy a stack first");
+    else if (!meshes.empty())
+        runUi("pasteModifiers", {{"args", meshes}, {"data", data}, {"replace", replace}});
+}
+
+json selectedMeshes()
+{
+    json meshes = json::array();
+    Graph& g = Graph::current();
+    for (NodeId id : g.selection())
+        if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
+            meshes.push_back(n->path());
+    return meshes;
+}
 
 std::map<std::string, QString>& iconTable()
 {
@@ -763,6 +808,26 @@ ModifierStackWidget::ModifierStackWidget(QWidget* parent) : QWidget(parent)
             runUi("removeAllModifiers", {{"args", {nameOf(mMesh)}}});
     })->setToolTip("Delete every modifier, keeping the mesh as its source makes it");
     more->addSeparator();
+    more->addAction(icon("clipboard-copy"), "Copy Stack", this, [this] {
+        if (mMesh)
+            copyModifiers({nameOf(mMesh)});
+    })->setToolTip("Copy every modifier with its settings");
+    QAction* paste = more->addAction(icon("clipboard"), "Paste Modifiers", this, [this] {
+        json meshes = selectedMeshes();
+        pasteModifiers(meshes.empty() && mMesh ? json::array({nameOf(mMesh)}) : meshes, false);
+    });
+    paste->setToolTip("Add the copied modifiers on top of each selected mesh's stack");
+    QAction* replace = more->addAction("Paste, Replacing Stack", this, [this] {
+        json meshes = selectedMeshes();
+        pasteModifiers(meshes.empty() && mMesh ? json::array({nameOf(mMesh)}) : meshes, true);
+    });
+    replace->setToolTip("Delete each selected mesh's modifiers, then paste the copied ones");
+    connect(more, &QMenu::aboutToShow, more, [paste, replace] {
+        const bool any = !clipboardModifiers().is_null();
+        paste->setEnabled(any);
+        replace->setEnabled(any);
+    });
+    more->addSeparator();
     more->addAction(icon("chevron-down"), "Expand All", this, [this] { setCollapsed(scene::kNoNode, false, true); });
     more->addAction(icon("chevron-right"), "Collapse All", this, [this] { setCollapsed(scene::kNoNode, true, true); });
     more->setToolTipsVisible(true);
@@ -1118,6 +1183,7 @@ QWidget* ModifierStackWidget::buildHeaderFor(QWidget* card, QWidget* body, NodeI
     auto* menu = new QMenu(menuButton);
     menu->addAction(icon("check"), "Apply", this, [id] { runUi("applyModifier", {{"args", {nameOf(id)}}}); });
     menu->addAction(icon("copy"), "Duplicate", this, [id] { runUi("duplicateModifier", {{"args", {nameOf(id)}}}); });
+    menu->addAction(icon("clipboard-copy"), "Copy", this, [id] { copyModifiers({nameOf(id)}); });
     menu->addSeparator();
     QAction* up = menu->addAction(icon("arrow-up"), "Move Up", this, [id] { runUi("moveModifier", {{"args", {nameOf(id)}}, {"by", -1}}); });
     QAction* down = menu->addAction(icon("arrow-down"), "Move Down", this, [id] { runUi("moveModifier", {{"args", {nameOf(id)}}, {"by", 1}}); });
@@ -1128,7 +1194,8 @@ QWidget* ModifierStackWidget::buildHeaderFor(QWidget* card, QWidget* body, NodeI
     down->setEnabled(index < count - 1);
     last->setEnabled(index < count - 1);
     menu->addSeparator();
-    menu->addAction(icon("focus-2"), "Select Node", this, [id] { runUi("select", {{"args", {nameOf(id)}}}); });    menu->addAction(icon("trash"), "Delete", this, [id] { runUi("removeModifier", {{"args", {nameOf(id)}}}); });
+    menu->addAction(icon("focus-2"), "Select Node", this, [id] { runUi("select", {{"args", {nameOf(id)}}}); });
+    menu->addAction(icon("trash"), "Delete", this, [id] { runUi("removeModifier", {{"args", {nameOf(id)}}}); });
     menuButton->setMenu(menu);
     h->addWidget(menuButton);
 
@@ -1602,11 +1669,7 @@ void registerModifierStackActions()
                   .python = "lila.ui.run_action(\"window.modifierStack\")"});
     auto onMeshes = [](const char* command) {
         return [command] {
-            json meshes = json::array();
-            Graph& g = Graph::current();
-            for (NodeId id : g.selection())
-                if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
-                    meshes.push_back(n->path());
+            json meshes = selectedMeshes();
             if (meshes.empty())
                 log::error("select a mesh");
             else
@@ -1618,6 +1681,26 @@ void registerModifierStackActions()
     actions::add({.id = "modifier.deleteAll", .label = "Delete All Modifiers", .category = "Modifiers", .run = onMeshes("removeAllModifiers"),
                   .doc = "Delete every modifier of the selected meshes, keeping their source.", .python = "removeAllModifiers()",
                   .keywords = {"remove", "clear", "strip", "modifier", "stack"}});
+    actions::add({.id = "modifier.copyStack", .label = "Copy Modifier Stack", .category = "Modifiers",
+                  .run = [] {
+                      json meshes = selectedMeshes();
+                      if (meshes.empty())
+                          log::error("select a mesh");
+                      else
+                          copyModifiers({meshes.back()});
+                  },
+                  .doc = "Copy the selected mesh's modifiers with their settings, to paste onto other meshes.", .python = "copyModifiers()",
+                  .keywords = {"copy", "modifier", "stack", "clipboard", "transfer"}});
+    actions::add({.id = "modifier.paste", .label = "Paste Modifiers", .category = "Modifiers",
+                  .run = [] {
+                      json meshes = selectedMeshes();
+                      if (meshes.empty())
+                          log::error("select a mesh");
+                      else
+                          pasteModifiers(meshes, false);
+                  },
+                  .doc = "Add the copied modifiers on top of each selected mesh's stack.", .python = "pasteModifiers()",
+                  .keywords = {"paste", "modifier", "stack", "clipboard", "transfer"}});
     actions::add({.id = "modifier.showExportMesh", .label = "Show Export Mesh", .category = "Modifiers", .run = onMeshes("showExportMesh"),
                   .doc = "Shows the selected meshes as they export: each modifier's viewport switch takes its export switch, so baked maps "
                          "preview on the mesh they were baked for.",

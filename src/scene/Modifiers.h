@@ -127,7 +127,7 @@ LILA_SCENE_API MeshPtr exportMesh(Graph& g, NodeId mesh);
 
 LILA_SCENE_API void registerTypes();
 LILA_SCENE_API void registerCommands();
-/** duplicateModifier, applyAllModifiers, bakeModifierStack, modifierStack, showExportMesh (ModifierCommands.cpp). */
+/** duplicateModifier, copyModifiers, pasteModifiers, applyAllModifiers, bakeModifierStack, modifierStack, showExportMesh (ModifierCommands.cpp). */
 LILA_SCENE_API void registerStackCommands();
 } // namespace modifiers
 } // namespace lila::scene
