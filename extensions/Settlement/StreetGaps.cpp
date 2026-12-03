@@ -7,6 +7,7 @@
 #include <clipper2/clipper.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace settlement
@@ -302,8 +303,41 @@ void splitTouching(C::Path64 ring, C::Paths64& rings, C::Paths64& holes)
     }
 }
 
-/** A region (holes allowed) as counter-clockwise triangles, each inside one cell of the grid: halved on grid lines until it is. */
-void cellTriangles(const C::Paths64& region, int64_t step, int64_t ox, int64_t oy, int depth, std::vector<std::array<Vec2, 3>>& out)
+/** One cell's piece of a region as counter-clockwise triangles, clipped by ears with no point added, so the cell's sides keep
+ * only the points its neighbours share; a hole is bridged into the ring round it first. */
+void pieceTriangles(const C::Paths64& region, std::vector<std::array<Vec2, 3>>& out)
+{
+    std::vector<std::vector<Vec2>> tris;
+    C::Paths64 rings, holes;
+    for (C::Path64 p : region)
+    {
+        p.erase(std::unique(p.begin(), p.end(), [](const C::Point64& a, const C::Point64& c) { return a.x == c.x && a.y == c.y; }), p.end());
+        while (p.size() > 1 && p.front().x == p.back().x && p.front().y == p.back().y)
+            p.pop_back();
+        if (p.size() < 3)
+            continue;
+        splitTouching(std::move(p), rings, holes);
+    }
+    for (const C::Path64& h : holes)
+        for (C::Path64& r : rings)
+            if (C::PointInPolygon(h.front(), r) == C::PointInPolygonResult::IsInside)
+            {
+                bridgeHole(r, h, rings, holes);
+                break;
+            }
+    for (const C::Path64& r : rings)
+        earClipGap(r, tris, 0.0);
+    for (const std::vector<Vec2>& t : tris)
+        if (t.size() == 3)
+            out.push_back({t[0], t[1], t[2]});
+}
+
+/**
+ * A region (holes allowed) as counter-clockwise triangles, each inside one cell of the grid: halved on grid lines until it
+ * is. With diagonal (1 from each cell's low corner to its high one, 2 the other way) a cell's piece is also cut on the
+ * diagonal the ground is drawn with, so a top draped at its corners lies parallel to the ground under it.
+ */
+void cellTriangles(const C::Paths64& region, int64_t step, int64_t ox, int64_t oy, int diagonal, int depth, std::vector<std::array<Vec2, 3>>& out)
 {
     if (region.empty())
         return;
@@ -312,31 +346,16 @@ void cellTriangles(const C::Paths64& region, int64_t step, int64_t ox, int64_t o
     const int64_t cx0 = cellOf(b.left, ox), cx1 = cellOf(b.right - 1, ox), cy0 = cellOf(b.top, oy), cy1 = cellOf(b.bottom - 1, oy);
     if ((cx0 == cx1 && cy0 == cy1) || depth > 40)
     {
-        // Clipped by ears with no point added, so a cell's sides keep only the points its neighbours share; a hole is
-        // bridged into the ring round it first.
-        std::vector<std::vector<Vec2>> tris;
-        C::Paths64 rings, holes;
-        for (C::Path64 p : region)
+        if (diagonal == 0 || depth > 40)
         {
-            p.erase(std::unique(p.begin(), p.end(), [](const C::Point64& a, const C::Point64& c) { return a.x == c.x && a.y == c.y; }), p.end());
-            while (p.size() > 1 && p.front().x == p.back().x && p.front().y == p.back().y)
-                p.pop_back();
-            if (p.size() < 3)
-                continue;
-            splitTouching(std::move(p), rings, holes);
+            pieceTriangles(region, out);
+            return;
         }
-        for (const C::Path64& h : holes)
-            for (C::Path64& r : rings)
-                if (C::PointInPolygon(h.front(), r) == C::PointInPolygonResult::IsInside)
-                {
-                    bridgeHole(r, h, rings, holes);
-                    break;
-                }
-        for (const C::Path64& r : rings)
-            earClipGap(r, tris, 0.0);
-        for (const std::vector<Vec2>& t : tris)
-            if (t.size() == 3)
-                out.push_back({t[0], t[1], t[2]});
+        const int64_t x0 = ox + cx0 * step, y0 = oy + cy0 * step, x1 = x0 + step, y1 = y0 + step;
+        const std::array<C::Path64, 2> halves = diagonal == 1 ? std::array<C::Path64, 2>{C::Path64{{x0, y0}, {x1, y0}, {x1, y1}}, C::Path64{{x0, y0}, {x1, y1}, {x0, y1}}}
+                                                  : std::array<C::Path64, 2>{C::Path64{{x0, y0}, {x1, y0}, {x0, y1}}, C::Path64{{x1, y0}, {x1, y1}, {x0, y1}}};
+        for (const C::Path64& h : halves)
+            pieceTriangles(C::Intersect(region, C::Paths64{h}, C::FillRule::NonZero), out);
         return;
     }
     C::Rect64 halves[2];
@@ -353,7 +372,7 @@ void cellTriangles(const C::Paths64& region, int64_t step, int64_t ox, int64_t o
         halves[1] = C::Rect64(b.left - 1, y, b.right + 1, b.bottom + 1);
     }
     for (const C::Rect64& h : halves)
-        cellTriangles(C::Intersect(region, C::Paths64{h.AsPath()}, C::FillRule::NonZero), step, ox, oy, depth + 1, out);
+        cellTriangles(C::Intersect(region, C::Paths64{h.AsPath()}, C::FillRule::NonZero), step, ox, oy, diagonal, depth + 1, out);
 }
 
 /** cm2: pieces and holes smaller than this are crumbs left by the booleans. */
@@ -451,15 +470,15 @@ StreetRegions streetRegions(const StreetRegionInput& in)
             continue;
         left = C::Difference(left, part, nz);
         const size_t from = out.road.size();
-        cellTriangles(part, step, ox, oy, 0, out.road);
+        cellTriangles(part, step, ox, oy, in.diagonal, 0, out.road);
         out.roadSurface.resize(out.road.size(), surface);
         (void)from;
     }
-    cellTriangles(left, step, ox, oy, 0, out.road);
+    cellTriangles(left, step, ox, oy, in.diagonal, 0, out.road);
     out.roadSurface.resize(out.road.size(), in.defaultSurface);
-    cellTriangles(paved, step, ox, oy, 0, out.walk);
+    cellTriangles(paved, step, ox, oy, in.diagonal, 0, out.walk);
     out.walkGrass.resize(out.walk.size(), 0);
-    cellTriangles(grass, step, ox, oy, 0, out.walk);
+    cellTriangles(grass, step, ox, oy, in.diagonal, 0, out.walk);
     out.walkGrass.resize(out.walk.size(), 1);
     return out;
 }

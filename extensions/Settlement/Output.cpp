@@ -1041,8 +1041,16 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
     // Sidewalk narrower than most of the narrowest street's sidewalk is a sliver between curb lines.
     ri.sliver = curbInners.empty() ? 40.0 : std::clamp(0.4 * narrowestWalk, 20.0, 70.0);
     ri.cell = seg;
+    // On a grid terrain the tops are cut on its cells and diagonals, so each lies parallel to the ground drawn under it.
     if (const Ground::Lattice* lat = ground.lattice())
+    {
         ri.origin = lat->origin;
+        if (std::abs(lat->cell.x - lat->cell.y) < 1e-6 * lat->cell.x)
+        {
+            ri.cell = lat->cell.x;
+            ri.diagonal = lat->mainDiagonal ? 1 : 2;
+        }
+    }
     const StreetRegions rg = streetRegions(ri);
 
     // The street each top belongs to: the nearest centre line.

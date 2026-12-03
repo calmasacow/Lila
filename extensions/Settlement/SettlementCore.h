@@ -946,6 +946,7 @@ struct StreetRegionInput
     double plantInset = 150.0, plantArea = 1e4; // an island planted inside this margin where that leaves this much (cm2)
     double sliver = 40.0;    // cm: sidewalk narrower than twice this is cut back
     double cell = 100.0;     // cm: every triangle lies inside one cell of this grid from origin
+    int diagonal = 0;        // 1 or 2: each cell also cut on the ground's diagonal (Ground::Lattice::mainDiagonal or not)
     Vec2 origin{0.0};
 };
 
