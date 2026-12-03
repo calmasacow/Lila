@@ -8,6 +8,7 @@
 #include "scene/AttrBuilders.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
+#include "scene/Instancing.h"
 #include "scene/MaterialInstances.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
@@ -241,6 +242,99 @@ geo::Mesh baseMesh(Graph& g, const PlugRef& p)
     return m ? *m : geo::Mesh();
 }
 
+constexpr const char* kSlotsType = "materialSlots";
+constexpr int kSlotsOps = 3;
+
+/** One slot edit: {"assign": slot, "faces": [...]} (no faces is the whole mesh), {"rename": [from, to]} or {"order": [...]}. */
+void applySlotOp(geo::Mesh& m, const json& op)
+{
+    if (op.contains("assign"))
+    {
+        materials::assign(m, op["assign"].get<std::string>(), op.value("faces", std::vector<uint32_t>{}));
+    }
+    else if (op.contains("rename"))
+    {
+        for (std::string& s : m.materialNames())
+            if (s == op["rename"][0].get<std::string>())
+                s = op["rename"][1].get<std::string>();
+    }
+    else if (op.contains("order"))
+    {
+        materials::reorderSlots(m, op["order"].get<std::vector<std::string>>());
+    }
+}
+
+void registerSlotsModifier()
+{
+    if (types::find(kSlotsType))
+        return;
+    NodeType t;
+    t.name = kSlotsType;
+    t.icon = "palette";
+    t.doc = "Material assignments on a generated mesh, kept above the generator so its settings still apply.";
+    t.ownAttrs = {
+        {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
+        {.name = "enabled", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable | AttrKeyable,
+         .doc = "Turn the modifier off without removing it."},
+        {.name = "exportEnabled", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
+         .doc = "Apply the modifier when exporting."},
+        {.name = "ops", .type = PlugType::String, .defaultValue = std::string("[]"), .flags = AttrInput | AttrStorable | AttrHidden,
+         .doc = "The assignments, renames and slot orders, applied in order (JSON)."},
+        {.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden},
+    };
+    t.create = [] {
+        auto n = std::make_unique<ModifierNode>();
+        n->outAttr = 4;
+        n->apply = [](const geo::Mesh& in, const Node& self) {
+            geo::Mesh m = in;
+            json ops = json::parse(self.as<std::string>(kSlotsOps), nullptr, false);
+            if (ops.is_array())
+                for (const json& op : ops)
+                    applySlotOp(m, op);
+            return m;
+        };
+        return n;
+    };
+    types::registerType(std::move(t));
+}
+
+/**
+ * Applies a slot edit to a mesh: on its stored base, or, when a generator feeds it, recorded on a materialSlots modifier
+ * at the bottom of its stack, so the generator is not baked and keeps its settings.
+ */
+void editSlots(Graph& g, NodeId mesh, const json& op)
+{
+    const NodeId root = instancing::root(g, mesh);
+    std::vector<NodeId> mods = modifiers::stack(g, root);
+    Node* slots = !mods.empty() && g.node(mods.front())->type().name == kSlotsType ? g.node(mods.front()) : nullptr;
+    if (!slots && g.node(root)->type().isA("mesh"))
+    {
+        const Node* src = g.node(modifiers::stackSource(g, root));
+        if (src && !dynamic_cast<const MeshSourceNode*>(src))
+        {
+            slots = g.createNode(*types::find(kSlotsType), {}, kNoNode, true);
+            PlugRef into{root, MeshNode::kInMesh, -1};
+            if (!mods.empty())
+                into = {mods.front(), modifiers::asModifier(g.node(mods.front()))->inAttr, -1};
+            modifiers::insert(g, *slots, root, into);
+        }
+    }
+    if (slots)
+    {
+        json ops = json::parse(slots->as<std::string>(kSlotsOps), nullptr, false);
+        // A whole-mesh assignment covers everything recorded before it.
+        if (!ops.is_array() || (op.contains("assign") && op.value("faces", json::array()).empty()))
+            ops = json::array();
+        ops.push_back(op);
+        g.setValue({slots->id(), kSlotsOps, -1}, ops.dump());
+        return;
+    }
+    PlugRef base = modifiers::editPlug(g, mesh);
+    geo::Mesh m = baseMesh(g, base);
+    applySlotOp(m, op);
+    g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
+}
+
 std::vector<uint32_t> liveFaces(const geo::Mesh& m)
 {
     std::vector<uint32_t> out;
@@ -396,15 +490,10 @@ void renameSlots(Graph& g, const std::string& from, const std::string& to)
         Node* n = g.node(id);
         if (!n->type().isA("mesh") || n->referenceId())
             continue;
-        MeshPtr cage = modifiers::cage(g, id);
-        if (!cage || std::ranges::find(cage->materialNames(), from) == cage->materialNames().end())
+        const MeshPtr out = n->as<MeshPtr>(MeshNode::kOutMesh);
+        if (!out || std::ranges::find(out->materialNames(), from) == out->materialNames().end())
             continue;
-        PlugRef base = modifiers::editPlug(g, id);
-        geo::Mesh m = baseMesh(g, base);
-        for (std::string& s : m.materialNames())
-            if (s == from)
-                s = to;
-        g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
+        editSlots(g, id, {{"rename", {from, to}}});
     }
 }
 /** Materials using the texture set from (whole or per map) use to instead. */
@@ -817,6 +906,7 @@ void registerTypes()
     t.ownAttrs = materialAttrs();
     t.create = createMaterialNode;
     types::registerType(std::move(t));
+    registerSlotsModifier();
 }
 
 void registerCommands()
@@ -894,10 +984,10 @@ void registerCommands()
             json out = json::array();
             for (auto& [id, faces] : targets)
             {
-                PlugRef base = modifiers::editPlug(g, id);
-                geo::Mesh m = baseMesh(g, base);
-                materials::assign(m, mat, faces);
-                g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
+                json op = {{"assign", mat}};
+                if (!faces.empty())
+                    op["faces"] = faces;
+                editSlots(g, id, op);
                 out.push_back(g.node(id)->path());
             }
             return out;
@@ -954,14 +1044,11 @@ void registerCommands()
                 if (a.positional[i].is_string())
                     order.push_back(a.positional[i].get<std::string>());
             UndoChunk chunk("Reorder Material Slots");
-            PlugRef base = modifiers::editPlug(g, n->id());
-            geo::Mesh m = baseMesh(g, base);
+            g.evaluate();
+            const MeshPtr cur = n->as<MeshPtr>(MeshNode::kOutMesh);
+            geo::Mesh m = cur ? *cur : geo::Mesh();
             if (materials::reorderSlots(m, order))
-            {
-                json out = m.materialNames();
-                g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
-                return out;
-            }
+                editSlots(g, n->id(), {{"order", order}});
             return m.materialNames();
         },
     });

@@ -450,6 +450,17 @@ PlugRef editPlug(Graph& g, NodeId mesh)
     // A generator (or anything else) feeds the chain: freeze its current result into a stored source.
     g.evaluate();
     MeshPtr frozen = std::get<MeshPtr>(g.value(*src));
+    // A materialSlots modifier at the bottom holds material edits made while the generator was live: baking takes them in.
+    if (Node* slots = g.node(base.node); slots && slots->type().name == "materialSlots")
+    {
+        const PlugRef out{slots->id(), asModifier(slots)->outAttr, -1};
+        frozen = std::get<MeshPtr>(g.value(out));
+        const std::vector<PlugRef> outs = g.destinations(out);
+        g.deleteNode(slots->id());
+        for (const PlugRef& d : outs)
+            g.connect(*src, d);
+        base = outs.front();
+    }
     log::info("{}: baked {} into the mesh to edit it, so its settings no longer apply", g.node(mesh)->path(), up->path());
     // Other stacks it feeds (references) move onto the frozen source with this one, so they keep sharing it.
     std::vector<PlugRef> shared;

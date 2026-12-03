@@ -8,11 +8,11 @@ namespace
 {
 std::string slotOf(const std::string& mesh)
 {
-    const auto v = graph().storedValue({node(mesh).id(), MeshNode::kInMesh, -1});
-    const MeshPtr* m = std::get_if<MeshPtr>(&v);
-    REQUIRE((m && *m));
-    REQUIRE(!(*m)->materialNames().empty());
-    return (*m)->materialNames().front();
+    graph().evaluate();
+    const MeshPtr m = node(mesh).as<MeshPtr>(MeshNode::kOutMesh);
+    REQUIRE(m);
+    REQUIRE(!m->materialNames().empty());
+    return m->materialNames().front();
 }
 
 std::string exported(const std::string& ext, const char* command, const std::string& name = "Crate")
