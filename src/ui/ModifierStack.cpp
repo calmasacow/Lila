@@ -103,7 +103,7 @@ void pasteModifiers(const json& meshes, bool replace)
         runUi("pasteModifiers", {{"args", meshes}, {"data", data}, {"replace", replace}});
 }
 
-json selectedMeshes()
+json selectedStackMeshes()
 {
     json meshes = json::array();
     Graph& g = Graph::current();
@@ -813,12 +813,12 @@ ModifierStackWidget::ModifierStackWidget(QWidget* parent) : QWidget(parent)
             copyModifiers({nameOf(mMesh)});
     })->setToolTip("Copy every modifier with its settings");
     QAction* paste = more->addAction(icon("clipboard"), "Paste Modifiers", this, [this] {
-        json meshes = selectedMeshes();
+        json meshes = selectedStackMeshes();
         pasteModifiers(meshes.empty() && mMesh ? json::array({nameOf(mMesh)}) : meshes, false);
     });
     paste->setToolTip("Add the copied modifiers on top of each selected mesh's stack");
     QAction* replace = more->addAction("Paste, Replacing Stack", this, [this] {
-        json meshes = selectedMeshes();
+        json meshes = selectedStackMeshes();
         pasteModifiers(meshes.empty() && mMesh ? json::array({nameOf(mMesh)}) : meshes, true);
     });
     replace->setToolTip("Delete each selected mesh's modifiers, then paste the copied ones");
@@ -1669,7 +1669,7 @@ void registerModifierStackActions()
                   .python = "lila.ui.run_action(\"window.modifierStack\")"});
     auto onMeshes = [](const char* command) {
         return [command] {
-            json meshes = selectedMeshes();
+            json meshes = selectedStackMeshes();
             if (meshes.empty())
                 log::error("select a mesh");
             else
@@ -1683,7 +1683,7 @@ void registerModifierStackActions()
                   .keywords = {"remove", "clear", "strip", "modifier", "stack"}});
     actions::add({.id = "modifier.copyStack", .label = "Copy Modifier Stack", .category = "Modifiers",
                   .run = [] {
-                      json meshes = selectedMeshes();
+                      json meshes = selectedStackMeshes();
                       if (meshes.empty())
                           log::error("select a mesh");
                       else
@@ -1693,7 +1693,7 @@ void registerModifierStackActions()
                   .keywords = {"copy", "modifier", "stack", "clipboard", "transfer"}});
     actions::add({.id = "modifier.paste", .label = "Paste Modifiers", .category = "Modifiers",
                   .run = [] {
-                      json meshes = selectedMeshes();
+                      json meshes = selectedStackMeshes();
                       if (meshes.empty())
                           log::error("select a mesh");
                       else
