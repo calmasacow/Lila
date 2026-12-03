@@ -27,6 +27,7 @@ bool gPivotEdit = false;
 bool gPivotKeyWasOn = false;
 std::chrono::steady_clock::time_point gPivotKeyDown;
 constexpr std::chrono::milliseconds kPivotTapTime{250};
+std::chrono::steady_clock::time_point gRotateKeyDown;
 bool gCloneDrag = false;
 bool gCloneKeyUsed = false;
 unsigned gHandleResets = 0;
@@ -401,7 +402,21 @@ void registerActions()
     snap("edge", "Snap to Edge (hold)", SnapEdge, "While held, moves snap onto the nearest edge under the cursor.");
     snap("vertex", "Snap to Vertex (hold)", SnapVertex, "While held, moves snap to the nearest vertex, locator or joint under the cursor.");
     snap("surface", "Snap to Surface (hold)", SnapSurface, "While held, moves slide along the mesh surface under the cursor.");
-    snap("rotateHold", "Toggle Rotate Snap (hold)", SnapRotateHold, "While held, flips rotate snapping on or off.");
+    actions::add({.id = "snap.rotateHoldOn", .label = "Rotate Snap (tap or hold)", .category = "Snapping", .run = [] {
+                      gRotateKeyDown = std::chrono::steady_clock::now();
+                      setSnap(SnapRotateHold, true);
+                  },
+                  .doc = "Press half of the rotate snap key: a tap turns rotate snapping on or off, holding flips it until release."});
+    actions::add({.id = "snap.rotateHoldOff", .label = "End Rotate Snap Hold", .category = "Snapping", .run = [] {
+                      setSnap(SnapRotateHold, false);
+                      if (std::chrono::steady_clock::now() - gRotateKeyDown < kPivotTapTime)
+                      {
+                          PrefStore& p = PrefStore::get();
+                          const std::string key = "/manipulator/snap/rotate/enabled";
+                          p.set("general", key, !p.value<bool>("general", key, false));
+                      }
+                  },
+                  .doc = "Release half of the rotate snap key. After a hold, rotate snapping returns to its setting. After a tap, the setting is flipped."});
 
     for (Tool t : {Tool::Move, Tool::Rotate, Tool::Scale})
     {
