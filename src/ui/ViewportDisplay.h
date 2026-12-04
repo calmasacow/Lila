@@ -185,6 +185,8 @@ LILA_UI_API glm::vec3 keyTickColor();
 
 /** Copies the prefs above onto a frame. */
 LILA_UI_API void apply(render::FrameState& s);
+/** The viewports' MSAA sample count. The renderer holds one for every view, so offscreen renders use it too or each one rebuilds the pipelines. */
+LILA_UI_API int msaaSamples();
 
 /** The frame cap in force now: the background cap while another app has focus. render::kFrameCapRefresh, 0 (none) or fps. */
 LILA_UI_API int frameCap();
