@@ -755,7 +755,9 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         choiceField(ui, "Toggle Channel Box (Ctrl+A) switches to", "/ui/channelBoxToggle",
                {{"The tab shown before it", "lastTab"}, {"The attribute editor (Maya)", "attributeEditor"}}, "lastTab");
         choiceField(ui, "Marking menu list too long for the screen", kMarkingMenuFitPref,
-               {{"Wraps into more columns", "columns"}, {"Moves the menu and cursor up", "move"}}, "columns");
+               {{"Wraps into more columns", "columns"}, {"Moves the menu and cursor up", "move"}, {"Moves the menu up, not the cursor", "moveMenu"}},
+               "columns");
+        toggleField(ui, "Moving the menu wraps the list too, and moves only as far as that needs", kMarkingMenuMoveWrapsPref, true);
         sectionHeader(ui, "Outliner Icons");
         for (int i = 0; i < outlinerStates::kCount; ++i)
         {

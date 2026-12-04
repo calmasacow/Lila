@@ -292,26 +292,26 @@ MarkingMenu::MarkingMenu(const json& def, Trigger trigger, Qt::MouseButton butto
     QScreen* screen = QGuiApplication::screenAt(cursor);
     setGeometry(screen ? screen->geometry() : QRect(cursor - QPoint(600, 600), QSize(1200, 1200)));
     mFit = QRectF(screen ? screen->availableGeometry().translated(-geometry().topLeft()) : rect());
-    mWrapColumns = PrefStore::get().value<std::string>("general", kMarkingMenuFitPref, "columns") != "move";
+    const std::string fit = PrefStore::get().value<std::string>("general", kMarkingMenuFitPref, "columns");
+    mWrapColumns = fit == "columns" || PrefStore::get().value<bool>("general", kMarkingMenuMoveWrapsPref, true);
 
     mCursor = mapFromGlobal(cursor);
     mLevels.push_back(buildLevel(def, mCursor));
-    // Moving the menu moves the cursor with it, so a flick from where the button went down still picks the same slot.
-    double bottom = mCursor.y();
-    for (const Item& it : mLevels.back().overflow)
-        bottom = std::max(bottom, it.rect.bottom());
-    for (const auto& it : mLevels.back().compass)
-        if (it)
-            bottom = std::max(bottom, it->rect.bottom());
-    if (const double over = bottom - (mFit.bottom() - kFitMargin); over > 0)
+    // Lifted only as far as the list needs to fit, the compass kept on screen.
+    Level& level = mLevels.back();
+    const double maxLift = mCursor.y() - (mFit.top() + kMenuRadius + kItemHeight);
+    double lift = 0;
+    while (!fits(level) && lift < maxLift)
     {
-        const double lift = std::min(over, mCursor.y() - (mFit.top() + kMenuRadius + kItemHeight));
-        if (lift > 0)
-        {
-            mCursor.ry() -= lift;
-            mLevels.back() = buildLevel(def, mCursor);
-            QCursor::setPos(mapToGlobal(mCursor.toPoint()));
-        }
+        lift = std::min(lift + 4.0, maxLift);
+        level.center = mCursor - QPointF(0, lift);
+        layout(level);
+    }
+    // Unless the pref keeps the cursor still, it moves with the menu so a flick from where the button went down picks the same slot.
+    if (lift > 0 && fit != "moveMenu")
+    {
+        mCursor = level.center;
+        QCursor::setPos(mapToGlobal(mCursor.toPoint()));
     }
     // Before the menu shows, so the widget under the cursor is still the viewport's.
     for (QWidget* w = QApplication::widgetAt(cursor); w; w = w->parentWidget())
@@ -586,6 +586,28 @@ void MarkingMenu::layout(Level& level) const
             level.overflow[i].box.translate(x - start, 0);
         }
     }
+}
+
+bool MarkingMenu::fits(const Level& level) const
+{
+    const QRectF room = mFit.adjusted(kFitMargin, kFitMargin, -kFitMargin, -kFitMargin);
+    // Wider than the screen means too many wrapped columns; lifting the menu leaves room for fewer.
+    double left = room.right(), right = room.left();
+    for (const Item& it : level.overflow)
+    {
+        if (it.rect.isEmpty())
+            continue;
+        if (it.rect.bottom() > room.bottom())
+            return false;
+        left = std::min(left, it.rect.left());
+        right = std::max(right, it.rect.right());
+    }
+    if (right - left > room.width())
+        return false;
+    for (const auto& it : level.compass)
+        if (it && it->rect.bottom() > room.bottom())
+            return false;
+    return true;
 }
 
 MarkingMenu::Item* MarkingMenu::highlighted()
