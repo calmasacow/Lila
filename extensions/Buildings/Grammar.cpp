@@ -78,6 +78,7 @@ struct Ctx
     int glazing = 0;     // placeholder variant offset: 10 glazes enterable buildings clear
     glm::vec4 cRender{1.0f}, cTrim{1.0f}, cBase{1.0f}, cRoof{1.0f};
     int bayCounter = 0;
+    bool stairsPlaced = false; // external stairs go on one facade per building
 
     double rnd(uint64_t salt) const { return unitRandom(key, salt); }
     double rnd(std::string_view s) const { return unitRandom(key, fnv(s)); }
@@ -1328,6 +1329,18 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
         c.addModule(std::move(m));
     }
 
+    // A blade sign at the facade's near end, from the first upper floor up, for the same business as the sign board.
+    if (st.bladeSigns > 0.0 && street && baseTier && signFirst >= 0 && tier.floors.size() >= 2 && c.rnd(fpath + "/blade") < st.bladeSigns)
+    {
+        const double yb = tier.floors[1].y0 + 20.0, yt = tier.top - 40.0;
+        if (yt - yb > 150.0)
+        {
+            Module m = wallModule(f, std::max(cw, 40.0), yb, -1.0, "sign.blade", "bladeSign", fpath + "/blade", {14.0, std::min(yt - yb, 900.0), 70.0});
+            m.data = {{"text", c.spec.businesses.empty() ? c.spec.name : c.spec.businesses.front().name}, {"face", "sides"}};
+            c.addModule(std::move(m));
+        }
+    }
+
     // Cornice at the wall top (not under a pitched roof's eaves).
     if (hasCornice)
     {
@@ -1352,6 +1365,16 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
     // A drainpipe at one end of street facades.
     if (st.drainpipes && street && baseTier && L > 400.0 && !arcade)
         c.addModule(wallModule(f, L - std::max(cw * 0.5, 8.0), c.groundLo, -7.5, "drainpipe", "drainpipe", fpath + "/drainpipe", {12.0, stripTop - 3.0 - c.groundLo, 12.0}));
+
+    // Steel stairs up one side or back facade to the top floor, at its far end.
+    if (st.externalStairs > 0.0 && !c.stairsPlaced && !street && !courtyard && baseTier && tier.floors.size() >= 2 && L >= 450.0 &&
+        c.rnd(std::string_view("stairs")) < st.externalStairs)
+    {
+        const double h = tier.floors.back().y0 - c.groundLo;
+        c.addModule(wallModule(f, L - 210.0 - cw, c.groundLo, -1.0, "stairs.external", "stairs", fpath + "/stairs", {420.0, h, 120.0},
+                               int(tier.floors.size()) - 1));
+        c.stairsPlaced = true;
+    }
 
     r.facades.push_back(fac);
 }
@@ -1494,6 +1517,42 @@ Ring edgesMovedIn(const Ring& ring, const std::vector<double>& in)
     return out;
 }
 
+/** The part of a polygon between heights lo and hi (Sutherland-Hodgman against each), uvs carried along. */
+void sliceY(const std::vector<Vec3>& p, const std::vector<glm::vec2>& uv, double lo, double hi, std::vector<Vec3>& op, std::vector<glm::vec2>& ouv)
+{
+    std::vector<Vec3> a = p, b;
+    std::vector<glm::vec2> au = uv, bu;
+    for (int side = 0; side < 2; ++side)
+    {
+        b.clear();
+        bu.clear();
+        auto inside = [&](const Vec3& q) { return side == 0 ? q.y >= lo : q.y <= hi; };
+        const double cut = side == 0 ? lo : hi;
+        for (size_t k = 0; k < a.size(); ++k)
+        {
+            const size_t n = (k + 1) % a.size();
+            const bool ik = inside(a[k]), in = inside(a[n]);
+            if (ik)
+            {
+                b.push_back(a[k]);
+                bu.push_back(au[k]);
+            }
+            if (ik != in)
+            {
+                const double t = (cut - a[k].y) / (a[n].y - a[k].y);
+                b.push_back(a[k] + (a[n] - a[k]) * t);
+                bu.push_back(au[k] + (au[n] - au[k]) * float(t));
+            }
+        }
+        a.swap(b);
+        au.swap(bu);
+        if (a.size() < 3)
+            break;
+    }
+    op = std::move(a);
+    ouv = std::move(au);
+}
+
 void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owner)
 {
     // Party edges end in a gable at the party wall: pulled in by the overhang the roof adds, so the eaves never reach over
@@ -1587,7 +1646,25 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
     const auto parts = partAttr ? partAttr->values<int32_t>() : std::span<const int32_t>{};
     const auto* uvAttr = rr.mesh.cornerAttrs().find(lila::geo::attr::uvName(0));
     const auto uvs = uvAttr ? uvAttr->values<glm::vec2>() : std::span<const glm::vec2>{};
-    const int roofMat = (c.st.roofMaterial == "sheet" || kind == "sheet" || c.spec.roofMaterial == "metal") ? MatMetal : MatRoof;
+    const int roofMat = (c.st.roofMaterial == "sheet" || kind == "sheet" || c.spec.roofMaterial == "metal") ? MatMetal
+                        : c.st.roofMaterial == "kawara"                                                      ? MatKawara
+                                                                                                             : MatRoof;
+    // Upturned eaves: over the overhang, from the wall line (unmoved, so walls and gables still meet the roof) out to the eave.
+    double eaveY = y;
+    if (kind == "hip" && c.st.eaveCurve > 0.0)
+        for (lila::geo::Index pi = 0; pi < rr.mesh.pointCapacity(); ++pi)
+            if (rr.mesh.pointValid(pi))
+                eaveY = std::min(eaveY, rr.mesh.position(pi).y);
+    const double band = y - eaveY;
+    const bool curve = band > 1.0;
+    const double lift = std::min(c.st.eaveCurve, band * 0.9);
+    auto upturn = [&](Vec3 q) {
+        const double t = std::clamp(1.0 - (q.y - eaveY) / band, 0.0, 1.0);
+        q.y += lift * t * t;
+        return q;
+    };
+    std::vector<Vec3> sp;
+    std::vector<glm::vec2> suv;
     std::vector<Vec3> pts;
     std::vector<glm::vec2> uv;
     for (lila::geo::Index fi = 0; fi < rr.mesh.faceCapacity(); ++fi)
@@ -1612,7 +1689,23 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         const int trim = part == 1 ? TrimRender : part == 3 ? TrimBand : TrimNone;
         const int pt = part == 1 ? PartGable : part == 2 ? PartSoffit : part == 3 ? PartCornice : PartRoof;
         const glm::vec4 col = part == 1 ? c.cRender : part == 0 ? c.cRoof : c.cTrim;
-        c.r.shell.poly(pts.data(), uv.data(), pts.size(), mat, trim, owner, pt, -1, col);
+        if (!curve || part == 1)
+        {
+            c.r.shell.poly(pts.data(), uv.data(), pts.size(), mat, trim, owner, pt, -1, col);
+            continue;
+        }
+        // Cut into bands across the overhang so the turn-up bends rather than tilts.
+        constexpr int kBands = 4;
+        for (int k = -1; k <= kBands; ++k)
+        {
+            const double lo = k < 0 ? -1e30 : eaveY + band * k / kBands, hi = k < 0 ? eaveY : k == kBands ? 1e30 : eaveY + band * (k + 1) / kBands;
+            sliceY(pts, uv, lo, hi, sp, suv);
+            if (sp.size() < 3)
+                continue;
+            for (Vec3& q : sp)
+                q = upturn(q);
+            c.r.shell.poly(sp.data(), suv.data(), sp.size(), mat, trim, owner, pt, -1, col);
+        }
     }
 }
 

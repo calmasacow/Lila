@@ -289,6 +289,48 @@ Soup build(const std::string& kind, Vec3 sz, int variant)
             box(s, {x - 0.8, 0.0, z - 0.8}, {x + 0.8, h * (0.8 + 0.1 * k), z + 0.8}, MatMetal);
         }
     }
+    else if (kind == "bladeSign")
+    {
+        // A sign standing out from the wall on two brackets, read from along the street; w is its thickness, d how far it reaches.
+        const double gap = 15.0;
+        box(s, {-hw, 0.0, gap}, {hw, h, gap + d}, MatSign);
+        for (const double y : {h * 0.12, h * 0.88})
+            box(s, {-2.0, y - 2.0, 0.0}, {2.0, y + 2.0, gap + 4.0}, MatMetal);
+        // The text faces on both sides, uv 0 to 1 over each.
+        for (const double side : {-1.0, 1.0})
+        {
+            const double x = side * (hw + 0.3), z0 = gap + 4.0, z1 = gap + d - 4.0;
+            const Vec3 p[4] = {{x, 4.0, side > 0 ? z1 : z0}, {x, 4.0, side > 0 ? z0 : z1}, {x, h - 4.0, side > 0 ? z0 : z1}, {x, h - 4.0, side > 0 ? z1 : z0}};
+            const glm::vec2 uv[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+            s.poly(p, uv, 4, MatSignFace, TrimNone, -1, PartOther, -1, kWhite);
+        }
+    }
+    else if (kind == "stairs")
+    {
+        // Steel stairs up the wall to a walkway at each upper floor: variant is how many flights, each switching back.
+        const int flights = std::max(1, variant);
+        const double fh = h / flights, landing = 110.0, run = std::max(w - landing, 120.0);
+        for (int k = 0; k < flights; ++k)
+        {
+            const double y0 = fh * k, y1 = fh * (k + 1);
+            const bool right = k % 2 == 0;
+            const int n = std::max(2, int(std::ceil(fh / 19.0)));
+            for (int q = 0; q < n; ++q)
+            {
+                const double t0 = double(q) / n, t1 = double(q + 1) / n;
+                const double x0 = right ? -hw + run * t0 : -hw + run * (1.0 - t1), x1 = right ? -hw + run * t1 : -hw + run * (1.0 - t0);
+                const double y = y0 + (y1 - y0) * t1;
+                box(s, {x0, y - 4.0, 10.0}, {x1, y, d}, MatMetal);
+                // The outer stringer under the tread, stepping up with the flight.
+                box(s, {x0, y - 22.0, d - 4.0}, {x1, y - 4.0, d}, MatMetal);
+            }
+            box(s, {right ? hw - landing : -hw, y1 - 8.0, 10.0}, {right ? hw : -hw + landing, y1, d}, MatMetal);
+            // The walkway's handrail along the floor it reaches.
+            box(s, {-hw, y1 + 90.0, d - 4.0}, {hw, y1 + 95.0, d}, MatMetal);
+        }
+        for (const double x : {-hw + 5.0, -hw + run - 5.0, hw - 5.0})
+            box(s, {x - 5.0, 0.0, d - 10.0}, {x + 5.0, h, d}, MatMetal);
+    }
     else if (kind == "steps")
     {
         const int n = std::max(1, int(std::ceil(h / 18.0)));
@@ -379,7 +421,7 @@ const std::vector<std::string>& placeholderKinds()
     static const std::vector<std::string> k = {"window", "door",    "rollup", "shopfront", "balcony", "arcade",    "column", "awning",
                                                "sign",   "ac",      "drainpipe", "grille", "shutter", "tank",      "vent",   "antenna",
                                                "rebar",  "steps",   "portico", "perimeter", "gate",   "pool",      "dome",   "wall",
-                                               "pilaster", "cornice", "corner", "band",    "plinth",  "roof"};
+                                               "pilaster", "cornice", "corner", "band",    "plinth",  "roof",   "bladeSign", "stairs"};
     return k;
 }
 
@@ -413,6 +455,8 @@ const json& slotTypeRows()
  ["grille.window", "Window grille", [120, 150, 6], "wall", "panel", ["facade", "building"], "Security bars over a window."],
  ["shutter", "Shutter", [250, 280, 22], "wall", "panel", ["facade", "building"], "A shutter over an opening."],
  ["shutter.rollup", "Roll-up shutter", [250, 280, 22], "wall", "panel", ["facade", "commercial", "building"], "A metal roll-up shutter over a shopfront."],
+ ["sign.blade", "Blade sign", [14, 400, 70], "wall", "sign", ["signage", "facade", "commercial", "building"], "A vertical sign standing out from a shop's wall, read along the street."],
+ ["stairs.external", "External stairs", [420, 600, 120], "wall", "box", ["facade", "building"], "Steel stairs up a building's side to a walkway on each upper floor."],
  ["roof", "Roof", [800, 300, 800], "roof", "box", ["roof", "shell", "building"], "A building's roof."],
  ["roof.flat", "Flat roof", [800, 10, 800], "roof", "box", ["roof", "shell", "building"], "A flat roof top with its parapet."],
  ["roof.hip", "Hip roof", [800, 300, 800], "roof", "box", ["roof", "shell", "building"], "A hipped roof."],

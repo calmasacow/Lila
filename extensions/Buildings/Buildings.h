@@ -79,6 +79,7 @@ enum Mat : int32_t
     MatWood,
     MatDark,
     MatGlassClear, // glazing of enterable buildings, seen through into the rooms
+    MatKawara,     // fired clay roof tiles (kawara)
     MatCount
 };
 const char* matName(int m);
@@ -213,8 +214,9 @@ struct Style
     bool drainpipes = false;
     // Roof
     std::string roof = "flat"; // flat, hip, gable, dome, sheet, envelope (whatever the envelope says)
-    std::string roofMaterial = "tile"; // tile, sheet, concrete
+    std::string roofMaterial = "tile"; // tile, kawara, sheet, concrete
     double parapet = 80.0, overhang = 30.0, pitch = 25.0;
+    double eaveCurve = 0.0; // hip roofs: cm the eaves turn up at their edge, curving in over the overhang
     double waterTanks = 0.0, clutter = 0.0;
     // Massing
     int podium = 0;          // floors of a full-footprint podium under an inset tower
@@ -230,6 +232,8 @@ struct Style
     int bellTowers = 0;
     double rebar = 0.0;       // chance of rebar left standing on the roof
     std::string signKind = "sign.storefront";
+    double bladeSigns = 0.0;     // chance a shop's street facade carries a vertical sign standing out from the wall
+    double externalStairs = 0.0; // chance a building of two floors or more gets steel stairs up its side to the top floor
     bool glassFacade = false; // windows fill the bay (curtain wall look)
     bool enterable = false;   // W4 default
     // Palette
