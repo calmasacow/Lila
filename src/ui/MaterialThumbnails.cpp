@@ -32,6 +32,7 @@
 #include "ui/MaterialDraw.h"
 #include "ui/Environments.h"
 #include "ui/MeshCache.h"
+#include "ui/ViewportDisplay.h"
 #include "uv/Metrics.h"
 
 #include <QCoreApplication>
@@ -460,7 +461,7 @@ void applyLook(render::FrameState& s)
     s.groundShadow = 0.0f;
     s.ambientOcclusion = true;
     s.aoRadius = 10.0f;
-    s.msaaSamples = 8;
+    s.msaaSamples = viewportDisplay::msaaSamples();
     s.lighting = render::FrameState::Lighting::Environment;
     // The viewports' environment: the renderer holds one at a time, and a different one would rebuild it per thumbnail.
     s.envPath = environments::resolve(PrefStore::get().value<std::string>("general", "/viewport/env/path", ""));

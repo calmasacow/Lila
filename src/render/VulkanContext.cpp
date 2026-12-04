@@ -585,6 +585,8 @@ void VulkanContext::savePipelineCache()
         return;
     size_t size = 0;
     VkResult r = guardedCacheData(device, pipelineCache, &size, nullptr);
+    if (r == VK_SUCCESS && size == savedPipelineCacheSize)
+        return;
     std::vector<char> data(r == VK_SUCCESS ? size : 0);
     if (r == VK_SUCCESS && size)
         r = guardedCacheData(device, pipelineCache, &size, data.data());
@@ -609,6 +611,8 @@ void VulkanContext::savePipelineCache()
     std::filesystem::rename(tmp, path, ec);
     if (ec)
         std::filesystem::remove(tmp, ec);
+    else
+        savedPipelineCacheSize = size;
 }
 
 void VulkanContext::shutdown()

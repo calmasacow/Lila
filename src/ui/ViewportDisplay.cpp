@@ -43,12 +43,19 @@
 
 namespace lila::ui::viewportDisplay
 {
+int msaaSamples()
+{
+    const PrefStore& p = PrefStore::get();
+    const bool aa = p.value<bool>("general", kAaEnabled, true);
+    return aa && temporalAa() ? 1 : render::msaaSamples(aa, p.value<int>("general", kAaSamples, kDefaultSamples), 0xFFu);
+}
+
 void apply(render::FrameState& s)
 {
     const PrefStore& p = PrefStore::get();
     const bool aa = p.value<bool>("general", kAaEnabled, true);
     const bool temporal = aa && temporalAa();
-    s.msaaSamples = temporal ? 1 : render::msaaSamples(aa, p.value<int>("general", kAaSamples, kDefaultSamples), 0xFFu);
+    s.msaaSamples = msaaSamples();
     s.taa = temporal || p.value<bool>("general", kTaa, true);
     s.accumulate = std::clamp(p.value<int>("general", kAccumulate, 16), 1, 256);
     s.frameCap = frameCap();

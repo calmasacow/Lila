@@ -42,6 +42,8 @@ public:
     std::atomic<bool> pipelineCreationFailed{false};
     /** Off when this GPU's cache file has crashed the driver, so the cache lives in memory only. */
     bool diskPipelineCache = true;
+    /** The size last written; an unchanged size means no new pipelines, so the save is skipped. */
+    size_t savedPipelineCacheSize = 0;
     VkPhysicalDeviceProperties properties{};
     VkSampleCountFlagBits msaa = VK_SAMPLE_COUNT_4_BIT; // what the viewport targets and pipelines use right now
     VkSampleCountFlags msaaSupported = VK_SAMPLE_COUNT_1_BIT;
