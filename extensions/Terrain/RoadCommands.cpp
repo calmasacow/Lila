@@ -765,6 +765,20 @@ std::string sweepSurface(const Terrain& p, const RoadResult& r, const std::vecto
     return mesh;
 }
 
+/** The road id a terrainRoadBuild group holds, so the next build finds it whatever the naming policy called it. */
+constexpr const char* kRoadGroupAttr = "terrainRoad";
+
+/** The groups an earlier terrainRoadBuild made for this road. */
+std::vector<scene::NodeId> roadGroups(const Graph& g, const std::string& id)
+{
+    std::vector<scene::NodeId> out;
+    for (scene::NodeId n : g.nodes())
+        if (const Node* node = g.node(n))
+            if (const int i = node->type().attrIndex(kRoadGroupAttr); i >= 0 && node->as<std::string>(i) == id)
+                out.push_back(n);
+    return out;
+}
+
 /** cm the road surface mesh stands over the formation stamped into the ground. */
 constexpr double kSurfaceLift = 6.0;
 
@@ -1073,7 +1087,10 @@ json buildRoad(const Terrain& f, const RoadEntry& e, const json& propAssets, jso
     json args = json::array();
     for (const std::string& n : unique)
         args.push_back(n);
-    out["group"] = ops::execute("group", {{"args", args}, {"name", base + "_Road"}});
+    const std::string group = made(ops::execute("group", {{"args", args}, {"name", base + "_Road"}}));
+    ops::execute("addAttr", {{"args", {group}}, {"longName", kRoadGroupAttr}, {"dataType", "string"}, {"hidden", true}});
+    ops::execute("setAttr", {{"args", {group + "." + kRoadGroupAttr, rd.id}}});
+    out["group"] = group;
     out["nodes"] = unique.size();
     return out;
 }
@@ -1326,8 +1343,14 @@ bool registerRoads(ext::Context& ctx)
             {
                 if ((!ids.empty() && !ids.count(e.road.id)) || (!layer.empty() && layerName(layer) != e.layer) || e.result.empty())
                     continue;
-                if (Node* old = g.find(layerName(e.road.id) + "_Road"))
-                    ops::execute("delete", {{"args", {old->path()}}});
+                std::vector<scene::NodeId> old = roadGroups(g, e.road.id);
+                if (Node* named = g.find(layerName(e.road.id) + "_Road"); named && std::find(old.begin(), old.end(), named->id()) == old.end())
+                    old.push_back(named->id());
+                json paths = json::array();
+                for (scene::NodeId n : old)
+                    paths.push_back(g.fullPath(n));
+                if (!paths.empty())
+                    ops::execute("delete", {{"args", paths}});
                 out.push_back(buildRoad(f, e, assets, warnings));
             }
             for (const json& w : warnings)
