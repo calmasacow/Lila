@@ -361,8 +361,10 @@ struct Piece
     double r = 0.0, a0 = 0.0, sweep = 0.0, len = 0.0;
 };
 
-/** The path with each corner rounded into an arc of radius (smaller where the legs are too short), sampled every ds. */
-std::vector<Station> alignPlan(std::vector<glm::dvec2> line, double radius, double ds, bool smooth, double& minRadius, std::vector<std::string>& warnings)
+/** The path with each corner rounded into an arc, sampled every ds. An arc is at least radius (smaller only where the legs are too
+    short) and grows as long as it stays within slack of its corner, so a curve simplified into chords comes back as a curve. */
+std::vector<Station> alignPlan(std::vector<glm::dvec2> line, double radius, double slack, double ds, bool smooth, double& minRadius,
+                               std::vector<std::string>& warnings)
 {
     line = withoutRepeats(line, 1e-6);
     minRadius = kInf;
@@ -384,7 +386,9 @@ std::vector<Station> alignPlan(std::vector<glm::dvec2> line, double radius, doub
             turn[i] = delta;
             const double before = i == 1 ? legs[0] : legs[i - 1] * 0.5;
             const double after = i + 2 == n ? legs[i] : legs[i] * 0.5;
-            tangent[i] = std::min(radius * std::tan(delta * 0.5), std::min(before, after));
+            // An arc with tangent length t passes t * tan(delta / 4) inside its corner.
+            const double wanted = std::max(radius * std::tan(delta * 0.5), slack / std::tan(delta * 0.25));
+            tangent[i] = std::min(wanted, std::min(before, after));
             const double r = tangent[i] / std::tan(delta * 0.5);
             minRadius = std::min(minRadius, r);
             if (r < radius * 0.999)
@@ -956,6 +960,7 @@ RoadResult layRoad(Heightfield& h, const Road& rd, std::vector<glm::dvec2> line,
     res.kerbHalf = pr.kerbHalf();
     const double fh = res.formationHalf;
     const double ds = std::clamp(h.cell * 0.5, 50.0, 1000.0);
+    const double planTolerance = std::max(h.cell * 0.75, 1.0);
 
     line = withoutRepeats(line, 1e-6);
     if (line.size() < 2)
@@ -993,11 +998,11 @@ RoadResult layRoad(Heightfield& h, const Road& rd, std::vector<glm::dvec2> line,
             }
         // A routed polyline zigzags between grid samples; its turns, not its steps, are the alignment.
         if (line.size() > 2)
-            line = simplifyPlan(line, std::max(h.cell * 0.75, 1.0));
+            line = simplifyPlan(line, planTolerance);
     }
 
     const double radius = de.minCurveRadius > 0.0 ? de.minCurveRadius : de.speedRadius();
-    const std::vector<Station> st = alignPlan(line, radius, ds, rd.smooth && !rd.ring, res.minCurveRadius, res.warnings);
+    const std::vector<Station> st = alignPlan(line, radius, rd.ring ? 0.0 : planTolerance, ds, rd.smooth && !rd.ring, res.minCurveRadius, res.warnings);
     const size_t n = st.size();
     if (n < 2)
     {
