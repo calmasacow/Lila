@@ -3,7 +3,9 @@
 #include "Streetscape.h"
 #include "Parcels.h"
 
+#include <lila/Graph.h>
 #include <lila/Profile.h>
+#include <lila/Slots.h>
 
 #include <algorithm>
 #include <cctype>
@@ -167,6 +169,76 @@ void addFurniturePlacements(Layout& l, const Ground& ground, const json& edits)
     }
 }
 
+/**
+ * Slides street furniture off the way into each lot: the strip in front of the middle of a building's street side, where its
+ * gate, drive or path meets the street. A pole or machine standing there blocks the entrance.
+ */
+template <class GroundAt>
+void keepGatewaysClear(const Layout& l, std::vector<FurniturePlacement>& out, GroundAt groundAt)
+{
+    constexpr double kHalfWidth = 330.0, kReach = 2500.0;
+    struct Gateway
+    {
+        Vec2 at, out, along;
+    };
+    std::vector<Gateway> ways;
+    for (const Envelope& env : l.envelopes)
+    {
+        const std::vector<Vec2>& pts = env.footprint.pts;
+        if (pts.size() < 3)
+            continue;
+        Vec2 c(0.0);
+        for (const Vec2& q : pts)
+            c += q / double(pts.size());
+        double best = -1e300;
+        Gateway w{};
+        for (size_t e = 0; e < pts.size(); ++e)
+        {
+            const Vec2 a = pts[e], b = pts[(e + 1) % pts.size()];
+            const double len = glm::length(b - a);
+            if (len < 100.0)
+                continue;
+            const Vec2 along = (b - a) / len, mid = 0.5 * (a + b);
+            Vec2 n(along.y, -along.x);
+            if (glm::dot(n, mid - c) < 0.0)
+                n = -n;
+            const bool street = e < env.footprint.tag.size() && env.footprint.tag[e] == 0;
+            // Every street side can carry the gate (it goes on the side facing the front, a street side first).
+            if (street)
+                ways.push_back({mid, n, along});
+            const double score = glm::dot(n, env.front) + (street ? 1.0 : 0.0);
+            if (score > best)
+                best = score, w = {mid, n, along};
+        }
+        if (best > -0.5)
+            ways.push_back(w);
+    }
+    // The gates buildings have published: exact where the footprint guess above is not.
+    for (const lila::slots::Slot& g : lila::slots::collect(lila::scene::Graph::current(), [](const lila::slots::Slot& s) { return s.type == "gate"; }))
+    {
+        const glm::dvec3 x = g.transform[0], z = g.transform[2], o = g.transform[3];
+        const Vec2 along(x.x, x.z), facing(z.x, z.z);
+        if (glm::length(along) > 1e-9 && glm::length(facing) > 1e-9)
+            ways.push_back({Vec2(o.x, o.z) - glm::normalize(facing) * 100.0, glm::normalize(facing), glm::normalize(along)});
+    }
+    for (FurniturePlacement& x : out)
+    {
+        Vec2 q(x.p.x, x.p.z);
+        bool moved = false;
+        for (const Gateway& w : ways)
+        {
+            const Vec2 rel = q - w.at;
+            const double ahead = glm::dot(rel, w.out), side = glm::dot(rel, w.along);
+            if (ahead < -100.0 || ahead > kReach || std::abs(side) >= kHalfWidth)
+                continue;
+            q += w.along * ((side >= 0.0 ? kHalfWidth : -kHalfWidth) - side);
+            moved = true;
+        }
+        if (moved)
+            x.p = groundAt(q, x.p.y - groundAt(Vec2(x.p.x, x.p.z), 0.0).y);
+    }
+}
+
 std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwork& net, const Ground& ground, const std::vector<FurnitureSet>& sets)
 {
     LILA_ZONE();
@@ -264,6 +336,8 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             }
         }
     }
+
+    keepGatewaysClear(l, out, groundAt);
 
     // A koban (police box) on a corner of the busiest junction of a Japanese town, where its through roads meet.
     {
