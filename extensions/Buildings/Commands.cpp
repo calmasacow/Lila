@@ -464,6 +464,33 @@ Spec specFromMesh(const std::string& mesh, const Args& a, const char* cmd)
     return s;
 }
 
+fs::path trimSheetFile();
+
+/**
+ * Gives a style material the trim sheet's baked normal and ORM maps (T_TS_<sheet>_N, _ORM beside the sheet), so shells show
+ * the sheet's relief in their palette colour. A base colour map would replace that colour, so it is left off. Nothing changes
+ * while the sheet is unbaked.
+ */
+void applyTrimMaps(const std::string& material)
+{
+    const fs::path sheet = trimSheetFile();
+    if (sheet.empty())
+        return;
+    const std::string stem = sheet.stem().string();
+    const fs::path dir = sheet.parent_path() / (stem + "_Textures");
+    const fs::path n = dir / ("T_TS_" + stem + "_N.png"), orm = dir / ("T_TS_" + stem + "_ORM.png");
+    std::error_code ec;
+    if (!fs::exists(n, ec) || getString(material + ".normalMap") == n.generic_string())
+        return;
+    ops::execute("setAttr", {{"args", {material + ".normalMap", n.generic_string()}}});
+    ops::execute("setAttr", {{"args", {material + ".normalFormat", "directx"}}});
+    if (fs::exists(orm, ec))
+    {
+        ops::execute("setAttr", {{"args", {material + ".ormMap", orm.generic_string()}}});
+        ops::execute("setAttr", {{"args", {material + ".packedLayout", "orm"}}});
+    }
+}
+
 /** Creates the Lila materials for every style used (render, trim, roof per palette entry; base) and the shared module ones. */
 int ensureMaterials(const std::set<std::string>& styleIds)
 {
@@ -486,7 +513,10 @@ int ensureMaterials(const std::set<std::string>& styleIds)
     for (const std::string& id : styleIds)
         if (std::shared_ptr<const Style> s = findStyle(id) ? findStyle(id) : nearestStyle(id))
             for (auto& [name, col] : styleMaterials(*s))
+            {
                 make(name, col, 0.85);
+                applyTrimMaps(name);
+            }
     static const std::pair<int, glm::vec3> kShared[] = {
         {MatRooftop, {0.32f, 0.31f, 0.3f}}, {MatGlass, {0.05f, 0.07f, 0.09f}}, {MatFrame, {0.85f, 0.85f, 0.82f}}, {MatDoor, {0.18f, 0.09f, 0.04f}},
         {MatMetal, {0.25f, 0.26f, 0.27f}},  {MatSign, {0.75f, 0.72f, 0.65f}},  {MatSignFace, {0.9f, 0.9f, 0.88f}}, {MatAwning, {0.6f, 0.1f, 0.08f}},
