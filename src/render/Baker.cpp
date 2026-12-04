@@ -566,20 +566,20 @@ void GpuBackend::prepare(const bake::BakeInputs& in)
         steps.push_back([this, k, &highs, &flat, &info](VulkanContext& vk) {
             const bake::MeshSoup& soup = highs[k]->soup;
             GpuHigh& gh = *mHighs[k];
+            // Staging buffer i fills device buffer targets[i]. Indices, not pointers: staging reallocates as it grows.
             std::vector<GpuBuffer> staging;
-            auto upload = [&](const void* data, size_t size) {
+            std::vector<GpuBuffer*> targets;
+            auto upload = [&](GpuBuffer& to, const void* data, size_t size) {
                 staging.push_back(hostBuffer(vk, data, size));
-                return makeBuffer(vk, size, 0, Host::None);
+                targets.push_back(&to);
+                to = makeBuffer(vk, size, 0, Host::None);
             };
-            gh.normals = upload(soup.normals.data(), soup.normals.size() * sizeof(glm::vec3));
-            gh.materials = upload(soup.materials.data(), soup.materials.size() * sizeof(uint32_t));
-            std::vector<std::pair<const GpuBuffer*, GpuBuffer*>> copies{{&staging[0], &gh.normals}, {&staging[1], &gh.materials}};
+            upload(gh.normals, soup.normals.data(), soup.normals.size() * sizeof(glm::vec3));
+            upload(gh.materials, soup.materials.data(), soup.materials.size() * sizeof(uint32_t));
             if (!flat.empty() && !flat[k].nodes.empty())
             {
-                gh.nodes = upload(flat[k].nodes.data(), flat[k].nodes.size() * sizeof(geo::FlatBvh::Node));
-                gh.corners = upload(flat[k].corners.data(), flat[k].corners.size() * sizeof(glm::vec4));
-                copies.push_back({&staging[2], &gh.nodes});
-                copies.push_back({&staging[3], &gh.corners});
+                upload(gh.nodes, flat[k].nodes.data(), flat[k].nodes.size() * sizeof(geo::FlatBvh::Node));
+                upload(gh.corners, flat[k].corners.data(), flat[k].corners.size() * sizeof(glm::vec4));
             }
             info[k].normals = gh.normals.address;
             info[k].materials = gh.materials.address;
@@ -588,8 +588,8 @@ void GpuBackend::prepare(const bake::BakeInputs& in)
             try
             {
                 mSub.run(vk, [&](VkCommandBuffer cmd) {
-                    for (auto [from, to] : copies)
-                        copy(cmd, *from, *to, from->size);
+                    for (size_t i = 0; i < staging.size(); ++i)
+                        copy(cmd, staging[i], *targets[i], staging[i].size);
                 });
             }
             catch (...)
