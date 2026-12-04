@@ -65,6 +65,7 @@ const std::vector<Param>& params()
         p("fuelDrums", T::Int, 12, "Fuel drums by the hangar.", 0.0, 80.0),
         p("windsock", T::Bool, true, "Windsock beside the runway."),
         p("accessTrack", T::Bool, true, "Dirt track from the apron off the site."),
+        p("planes", T::Int, 0, "Light aircraft parked on the apron, in front of the hangars.", 0.0, 4.0),
         // Farm
         p("farmWidth", T::Float, 60000.0, "Farm length along its road, cm.", 12000.0, 400000.0),
         p("farmDepth", T::Float, 40000.0, "Farm depth across the road (fields both sides), cm.", 8000.0, 200000.0),
@@ -171,10 +172,10 @@ const std::vector<Kind>& kinds()
          {"cemeteryWidth", "cemeteryDepth", "mausoleums", "plotWidth", "chapel"},
          "Cemetery"},
         {"airstrip", "Hidden Airstrip", "plane", "Inland",
-         "A dirt runway graded into the terrain with approach and departure corridors, an apron with hangars, a windsock, fuel drums and an "
-         "access track.",
+         "A dirt runway graded into the terrain with approach and departure corridors, an apron with hangars, a windsock, fuel drums, a "
+         "helipad, parked aircraft and an access track.",
          {"runway", "landing strip", "narco airstrip", "aerodrome", "pista"},
-         {"runwayLength", "runwayWidth", "aircraft", "hangars", "fuelDrums", "windsock", "accessTrack"},
+         {"runwayLength", "runwayWidth", "aircraft", "hangars", "fuelDrums", "windsock", "accessTrack", "helipad", "planes"},
          "Airstrip"},
         {"farm", "Industrial Farm", "plant-2", "Inland",
          "Field strips along a farm road with crop rows and greenhouses. It has shade houses, a packing plant, cold storage, a trucking yard and an "
@@ -493,6 +494,11 @@ const std::vector<TypeDef>& slotTypes()
         {"vehicle.pickup", "Pickup", {200, 180, 540}, "ground", "box", {"vehicle"}, "A pickup truck; +Z forward."},
         {"vehicle.suv", "SUV", {200, 190, 490}, "ground", "box", {"vehicle"}, "An SUV; +Z forward."},
         {"vehicle.moped", "Moped", {70, 110, 180}, "ground", "box", {"vehicle"}, "A moped or small motorcycle; +Z forward."},
+        {"vehicle.motorcycle", "Motorcycle", {80, 120, 220}, "ground", "box", {"vehicle"}, "A motorcycle; +Z forward."},
+        {"aircraft.helicopter", "Helicopter", {1000, 350, 1200}, "ground", "box", {"vehicle", "aviation"}, "A parked helicopter; +Z to the nose."},
+        {"garage", "Garage", {400, 300, 700}, "ground", "box", {"vehicle"}, "A drive-in garage bay; +Z the way a vehicle drives in."},
+        {"spawn", "Spawn", {60, 180, 60}, "ground", "pole", {"spawn"}, "Any spawn point; +Z the way it faces."},
+        {"spawn.player", "Player start", {60, 180, 60}, "ground", "pole", {"spawn"}, "Where the player starts on foot; +Z the way they face."},
         {"truck.tow", "Tow truck", {250, 300, 800}, "ground", "box", {"vehicle"}, "A flatbed tow truck; +Z forward."},
         {"truck.reefer", "Refrigerated truck", {250, 380, 900}, "ground", "box", {"vehicle"}, "A box truck with a refrigerated body; +Z forward."},
         {"aircraft", "Aircraft", {1100, 270, 800}, "ground", "box", {"vehicle", "aviation"}, "Any parked aircraft; +Z to the nose."},
