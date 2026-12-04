@@ -331,6 +331,59 @@ Soup build(const std::string& kind, Vec3 sz, int variant)
         for (const double x : {-hw + 5.0, -hw + run - 5.0, hw - 5.0})
             box(s, {x - 5.0, 0.0, d - 10.0}, {x + 5.0, h, d}, MatMetal);
     }
+    else if (kind == "noren")
+    {
+        // A curtain of cloth strips hung from a rod at its top.
+        box(s, {-hw - 5.0, h - 4.0, 0.0}, {hw + 5.0, h, 4.0}, MatWood);
+        const int strips = std::max(2, int(std::round(w / 45.0)));
+        for (int k = 0; k < strips; ++k)
+        {
+            const double x0 = -hw + w * k / strips + 1.5, x1 = -hw + w * (k + 1) / strips - 1.5;
+            box(s, {x0, 0.0, 1.0}, {x1, h - 4.0, 2.5}, MatAwning);
+        }
+    }
+    else if (kind == "wallLamp")
+    {
+        box(s, {-hw * 0.4, h * 0.3, 0.0}, {hw * 0.4, h * 0.7, d * 0.3}, MatMetal);
+        box(s, {-hw, 0.0, d * 0.3}, {hw, h, d}, MatGlass);
+    }
+    else if (kind == "mailbox" || kind == "nameplate" || kind == "gasMeter")
+    {
+        box(s, {-hw, kind == "gasMeter" ? h * 0.55 : 0.0, 0.0}, {hw, h, d * (kind == "gasMeter" ? 0.5 : 1.0)}, kind == "nameplate" ? MatStone : MatMetal);
+        // Two propane cylinders stand under the meter.
+        if (kind == "gasMeter")
+            for (const double x : {-hw * 0.5, hw * 0.5})
+                prism(s, x, d * 0.6, hw * 0.4, 0.0, h * 0.5, 10, MatMetal);
+    }
+    else if (kind == "planter")
+    {
+        box(s, {-hw * 0.6, 0.0, -d * 0.3}, {hw * 0.6, h * 0.35, d * 0.3}, MatConcrete);
+        box(s, {-hw, h * 0.35, -d * 0.5}, {hw, h, d * 0.5}, MatDark);
+    }
+    else if (kind == "bicycle")
+    {
+        // Wheels at the ends of +Z, the frame between.
+        for (const double z : {-d * 0.35, d * 0.35})
+            box(s, {-2.0, 0.0, z - 33.0}, {2.0, 66.0, z + 33.0}, MatDark);
+        box(s, {-3.0, 45.0, -d * 0.35}, {3.0, 50.0, d * 0.35}, MatMetal);
+        box(s, {-25.0, h - 5.0, d * 0.3}, {25.0, h, d * 0.35}, MatMetal);
+    }
+    else if (kind == "dish")
+    {
+        box(s, {-3.0, 0.0, -3.0}, {3.0, h * 0.6, 3.0}, MatMetal);
+        box(s, {-hw, h * 0.3, 3.0}, {hw, h, 8.0}, MatMetal);
+    }
+    else if (kind == "railing")
+    {
+        box(s, {-hw, h - 5.0, -d * 0.5}, {hw, h, d * 0.5}, MatMetal);
+        box(s, {-hw, h * 0.5 - 2.0, -d * 0.5}, {hw, h * 0.5 + 2.0, d * 0.5}, MatMetal);
+        for (double x = -hw; x <= hw + 1.0; x += 150.0)
+            box(s, {std::min(x, hw - 4.0), 0.0, -d * 0.5}, {std::min(x, hw - 4.0) + 4.0, h, d * 0.5}, MatMetal);
+    }
+    else if (kind == "ridgeEnd")
+    {
+        box(s, {-hw, 0.0, -d * 0.5}, {hw, h, d * 0.5}, MatKawara);
+    }
     else if (kind == "steps")
     {
         const int n = std::max(1, int(std::ceil(h / 18.0)));
@@ -421,7 +474,9 @@ const std::vector<std::string>& placeholderKinds()
     static const std::vector<std::string> k = {"window", "door",    "rollup", "shopfront", "balcony", "arcade",    "column", "awning",
                                                "sign",   "ac",      "drainpipe", "grille", "shutter", "tank",      "vent",   "antenna",
                                                "rebar",  "steps",   "portico", "perimeter", "gate",   "pool",      "dome",   "wall",
-                                               "pilaster", "cornice", "corner", "band",    "plinth",  "roof",   "bladeSign", "stairs"};
+                                               "pilaster", "cornice", "corner", "band",    "plinth",  "roof",   "bladeSign", "stairs",
+                                               "noren",  "wallLamp", "mailbox", "nameplate", "gasMeter", "planter", "bicycle", "dish",
+                                               "railing", "ridgeEnd"};
     return k;
 }
 
@@ -457,6 +512,15 @@ const json& slotTypeRows()
  ["shutter.rollup", "Roll-up shutter", [250, 280, 22], "wall", "panel", ["facade", "commercial", "building"], "A metal roll-up shutter over a shopfront."],
  ["sign.blade", "Blade sign", [14, 400, 70], "wall", "sign", ["signage", "facade", "commercial", "building"], "A vertical sign standing out from a shop's wall, read along the street."],
  ["stairs.external", "External stairs", [420, 600, 120], "wall", "box", ["facade", "building"], "Steel stairs up a building's side to a walkway on each upper floor."],
+ ["noren", "Noren", [140, 85, 4], "wall", "panel", ["facade", "commercial", "building", "japan"], "A split cloth curtain hung over a shop or inn door."],
+ ["facade.mailbox", "Mailbox", [35, 40, 20], "wall", "box", ["facade", "residential", "building"], "A mailbox beside a house door."],
+ ["facade.nameplate", "Nameplate", [25, 30, 4], "wall", "panel", ["facade", "residential", "building", "japan"], "A family nameplate (hyosatsu) and intercom by a door."],
+ ["plant.potted", "Potted plant", [60, 80, 60], "ground", "bush", ["vegetation", "building"], "Plants in pots at a doorstep."],
+ ["prop.bicycle", "Bicycle", [180, 100, 60], "ground", "box", ["building", "street"], "A parked bicycle; +Z along it."],
+ ["utility.gas", "Gas meter", [60, 130, 40], "wall", "box", ["facade", "utility", "building"], "A gas meter with propane cylinders under it."],
+ ["roof.clutter.dish", "Satellite dish", [60, 70, 40], "wall", "box", ["roof", "facade", "building"], "A satellite dish on a balcony or roof."],
+ ["roof.railing", "Roof railing", [600, 110, 5], "roof", "panel", ["roof", "building"], "Railings along a flat roof's edge; stretches along it."],
+ ["roof.ridgeEnd", "Ridge end tile", [60, 60, 30], "roof", "box", ["roof", "building", "japan"], "An onigawara end tile at a ridge's end; +Z out along the ridge."],
  ["roof", "Roof", [800, 300, 800], "roof", "box", ["roof", "shell", "building"], "A building's roof."],
  ["roof.flat", "Flat roof", [800, 10, 800], "roof", "box", ["roof", "shell", "building"], "A flat roof top with its parapet."],
  ["roof.hip", "Hip roof", [800, 300, 800], "roof", "box", ["roof", "shell", "building"], "A hipped roof."],

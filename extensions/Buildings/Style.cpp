@@ -126,12 +126,21 @@ Style Style::fromJson(const json& j, std::string* error)
     read(m, "sign", s.signKind);
     read(m, "bladeSigns", s.bladeSigns);
     read(m, "externalStairs", s.externalStairs);
+    read(m, "noren", s.noren);
+    read(m, "doorClutter", s.doorClutter);
+    read(m, "wallLamps", s.wallLamps);
+    read(m, "gasMeters", s.gasMeters);
+    read(m, "dishes", s.dishes);
     const json r = j.value("roof", json::object());
     read(r, "kind", s.roof);
     read(r, "material", s.roofMaterial);
     read(r, "parapet", s.parapet);
     read(r, "overhang", s.overhang);
     read(r, "eaveCurve", s.eaveCurve);
+    read(r, "eaveSpan", s.eaveSpan);
+    read(r, "antennas", s.antennas);
+    read(r, "railings", s.railings);
+    read(r, "ridgeEnds", s.ridgeEnds);
     read(r, "pitch", s.pitch);
     read(r, "waterTanks", s.waterTanks);
     read(r, "clutter", s.clutter);
@@ -200,8 +209,10 @@ json Style::toJson() const
                         {"shutters", shutters}, {"awnings", awnings}};
     j["modules"] = {{"balconies", balconies}, {"balconyKind", balconyKind}, {"grilles", grilles}, {"acUnits", acUnits},
                     {"pilasters", pilasters}, {"cornice", cornice}, {"bands", bands}, {"corner", corner}, {"drainpipes", drainpipes},
-                    {"sign", signKind}, {"bladeSigns", bladeSigns}, {"externalStairs", externalStairs}};
-    j["roof"] = {{"kind", roof}, {"material", roofMaterial}, {"parapet", parapet}, {"overhang", overhang}, {"pitch", pitch}, {"eaveCurve", eaveCurve},
+                    {"sign", signKind}, {"bladeSigns", bladeSigns}, {"externalStairs", externalStairs},
+                    {"noren", noren}, {"doorClutter", doorClutter}, {"wallLamps", wallLamps}, {"gasMeters", gasMeters}, {"dishes", dishes}};
+    j["roof"] = {{"kind", roof}, {"material", roofMaterial}, {"parapet", parapet}, {"overhang", overhang}, {"pitch", pitch}, {"eaveCurve", eaveCurve}, {"eaveSpan", eaveSpan},
+                 {"antennas", antennas}, {"railings", railings}, {"ridgeEnds", ridgeEnds},
                  {"waterTanks", waterTanks}, {"clutter", clutter}, {"rebar", rebar}};
     j["massing"] = {{"podium", podium}, {"towerInset", towerInset}, {"stepEvery", stepEvery}, {"stepInset", stepInset}, {"wallThickness", wallThickness}};
     j["extras"] = {{"columns", columns}, {"domes", domes}, {"perimeterWall", perimeterWall}, {"gate", gate}, {"pool", pool},
