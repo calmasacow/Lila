@@ -19,6 +19,9 @@
 
 namespace lila::ui
 {
+/** How a menu whose list would run off the screen fits: "columns" wraps the list, "move" moves the menu and cursor up. */
+inline constexpr const char* kMarkingMenuFitPref = "/markingMenu/fit";
+
 /**
  * Marking menus contributed in code or from an extension's resources/markingMenus. They are defaults under the user's
  * prefs, so the editor can still change them. A name "<set>/<name>" puts a menu in a set: while a mode with that set
@@ -159,6 +162,8 @@ private:
     Item* highlighted();
 
     std::vector<Level> mLevels;
+    QRectF mFit; // the screen's usable area, in widget coordinates
+    bool mWrapColumns = true;
     QString mStatus; // the highlighted action's doc, shown in the main window's status bar
     std::string mTipAction; // the highlighted action, whose tooltip (with its hotkey) shows once the cursor rests on it
     QPointF mCursor;

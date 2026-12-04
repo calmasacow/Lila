@@ -24,6 +24,7 @@
 #include "ui/OutlinerStates.h"
 #include "ui/Issues.h"
 #include "ui/LocateFlash.h"
+#include "ui/MarkingMenu.h"
 #include "ui/SceneDialogs.h"
 #include "ui/MenuSets.h"
 #include "ui/SceneLayout.h"
@@ -753,6 +754,8 @@ void addBuiltIns(Registry<prefPages::Page>& r)
                {{"Key labels", "labels"}, {"Key positions (US layout)", "positions"}}, "labels");
         choiceField(ui, "Toggle Channel Box (Ctrl+A) switches to", "/ui/channelBoxToggle",
                {{"The tab shown before it", "lastTab"}, {"The attribute editor (Maya)", "attributeEditor"}}, "lastTab");
+        choiceField(ui, "Marking menu list too long for the screen", kMarkingMenuFitPref,
+               {{"Wraps into more columns", "columns"}, {"Moves the menu and cursor up", "move"}}, "columns");
         sectionHeader(ui, "Outliner Icons");
         for (int i = 0; i < outlinerStates::kCount; ++i)
         {
