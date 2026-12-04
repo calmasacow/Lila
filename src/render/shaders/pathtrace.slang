@@ -90,6 +90,7 @@ static const uint kTranslucent = 1 << 8;
 static const uint kUv1 = 1 << 10;
 static const uint kNormalXY = 1 << 17;
 static const uint kGreyBase = 1 << 18;
+static const uint kTintBaseMap = 1 << 23;
 static const uint kInstanceColor = 1 << 20;
 static const uint kNoHandle = 0xffff;
 
@@ -422,7 +423,7 @@ Hit hitOf(uint instanceIndex, uint prim, float2 bary, float3 rayDir, float rayT,
         if (c.a >= 0.0)
         {
             if ((s.flags & kGreyBase) == 0)
-                h.baseColor = c.rgb;
+                h.baseColor = (s.flags & kTintBaseMap) != 0 ? h.baseColor * c.rgb : c.rgb;
             h.opacity *= c.a;
         }
     }

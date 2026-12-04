@@ -8,6 +8,7 @@
 #include <lila/Extension.h>
 #include <lila/GeometryNodes.h>
 #include <lila/Graph.h>
+#include <lila/ImageIO.h>
 #include <lila/Log.h>
 #include <lila/Mesh.h>
 #include <lila/Names.h>
@@ -22,6 +23,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <array>
 #include <fstream>
 #include <set>
 
@@ -467,9 +469,83 @@ Spec specFromMesh(const std::string& mesh, const Args& a, const char* cmd)
 fs::path trimSheetFile();
 
 /**
- * Gives a style material the trim sheet's baked normal and ORM maps (T_TS_<sheet>_N, _ORM beside the sheet), so shells show
- * the sheet's relief in their palette colour. A base colour map would replace that colour, so it is left off. Nothing changes
- * while the sheet is unbaked.
+ * The sheet's base colour with each trim strip scaled so its average is a light neutral (T_TS_<sheet>_Tint.png beside it,
+ * rewritten when the colour map is newer): multiplied by a palette colour it keeps that colour and adds the strip's detail.
+ * Empty when the sheet has no colour map.
+ */
+fs::path tintMap(const fs::path& bc, const fs::path& sheet)
+{
+    std::error_code ec;
+    if (!fs::exists(bc, ec))
+        return {};
+    std::string name = bc.stem().string();
+    if (name.size() > 3 && name.ends_with("_BC"))
+        name.resize(name.size() - 3);
+    const fs::path out = bc.parent_path() / (name + "_Tint.png");
+    if (fs::exists(out, ec) && fs::last_write_time(out, ec) >= fs::last_write_time(bc, ec))
+        return out;
+    std::string err;
+    lila::image::Image im = lila::image::read(bc, &err);
+    if (im.rgba.empty())
+    {
+        log::warn("Buildings: {} could not be read ({}), so building shells show flat colours", bc.generic_string(), err);
+        return {};
+    }
+    auto toLinear = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    auto toDisplay = [](double v) { return v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055; };
+    // The trims' pixel rectangles, scaled from the sheet's size to the image's; the whole image when the sheet can't be read.
+    std::vector<std::array<int, 4>> rects;
+    try
+    {
+        std::ifstream in(sheet);
+        const json j = json::parse(in);
+        const double sx = double(im.width) / j.value("width", im.width), sy = double(im.height) / j.value("height", im.height);
+        for (const json& t : j.value("trims", json::array()))
+            rects.push_back({int(t["min"][0].get<double>() * sx), int(t["min"][1].get<double>() * sy), int(t["max"][0].get<double>() * sx),
+                             int(t["max"][1].get<double>() * sy)});
+    }
+    catch (const std::exception&)
+    {
+        rects.clear();
+    }
+    if (rects.empty())
+        rects.push_back({0, 0, im.width, im.height});
+    constexpr double kLevel = 0.85;
+    for (const auto& [x0, y0, x1, y1] : rects)
+    {
+        double mean[3] = {0.0, 0.0, 0.0};
+        size_t count = 0;
+        for (int y = std::max(y0, 0); y < std::min(y1, im.height); ++y)
+            for (int x = std::max(x0, 0); x < std::min(x1, im.width); ++x, ++count)
+                for (int k = 0; k < 3; ++k)
+                    mean[k] += toLinear(im.rgba[(size_t(y) * im.width + x) * 4 + k]);
+        if (count == 0)
+            continue;
+        for (double& m : mean)
+            m = std::max(m / double(count), 1e-4);
+        for (int y = std::max(y0, 0); y < std::min(y1, im.height); ++y)
+            for (int x = std::max(x0, 0); x < std::min(x1, im.width); ++x)
+                for (int k = 0; k < 3; ++k)
+                {
+                    float& v = im.rgba[(size_t(y) * im.width + x) * 4 + k];
+                    v = float(toDisplay(std::clamp(toLinear(v) / mean[k] * kLevel, 0.0, 1.0)));
+                }
+    }
+    try
+    {
+        lila::image::write(out, im, 8);
+    }
+    catch (const std::exception& e)
+    {
+        log::warn("Buildings: {} could not be written ({}), so building shells show flat colours", out.generic_string(), e.what());
+        return {};
+    }
+    return out;
+}
+
+/**
+ * Gives a style material the trim sheet's baked maps (beside the sheet): its colour as a tint map the material's palette colour
+ * multiplies, its normal and its ORM. Nothing changes while the sheet is unbaked.
  */
 void applyTrimMaps(const std::string& material)
 {
@@ -480,7 +556,14 @@ void applyTrimMaps(const std::string& material)
     const fs::path dir = sheet.parent_path() / (stem + "_Textures");
     const fs::path n = dir / ("T_TS_" + stem + "_N.png"), orm = dir / ("T_TS_" + stem + "_ORM.png");
     std::error_code ec;
-    if (!fs::exists(n, ec) || getString(material + ".normalMap") == n.generic_string())
+    if (!fs::exists(n, ec))
+        return;
+    if (const fs::path tint = tintMap(dir / ("T_TS_" + stem + "_BC.png"), sheet); !tint.empty() && getString(material + ".baseColorMap") != tint.generic_string())
+    {
+        ops::execute("setAttr", {{"args", {material + ".baseColorMap", tint.generic_string()}}});
+        ops::execute("setAttr", {{"args", {material + ".tintBaseColorMap", true}}});
+    }
+    if (getString(material + ".normalMap") == n.generic_string())
         return;
     ops::execute("setAttr", {{"args", {material + ".normalMap", n.generic_string()}}});
     ops::execute("setAttr", {{"args", {material + ".normalFormat", "directx"}}});

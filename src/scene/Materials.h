@@ -148,6 +148,8 @@ enum Attr
     kInstanceColor,
     // Takes their second tone ("color2") instead: the other part of a two-tone piece (trim, frames).
     kInstanceColor2,
+    // The base colour map multiplies the base colour instead of replacing it (a grey trim sheet under palette colours).
+    kTintBaseColorMap,
     // The parent link: the parent's kInstanceOut drives kParentMaterial, and every input not in kOverrides ({names}, JSON)
     // follows it. See MaterialInstances.h.
     kInstanceOut,

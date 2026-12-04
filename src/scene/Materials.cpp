@@ -220,6 +220,10 @@ std::vector<AttrDef> materialAttrs()
                           .doc = "Takes the instances' second colour (their color2) instead of the first: the other tone of a two-tone "
                                  "piece, such as a building's trim against its walls.",
                           .niceName = "Second Tone"};
+    a[kTintBaseColorMap] = {.name = "tintBaseColorMap", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable,
+                            .doc = "Multiplies the base colour map by the base colour instead of replacing it, so one grey trim "
+                                   "sheet takes each material's own colour.",
+                            .niceName = "Tint Base Color Map"};
     materials::instanceAttrs(a);
     stylisedAttrs(a);
     heightAttrs(a);

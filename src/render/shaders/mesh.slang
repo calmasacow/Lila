@@ -424,6 +424,7 @@ static const uint kGreyBase = 1 << 18;  // the base colour map supplies opacity 
 static const uint kGrunge = 1 << 19;    // a grunge block (render::packGrunge) follows the style block
 static const uint kInstanceColor = 1 << 20; // some placement of the batch carries an instance colour
 static const uint kInstanceColor2 = 1 << 22; // the section takes the second tone (InstanceData::tint2)
+static const uint kTintBaseMap = 1 << 23;    // the base colour map multiplies the base colour
 
 /** The lean pipelines: the section reads no tangent, vertex colour or second uv (Renderer.cpp's leanPush). */
 [vk::constant_id(0)] const bool kLean = false;
@@ -1334,7 +1335,7 @@ float4 shadeMesh(VSOut i, bool front, Centers center)
     {
         float4 t = sampleMap(kBaseColorSlot, uv);
         if ((flags & kGreyBase) == 0)
-            baseColor = t.rgb;
+            baseColor = (flags & kTintBaseMap) != 0 ? baseColor * t.rgb : t.rgb;
         opacity *= t.a;
     }
     if ((flags & kInstanceColor) != 0)
