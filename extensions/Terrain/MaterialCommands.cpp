@@ -1097,12 +1097,13 @@ void registerCoverCommand(ext::Context& ctx)
             // Every piece becomes a slot: its rule picks the type, the rule's grid cell is its stable path.
             {
                 const json raw = a.flags.value("rules", json());
+                const json listed = raw.is_array() ? raw : raw.is_object() && raw.contains("rules") && raw["rules"].is_array() ? raw["rules"] : json::array();
                 std::string types;
                 for (size_t r = 0; r < spec.rules.size(); ++r)
                 {
                     std::string type = "plant." + surfIdentifier(spec.rules[r].name);
-                    if (raw.is_object() && raw.contains("rules") && raw["rules"].is_array() && r < raw["rules"].size() && raw["rules"][r].contains("slot"))
-                        type = raw["rules"][r]["slot"].get<std::string>();
+                    if (r < listed.size() && listed[r].is_object() && listed[r].contains("slot") && listed[r]["slot"].is_string())
+                        type = listed[r]["slot"].get<std::string>();
                     types += (types.empty() ? "" : ",") + type;
                 }
                 nodes.push_back({{"name", "Slots"},
