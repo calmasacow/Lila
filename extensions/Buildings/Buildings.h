@@ -243,6 +243,8 @@ struct Style
     double wallLamps = 0.0;   // chance a door gets a lamp beside it
     double gasMeters = 0.0;   // chance a building gets a gas meter and cylinders on a side wall
     double dishes = 0.0;      // chance a balcony carries a satellite dish
+    double shopPhones = 0.0;  // chance a shop has a payphone by its door (the pink and red phones of shopfronts)
+    double atms = 0.0;        // chance a commercial building has a cash machine in its front
     bool glassFacade = false; // windows fill the bay (curtain wall look)
     bool enterable = false;   // W4 default
     // Palette

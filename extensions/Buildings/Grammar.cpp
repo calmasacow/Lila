@@ -80,6 +80,7 @@ struct Ctx
     int bayCounter = 0;
     bool stairsPlaced = false; // external stairs go on one facade per building
     bool gasPlaced = false;    // so does the gas meter
+    bool atmPlaced = false;    // and the cash machine
 
     double rnd(uint64_t salt) const { return unitRandom(key, salt); }
     double rnd(std::string_view s) const { return unitRandom(key, fnv(s)); }
@@ -235,6 +236,21 @@ void doorClutter(Ctx& c, const Frame& f, double oc, double ow, double t0, double
         c.addModule(groundModule(f.at(oc + ow * 0.5 + 55.0, c.groundLo, -45.0), out, "plant.potted", "planter", bpath + "/planter", {60.0, 80.0, 60.0}));
     if (c.rnd(bpath + "/bike") < st.doorClutter * 0.3)
         c.addModule(groundModule(f.at(oc - ow * 0.5 - 130.0, c.groundLo, -45.0), along, "prop.bicycle", "bicycle", bpath + "/bicycle", {180.0, 100.0, 60.0}));
+}
+
+/** A shop door's noren, the payphone on the pier beside it and, once per building, a cash machine. */
+void shopDoorDressing(Ctx& c, const Frame& f, double oc, double ow, double t0, double oh, const std::string& bpath)
+{
+    const Style& st = c.st;
+    if (c.rnd(bpath + "/noren") < st.noren)
+        c.addModule(wallModule(f, oc, t0 + std::min(oh, 250.0) - 85.0, -2.0, "noren", "noren", bpath + "/noren", {ow + 20.0, 85.0, 4.0}));
+    if (c.rnd(bpath + "/phone") < st.shopPhones)
+        c.addModule(wallModule(f, oc + ow * 0.5 + 30.0, t0 + 95.0, -1.0, "phone.shop", "payphone", bpath + "/phone", {35.0, 50.0, 30.0}));
+    if (!c.atmPlaced && c.rnd(bpath + "/atm") < st.atms)
+    {
+        c.addModule(wallModule(f, oc - ow * 0.5 - 50.0, t0, -1.0, "atm", "atm", bpath + "/atm", {70.0, 170.0, 45.0}));
+        c.atmPlaced = true;
+    }
 }
 
 Module groundModule(Vec3 at, Vec2 facing, const std::string& type, const std::string& kind, const std::string& path, Vec3 size, int variant)
@@ -1232,6 +1248,14 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                         if (r.enterable && !courtyard)
                             d.data = {{"entry", true}, {"interior", c.spec.id}};
                         c.addModule(std::move(d));
+                        // A payphone on the pier beside the shopfront, and a cash machine in some fronts.
+                        if (c.rnd(bpath + "/phone") < st.shopPhones)
+                            c.addModule(wallModule(f, o.s1 + 25.0, o.t0 + 95.0, -1.0, "phone.shop", "payphone", bpath + "/phone", {35.0, 50.0, 30.0}));
+                        if (!c.atmPlaced && c.rnd(bpath + "/atm") < st.atms)
+                        {
+                            c.addModule(wallModule(f, o.s0 + 45.0, o.t0, -1.0, "atm", "atm", bpath + "/atm", {70.0, 170.0, 45.0}));
+                            c.atmPlaced = true;
+                        }
                         if (c.rnd(bpath + "/noren") < st.noren)
                             c.addModule(wallModule(f, o.s1 - dw * 0.5 - 20.0, o.t0 + std::min(oh - 10.0, 250.0) - 85.0, -2.0, "noren", "noren",
                                                    bpath + "/noren", {dw + 20.0, 85.0, 4.0}));
@@ -1268,7 +1292,9 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                     op.kind = openKind == "rollup" ? "garage" : "door";
                     op.slot = openType;
                     stoop(oc, ow);
-                    if (ground && openKind == "door")
+                    if (ground && openKind == "door" && openType == "door.shop")
+                        shopDoorDressing(c, f, oc, ow, o.t0, oh, bpath);
+                    else if (ground && openKind == "door")
                         doorClutter(c, f, oc, ow, o.t0, o.t1, bpath);
                 }
                 else

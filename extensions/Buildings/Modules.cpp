@@ -380,6 +380,16 @@ Soup build(const std::string& kind, Vec3 sz, int variant)
         for (double x = -hw; x <= hw + 1.0; x += 150.0)
             box(s, {std::min(x, hw - 4.0), 0.0, -d * 0.5}, {std::min(x, hw - 4.0) + 4.0, h, d * 0.5}, MatMetal);
     }
+    else if (kind == "payphone")
+    {
+        box(s, {-hw, h * 0.1, 0.0}, {hw, h, d * 0.7}, MatAwning);
+        box(s, {-hw * 0.7, h * 0.55, d * 0.7}, {hw * 0.7, h * 0.85, d}, MatDark);
+    }
+    else if (kind == "atm")
+    {
+        box(s, {-hw, 0.0, 0.0}, {hw, h, d * 0.6}, MatMetal);
+        box(s, {-hw * 0.8, h * 0.55, d * 0.6}, {hw * 0.8, h * 0.7, d}, MatDark);
+    }
     else if (kind == "ridgeEnd")
     {
         box(s, {-hw, 0.0, -d * 0.5}, {hw, h, d * 0.5}, MatKawara);
@@ -476,7 +486,7 @@ const std::vector<std::string>& placeholderKinds()
                                                "rebar",  "steps",   "portico", "perimeter", "gate",   "pool",      "dome",   "wall",
                                                "pilaster", "cornice", "corner", "band",    "plinth",  "roof",   "bladeSign", "stairs",
                                                "noren",  "wallLamp", "mailbox", "nameplate", "gasMeter", "planter", "bicycle", "dish",
-                                               "railing", "ridgeEnd"};
+                                               "railing", "ridgeEnd", "payphone", "atm"};
     return k;
 }
 
@@ -520,6 +530,8 @@ const json& slotTypeRows()
  ["utility.gas", "Gas meter", [60, 130, 40], "wall", "box", ["facade", "utility", "building"], "A gas meter with propane cylinders under it."],
  ["roof.clutter.dish", "Satellite dish", [60, 70, 40], "wall", "box", ["roof", "facade", "building"], "A satellite dish on a balcony or roof."],
  ["roof.railing", "Roof railing", [600, 110, 5], "roof", "panel", ["roof", "building"], "Railings along a flat roof's edge; stretches along it."],
+ ["phone.shop", "Shop payphone", [35, 50, 30], "wall", "box", ["facade", "commercial", "building", "payphone", "gameplay"], "A payphone on the wall by a shop door, where witnesses call the police."],
+ ["atm", "Cash machine", [70, 170, 45], "wall", "box", ["facade", "commercial", "building", "gameplay"], "A cash machine set into a bank or shop front."],
  ["roof.ridgeEnd", "Ridge end tile", [60, 60, 30], "roof", "box", ["roof", "building", "japan"], "An onigawara end tile at a ridge's end; +Z out along the ridge."],
  ["roof", "Roof", [800, 300, 800], "roof", "box", ["roof", "shell", "building"], "A building's roof."],
  ["roof.flat", "Flat roof", [800, 10, 800], "roof", "box", ["roof", "shell", "building"], "A flat roof top with its parapet."],
