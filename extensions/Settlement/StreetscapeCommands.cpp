@@ -44,7 +44,8 @@ std::string furnitureSlotType(const std::string& kind)
         {"streetSign", "sign.street"},   {"namePlaque", "sign.street.plaque"}, {"bench", "furniture.bench"},
         {"bin", "furniture.bin"},        {"bollard", "furniture.bollard"},   {"hydrant", "furniture.hydrant"},
         {"well", "furniture.well"},      {"stall", "furniture.stall"},       {"cart", "furniture.cart"},
-        {"utilityPole", "utility.pole"}};
+        {"utilityPole", "utility.pole"}, {"vendingMachine", "furniture.vending"}, {"phoneBox", "furniture.phoneBox"},
+        {"busStop", "furniture.busStop"}, {"manhole", "furniture.manhole"}, {"garbageNet", "furniture.garbageNet"}};
     auto it = types.find(kind);
     return it != types.end() ? it->second : "furniture." + kind;
 }
@@ -52,13 +53,38 @@ std::string furnitureSlotType(const std::string& kind)
 /** cm above the ground the overhead wires leave a utility pole. */
 constexpr double kWireHeight = 850.0;
 
+/** A utility.wire slot from pole a's top to pole b's: +X along the span, scaled so a 100 cm piece reaches. */
+slots::Slot wireSlot(const glm::dmat4& world, const std::string& owner, const std::string& root, const FurniturePlacement& a, const FurniturePlacement& b)
+{
+    const glm::dvec3 p0 = a.p + glm::dvec3(0.0, kWireHeight, 0.0), p1 = b.p + glm::dvec3(0.0, kWireHeight, 0.0);
+    const glm::dvec3 span = p1 - p0;
+    const double len = glm::length(span);
+    const glm::dvec3 x = span / len, z = glm::normalize(glm::cross(x, glm::dvec3(0.0, 1.0, 0.0))), y = glm::cross(z, x);
+    glm::dmat4 m(1.0);
+    m[0] = glm::dvec4(x * (len / 100.0), 0.0);
+    m[1] = glm::dvec4(y, 0.0);
+    m[2] = glm::dvec4(z, 0.0);
+    m[3] = glm::dvec4(p0 + span * 0.5, 1.0);
+    slots::Slot s;
+    s.id = slots::makeId(owner, "wire/" + slots::hex(a.id) + "-" + slots::hex(b.id));
+    s.type = "utility.wire";
+    s.owner = owner;
+    s.regions = {root};
+    s.tags = {"furniture", "utilityWire"};
+    s.transform = world * m;
+    return s;
+}
+
 /**
- * Wires between neighbouring utility poles of each street, as utility.wire slots: +X from one pole top to the next and
- * scaled to the span, so a 100 cm placeholder or mesh stretches to fit. Poles further apart than kMaxSpan get none.
+ * Wires between neighbouring utility poles of each street, as utility.wire slots (see wireSlot). Poles further apart than
+ * kMaxSpan get none. The pole at each end of a street's line also wires to the nearest pole of another street, so the lines
+ * carry on across junctions.
  */
 void addWireSpans(const glm::dmat4& world, const std::string& root, const std::vector<FurniturePlacement>& placed, std::vector<slots::Slot>& out)
 {
-    constexpr double kMaxSpan = 6000.0;
+    constexpr double kMaxSpan = 6000.0, kAcross = 3500.0;
+    std::set<std::pair<uint64_t, uint64_t>> wired;
+    std::vector<const FurniturePlacement*> ends;
     std::map<uint64_t, std::vector<const FurniturePlacement*>> byStreet;
     for (const FurniturePlacement& p : placed)
         if (p.kind == "utilityPole" && p.street)
@@ -75,26 +101,29 @@ void addWireSpans(const glm::dmat4& world, const std::string& root, const std::v
         const std::string owner = root + "/street/" + slots::hex(street);
         for (size_t k = 0; k + 1 < poles.size(); ++k)
         {
-            const glm::dvec3 p0 = poles[k]->p + glm::dvec3(0.0, kWireHeight, 0.0), p1 = poles[k + 1]->p + glm::dvec3(0.0, kWireHeight, 0.0);
-            const glm::dvec3 span = p1 - p0;
-            const double len = glm::length(span);
+            const double len = glm::length(poles[k + 1]->p - poles[k]->p);
             if (len < 100.0 || len > kMaxSpan)
                 continue;
-            const glm::dvec3 x = span / len, z = glm::normalize(glm::cross(x, glm::dvec3(0.0, 1.0, 0.0))), y = glm::cross(z, x);
-            glm::dmat4 m(1.0);
-            m[0] = glm::dvec4(x * (len / 100.0), 0.0);
-            m[1] = glm::dvec4(y, 0.0);
-            m[2] = glm::dvec4(z, 0.0);
-            m[3] = glm::dvec4(p0 + span * 0.5, 1.0);
-            slots::Slot s;
-            s.id = slots::makeId(owner, "wire/" + slots::hex(poles[k]->id) + "-" + slots::hex(poles[k + 1]->id));
-            s.type = "utility.wire";
-            s.owner = owner;
-            s.regions = {root};
-            s.tags = {"furniture", "utilityWire"};
-            s.transform = world * m;
-            out.push_back(std::move(s));
+            out.push_back(wireSlot(world, owner, root, *poles[k], *poles[k + 1]));
+            wired.insert(std::minmax(poles[k]->id, poles[k + 1]->id));
         }
+        ends.push_back(poles.front());
+        ends.push_back(poles.back());
+    }
+    for (auto& [street, poles] : byStreet)
+        if (poles.size() == 1)
+            ends.push_back(poles.front());
+    for (const FurniturePlacement* e : ends)
+    {
+        const FurniturePlacement* best = nullptr;
+        double bestD = kAcross;
+        for (const auto& [street, poles] : byStreet)
+            if (street != e->street)
+                for (const FurniturePlacement* q : poles)
+                    if (const double d = glm::length(q->p - e->p); d < bestD && d >= 100.0)
+                        bestD = d, best = q;
+        if (best && wired.insert(std::minmax(e->id, best->id)).second)
+            out.push_back(wireSlot(world, root + "/junctions", root, *e, *best));
     }
 }
 
