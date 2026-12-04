@@ -994,7 +994,7 @@ void registerCoverCommand(ext::Context& ctx)
                "the forest biome, grass on the grass layer or debris below cliffs, or be your own. Each rule is {name, items, density "
                "(per m2 where it fits fully), footprint (cm kept clear, by default the item's size across), when: {input: [min, "
                "max], biome: name(s), layer: name(s)}, scale: [min, max], align (0 upright, 1 on the normal), turn (degrees), "
-               "sink (cm), solid (later rules keep clear of it), minFit, faceDownhill (turn +Z downhill)}. A rule can also be a "
+               "sink (cm), solid (later rules keep clear of it), minFit, faceDownhill (turn +Z downhill), inTowns (also grow inside settlements, the cityFootprint and landcover_urban masks; off by default)}. A rule can also be a "
                "slope band preset by name, or {preset, ...overrides}. The presets are "
                "scree (the cliffTalus band below cliffs), ledgePlants (flat spots near cliffs) and hangingRoots (cliff tops, "
                "facing downhill). Instances have rule, item, fit, random, slope and downhill. Pieces go where they fit, with a "
