@@ -70,6 +70,8 @@ constexpr int kStartupDelayMs = 20 * 1000;
 /** The Worker's per-attachment limits; together they stay under Cloudflare's 100 MB request cap. */
 constexpr qint64 kMaxFileBytes = 25ll * 1024 * 1024;
 constexpr qint64 kMaxBundleBytes = 25ll * 1024 * 1024;
+/** A trace goes in its own request after the report (the Worker's MAX_TRACE), under Cloudflare's 100 MB body cap. */
+constexpr qint64 kMaxTraceBytes = 95ll * 1024 * 1024;
 /** For files too big to attach. */
 constexpr const char* kSupportEmail = "lila3d.app@gmail.com";
 
@@ -429,6 +431,9 @@ void sentMessage(QWidget* parent, const json& sent)
     QString text = QString("Sent as #%1. Replies show in Help > My Reports.").arg(sent.value("number", 0));
     if (sent.value("dropped", false))
         text += "\n\nThe attachments weren't kept: today's upload limit was reached.";
+    else if (sent.contains("traceError"))
+        text += QString("\n\nThe performance trace didn't upload: %1\nEmail it to %2 with the report number.")
+                    .arg(QString::fromStdString(sent["traceError"].get<std::string>()), kSupportEmail);
     box.setText(text);
     QPushButton* open = box.addButton("Open on GitHub", QMessageBox::ActionRole);
     box.addButton(QMessageBox::Close);
@@ -716,7 +721,7 @@ private:
         connect(existing, &QPushButton::clicked, this, [this] {
             const QString f = fileDialog::getOpenFileName(this, "Choose Performance Trace", QString::fromStdWString(perfTrace::folder().wstring()),
                                                           "Performance traces (*.zip)");
-            if (!f.isEmpty() && checkSize(f))
+            if (!f.isEmpty() && checkTraceSize(f))
                 setTrace(f);
         });
         connect(mUntrace, &QPushButton::clicked, this, [this] { setTrace({}); });
@@ -728,6 +733,14 @@ private:
         if (QFileInfo(f).size() <= kMaxFileBytes)
             return true;
         showError("That file is over 25 MB. Attach a smaller one, or email it to " + QString(kSupportEmail) + ".");
+        return false;
+    }
+
+    bool checkTraceSize(const QString& f)
+    {
+        if (QFileInfo(f).size() <= kMaxTraceBytes)
+            return true;
+        showError("That trace is over 95 MB. Record fewer seconds, or email it to " + QString(kSupportEmail) + ".");
         return false;
     }
 
@@ -760,7 +773,7 @@ private:
         if (st.value("state", "") != "done" || path.isEmpty() || path == mSeenTrace)
             return;
         mSeenTrace = path;
-        if (checkSize(path))
+        if (checkTraceSize(path))
             setTrace(path);
         raise();
     }
@@ -938,13 +951,16 @@ private:
                 sections.push_back({{"key", a.key}, {"heading", a.label}, {"text", text.toStdString()}});
         }
         render::Renderer::GpuInfo gpu = render::Renderer::get().gpuInfo();
-        const json meta = {{"title", mTitle->text().trimmed().toStdString()},
+        const bool withTrace = !mTrace.isEmpty() && std::any_of(k.asks.begin(), k.asks.end(), [](const Ask& a) { return std::string_view(a.key) == "trace"; });
+        json meta = {{"title", mTitle->text().trimmed().toStdString()},
                            {"kind", k.id},
                            {"sections", sections},
                            {"github", mGithub->text().trimmed().toStdString()},
                            {"version", version::full()},
                            {"os", QSysInfo::prettyProductName().toStdString()},
                            {"gpu", gpu.name}};
+        if (withTrace)
+            meta["traceBytes"] = QFileInfo(mTrace).size();
         auto* multi = new QHttpMultiPart(QHttpMultiPart::FormDataType);
         addPart(multi, "report", {}, "application/json", QByteArray::fromStdString(meta.dump()));
         if (mBundle->isChecked())
@@ -970,8 +986,6 @@ private:
         }
         if (mShot->isChecked())
             addPart(multi, "screenshot", "screenshot.png", "image/png", screenshotPng(mWindow));
-        if (!mTrace.isEmpty() && std::any_of(k.asks.begin(), k.asks.end(), [](const Ask& a) { return std::string_view(a.key) == "trace"; }))
-            addPart(multi, "trace", "trace.zip", "application/zip", readBytes(fs::path(mTrace.toStdWString())));
         if (!mFile.isEmpty())
             addPart(multi, "file", QFileInfo(mFile).fileName(), "application/octet-stream", readBytes(fs::path(mFile.toStdWString())));
 
@@ -996,11 +1010,52 @@ private:
             mSent = true;
             std::error_code ec;
             fs::remove(draftFile(), ec);
-            QPointer<QMainWindow> window(mWindow);
-            close();
-            if (window)
-                sentMessage(window, j);
+            if (j.value("traceUpload", false))
+                sendTrace(j);
+            else
+                finishSent(j);
         });
+    }
+
+    /** The report is filed; its trace follows as the raw body, streamed from disk. */
+    void sendTrace(json sent)
+    {
+        mSending = true;
+        mSend->setEnabled(false);
+        mSend->setText("Sending trace...");
+        auto* file = new QFile(mTrace);
+        if (!file->open(QIODevice::ReadOnly))
+        {
+            delete file;
+            sent["traceError"] = "Can't read " + mTrace.toStdString();
+            finishSent(sent);
+            return;
+        }
+        QNetworkRequest req{QUrl(worker() + "/issues/trace")};
+        req.setTransferTimeout(600000);
+        req.setHeader(QNetworkRequest::ContentTypeHeader, "application/zip");
+        req.setHeader(QNetworkRequest::ContentLengthHeader, file->size());
+        req.setRawHeader("X-Report-Number", QByteArray::number(sent.value("number", 0)));
+        req.setRawHeader("Authorization", "Bearer " + QByteArray::fromStdString(sent.value("token", "")));
+        QNetworkReply* reply = network()->post(req, file);
+        file->setParent(reply);
+        connect(this, &QObject::destroyed, reply, &QNetworkReply::abort);
+        connect(reply, &QNetworkReply::finished, this, [this, reply, sent]() mutable {
+            reply->deleteLater();
+            if (reply->error() != QNetworkReply::NoError || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
+                sent["traceError"] = errorText(reply);
+            finishSent(sent);
+        });
+    }
+
+    void finishSent(const json& sent)
+    {
+        mSending = false;
+        mSend->setText("Send");
+        QPointer<QMainWindow> window(mWindow);
+        close();
+        if (window)
+            sentMessage(window, sent);
     }
 
     QMainWindow* mWindow;
