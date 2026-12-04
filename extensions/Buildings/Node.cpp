@@ -154,6 +154,23 @@ uint64_t styleHash(const Style& s)
     return fnv(s.toJson().dump());
 }
 
+/**
+ * Scales a slot's frame so a model made at its type's footprint fills the module: openings (windows, doors, shutters, shopfronts,
+ * grilles) in width and height, lot walls and roof railings along their run.
+ */
+void fitToModule(glm::dmat4& frame, const Module& m)
+{
+    const slots::SlotType* t = slots::resolveType(m.type);
+    if (!t || t->footprint.x < 1e-6 || t->footprint.y < 1e-6)
+        return;
+    const std::string_view kind = std::string_view(m.type).substr(0, m.type.find('.'));
+    const bool opening = kind == "window" || kind == "door" || kind == "shutter" || kind == "grille" || m.type == "shopfront";
+    if (opening || m.type == "wall.perimeter" || m.type == "roof.railing")
+        frame[0] *= m.size.x / t->footprint.x;
+    if (opening)
+        frame[1] *= m.size.y / t->footprint.y;
+}
+
 bool setsVisual(const slots::Payload& p)
 {
     return !p.item.empty() || !p.pool.empty() || !p.poolTag.empty() || !p.mesh.empty() || !p.placeholder.empty() || (p.hidden && *p.hidden);
@@ -360,16 +377,20 @@ void exec(ExecContext& c)
                         s.tags.push_back("entry");
                 }
                 s.transform = m.frame();
-                // Lot walls and roof railings stretch along their run: a model made at the type's footprint length spans it.
-                if (m.type == "wall.perimeter" || m.type == "roof.railing")
-                    if (const slots::SlotType* t = slots::resolveType(m.type); t && t->footprint.x > 1e-6)
-                        s.transform[0] *= m.size.x / t->footprint.x;
-                if (m.shell && anyChange)
+                // A swapped model is made at its type's footprint and scaled to the module; the generator's own placeholder
+                // and shell are already built at the module's size.
+                bool swapped = false;
+                if (anyChange)
                 {
                     bool check = st->overrides.count(s.id) > 0;
                     for (size_t p = 0; p < rulePatterns.size() && !check; ++p)
                         check = slots::typeMatches(rulePatterns[p], m.type);
-                    if (check && setsVisual(slots::resolve(s, *st).payload))
+                    swapped = check && setsVisual(slots::resolve(s, *st).payload);
+                }
+                if (swapped)
+                {
+                    fitToModule(s.transform, m);
+                    if (m.shell)
                         dropped[k] = 1;
                 }
                 if (lod == "near" && withModules && !cut)

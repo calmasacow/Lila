@@ -217,6 +217,7 @@ struct Style
     std::string roofMaterial = "tile"; // tile, kawara, sheet, concrete
     double parapet = 80.0, overhang = 30.0, pitch = 25.0;
     double eaveCurve = 0.0; // hip roofs: cm the eaves turn up at their edge, curving in over the overhang
+    double roofThickness = 18.0; // pitched roofs: the slab, cm, shown at the eaves and gables (sheet roofs take at most 8)
     double eaveSpan = 0.0;  // share of the roof's rise the eave curve climbs, past the overhang (0 the overhang only); walls rise to meet it
     double antennas = 0.0;  // chance a pitched roof carries a TV antenna on its ridge
     double railings = 0.0;  // chance a flat roof has railings round its edge

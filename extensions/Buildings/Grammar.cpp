@@ -1469,6 +1469,9 @@ constexpr double kRisesAbove = 60.0;
  */
 Ring edgesMovedIn(const Ring& ring, const std::vector<double>& in);
 
+/** How far a parapet's coping stands proud of the wall on each face, cm. */
+constexpr double kCopingOverhang = 6.0;
+
 void parapet(Ctx& c, const Ring& wallRing, std::vector<int> sides, double y, double h, int owner, const std::vector<double>& neighbourTop = {})
 {
     const double t = 25.0;
@@ -1479,7 +1482,7 @@ void parapet(Ctx& c, const Ring& wallRing, std::vector<int> sides, double y, dou
         if (sides[e] == 1 && neighbourTop[e] < y - kRisesAbove)
         {
             sides[e] = 2;
-            in[e] = 3.0 + kPartyGap + 1.0;
+            in[e] = kCopingOverhang + kPartyGap + 1.0;
             held = true;
         }
     const Ring ring = held ? edgesMovedIn(wallRing, in) : wallRing;
@@ -1488,9 +1491,9 @@ void parapet(Ctx& c, const Ring& wallRing, std::vector<int> sides, double y, dou
         if (e < sides.size() && sides[e] == 1)
             continue;
         const auto [start, end] = bandEnds(ring, sides, e);
-        // The wall carried up, then a coping a little wider than it on top.
-        ringBand(c.r.shell, ring, e, start, end, y, y + h - 5.0, -t, 0.0, MatRender, TrimRender, owner, PartParapet, c.cRender, false, false, true);
-        ringBand(c.r.shell, ring, e, start, end, y + h - 5.0, y + h, -t - 2.0, 3.0, MatTrim, TrimCoping, owner, PartParapet, c.cTrim, true, true, true);
+        // The wall carried up, then a coping wider than it on both faces, deep enough to read as a capping stone.
+        ringBand(c.r.shell, ring, e, start, end, y, y + h - 10.0, -t, 0.0, MatRender, TrimRender, owner, PartParapet, c.cRender, false, false, true);
+        ringBand(c.r.shell, ring, e, start, end, y + h - 10.0, y + h, -t - kCopingOverhang, kCopingOverhang, MatTrim, TrimCoping, owner, PartParapet, c.cTrim, true, true, true);
     }
 }
 
@@ -1672,6 +1675,7 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
     if (kind == "mansard")
         pitch = 60.0;
     ro.pitch = pitch;
+    ro.thickness = kind == "sheet" || c.st.roofMaterial == "sheet" ? std::min(c.st.roofThickness, 8.0) : c.st.roofThickness;
     ro.uvScale = 200.0;
     if (kind == "gable" || kind == "sheet")
     {
@@ -1908,7 +1912,7 @@ void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
         }
     if (c.rnd(tierPath + "/rebar") < st.rebar)
     {
-        // Rebar stands at the outer corners of the top, where the next floor's columns would rise: 45 cm in from both
+        // Rebar stands at the outer corners of the top, where the next floor's columns would rise: 55 cm in from both
         // sides (clear of a parapet), and only where that lands on the roof (an L-shaped top's inner corner is left out).
         const Ring& ring = tier.ring;
         const size_t n = ring.size();
@@ -1923,7 +1927,7 @@ void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
             const Vec2 a = glm::normalize(p - q), b = glm::normalize(r - q);
             const Vec2 bis = glm::normalize(a + b);
             const double half = 0.5 * std::acos(std::clamp(glm::dot(a, b), -1.0, 1.0));
-            const Vec2 at = q + bis * std::min(300.0, 45.0 / std::max(std::sin(half), 0.15));
+            const Vec2 at = q + bis * std::min(300.0, 55.0 / std::max(std::sin(half), 0.15));
             if (!inside(ring, at))
                 continue;
             c.addModule(groundModule({at.x, tier.top, at.y}, face, "rebar", "rebar", tierPath + "/roof/rebar" + std::to_string(placed), {20.0, 90.0, 20.0}));
