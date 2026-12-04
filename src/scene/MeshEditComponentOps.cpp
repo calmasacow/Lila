@@ -247,18 +247,33 @@ void registerMeshEditComponentCommands()
 
     ops::registerCommand({
         .name = "deleteComponents",
-        .doc = "Delete the selected faces, or the selected vertices or edges, joining the faces around them into one.",
+        .doc = "Delete the selected faces, or the selected edges, joining the faces around them into one. Selected vertices go "
+               "only where two edges meet, joining those edges; Dissolve (polyDissolve) removes the others.",
         .run = [](const Args&) -> json {
             K kind = components::mode();
-            return editSelected("Delete Components", kind, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
+            size_t kept = 0;
+            json out = editSelected("Delete Components", kind, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
                 if (kind == K::Vertex)
-                    geo::dissolvePoints(m, withMirror(m, s, sel, K::Vertex));
+                {
+                    // Deleting a vertex where more edges meet would merge its faces into one; that is Dissolve's job.
+                    Ids winged;
+                    for (geo::Index p : withMirror(m, s, sel, K::Vertex))
+                        if (m.pointValid(p) && m.pointValence(p) <= 2)
+                            winged.push_back(p);
+                        else
+                            ++kept;
+                    geo::dissolvePoints(m, winged);
+                }
                 else if (kind == K::Edge)
                     geo::dissolveEdges(m, withMirror(m, s, sel, K::Edge), false);
                 else
                     geo::deleteFaces(m, sel, s);
                 return EditResult{};
             });
+            if (kept)
+                log::warn("Delete: {} vertices left in place, where more than two edges meet. Use Model > Dissolve to remove them and join their faces",
+                          kept);
+            return out;
         },
     });
 

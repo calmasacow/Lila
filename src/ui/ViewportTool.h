@@ -68,6 +68,8 @@ public:
      * the right and middle buttons and the keys pressed while the right button is held.
      */
     virtual bool editsWhileFlying() const { return false; }
+    /** Left clicks it doesn't take select as usual, so a double-click selects a loop as it does with no tool. */
+    virtual bool selectsLoops() const { return false; }
     /** Cancels a shape, drag or stroke in progress; true when there was one. Esc in a flight tries it before landing. */
     virtual bool cancelStep() { return false; }
     /** True while the tool waits for an object: a click on an Outliner row goes to pickNode, and selects nothing. */

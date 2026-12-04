@@ -6,10 +6,16 @@
 #include "mcp/McpServer.h"
 #include "render/Renderer.h"
 
+#include "core/Paths.h"
+
 #include <httplib.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
 #include <future>
 #include <set>
 #include <thread>
@@ -237,4 +243,48 @@ TEST_CASE("mcp: viewport_capture returns a PNG image block from the offscreen re
     CHECK(be32s(20) == 32);
     std::string caption = sheet["result"]["content"][1]["text"];
     CHECK(caption.find("yaw 90") != std::string::npos);
+}
+
+TEST_CASE("mcp: the lila-mcp stdio bridge forwards requests with the token from mcp.json")
+{
+    namespace fs = std::filesystem;
+    server();
+    fs::path dir = fs::temp_directory_path() / "lila_agentic_bridge";
+    fs::create_directories(dir);
+    {
+        std::ofstream in(dir / "in.jsonl", std::ios::binary);
+        in << json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "initialize"}, {"params", {{"protocolVersion", "2025-06-18"}}}}.dump() << "\n";
+        in << json{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}}.dump() << "\n";
+        in << json{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}}.dump() << "\n";
+        in << json{{"jsonrpc", "2.0"}, {"id", 3}, {"method", "tools/call"}, {"params", {{"name", "scene_summary"}, {"arguments", json::object()}}}}.dump() << "\n";
+    }
+#ifdef _WIN32
+    fs::path exe = paths::executableDir() / "lila-mcp.exe";
+    std::string cmd = "\"\"" + exe.string() + "\" < \"" + (dir / "in.jsonl").string() + "\" > \"" + (dir / "out.jsonl").string() + "\"\"";
+#else
+    fs::path exe = paths::executableDir() / "lila-mcp";
+    std::string cmd = "'" + exe.string() + "' < '" + (dir / "in.jsonl").string() + "' > '" + (dir / "out.jsonl").string() + "'";
+#endif
+    REQUIRE(fs::exists(exe));
+    auto run = std::async(std::launch::async, [cmd] { return std::system(cmd.c_str()); });
+    while (run.wait_for(std::chrono::milliseconds(5)) != std::future_status::ready)
+        mainq::drain();
+    CHECK(run.get() == 0);
+
+    std::map<int, json> replies;
+    {
+        std::ifstream out(dir / "out.jsonl", std::ios::binary);
+        for (std::string line; std::getline(out, line);)
+        {
+            json msg = json::parse(line, nullptr, false);
+            REQUIRE_FALSE(msg.is_discarded());
+            replies[msg["id"].get<int>()] = msg;
+        }
+    }
+    CHECK(replies.size() == 3);
+    CHECK(replies[1]["result"]["serverInfo"].is_object());
+    CHECK(replies[2]["result"]["tools"].size() > 5);
+    CHECK(replies[3]["result"].contains("content"));
+    std::error_code ec;
+    fs::remove_all(dir, ec);
 }

@@ -93,7 +93,7 @@ void setPivotEdit(bool on)
 
 bool cloneDrag() { return gCloneDrag; }
 
-bool cloneShiftSwapped() { return PrefStore::get().value<bool>("general", "/manipulator/swapCloneShift", false); }
+bool cloneOnShift() { return PrefStore::get().value<bool>("general", "/manipulator/shiftClones", true); }
 
 void setCloneDrag(bool on)
 {
@@ -216,16 +216,16 @@ void registerActions()
                   },
                   .doc = "Release half of the pivot key. After a hold it returns the manipulator to moving the object. After a tap it leaves pivot editing toggled."});
     actions::add({.id = "tool.cloneDragOn", .label = "Clone Drag (hold)", .category = "Tools", .run = [] { setCloneDrag(true); },
-                  .doc = "While held, dragging a manipulator handle duplicates the selected objects and moves the copies. On faces and edges it extrudes them and moves the extruded ones.",
+                  .doc = "While held, dragging a manipulator handle duplicates the selected objects and moves the copies. On faces and edges it extrudes them and moves the extruded ones. While Shift-drag clones (Preferences > Manipulators, on by default), it gives fine control instead.",
                   .keywords = {"extrude drag", "shift extrude", "duplicate drag", "alt drag"}});
     actions::add({.id = "tool.cloneDragOff", .label = "End Clone Drag", .category = "Tools", .run = [] { setCloneDrag(false); },
                   .doc = "Returns manipulator drags to moving the selected objects themselves."});
-    // Y: held, a manipulator drag clones; a tap without one reactivates the last viewport tool.
+    // Y: held, a manipulator drag clones (or drags finely while Shift clones); a tap without one reactivates the last viewport tool.
     actions::add({.id = "tool.cloneKeyDown", .label = "Clone Key Down", .category = "Tools", .run = [] {
                       gCloneKeyUsed = false;
                       setCloneDrag(true);
                   },
-                  .doc = "Press half of the clone key: hold and drag a manipulator handle to clone the selected objects, or extrude the selected faces or edges."});
+                  .doc = "Press half of the clone key: hold and drag a manipulator handle to clone the selected objects, or extrude the selected faces or edges. While Shift-drag clones (the default), it gives fine control instead."});
     actions::add({.id = "tool.cloneKeyUp", .label = "Clone Key Up", .category = "Tools", .run = [] {
                       setCloneDrag(false);
                       if (!gCloneKeyUsed)

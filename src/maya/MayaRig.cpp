@@ -2415,6 +2415,96 @@ struct RigBuilder::Impl
         }
     }
 
+    /** Each HIKCharacterNode's slots (Hips, LeftArm...) to the Lila joints defined for them. */
+    std::vector<std::pair<int, std::map<std::string, NodeId>>> humanIkCharacters() const
+    {
+        std::vector<std::pair<int, std::map<std::string, NodeId>>> out;
+        for (size_t i = 0; i < ix.file.nodes.size(); ++i)
+        {
+            if (node(int(i)).type != "HIKCharacterNode")
+                continue;
+            std::map<std::string, NodeId> slots;
+            for (auto [it, end] = ix.in.equal_range(int(i)); it != end; ++it)
+            {
+                const FileIndex::Conn& cn = ix.conns[it->second];
+                if ((cn.src.attr == "ch" || cn.src.attr == "Character") && lilaOf(cn.src.node) != kNoNode)
+                    slots[cn.dst.attr] = lilaOf(cn.src.node);
+            }
+            if (slots.contains("Hips"))
+                out.push_back({int(i), std::move(slots)});
+        }
+        return out;
+    }
+
+    /**
+     * A HumanIK character becomes a Puppeteer character on its skeleton, with IK on the arms and legs it defines and a
+     * reverse foot on each leg, plus a retarget characterization. Its solver and control rig nodes are then dropped.
+     */
+    void buildHumanIk()
+    {
+        const auto characters = humanIkCharacters();
+        if (characters.empty())
+            return;
+        if (!ops::find("puppeteerCharacter"))
+        {
+            warn("HumanIK: the Puppeteer extension is not loaded, so the HumanIK rig was not rebuilt");
+            return;
+        }
+        for (const auto& [hik, slots] : characters)
+        {
+            const std::string hikName = shortName(node(hik).name);
+            auto path = [&](const char* slot) { return g.path(slots.at(slot)); };
+            auto has = [&](std::initializer_list<const char*> names) { return std::ranges::all_of(names, [&](const char* s) { return slots.contains(s); }); };
+            std::vector<std::string> parts;
+            try
+            {
+                for (const char* side : {"Left", "Right"})
+                {
+                    const std::string arm = std::string(side) + "Arm", hand = std::string(side) + "Hand";
+                    if (has({arm.c_str(), hand.c_str()}))
+                    {
+                        ops::execute("puppeteerIkChain", {{"startJoint", path(arm.c_str())}, {"endJoint", path(hand.c_str())}});
+                        parts.push_back(std::string(side) + " arm IK");
+                    }
+                    const std::string upLeg = std::string(side) + "UpLeg", foot = std::string(side) + "Foot", toe = std::string(side) + "ToeBase";
+                    if (has({upLeg.c_str(), foot.c_str()}))
+                    {
+                        ops::execute("puppeteerIkChain", {{"startJoint", path(upLeg.c_str())}, {"endJoint", path(foot.c_str())}});
+                        json rf = {{"ankle", path(foot.c_str())}};
+                        if (slots.contains(toe))
+                            rf["ball"] = path(toe.c_str());
+                        ops::execute("puppeteerReverseFoot", rf);
+                        parts.push_back(std::string(side) + " leg IK and reverse foot");
+                    }
+                }
+                std::string limbs;
+                for (const std::string& p : parts)
+                    limbs += (limbs.empty() ? "" : ", ") + p;
+                const std::string character = ops::execute("puppeteerCharacter", {{"args", {path("Hips")}}, {"name", hikName}}).get<std::string>();
+                c.r.converted.push_back(std::format("HumanIK character '{}' to Puppeteer character '{}' ({}). Puppeteer is experimental", hikName,
+                                                    character, limbs.empty() ? std::string("no limbs") : limbs));
+            }
+            catch (const std::exception& e)
+            {
+                warn(std::format("HumanIK character '{}': the Puppeteer rig could not be built: {}", hikName, e.what()));
+                continue;
+            }
+            try
+            {
+                ops::execute("characterize", {{"args", {path("Hips")}}});
+            }
+            catch (const std::exception& e)
+            {
+                warn(std::format("HumanIK character '{}': characterize failed: {}", hikName, e.what()));
+            }
+        }
+        for (size_t i = 0; i < ix.file.nodes.size(); ++i)
+            if (node(int(i)).type.starts_with("HIK") || node(int(i)).type == "hikFKJoint" || node(int(i)).type == "hikIKEffector")
+                c.handled.insert(int(i));
+        // The HumanIK solver's drive of the joints is what the Puppeteer character replaces.
+        std::erase_if(skipped, [](const auto& entry) { return entry.first.find("(HIK") != std::string::npos; });
+    }
+
     void report()
     {
         if (approx)
@@ -2445,6 +2535,7 @@ void RigBuilder::build()
         if (constraintTypes().contains(ix.file.nodes[i].type))
             r.constraintNode(int(i));
     r.connectAll();
+    r.buildHumanIk();
     for (size_t i = 0; i < ix.file.nodes.size(); ++i)
         if (ix.file.nodes[i].type == "ikHandle" && r.lilaOf(int(i)) != kNoNode && !scene::ik::chainOf(r.g, r.lilaOf(int(i))).empty())
         {
@@ -2499,6 +2590,32 @@ bool RigBuilder::drive(const Plug& src, const std::vector<PlugRef>& dst, std::st
 bool RigBuilder::convertedAttr(int node, const std::string& longName) const { return m->userAttrs.contains({node, longName}); }
 
 bool RigBuilder::convertsDeformer(std::string_view t) { return deformerMap().contains(t); }
+
+std::set<int> RigBuilder::humanIkControlRig(const FileIndex& ix)
+{
+    std::set<int> out;
+    const bool hasCharacter = std::ranges::any_of(ix.conns, [&](const FileIndex::Conn& cn) {
+        return cn.dst.attr == "Hips" && ix.node(cn.dst.node).type == "HIKCharacterNode";
+    });
+    if (!hasCharacter || !ops::find("puppeteerCharacter"))
+        return out;
+    for (size_t i = 0; i < ix.file.nodes.size(); ++i)
+        if (ix.node(int(i)).type == "hikFKJoint" || ix.node(int(i)).type == "hikIKEffector")
+            out.insert(int(i));
+    // Groups holding only control rig nodes go with them, innermost first.
+    for (bool grew = true; grew;)
+    {
+        grew = false;
+        for (size_t i = 0; i < ix.file.nodes.size(); ++i)
+        {
+            const std::vector<int>& kids = ix.children[i];
+            if (!out.contains(int(i)) && ix.node(int(i)).type == "transform" && !kids.empty() &&
+                std::ranges::all_of(kids, [&](int k) { return out.contains(k); }))
+                grew = out.insert(int(i)).second || grew;
+        }
+    }
+    return out;
+}
 
 bool RigBuilder::convertsInputsOf(std::string_view t)
 {

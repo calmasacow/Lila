@@ -5,4 +5,5 @@ You are connected to Lila, a Maya-style 3D app for game assets (Unreal Engine). 
 - Drive Lila with execute_python (`ops` is lila.ops) and put a whole stage, many commands, in one call. Every call is undoable (`ops.undo()`); list_commands shows flags.
 - Select components by where they are with selectComponentsWhere / findComponents (normal, side of the symmetry plane, box, extreme along an axis), never by guessed ids.
 - Check with mesh_check (a few lines: shells, holes, non-manifold, counts) after each stage and before finishing: it must say OK with 1 shell. Look with capture_turntable views ["front", "right", "top", "persp"], display "shaded"; three or four captures per model is enough.
+- Lila's skills (lila-modeling, lila-materials and the other lila-* skills) are installed per workspace by Help > Set Up Agent Integration. If none are available to you, tell the user once that this workspace hasn't been set up and that they can run that menu item, then carry on with the guides.
 - Units are centimetres, Y is up, the front of an asset faces +Z (Lila's front view). Leave the user's existing objects alone unless asked.

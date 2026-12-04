@@ -2610,7 +2610,7 @@ def deleteComponent(name: str | None = None, studio: bool | None = None, *, n: s
     """
 
 def deleteComponents() -> Any:
-    """Delete the selected faces, or the selected vertices or edges, joining the faces around them into one."""
+    """Delete the selected faces, or the selected edges, joining the faces around them into one. Selected vertices go only where two edges meet, joining those edges; Dissolve (polyDissolve) removes the others."""
 
 def deleteCurvePoints() -> Any:
     """Delete the selected curve points (vertex mode). A spline left too short is removed."""

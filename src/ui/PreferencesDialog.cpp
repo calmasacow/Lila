@@ -990,7 +990,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         choiceField(manip, "Rotate space", "/manipulator/rotateSpace", {{"World", "world"}, {"Object", "object"}, {"Parent", "parent"}, {"Gimbal", "gimbal"}, {"Component", "component"}}, "world");
         choiceField(manip, "Scale space (components)", "/manipulator/scaleSpace", {{"World", "world"}, {"Object", "object"}, {"Component", "component"}}, "world");
         numberField(manip, "Rotate snap (degrees)", "/manipulator/rotateStep", 15.0, 0.1, 180.0, 1.0, 1);
-        toggleField(manip, "Swap clone (Y) and fine control (Shift)", "/manipulator/swapCloneShift", false);
+        toggleField(manip, "Shift-drag clones and extrudes (Y for fine control)", "/manipulator/shiftClones", true);
         sectionHeader(manip, "Whole Gizmo While Dragging");
         toggleField(manip, "Move", "/manipulator/wholeWhileDragging/move", false);
         toggleField(manip, "Rotate", "/manipulator/wholeWhileDragging/rotate", false);

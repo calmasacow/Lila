@@ -445,6 +445,24 @@ RoadMeshes roadMeshes(const Layout& l, const RoadNetwork& net, const Ground& gro
         return best;
     };
 
+    /** A crossing laid so far, as a box in plan: centre, unit axes and half extents along them. */
+    struct Box
+    {
+        Vec2 c{0.0}, u{0.0}, v{0.0};
+        double hu = 0.0, hv = 0.0;
+    };
+    std::vector<Box> crossings;
+    auto overlaps = [](const Box& a, const Box& b) {
+        for (const Vec2 axis : {a.u, a.v, b.u, b.v})
+        {
+            const double ra = a.hu * std::abs(glm::dot(a.u, axis)) + a.hv * std::abs(glm::dot(a.v, axis));
+            const double rb = b.hu * std::abs(glm::dot(b.u, axis)) + b.hv * std::abs(glm::dot(b.v, axis));
+            if (std::abs(glm::dot(b.c - a.c, axis)) > ra + rb)
+                return false;
+        }
+        return true;
+    };
+
     // Junctions: a patch over the mouth of every road, rounded at the corners, and a curb return where both sides have
     // a sidewalk.
     for (size_t ji = 0; ji < net.junctions.size(); ++ji)
@@ -543,6 +561,11 @@ RoadMeshes roadMeshes(const Layout& l, const RoadNetwork& net, const Ground& gro
                 if (from >= 1000.0)
                     continue;
             }
+            // Mouths close together (a cluster of short streets) would lay crossings over each other: the first one stays.
+            const Box box{p0 + d * (from + 0.5 * depth), d, n, 0.5 * depth + 50.0, carriage};
+            if (std::any_of(crossings.begin(), crossings.end(), [&](const Box& other) { return overlaps(box, other); }))
+                continue;
+            crossings.push_back(box);
             out.crosswalks.push_back({h(p0 + d * (from + 0.5 * depth), 1.0), 2.0 * carriage, depth,
                                       glm::degrees(std::atan2(d.x, d.y)), int(ji)});
             if (!o.markings)
@@ -550,8 +573,16 @@ RoadMeshes roadMeshes(const Layout& l, const RoadNetwork& net, const Ground& gro
             for (double x = -carriage + 0.5 * bar; x + 0.5 * bar <= carriage; x += 2.0 * bar)
             {
                 const Vec2 a = p0 + d * from + n * (x - 0.5 * bar), b = a + n * bar;
-                out.markingArea += marks.face({h(a, 1.0), h(b, 1.0), h(b + d * depth, 1.0), h(a + d * depth, 1.0)}, RoadPart::Marking,
-                                              Surface::Asphalt, e.line, int(ji));
+                // Draped in short pieces, so the bar follows the road over a crest instead of cutting under it.
+                const int pieces = std::max(1, int(std::ceil(depth / 25.0))), across = std::max(1, int(std::ceil(bar / 25.0)));
+                for (int k = 0; k < pieces; ++k)
+                    for (int m = 0; m < across; ++m)
+                    {
+                        const Vec2 s0 = d * (depth * k / pieces), s1 = d * (depth * (k + 1) / pieces);
+                        const Vec2 l0 = a + (b - a) * (double(m) / across), l1 = a + (b - a) * (double(m + 1) / across);
+                        out.markingArea += marks.face({h(l0 + s0, 2.0), h(l1 + s0, 2.0), h(l1 + s1, 2.0), h(l0 + s1, 2.0)}, RoadPart::Marking,
+                                                      Surface::Asphalt, e.line, int(ji));
+                    }
             }
         }
     }

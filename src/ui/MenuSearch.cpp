@@ -685,7 +685,10 @@ protected:
             if (!n)
                 return true;
             int step = k->key() == Qt::Key_Down ? 1 : k->key() == Qt::Key_Up ? -1 : k->key() == Qt::Key_PageDown ? 10 : -10;
-            mList->setCurrentItem(mList->topLevelItem(std::clamp(row + step, 0, n - 1)));
+            const int target = std::clamp(row + step, 0, n - 1);
+            // A disabled row can't be current: go on past it, or back if nothing enabled lies that way.
+            if (QTreeWidgetItem* to = enabledFrom(target, step > 0 ? 1 : -1); to || (to = enabledFrom(target, step > 0 ? -1 : 1)))
+                mList->setCurrentItem(to);
             return true;
         }
         case Qt::Key_Return:
@@ -728,8 +731,17 @@ private:
             fillTearOffs();
         else
             fillMenus();
-        if (mList->topLevelItemCount())
-            mList->setCurrentItem(mList->topLevelItem(0));
+        if (QTreeWidgetItem* first = enabledFrom(0, 1))
+            mList->setCurrentItem(first);
+    }
+
+    /** The first enabled row from row on, stepping by dir; null when there is none. */
+    QTreeWidgetItem* enabledFrom(int row, int dir) const
+    {
+        for (int i = row; i >= 0 && i < mList->topLevelItemCount(); i += dir)
+            if (QTreeWidgetItem* it = mList->topLevelItem(i); !it->isDisabled())
+                return it;
+        return nullptr;
     }
 
     void fillMenus()

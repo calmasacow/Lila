@@ -300,6 +300,28 @@ scene::PlugValue namespacedSlots(scene::PlugValue value, const std::string& ns, 
             slot = prefixed(ns, slot);
     return scene::MeshPtr(std::move(copy));
 }
+
+/** The same for a materialSlots modifier's recorded edits. */
+std::string namespacedSlotOps(const std::string& text, const std::string& ns, const std::set<std::string>& materials)
+{
+    json ops = json::parse(text, nullptr, false);
+    if (!ops.is_array())
+        return text;
+    auto fix = [&](json& name) {
+        if (name.is_string() && materials.contains(name.get<std::string>()))
+            name = prefixed(ns, name.get<std::string>());
+    };
+    for (json& op : ops)
+    {
+        if (op.contains("assign"))
+            fix(op["assign"]);
+        for (const char* key : {"rename", "order"})
+            if (op.contains(key) && op[key].is_array())
+                for (json& name : op[key])
+                    fix(name);
+    }
+    return ops.dump();
+}
 } // namespace
 
 json readSceneFile(const fs::path& path, std::vector<std::string>* warnings)
@@ -511,6 +533,8 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
                         throw std::invalid_argument(r.error);
                     g.setValue({n->id(), idx, -1}, ns.empty() ? std::move(r.value) : namespacedSlots(std::move(r.value), ns, materials));
                 }
+                else if (!ns.empty() && n->type().name == "materialSlots" && def.name == "ops" && value.is_string())
+                    g.setValue({n->id(), idx, -1}, namespacedSlotOps(value.get<std::string>(), ns, materials));
                 else
                     g.setValue({n->id(), idx, -1}, scene::fromJson(def, value));
             }
