@@ -1049,6 +1049,14 @@ json buildRoad(const Terrain& f, const RoadEntry& e, const json& propAssets, jso
             boxes = {{{-12.0, 0.0, -12.0}, {12.0, kind == "mast" ? 650.0 : 800.0, 12.0}}};
         else if (kind == "edgeLight")
             boxes = {{{-15.0, 0.0, -15.0}, {15.0, 35.0, 15.0}}};
+        else if (kind == "curveMirror")
+            boxes = {{{-4.0, 0.0, -4.0}, {4.0, 300.0, 4.0}}, {{-40.0, 220.0, 4.0}, {40.0, 300.0, 10.0}}};
+        else if (kind == "bendSign")
+            boxes = {{{-4.0, 0.0, -4.0}, {4.0, 250.0, 4.0}}, {{-30.0, 190.0, 4.0}, {30.0, 250.0, 8.0}}};
+        else if (kind == "chevron")
+            boxes = {{{-4.0, 0.0, -4.0}, {4.0, 120.0, 4.0}}, {{-22.0, 60.0, 4.0}, {22.0, 120.0, 8.0}}};
+        else if (kind == "snowPole")
+            boxes = {{{-3.0, 0.0, -3.0}, {3.0, 500.0, 3.0}}};
         else
             boxes = {{{-6.0, 0.0, -6.0}, {6.0, 100.0, 6.0}}};
         // Runs break where props were skipped (tunnels, guardrails), so copies spread evenly only where they were evenly placed.

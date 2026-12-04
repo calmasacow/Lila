@@ -1579,6 +1579,45 @@ RoadResult layRoad(Heightfield& h, const Road& rd, std::vector<glm::dvec2> line,
     place(rd.kind == "runway" ? "edgeLight" : "marker", pr.markerSpacing, -1, markerOffset, true);
     place(rd.kind == "rail" ? "mast" : "pole", pr.poleSpacing, -1, std::max(res.pavedHalf, fh - 30.0), false);
 
+    // Mountain-road bends (design speed 50 km/h or less): a sign on the left before each, a curve mirror on the outside at
+    // its apex and chevrons round the outside; snow poles along both edges.
+    if (rd.kind == "road" && de.designSpeed <= 50.0)
+    {
+        constexpr double kBendRadius = 4000.0, kChevronEvery = 700.0;
+        const double off = markerOffset + 60.0;
+        auto bent = [&](size_t k) { return std::abs(st[k].kappa) * kBendRadius >= 1.0 && res.span[k] != 2 && res.span[k] != 3; };
+        for (size_t i = 0; i < n;)
+        {
+            if (!bent(i))
+            {
+                ++i;
+                continue;
+            }
+            size_t j = i, apex = i;
+            while (j < n && bent(j) && (st[j].kappa > 0.0) == (st[i].kappa > 0.0))
+            {
+                if (std::abs(st[j].kappa) > std::abs(st[apex].kappa))
+                    apex = j;
+                ++j;
+            }
+            if (s[j - 1] - s[i] >= 1500.0)
+            {
+                const int outside = st[apex].kappa > 0.0 ? -1 : 1;
+                const size_t ahead = size_t(std::lower_bound(s.begin(), s.end(), std::max(0.0, s[i] - 2000.0)) - s.begin());
+                res.props.push_back({"bendSign", 1, edgePoint(ahead, 1, off), st[ahead].t});
+                res.props.push_back({"curveMirror", outside, edgePoint(apex, outside, off + 40.0), -st[apex].t});
+                for (double at = s[i] + kChevronEvery * 0.5; at < s[j - 1]; at += kChevronEvery)
+                {
+                    const size_t k = std::min(size_t(std::lower_bound(s.begin(), s.end(), at) - s.begin()), n - 1);
+                    res.props.push_back({"chevron", outside, edgePoint(k, outside, off), st[k].t});
+                }
+            }
+            i = j;
+        }
+        place("snowPole", 5000.0, 1, off + 30.0, false);
+        place("snowPole", 5000.0, -1, off + 30.0, false);
+    }
+
     // Junction corners: kerb returns between this road's edges and the other road's, on the other road's plane.
     for (const Run& run : runs)
     {
