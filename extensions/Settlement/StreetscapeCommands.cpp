@@ -43,9 +43,59 @@ std::string furnitureSlotType(const std::string& kind)
         {"signal", "sign.traffic.signal"}, {"stopSign", "sign.traffic.stop"}, {"yieldSign", "sign.traffic.yield"},
         {"streetSign", "sign.street"},   {"namePlaque", "sign.street.plaque"}, {"bench", "furniture.bench"},
         {"bin", "furniture.bin"},        {"bollard", "furniture.bollard"},   {"hydrant", "furniture.hydrant"},
-        {"well", "furniture.well"},      {"stall", "furniture.stall"},       {"cart", "furniture.cart"}};
+        {"well", "furniture.well"},      {"stall", "furniture.stall"},       {"cart", "furniture.cart"},
+        {"utilityPole", "utility.pole"}};
     auto it = types.find(kind);
     return it != types.end() ? it->second : "furniture." + kind;
+}
+
+/** cm above the ground the overhead wires leave a utility pole. */
+constexpr double kWireHeight = 850.0;
+
+/**
+ * Wires between neighbouring utility poles of each street, as utility.wire slots: +X from one pole top to the next and
+ * scaled to the span, so a 100 cm placeholder or mesh stretches to fit. Poles further apart than kMaxSpan get none.
+ */
+void addWireSpans(const glm::dmat4& world, const std::string& root, const std::vector<FurniturePlacement>& placed, std::vector<slots::Slot>& out)
+{
+    constexpr double kMaxSpan = 6000.0;
+    std::map<uint64_t, std::vector<const FurniturePlacement*>> byStreet;
+    for (const FurniturePlacement& p : placed)
+        if (p.kind == "utilityPole" && p.street)
+            byStreet[p.street].push_back(&p);
+    for (auto& [street, poles] : byStreet)
+    {
+        if (poles.size() < 2)
+            continue;
+        // In order along the street: by projection on the line through its two furthest-apart poles.
+        const glm::dvec3 a = poles.front()->p;
+        const FurniturePlacement* far = *std::max_element(poles.begin(), poles.end(), [&](auto* x, auto* y) { return glm::length(x->p - a) < glm::length(y->p - a); });
+        const glm::dvec3 dir = far->p - a;
+        std::sort(poles.begin(), poles.end(), [&](auto* x, auto* y) { return glm::dot(x->p - a, dir) < glm::dot(y->p - a, dir); });
+        const std::string owner = root + "/street/" + slots::hex(street);
+        for (size_t k = 0; k + 1 < poles.size(); ++k)
+        {
+            const glm::dvec3 p0 = poles[k]->p + glm::dvec3(0.0, kWireHeight, 0.0), p1 = poles[k + 1]->p + glm::dvec3(0.0, kWireHeight, 0.0);
+            const glm::dvec3 span = p1 - p0;
+            const double len = glm::length(span);
+            if (len < 100.0 || len > kMaxSpan)
+                continue;
+            const glm::dvec3 x = span / len, z = glm::normalize(glm::cross(x, glm::dvec3(0.0, 1.0, 0.0))), y = glm::cross(z, x);
+            glm::dmat4 m(1.0);
+            m[0] = glm::dvec4(x * (len / 100.0), 0.0);
+            m[1] = glm::dvec4(y, 0.0);
+            m[2] = glm::dvec4(z, 0.0);
+            m[3] = glm::dvec4(p0 + span * 0.5, 1.0);
+            slots::Slot s;
+            s.id = slots::makeId(owner, "wire/" + slots::hex(poles[k]->id) + "-" + slots::hex(poles[k + 1]->id));
+            s.type = "utility.wire";
+            s.owner = owner;
+            s.regions = {root};
+            s.tags = {"furniture", "utilityWire"};
+            s.transform = world * m;
+            out.push_back(std::move(s));
+        }
+    }
 }
 
 /**
@@ -77,6 +127,7 @@ json writeFurnitureSlots(Graph& g, const Rebuilt& r, const std::vector<Furniture
             s.payload.item = assets[p.kind].get<std::string>();
         out.push_back(std::move(s));
     }
+    addWireSpans(world, root, placed, out);
     return slots::writeSet(g, mesh->name() + "_FurnitureSlots", mesh->id(), out, "settlementFurniture");
 }
 
