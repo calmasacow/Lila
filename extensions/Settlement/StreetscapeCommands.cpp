@@ -45,7 +45,8 @@ std::string furnitureSlotType(const std::string& kind)
         {"bin", "furniture.bin"},        {"bollard", "furniture.bollard"},   {"hydrant", "furniture.hydrant"},
         {"well", "furniture.well"},      {"stall", "furniture.stall"},       {"cart", "furniture.cart"},
         {"utilityPole", "utility.pole"}, {"vendingMachine", "furniture.vending"}, {"phoneBox", "furniture.phoneBox"},
-        {"busStop", "furniture.busStop"}, {"manhole", "furniture.manhole"}, {"garbageNet", "furniture.garbageNet"}};
+        {"busStop", "furniture.busStop"}, {"manhole", "furniture.manhole"}, {"garbageNet", "furniture.garbageNet"},
+        {"coinLocker", "furniture.coinLocker"}, {"koban", "police.koban"}};
     auto it = types.find(kind);
     return it != types.end() ? it->second : "furniture." + kind;
 }
@@ -150,6 +151,11 @@ json writeFurnitureSlots(Graph& g, const Rebuilt& r, const std::vector<Furniture
         s.owner = owner;
         s.regions = {root, "profile:" + p.profile};
         s.tags = {"furniture", p.kind};
+        // Kinds the game's systems look up: witnesses run to a phone or a koban, missions stash in lockers.
+        if (p.kind == "phoneBox")
+            s.tags.push_back("payphone");
+        if (p.kind == "phoneBox" || p.kind == "koban" || p.kind == "coinLocker")
+            s.tags.push_back("gameplay");
         s.transform = world * glm::translate(glm::dmat4(1.0), p.p) * glm::rotate(glm::dmat4(1.0), glm::radians(p.heading), glm::dvec3(0, 1, 0));
         s.payload.unrealMesh = furnitureAsset(edits, p.kind);
         if (assets.is_object() && assets.contains(p.kind) && assets[p.kind].is_string())

@@ -66,14 +66,16 @@ std::vector<FurnitureSet> furnitureSets(bool medieval)
         {"lane", {rule("lamp", 4000.0, "kerb", "right")}},
         {"kaidoStreet",
          {rule("utilityPole", 3200.0, "kerb", "right"), rule("lamp", 3500.0, "kerb", "left"), rule("tree", 1500.0, "kerb", "left", 250.0),
-          rule("hydrant", 9000.0, "kerb", "left"), rule("vendingMachine", 7000.0, "back", "alternate"), rule("phoneBox", 20000.0, "back", "right"),
-          rule("busStop", 30000.0, "kerb", "left"), rule("bin", 9000.0, "back", "alternate"), rule("manhole", 4000.0, "kerb", "left")}},
+          rule("hydrant", 9000.0, "kerb", "left"), rule("vendingMachine", 7000.0, "back", "alternate"), rule("phoneBox", 10000.0, "back", "alternate"),
+          rule("busStop", 30000.0, "kerb", "left"), rule("bin", 9000.0, "back", "alternate"), rule("manhole", 4000.0, "kerb", "left"),
+          rule("coinLocker", 15000.0, "back", "left")}},
         {"machiStreet",
          {rule("utilityPole", 3200.0, "kerb", "right"), rule("hydrant", 9000.0, "kerb", "left"), rule("vendingMachine", 6000.0, "back", "alternate"),
-          rule("bin", 9000.0, "back", "alternate"), rule("manhole", 4000.0, "kerb", "left")}},
+          rule("bin", 9000.0, "back", "alternate"), rule("manhole", 4000.0, "kerb", "left"), rule("phoneBox", 12000.0, "back", "right"),
+          rule("coinLocker", 12000.0, "back", "left")}},
         {"sharedLane",
          {rule("utilityPole", 3000.0, "edge", "right"), rule("vendingMachine", 9000.0, "edge", "left"), rule("garbageNet", 9000.0, "edge", "left"),
-          rule("manhole", 5000.0, "edge", "left")}},
+          rule("manhole", 5000.0, "edge", "left"), rule("phoneBox", 20000.0, "edge", "left")}},
         {"alley", {rule("lamp", 5000.0, "edge", "right")}},
         {"serviceRoad", {rule("lamp", 5000.0, "verge", "right")}},
         {"track", {}},
@@ -260,6 +262,42 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                     out.push_back(std::move(x));
                 }
             }
+        }
+    }
+
+    // A koban (police box) on a corner of the busiest junction of a Japanese town, where its through roads meet.
+    {
+        int best = -1, bestScore = 0;
+        for (size_t ji = 0; ji < net.junctions.size(); ++ji)
+        {
+            int score = 0;
+            for (const RoadEnd& end : net.junctions[ji].ends)
+            {
+                const std::string& name = l.roads[size_t(net.lines[size_t(end.line)].profile)].name;
+                score += name == "kaidoStreet" ? 3 : name == "machiStreet" ? 2 : name == "sharedLane" ? 1 : 0;
+            }
+            if (score > bestScore && net.junctions[ji].ends.size() >= 3)
+                best = int(ji), bestScore = score;
+        }
+        if (best >= 0)
+        {
+            const Junction& j = net.junctions[size_t(best)];
+            Vec2 a = planXZ(j.ends[0].out), b = planXZ(j.ends[1].out);
+            a = glm::length(a) > 1e-9 ? a / glm::length(a) : Vec2(1.0, 0.0);
+            b = glm::length(b) > 1e-9 ? b / glm::length(b) : Vec2(0.0, 1.0);
+            const Vec2 corner = glm::length(a + b) > 1e-6 ? glm::normalize(a + b) : kerbSide(a);
+            double reach = 0.0;
+            for (const RoadEnd& end : j.ends)
+                reach = std::max(reach, roadSection(l, net.lines[size_t(end.line)]).half());
+            const Vec2 q = planXZ(j.p) + corner * (reach * 1.414 + 450.0);
+            FurniturePlacement x;
+            x.id = furnitureMix(pointKey(planXZ(j.p)), textKey("koban")) & kStreetscapeIdMask;
+            x.kind = "koban";
+            x.p = groundAt(q, kRoadTop);
+            x.heading = headingOf(-corner);
+            x.junction = best;
+            x.profile = "junction";
+            out.push_back(std::move(x));
         }
     }
 
