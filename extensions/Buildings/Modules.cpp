@@ -497,7 +497,7 @@ const json& slotTypeRows()
  ["wall", "Wall", [300, 300, 30], "wall", "panel", ["facade", "shell"], "A wall piece of a building shell."],
  ["wall.bay", "Wall bay", [300, 320, 30], "wall", "panel", ["facade", "shell", "building"], "One bay of a facade on one floor, round its opening; drawn in the shell until replaced."],
  ["wall.party", "Party wall", [600, 600, 30], "wall", "panel", ["facade", "shell", "building"], "A blank wall where a neighbour touches."],
- ["wall.perimeter", "Perimeter wall", [600, 250, 30], "ground", "box", ["site", "building"], "A wall round a lot: mansions, police stations, compounds."],
+ ["wall.perimeter", "Perimeter wall", [600, 250, 30], "ground", "box", ["site", "building"], "A wall round a lot: mansions, police stations, compounds. Stretches along its side."],
  ["shopfront", "Shopfront", [250, 280, 15], "wall", "window", ["opening", "facade", "commercial", "building"], "A shop's glazing and frame on a ground floor."],
  ["door.balcony", "Balcony door", [120, 230, 8], "wall", "door", ["opening", "facade", "building"], "A glazed door onto a balcony."],
  ["window.glazing", "Glazing", [300, 280, 12], "wall", "window", ["opening", "facade", "building"], "Bay-wide glazing of a glass facade."],

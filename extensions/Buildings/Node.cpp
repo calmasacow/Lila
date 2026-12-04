@@ -360,6 +360,10 @@ void exec(ExecContext& c)
                         s.tags.push_back("entry");
                 }
                 s.transform = m.frame();
+                // Lot walls and roof railings stretch along their run: a model made at the type's footprint length spans it.
+                if (m.type == "wall.perimeter" || m.type == "roof.railing")
+                    if (const slots::SlotType* t = slots::resolveType(m.type); t && t->footprint.x > 1e-6)
+                        s.transform[0] *= m.size.x / t->footprint.x;
                 if (m.shell && anyChange)
                 {
                     bool check = st->overrides.count(s.id) > 0;

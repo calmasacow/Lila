@@ -2119,10 +2119,13 @@ void extras(Ctx& c, const TierPlan& base)
         // One mitred band round the lot, cut for the gate; each side a shell module rules can swap.
         auto band = [&](size_t e, BandEnd s0, BandEnd s1, const std::string& id) {
             const Vec2 p = wall[e], q = wall[(e + 1) % n];
-            const Vec2 m2 = 0.5 * (p + q);
+            // The module covers only this band's stretch of the side, short of a gate cut at either end.
+            const double L = glm::length(q - p);
+            const Vec2 u = L > 1e-9 ? (q - p) / L : Vec2(1.0, 0.0);
+            const Vec2 m2 = p + u * (0.5 * (s0.gap + L - s1.gap));
             const double g = c.spec.groundAt(m2);
             const double low = std::min({g, c.spec.groundAt(p), c.spec.groundAt(q)}) - 20.0, top = g + st.perimeterWall;
-            Module m = groundModule({m2.x, g, m2.y}, outward(p, q), "wall.perimeter", "perimeter", id, {glm::length(q - p), st.perimeterWall, 30.0});
+            Module m = groundModule({m2.x, g, m2.y}, outward(p, q), "wall.perimeter", "perimeter", id, {L - s0.gap - s1.gap, st.perimeterWall, 30.0});
             m.shell = true;
             const int owner = c.addModule(std::move(m));
             ringBand(c.r.shell, wall, e, s0, s1, low, top - 8.0, -15.0, 15.0, MatRender, TrimRender, owner, PartWall, c.cRender, false, false, true);
