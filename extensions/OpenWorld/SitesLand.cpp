@@ -221,6 +221,8 @@ void buildAirstrip(Kit& k)
         hp.maxRelief = 250.0;
         hp.groundOp = "helipad";
         k.slot("helipad", "helipad", at);
+        for (int l = 0; l < 8; ++l)
+            k.slot("helipad/light" + std::to_string(l), "helipad.light", {at.x + 1000.0 * std::cos(l * 0.785398), at.y + 1000.0 * std::sin(l * 0.785398)});
     }
     const int drums = s.i("fuelDrums");
     for (int d = 0; d < drums; ++d)
