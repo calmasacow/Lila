@@ -1462,6 +1462,36 @@ json buildWorld(json spec, const BuildOptions& o)
         }
     }
 
+    // Hand-placed slots (spawn points, parked vehicles): on the ground under them unless they give a height.
+    if (spec.contains("slots") && spec["slots"].contains("place") && !skipped("slots") && !terrain.empty())
+        st.run("slots.place", [&] {
+            json slotsOut = json::array();
+            for (const json& p : spec["slots"]["place"])
+            {
+                const json at = p.value("at", json::array());
+                const double x = at.at(0).get<double>(), z = at.at(1).get<double>();
+                double y = 0.0;
+                if (p.contains("height"))
+                    y = p["height"].get<double>();
+                else
+                {
+                    const json r = run("terrainSample", {{"args", {terrain}}, {"points", json::array({json::array({x, 0.0, z})})}});
+                    const json& s = r.is_object() ? r["samples"] : r;
+                    y = s.at(0).value("height", 0.0);
+                }
+                json slot = {{"id", p.at("id")}, {"type", p.at("type")}, {"position", {x, y + p.value("offset", 0.0), z}}, {"rotateY", p.value("heading", 0.0)}};
+                for (const char* k : {"tags", "payload", "regions"})
+                    if (p.contains(k))
+                        slot[k] = p[k];
+                slotsOut.push_back(slot);
+            }
+            const std::string name = spec.value("name", std::string("World")) + "_Slots";
+            run("slotPublish", {{"args", {name}}, {"slots", slotsOut}, {"source", "worldBuild"}});
+            if (Node* n = g.find(name))
+                made(n->path());
+            return json{{"placed", slotsOut.size()}, {"set", name}};
+        });
+
     // Pins last: they freeze what the build made.
     if (spec.contains("slots") && spec["slots"].contains("pins") && !skipped("slots"))
         st.run("slots.pins", [&] {
@@ -1604,7 +1634,10 @@ json readBack(const std::optional<WorldRef>& w)
         pins.push_back(k);
     if (!rules.empty() || !overrides.empty() || !pins.empty() || spec.contains("slots"))
     {
+        const json place = spec.value("slots", json::object()).value("place", json::array());
         spec["slots"] = {{"rules", rules}, {"overrides", overrides}, {"pins", pins}};
+        if (!place.empty())
+            spec["slots"]["place"] = place;
         from["slots"] = "scene";
     }
 
@@ -1680,7 +1713,7 @@ A whole open-world map from one JSON: a World Remix of real places (fictional na
 
 ## Sections in build order
 
-- `slots`: rules (`slotRule(rule=)` dicts), overrides `{slot id: payload}`, pins (applied last).
+- `slots`: rules (`slotRule(rule=)` dicts), overrides `{slot id: payload}`, place (hand-placed slots `{id, type, at: [x, z], heading, height | offset, tags, payload}` in `<name>_Slots`), pins (applied last).
 - `remix`: makes the terrain and the remixed OSM; `terrain` steps (water, coast, biomes, groundCover) then run on it.
 - `settlements`: `{name, osm: 'remix', area: [x0, z0, x1, z1], profile, fill, buildings: {style, districts: {name: style}}, furniture}` or `{name, create: {settlementCreate flags}}`.
 - `sites`: `{kind, id, at: [x, z], heading, params, buildings: true}`; site buildings come from the Buildings generator (group SiteBuildings).
