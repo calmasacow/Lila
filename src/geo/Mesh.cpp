@@ -1,4 +1,5 @@
 #include "geo/Mesh.h"
+#include "geo/Normals.h"
 
 #include "core/Profile.h"
 #include "core/UninitVector.h"
@@ -827,8 +828,20 @@ Index Mesh::append(const Mesh& other)
     touchTopology();
     LILA_ZONE();
 
+    // Stored split normals on only one side would leave the other side's corners zero (black): give it its computed ones.
+    const bool selfNormals = cornerAttrs().has(attr::kNormal);
+    const bool otherNormals = other.cornerAttrs().has(attr::kNormal);
+    std::vector<glm::vec3> selfComputed;
+    if (otherNormals && !selfNormals && numFaces() > 0)
+        selfComputed = cornerNormals(*this);
     for (size_t d = 0; d < size_t(Domain::Count); ++d)
         mAttrs[d].mergeLayout(other.mAttrs[d]);
+    if (!selfComputed.empty())
+    {
+        std::span<glm::vec3> dst = cornerAttrs().get<glm::vec3>(attr::kNormal);
+        std::copy_n(selfComputed.begin(), std::min(selfComputed.size(), dst.size()), dst.begin());
+    }
+    const std::vector<glm::vec3> otherComputed = selfNormals && !otherNormals ? cornerNormals(other) : std::vector<glm::vec3>{};
     if (mColorSetInfo.current.empty())
         mColorSetInfo.current = other.mColorSetInfo.current;
     for (const std::string& h : other.mColorSetInfo.half)
@@ -875,6 +888,8 @@ Index Mesh::append(const Mesh& other)
         Index c = mFaces[nf].corner;
         other.forEachFaceCorner(f, [&](Index oc) {
             cornerAttrs().copyFrom(other.cornerAttrs(), c, oc);
+            if (oc < otherComputed.size())
+                cornerAttrs().get<glm::vec3>(attr::kNormal)[c] = otherComputed[oc];
             c = mCorners[c].next;
         });
     }
