@@ -2438,7 +2438,18 @@ void footClutter(Ctx& c, const TierPlan& base)
                     bool byDoor = false;
                     for (const Module& m : c.r.modules)
                         byDoor = byDoor || (m.type.starts_with("door") && glm::length(Vec2(m.origin.x, m.origin.z) - p) < 250.0);
-                    const double ground = c.spec.groundAt(p), h = std::min(380.0, base.top - ground - 30.0);
+                    const double ground = c.spec.groundAt(p);
+                    double h = std::min(380.0, base.top - ground - 30.0);
+                    // Below any window, boarded or not, on this stretch of wall; none at all when it sits too low.
+                    for (const Module& m : c.r.modules)
+                    {
+                        const bool opening = m.kind == "window" || m.kind == "boards" || m.type.starts_with("window") ||
+                                             m.type.starts_with("shutter") || m.type.starts_with("grille") || m.type == "shopfront";
+                        const Vec2 q(m.origin.x, m.origin.z);
+                        if (opening && std::abs(glm::dot(q - p, u)) < 170.0 + m.size.x * 0.5 && std::abs(glm::dot(q - a, Vec2(-u.y, u.x))) < 60.0 &&
+                            m.origin.y < ground + h)
+                            h = std::min(h, m.origin.y - ground - 25.0);
+                    }
                     if (byDoor || h < 150.0)
                         continue;
                     const Frame f = frameOf(a, b, 0.0);
