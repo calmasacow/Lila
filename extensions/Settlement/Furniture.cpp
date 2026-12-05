@@ -375,6 +375,11 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
         }
     }
 
+    // A junction set with a curveMirror rule puts a curve mirror across an unsignalled T-junction from each street that
+    // ends at it, facing that street's drivers, on the far side's edge.
+    const bool curveMirrors = std::ranges::any_of(sets, [](const FurnitureSet& s) {
+        return s.profile == "junction" && std::ranges::any_of(s.rules, [](const FurnitureRule& r) { return r.kind == "curveMirror"; });
+    });
     // Junctions: signals and signs on each vehicle approach by the control, a name sign on one corner.
     for (size_t ji = 0; ji < net.junctions.size(); ++ji)
     {
@@ -419,6 +424,23 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                 add("stopSign", right + d * 100.0, d);
             else if (j.control == Control::Yield && line.cls > top)
                 add("yieldSign", right + d * 100.0, d);
+            // Footpaths and stairs joining the junction don't count: a T of streets is three vehicle ends.
+            int vehicleEnds = 0;
+            bool through = false;
+            double across = 0.0;
+            for (const RoadEnd& o : j.ends)
+                if (o.vehicle)
+                {
+                    ++vehicleEnds;
+                    const Vec2 od = glm::length(planXZ(o.out)) > 1e-9 ? glm::normalize(planXZ(o.out)) : Vec2(0.0);
+                    through = through || (&o != &end && glm::dot(od, d) < -0.9);
+                    across = std::max(across, roadSection(l, net.lines[size_t(o.line)]).half());
+                }
+            if (curveMirrors && j.control != Control::Signal && vehicleEnds == 3 && !through)
+            {
+                // Across the road this street meets: the widest of the junction's roads, plus a metre.
+                add("curveMirror", planXZ(j.p) - d * (across + 100.0) + kerbSide(d) * 150.0, d);
+            }
         }
     }
 

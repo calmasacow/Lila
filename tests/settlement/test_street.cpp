@@ -732,7 +732,7 @@ TEST_CASE("settlement street regions: a town cut in tiles covers the same ground
     CHECK(tiled.walk.size() == tiled.walkGrass.size());
 }
 
-TEST_CASE("settlement furniture: wires run pole to pole and drop from the nearest pole to the buildings near one")
+TEST_CASE("settlement furniture: wires run pole to pole and drop to buildings; curve mirrors at T-junctions when asked")
 {
     if (!gn::findDecl("Settlement"))
         REQUIRE(extensions::ExtensionManager::get().load(LILA_TEST_SETTLEMENT_PACKAGE) == "Settlement");
@@ -752,8 +752,18 @@ TEST_CASE("settlement furniture: wires run pole to pole and drop from the neares
     CHECK(spans > 0);
     CHECK(drops > 0);
     CHECK(drops <= int(run("settlementEnvelopes", {{"args", {mesh}}})["count"].get<int>()));
+    // A junction set with a curveMirror rule: mirrors at T-junctions only, so none in this town's grid.
+    const json mirrors = {{"junction", json::array({{{"kind", "curveMirror"}}})}};
+    CHECK(run("settlementFurniture", {{"args", {mesh}}, {"sets", mirrors}})["byKind"].value("curveMirror", 0) == 0);
+    CHECK(f["byKind"].value("curveMirror", 0) == 0);
     // Ids stay put across a rerun.
+    run("settlementFurniture", {{"args", {mesh}}});
     const json before = run("slotFind", {{"type", "utility.wire"}, {"limit", 0}});
     run("settlementFurniture", {{"args", {mesh}}});
     CHECK(run("slotFind", {{"type", "utility.wire"}, {"limit", 0}}) == before);
+
+    // A grown town has T-junctions, each with one mirror.
+    run("newScene");
+    const std::string grown = run("settlementCreate", {{"profile", "europeanCity"}, {"size", 50000.0}, {"blocks", false}})["mesh"].get<std::string>();
+    CHECK(run("settlementFurniture", {{"args", {grown}}, {"sets", mirrors}})["byKind"].value("curveMirror", 0) > 0);
 }
