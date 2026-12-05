@@ -129,3 +129,19 @@ TEST_CASE("with symmetry, the side clicked holds the manipulator")
         CHECK(scene::drivingSide(node, scene::ComponentMode::Face, ids) == scene::components::Ids(face.begin(), face.end()));
     }
 }
+
+TEST_CASE("select clear and an empty replace drop component selections too")
+{
+    using namespace lila::scene;
+    for (const json& call : {json{{"clear", true}}, json{{"args", json::array()}}})
+    {
+        run("newScene");
+        const std::string m = run("polyCube")[0];
+        const NodeId id = Graph::current().find(m)->id();
+        components::select(id, ComponentMode::Face, {0, 1, 2});
+        REQUIRE_FALSE(components::selected(id, ComponentMode::Face).empty());
+        run("select", call);
+        CHECK(components::selected(id, ComponentMode::Face).empty());
+        CHECK(Graph::current().selection().empty());
+    }
+}
