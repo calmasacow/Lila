@@ -26,6 +26,7 @@ foreach(_host lila lilabatch)
         add_dependencies(${_host} lila_settlement_extension)
     endif()
 endforeach()
-target_link_libraries(lila_settlement_extension PRIVATE lila_settlement_clipper)
+find_package(zstd CONFIG REQUIRED)
+target_link_libraries(lila_settlement_extension PRIVATE lila_settlement_clipper zstd::libzstd)
 # Export: files, engine folders and the Unreal cell sync.
 target_sources(lila_settlement_extension PRIVATE Export.cpp ExportCommands.cpp Export.h)
