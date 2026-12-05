@@ -701,3 +701,33 @@ TEST_CASE("settlement streetscape: a street ending where only footpaths carry on
         CHECK(c["modes"]["vehicle"]["cannotReachExit"].empty());
     }
 }
+
+TEST_CASE("settlement street regions: a town cut in tiles covers the same ground as one cut whole")
+{
+    // A 2.4 km grid of 12 m streets with 3 m sidewalks: big enough for 6 x 6 tiles.
+    StreetRegionInput in;
+    auto box = [](double x0, double y0, double x1, double y1) { return std::vector<Vec2>{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}; };
+    for (int k = 0; k <= 16; ++k)
+    {
+        const double c = k * 15000.0;
+        in.footprint.push_back(box(-900.0, c - 900.0, 240900.0, c + 900.0));
+        in.footprint.push_back(box(c - 900.0, -900.0, c + 900.0, 240900.0));
+        in.carriage.push_back(box(-600.0, c - 600.0, 240600.0, c + 600.0));
+        in.carriage.push_back(box(c - 600.0, -600.0, c + 600.0, 240600.0));
+    }
+    in.cell = 100.0;
+    auto area = [](const std::vector<std::array<Vec2, 3>>& tris) {
+        double a = 0.0;
+        for (const auto& t : tris)
+            a += 0.5 * std::abs((t[1].x - t[0].x) * (t[2].y - t[0].y) - (t[2].x - t[0].x) * (t[1].y - t[0].y));
+        return a;
+    };
+    StreetRegionInput whole = in;
+    whole.tile = 0.0;
+    const StreetRegions one = streetRegions(whole), tiled = streetRegions(in);
+    INFO("road " << area(one.road) << " vs " << area(tiled.road) << ", walk " << area(one.walk) << " vs " << area(tiled.walk));
+    CHECK(area(tiled.road) == doctest::Approx(area(one.road)).epsilon(1e-6));
+    CHECK(area(tiled.walk) == doctest::Approx(area(one.walk)).epsilon(1e-6));
+    CHECK(tiled.road.size() == tiled.roadSurface.size());
+    CHECK(tiled.walk.size() == tiled.walkGrass.size());
+}
