@@ -2311,6 +2311,27 @@ void footClutter(Ctx& c, const TierPlan& base)
                 place(i, 120.0 + c.rnd(ep + "/yd" + std::to_string(i)) * std::max(0.0, far - 120.0), "yard", {200.0, 150.0, 150.0},
                       "prop.yard." + band, 220.0);
         }
+        // Ivy up the walls of a neglected building, from the ground.
+        if (c.st.ivy > 0.0 && cond > 0.45 && L >= 350.0)
+        {
+            const double chance = c.st.ivy * std::min(1.0, (cond - 0.45) * 2.5);
+            for (int i = 0; i < 2; ++i)
+                if (c.rnd(ep + "/ivy" + std::to_string(i)) < chance * (i == 0 ? 1.0 : 0.4))
+                {
+                    const double s = 160.0 + c.rnd(ep + "/ivys" + std::to_string(i)) * (L - 320.0);
+                    const Vec2 p = a + u * s;
+                    // Never over a door, and never past the eaves.
+                    bool byDoor = false;
+                    for (const Module& m : c.r.modules)
+                        byDoor = byDoor || (m.type.starts_with("door") && glm::length(Vec2(m.origin.x, m.origin.z) - p) < 250.0);
+                    const double ground = c.spec.groundAt(p), h = std::min(380.0, base.top - ground - 30.0);
+                    if (byDoor || h < 150.0)
+                        continue;
+                    const Frame f = frameOf(a, b, 0.0);
+                    c.addModule(wallModule(f, s, ground, -1.0, "facade.ivy", "ivy", ep + "/ivy" + std::to_string(i), {300.0, h, 20.0},
+                                           int(c.rnd(ep + "/ivyv" + std::to_string(i)) * 4.0)));
+                }
+        }
         // A garden on a well kept lot with room: a clipped tree here and there among shrubs, more the richer the owner.
         if (clear >= 300.0 && c.st.gardens > 0.0 && cond < 0.55)
         {

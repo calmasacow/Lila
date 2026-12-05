@@ -167,7 +167,7 @@ void fitToModule(glm::dmat4& frame, const Module& m)
     const bool opening = kind == "window" || kind == "door" || kind == "shutter" || kind == "grille" || m.type == "shopfront";
     if (opening || m.type.starts_with("wall.perimeter") || m.type == "roof.railing" || m.type == "balcony.laundry" || m.type == "door.canopy")
         frame[0] *= m.size.x / t->footprint.x;
-    if (opening)
+    if (opening || m.type == "facade.ivy")
         frame[1] *= m.size.y / t->footprint.y;
 }
 
