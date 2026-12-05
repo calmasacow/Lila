@@ -9049,7 +9049,7 @@ def select(*objects: Any, add: bool | None = None, deselect: bool | None = None,
         add: Default False.
         deselect: Short form d. Default False.
         toggle: Short form tgl. Default False.
-        clear: Select nothing. Short form cl. Default False.
+        clear: Select nothing: objects and components. Short form cl. Default False.
     """
 
 def selectAllComponents() -> Any:
@@ -13032,7 +13032,7 @@ def vertexColorFill(*objects: Any, colorSet: str | None = None, color: Sequence[
     """
 
 def vertexColorFromMaterial(*objects: Any, colorSet: str | None = None, map: str | None = None, split: str | None = None, samples: int | None = None, uvSet: int | None = None, channels: str | None = None, target: str | None = None) -> Any:
-    """Bake one input of each mesh's materials into a vertex color set. Textures are averaged over each corner's part of its face; an input without a texture gives its constant. Colors stay split where the material changes unless split says otherwise. Returns {sets, warnings}.
+    """Bake each mesh's materials into a vertex color set: base color, roughness, metallic, emissive or opacity, from the material's textures (averaged over each corner's part of its face) or its constants. Colors stay split where the material changes unless split says otherwise. Returns {sets, warnings}.
 
     Args:
         objects: meshes.
