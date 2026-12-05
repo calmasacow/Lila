@@ -11,6 +11,7 @@
 #include <cctype>
 #include <cmath>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace settlement
 {
@@ -247,6 +248,50 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
     const bool medieval = medievalStyle(l);
     auto groundAt = [&](Vec2 q, double up) { return glm::dvec3(q.x, ground.surfaceHeight(q) + up, q.y); };
 
+    // Every street's centre segments and half width, binned, so a guardrail can tell it would stand on a street.
+    const bool anyRails = std::ranges::any_of(sets, [](const FurnitureSet& s) {
+        return std::ranges::any_of(s.rules, [](const FurnitureRule& r) { return r.kind == "guardrail"; });
+    });
+    struct Seg
+    {
+        Vec2 a, b;
+        double half;
+        size_t line;
+    };
+    std::vector<Seg> segs;
+    std::unordered_map<int64_t, std::vector<uint32_t>> segBins;
+    constexpr double kSegCell = 2000.0;
+    auto segKey = [](int64_t x, int64_t z) { return (x << 32) ^ (z & 0xFFFFFFFFll); };
+    if (anyRails)
+        for (size_t k = 0; k < net.lines.size(); ++k)
+        {
+            const StreetLine& line = net.lines[k];
+            const double half = roadSection(l, line).half();
+            for (size_t i = 0; i + 1 < line.pts.size(); ++i)
+            {
+                const Seg sg{planXZ(line.pts[i]), planXZ(line.pts[i + 1]), half, k};
+                const Vec2 lo = glm::min(sg.a, sg.b) - Vec2(half), hi = glm::max(sg.a, sg.b) + Vec2(half);
+                for (int64_t x = int64_t(std::floor(lo.x / kSegCell)); x <= int64_t(std::floor(hi.x / kSegCell)); ++x)
+                    for (int64_t z = int64_t(std::floor(lo.y / kSegCell)); z <= int64_t(std::floor(hi.y / kSegCell)); ++z)
+                        segBins[segKey(x, z)].push_back(uint32_t(segs.size()));
+                segs.push_back(sg);
+            }
+        }
+    auto onOtherStreet = [&](Vec2 q, size_t own) {
+        if (const auto it = segBins.find(segKey(int64_t(std::floor(q.x / kSegCell)), int64_t(std::floor(q.y / kSegCell)))); it != segBins.end())
+            for (uint32_t i : it->second)
+            {
+                const Seg& sg = segs[i];
+                if (sg.line == own)
+                    continue;
+                const Vec2 d = sg.b - sg.a;
+                const double t = std::clamp(glm::dot(q - sg.a, d) / std::max(glm::dot(d, d), 1e-9), 0.0, 1.0);
+                if (glm::length(sg.a + d * t - q) < sg.half + 50.0)
+                    return true;
+            }
+        return false;
+    };
+
     // Along roads: each rule's slots spread evenly over the road, counted from its lower-coordinate end so the slots
     // keep their ids whichever way the road was walked.
     for (size_t k = 0; k < net.lines.size(); ++k)
@@ -285,16 +330,25 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             {
                 constexpr double kDrop = 150.0, kLook = 350.0;
                 const int n = std::max(1, int(length / std::max(rule.spacing, 100.0)));
+                // Clear of the junctions at the street's ends, where its edge turns into the next street's.
+                const double clearEnds = 2.0 * sec.half() + 300.0;
                 const uint64_t ruleKey = furnitureMix(lineKey, textKey(rule.kind) + r);
                 for (int slot = 0; slot < n; ++slot)
                 {
                     Vec2 p, d;
-                    sample((slot + 0.5) * length / n, &p, &d);
+                    const double along = (slot + 0.5) * length / n;
+                    if (along < clearEnds || along > length - clearEnds)
+                        continue;
+                    sample(along, &p, &d);
                     for (int side : {1, -1})
                     {
                         const Vec2 away = kerbSide(d) * double(side), inner = p + away * std::max(0.0, sec.half() - 10.0);
                         const double top = ground.surfaceHeight(inner);
                         if (top - ground.surfaceHeight(inner + away * kLook) < kDrop)
+                            continue;
+                        const double reach = 0.5 * std::max(rule.spacing, 100.0);
+                        if (onOtherStreet(inner + away * 40.0, k) || onOtherStreet(inner + away * 40.0 + d * reach, k) ||
+                            onOtherStreet(inner + away * 40.0 - d * reach, k))
                             continue;
                         FurniturePlacement x;
                         x.id = furnitureMix(furnitureMix(ruleKey, uint64_t(slot)), uint64_t(side + 2)) & kStreetscapeIdMask;
