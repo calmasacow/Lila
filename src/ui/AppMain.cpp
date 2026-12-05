@@ -97,6 +97,7 @@
 #include "ui/TopologyToolkit.h"
 #include "ui/CurveToolkit.h"
 #include "ui/VertexColorToolkit.h"
+#include "ui/SkinToolkit.h"
 #include "ui/RigViewport.h"
 #include "ui/SculptPanel.h"
 #include "ui/Shelf.h"
@@ -175,6 +176,7 @@ void registerUi()
     registerTopologyToolkitActions();
     registerCurveToolkitActions();
     registerVertexColorToolkitActions();
+    registerSkinToolkitActions();
     registerKnifeActions();
     gpuDriver::registerActions();
     basicRenderer::registerActions();
@@ -277,10 +279,6 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     mainq::setWakeup([&app] { QMetaObject::invokeMethod(&app, [] { mainq::drain(); }, Qt::QueuedConnection); });
     mainq::drain();
 
-    registerUi();
-    Hotkeys::get().install();
-    render::Renderer::get().start();
-    render::registerGpuBakeBackend();
     // Before any shader builds, so a driver that crashes Lila while starting can't keep it from updating.
     if (updater::updateBeforeStart())
     {
@@ -288,6 +286,10 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
         return 0;
     }
 
+    registerUi();
+    Hotkeys::get().install();
+    render::Renderer::get().start();
+    render::registerGpuBakeBackend();
     render::registerGpuDeformers();
     render::registerGpuClay();
     render::texgpu::registerTexGpu();
@@ -356,11 +358,11 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
                 io::fileTypes::applyPrefs();
         });
         updater::startAutoCheck(&window);
+        QTimer::singleShot(60 * 1000, &window, [] { updater::startupFinished(); });
         issueReport::startup(&window);
         rc = app.exec();
         // Tearing the window down resizes and hides viewports, and a swapchain rebuilt for one of those crashes some drivers.
         render::Renderer::get().removeAllViewports();
-        QTimer::singleShot(60 * 1000, &window, [] { updater::startupFinished(); });
         docs::shutdown();
     }
     // A bake still running on the GPU must stop before the renderer does.
@@ -368,11 +370,11 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     bake::cancelAsyncBake(true);
     telemetry::stop();
     achievementRules::stop();
+    updater::startupFinished();
     updater::installPendingOnExit();
     io::recovery::endSession();
 
     mcp::Server::get().stop();
-    updater::startupFinished();
     stream::stopServer();
     render::Renderer::get().stop();
     mainq::setWakeup(nullptr);
