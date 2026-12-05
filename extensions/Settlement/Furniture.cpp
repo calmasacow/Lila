@@ -461,9 +461,14 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
 
     // A junction set with a curveMirror rule puts a curve mirror across an unsignalled T-junction from each street that
     // ends at it, facing that street's drivers, on the far side's edge.
-    const bool curveMirrors = std::ranges::any_of(sets, [](const FurnitureSet& s) {
-        return s.profile == "junction" && std::ranges::any_of(s.rules, [](const FurnitureRule& r) { return r.kind == "curveMirror"; });
-    });
+    auto junctionRule = [&](const char* kind) {
+        return std::ranges::any_of(sets, [&](const FurnitureSet& s) {
+            return s.profile == "junction" && std::ranges::any_of(s.rules, [&](const FurnitureRule& r) { return r.kind == kind; });
+        });
+    };
+    const bool curveMirrors = junctionRule("curveMirror");
+    // A stopMarking rule paints the stop word on the carriageway of each stop-controlled approach, before its stop line.
+    const bool stopMarkings = junctionRule("stopMarking");
     // Junctions: signals and signs on each vehicle approach by the control, a name sign on one corner.
     for (size_t ji = 0; ji < net.junctions.size(); ++ji)
     {
@@ -506,7 +511,22 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             if (j.control == Control::Signal)
                 add("signal", right, d);
             else if (j.control == Control::Stop)
+            {
                 add("stopSign", right + d * 100.0, d);
+                if (stopMarkings)
+                {
+                    // Lying on the road, reading towards the junction: +Z (the word's top) faces it.
+                    FurniturePlacement x;
+                    x.id = furnitureMix(furnitureMix(furnitureMix(jKey, textKey("stopMarking")), line.street), pointKey(planXZ(end.p))) & kStreetscapeIdMask;
+                    x.kind = "stopMarking";
+                    const Vec2 q = planXZ(end.p) + d * 350.0;
+                    x.p = groundAt(q, kRoadTop + 0.5);
+                    x.heading = headingOf(-d);
+                    x.junction = int(ji);
+                    x.profile = "junction";
+                    out.push_back(std::move(x));
+                }
+            }
             else if (j.control == Control::Yield && line.cls > top)
                 add("yieldSign", right + d * 100.0, d);
             // Footpaths and stairs joining the junction don't count: a T of streets is three vehicle ends.

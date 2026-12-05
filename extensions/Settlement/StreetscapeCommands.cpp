@@ -45,7 +45,7 @@ std::string furnitureSlotType(const std::string& kind)
         {"streetSign", "sign.street"},   {"namePlaque", "sign.street.plaque"}, {"bench", "furniture.bench"},
         {"bin", "furniture.bin"},        {"bollard", "furniture.bollard"},   {"hydrant", "furniture.hydrant"},
         {"well", "furniture.well"},      {"stall", "furniture.stall"},       {"cart", "furniture.cart"},
-        {"utilityPole", "utility.pole"}, {"guardrail", "road.guardrail"}, {"retainingWall", "lot.retainingWall"}, {"vendingMachine", "furniture.vending"}, {"phoneBox", "furniture.phoneBox"},
+        {"utilityPole", "utility.pole"}, {"guardrail", "road.guardrail"}, {"retainingWall", "lot.retainingWall"}, {"stopMarking", "road.marking.stop"}, {"vendingMachine", "furniture.vending"}, {"phoneBox", "furniture.phoneBox"},
         {"busStop", "furniture.busStop"}, {"manhole", "furniture.manhole"}, {"garbageNet", "furniture.garbageNet"},
         {"coinLocker", "furniture.coinLocker"}, {"koban", "police.koban"}};
     auto it = types.find(kind);
@@ -492,7 +492,8 @@ void registerStreetscapeCommands(ext::Context& ctx)
                "house is against its spacing). A vacant set fills lots with no building: each lot takes one of its rules (gravel "
                "parking, a vegetable plot, weeds) on a grid square to its street side, spacing across and minWidth deep; a rule with where back goes only on open "
                "lots, which are bare ground. A junction set with a curveMirror "
-               "rule puts a curve mirror across each unsignalled T-junction from the street ending there. A guardrail rule in a "
+               "rule puts a curve mirror across each unsignalled T-junction from the street ending there, and a stopMarking rule paints "
+               "the stop word before each stop line. A guardrail rule in a "
                "road profile's set rails its edges where the ground falls away, one segment per spacing. A retaining set's rule puts "
                "retaining walls on lot street sides that stand above the street (minWidth cm, 80 by default). Every "
                "placement has a stable id that unrelated edits don't change.\n\n"

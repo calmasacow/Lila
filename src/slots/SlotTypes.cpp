@@ -105,6 +105,8 @@ void registerShippedTypes()
         type("furniture.garbageNet", "Garbage point", {150, 80, 100}, A::Ground, "box", {"street", "japan"}, "A collection point under a net; +Z to the lane."),
         type("lot.retainingWall", "Retaining wall", {400, 150, 40}, A::Ground, "box", {"lot", "terrain"},
              "A retaining wall on a lot's street side where the lot stands above the street: +X along the side, +Z to the street, from the street's ground up; stretched to the side and the rise."),
+        type("road.marking.stop", "Stop marking", {250, 1, 300}, A::Ground, "box", {"street", "road", "marking"},
+             "The stop word painted on a carriageway before a stop line, lying flat: +Z, the word's top, towards the junction."),
         type("road.guardrail", "Guardrail segment", {400, 80, 20}, A::Ground, "box", {"street", "road"}, "A guardrail segment at a road's edge over a drop: +X along the road, +Z facing it."),
         type("furniture.curveMirror", "Curve mirror", {80, 300, 30}, A::Ground, "pole", {"street", "japan"}, "A convex traffic mirror on a pole across a blind junction; +Z faces the drivers it shows the way to."),
         type("furniture.parkedCar", "Parked car (lot)", {170, 150, 400}, A::Ground, "box", {"street", "vacant"}, "A car parked on an empty lot; +Z to the street."),
