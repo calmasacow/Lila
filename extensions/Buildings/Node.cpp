@@ -169,6 +169,11 @@ void fitToModule(glm::dmat4& frame, const Module& m)
         frame[0] *= m.size.x / t->footprint.x;
     if (opening || m.type == "facade.ivy")
         frame[1] *= m.size.y / t->footprint.y;
+    if (m.type == "roof.ridgeEnd")
+    {
+        const double k = m.size.y / t->footprint.y;
+        frame[0] *= k, frame[1] *= k, frame[2] *= k;
+    }
 }
 
 bool setsVisual(const slots::Payload& p)

@@ -1811,16 +1811,25 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         centre += q / double(ring.size());
     const std::string rpath = owner >= 0 && size_t(owner) < c.r.modules.size() ? c.r.modules[size_t(owner)].path : std::string("roof");
     // End tiles sit at a ridge's two ends, facing out along it. A pyramid's apex, or a ridge too short to hold two, has none.
+    // Their size follows the roof's span: a house's are a third the height of a temple's.
+    const double endTile = std::clamp(across * 0.05, 28.0, 60.0);
     if (c.st.ridgeEnds && roofMat == MatKawara && ridge.size() >= 2 && glm::length(ridge[0] - ridge[1]) >= 200.0)
         for (size_t k = 0; k < ridge.size() && k < 4; ++k)
         {
             const Vec3& other = ridge[k == 0 ? 1 : (k == 1 ? 0 : (k ^ 1))];
             const Vec2 along = Vec2(ridge[k].x - other.x, ridge[k].z - other.z);
             const Vec2 out = glm::length(along) > 1.0 ? along : Vec2(ridge[k].x, ridge[k].z) - centre;
-            c.addModule(groundModule(ridge[k], out, "roof.ridgeEnd", "ridgeEnd", rpath + "/ridgeEnd" + std::to_string(k), {60.0, 60.0, 30.0}));
+            c.addModule(groundModule(ridge[k], out, "roof.ridgeEnd", "ridgeEnd", rpath + "/ridgeEnd" + std::to_string(k),
+                                     {endTile, endTile, endTile * 0.5}));
         }
+    // The antenna stands a little in from the ridge's end, clear of its end tile.
     if (!ridge.empty() && c.rnd(rpath + "/antenna") < c.st.antennas)
-        c.addModule(groundModule(ridge.front(), c.spec.front, "roof.clutter.antenna", "antenna", rpath + "/antenna", {30.0, 300.0, 30.0}));
+    {
+        Vec3 at = ridge.front();
+        if (ridge.size() >= 2 && glm::length(ridge[1] - ridge[0]) > 1.0)
+            at += glm::normalize(ridge[1] - ridge[0]) * std::min(120.0, glm::length(ridge[1] - ridge[0]) / 3.0);
+        c.addModule(groundModule(at, c.spec.front, "roof.clutter.antenna", "antenna", rpath + "/antenna", {30.0, 300.0, 30.0}));
+    }
     // A gutter along each eave, at its lip: the eaves of a hip roof run past the walls by the overhang at both ends.
     if (c.rnd(rpath + "/gutters") < c.st.gutters)
         for (size_t e = 0; e < ring.size(); ++e)
