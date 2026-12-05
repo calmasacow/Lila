@@ -222,7 +222,7 @@ void MainWindow::buildMenus()
 
     menu("Surface", "Surface", Area::MenuBar, syncChecks, "", {"Model", "Texture"});
     menus::addActions("Surface", {"#Normals", "mesh.softenEdges", "mesh.hardenEdges", "mesh.setNormalAngle", "mesh.flip", "mesh.conform",
-                                  "mesh.softFoliageNormals", "#Vertex Colors", "vcolor.paint", "vcolor.createSet", "vcolor.fill", "vcolor.gradient",
+                                  "mesh.softFoliageNormals", "#Vertex Colors", "window.vertexColorToolkit", "vcolor.paint", "vcolor.createSet", "vcolor.fill", "vcolor.gradient",
                                   "vcolor.invert", "vcolor.levels", "vcolor.blur", "#Bake to Vertex Colors", "vcolor.bakeAO", "vcolor.bakeCavity",
                                   "vcolor.bakeCurvature", "vcolor.bakeHeight", "vcolor.bakeMaterial", "vcolor.masks", "viewport.bakeRandomColors", "#Display", "viewport.vertexColors.off", "viewport.vertexColors.shaded",
                                   "viewport.vertexColors.unlit", "viewport.toggleBackfaceCulling"});
@@ -393,7 +393,7 @@ void MainWindow::buildMenus()
     addItem({.id = "Windows/layouts", .menu = "Windows", .kind = Kind::Custom, .setup = [this](QMenu* m) { m->addMenu(mLayouts->menu()); }});
     menus::addActions("Windows", {"window.resetLayout", "window.expandPanels", "window.toggleMaximizePanel", "#Menu Set", "menuSet.follow", "menuSet.model",
                                   "menuSet.uv", "menuSet.sculpt", "menuSet.texture", "menuSet.render", "menuSet.rig", "menuSet.animate", "menuSet.level", "#Tools",
-                                  "window.modelingToolkit", "window.topologyToolkit", "window.curveToolkit", "window.uvToolkit", "window.levelToolkit", "window.renderToolkit",
+                                  "window.modelingToolkit", "window.topologyToolkit", "window.curveToolkit", "window.vertexColorToolkit", "window.uvToolkit", "window.levelToolkit", "window.renderToolkit",
                                   "#Show", "window.toggleToolBox",
                            "window.toggleChannelBox", "window.toggleUvEditor", "window.commandPalette", "view.presenter", "reference.addImages", "reference.clickable", "#Customize",
                            "viewport.customizeHeader", "window.customizeToolBox", "window.markingMenuEditor", "window.userMenuEditor", "window.extensionManager"});

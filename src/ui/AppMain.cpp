@@ -96,6 +96,7 @@
 #include "ui/TopologyTool.h"
 #include "ui/TopologyToolkit.h"
 #include "ui/CurveToolkit.h"
+#include "ui/VertexColorToolkit.h"
 #include "ui/RigViewport.h"
 #include "ui/SculptPanel.h"
 #include "ui/Shelf.h"
@@ -173,6 +174,7 @@ void registerUi()
     registerTopologyActions();
     registerTopologyToolkitActions();
     registerCurveToolkitActions();
+    registerVertexColorToolkitActions();
     registerKnifeActions();
     gpuDriver::registerActions();
     basicRenderer::registerActions();

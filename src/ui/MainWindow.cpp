@@ -240,6 +240,8 @@ void MainWindow::registerPanels()
                  .area = Qt::LeftDockWidgetArea, .icon = "tool"});
     panels::add({.id = kCurveToolkitDock, .title = "Curves", .create = make([](QWidget* p) { return new CurveToolkit(p); }),
                  .area = Qt::LeftDockWidgetArea, .icon = "vector-bezier-2", .open = false});
+    panels::add({.id = kVertexColorToolkitDock, .title = "Vertex Colors", .create = make([](QWidget* p) { return new VertexColorToolkit(p); }),
+                 .area = Qt::LeftDockWidgetArea, .icon = "palette", .open = false, .toggleAction = "window.vertexColorToolkit"});
     panels::add({.id = kTopologyToolkitDock, .title = "Topology", .create = make([](QWidget* p) { return new TopologyToolkit(p); }),
                  .area = Qt::LeftDockWidgetArea, .icon = "grid-dots", .open = false, .docs = "topology"});
     panels::add({.id = kLevelToolkitDock, .title = "Level", .create = make([](QWidget* p) { return new LevelToolkit(p); }),
@@ -281,7 +283,7 @@ void MainWindow::arrangeDefaultDocks()
     if (!tools || !outliner || !channels)
         return;
     moveTo(tools, Qt::LeftDockWidgetArea);
-    for (const char* name : {kTopologyToolkitDock, kCurveToolkitDock, kLevelToolkitDock, kRenderToolkitDock, "tailorToolkit", "blockworkToolkit", "stagehand.library", "textureSets", "baker",
+    for (const char* name : {kTopologyToolkitDock, kCurveToolkitDock, kVertexColorToolkitDock, kLevelToolkitDock, kRenderToolkitDock, "tailorToolkit", "blockworkToolkit", "stagehand.library", "textureSets", "baker",
                              "materialBrowser", "sourceControl", kReferenceEditorDock})
         if (QDockWidget* d = dock(name))
         {
