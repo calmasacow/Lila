@@ -51,7 +51,7 @@ QDockWidget* findVertexColorDock()
     return nullptr;
 }
 
-QWidget* group(const std::vector<QToolButton*>& buttons, const std::vector<std::string>& more, QWidget* parent)
+QWidget* vcolorGroup(const std::vector<QToolButton*>& buttons, const std::vector<std::string>& more, QWidget* parent)
 {
     std::vector<QWidget*> items;
     for (QToolButton* b : buttons)
@@ -62,7 +62,7 @@ QWidget* group(const std::vector<QToolButton*>& buttons, const std::vector<std::
     return controls::grid(items, kToolkitColumns, parent);
 }
 
-QFormLayout* form(QWidget* parent)
+QFormLayout* vcolorForm(QWidget* parent)
 {
     auto* f = new QFormLayout(parent);
     f->setContentsMargins(0, 0, 0, 4);
@@ -141,7 +141,7 @@ VertexColorToolkit::VertexColorToolkit(QWidget* parent) : QWidget(parent)
 
     // How the viewport shows them.
     auto* viewBox = new QWidget(body);
-    QFormLayout* view = form(viewBox);
+    QFormLayout* view = vcolorForm(viewBox);
     mView = new controls::Segmented(viewBox);
     mView->add("Shaded", {}, "Current color set multiplied into the lit base color", 0);
     mView->add("Unlit", {}, "Current color set shown flat, without lighting", 1);
@@ -156,10 +156,10 @@ VertexColorToolkit::VertexColorToolkit(QWidget* parent) : QWidget(parent)
     view->addRow("Channel", mChannel);
     add("Display", viewBox);
 
-    add("Paint and Adjust", group({row("vcolor.paint", "Paint", body), row("vcolor.fill", "Fill", body), row("vcolor.gradient", "Gradient", body),
+    add("Paint and Adjust", vcolorGroup({row("vcolor.paint", "Paint", body), row("vcolor.fill", "Fill", body), row("vcolor.gradient", "Gradient", body),
                                    row("vcolor.levels", "Levels/Curves", body), row("vcolor.blur", "Blur", body), row("vcolor.invert", "Invert", body)},
                                   {}, body));
-    add("Bake", group({row("vcolor.bakeAO", "Occlusion", body), row("vcolor.bakeCavity", "Cavity", body), row("vcolor.bakeCurvature", "Curvature", body),
+    add("Bake", vcolorGroup({row("vcolor.bakeAO", "Occlusion", body), row("vcolor.bakeCavity", "Cavity", body), row("vcolor.bakeCurvature", "Curvature", body),
                        row("vcolor.bakeHeight", "Height", body), row("vcolor.bakeMaterial", "Material", body), row("vcolor.masks", "Masks", body)},
                       {"viewport.bakeRandomColors"}, body));
 

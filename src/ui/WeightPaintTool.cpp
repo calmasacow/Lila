@@ -719,7 +719,7 @@ void syncPalette()
         gWeightPalette->sync();
 }
 
-void showPalette()
+void showWeightPalette()
 {
     gWeightPalette = new WeightPaintPalette(nullptr);
     if (hostSkinPaintSettings(gWeightPalette))
@@ -748,7 +748,7 @@ public:
         gWeightTool = this;
         mAlive = std::make_shared<bool>(true);
         mControls.activate();
-        showPalette();
+        showWeightPalette();
         std::weak_ptr<bool> alive = mAlive;
         mListener = scene::Graph::current().addListener([this, alive](scene::Change c, NodeId id) {
             // Values only matter on the skin (weights, layers) and its influence links (locks); the rest would refresh per frame.

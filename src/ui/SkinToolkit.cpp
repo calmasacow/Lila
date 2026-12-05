@@ -32,7 +32,7 @@ QDockWidget* findSkinDock()
     return nullptr;
 }
 
-QWidget* group(const std::vector<QToolButton*>& buttons, const std::vector<std::string>& more, QWidget* parent)
+QWidget* skinGroup(const std::vector<QToolButton*>& buttons, const std::vector<std::string>& more, QWidget* parent)
 {
     std::vector<QWidget*> items;
     for (QToolButton* b : buttons)
@@ -78,21 +78,21 @@ SkinToolkit::SkinToolkit(QWidget* parent) : QWidget(parent)
     mPaintSection->hide();
     root->addWidget(mPaintSection);
 
-    add("Skeleton", group({row("rig.jointTool", "Joint Tool", body), row("window.rigTemplatesPanel", "Templates", body),
+    add("Skeleton", skinGroup({row("rig.jointTool", "Joint Tool", body), row("window.rigTemplatesPanel", "Templates", body),
                            row("rigTemplates.orient", "Match Axes", body), row("rigTemplates.rig", "Add IK", body)},
                           {"rig.orientJoint", "rig.mirrorJoints", "rigTemplates.fromSkeleton"}, body));
-    add("Bind", group({row("rig.bindSkin", "Bind", body), row("rig.bindSkinHeatmap", "Heatmap Bind", body), row("rig.unbindSkin", "Unbind", body),
+    add("Bind", skinGroup({row("rig.bindSkin", "Bind", body), row("rig.bindSkinHeatmap", "Heatmap Bind", body), row("rig.unbindSkin", "Unbind", body),
                        row("rig.goToBindPose", "Bind Pose", body), row("rig.editSkeleton", "Edit Skeleton", body)},
                       {"deform.rigidBindToSkin"}, body));
-    add("Weights", group({row("rig.paintWeights", "Paint", body), row("rig.mirrorSkinWeights", "Mirror", body), row("rig.copySkinWeights", "Copy", body),
+    add("Weights", skinGroup({row("rig.paintWeights", "Paint", body), row("rig.mirrorSkinWeights", "Mirror", body), row("rig.copySkinWeights", "Copy", body),
                           row("rig.relaxWeights", "Relax", body), row("rig.settleWeights", "Settle", body), row("rig.normalizeWeights", "Normalize", body),
                           row("rig.pruneWeights", "Prune", body)},
                          {"rig.settleWeightsSimulate"}, body));
-    add("Automatic Weights", group({row("rig.selectAutomaticWeights", "Select", body), row("rig.acceptWeights", "Accept", body)}, {}, body));
+    add("Automatic Weights", skinGroup({row("rig.selectAutomaticWeights", "Select", body), row("rig.acceptWeights", "Accept", body)}, {}, body));
     add("Weight Proxy",
-        group({row("rig.createWeightProxy", "Create", body), row("rig.pushProxyWeights", "Push", body), row("rig.pullProxyWeights", "Pull", body)}, {}, body),
+        skinGroup({row("rig.createWeightProxy", "Create", body), row("rig.pushProxyWeights", "Push", body), row("rig.pullProxyWeights", "Pull", body)}, {}, body),
         false);
-    add("Display", group({row("viewport.show.joint", "Joints", body), row("rig.xrayJoints", "X-Ray Joints", body),
+    add("Display", skinGroup({row("viewport.show.joint", "Joints", body), row("rig.xrayJoints", "X-Ray Joints", body),
                           row("rig.showIkLimits", "IK Limits", body), row("viewport.grayscaleWeights", "Grayscale", body)},
                          {}, body));
 
