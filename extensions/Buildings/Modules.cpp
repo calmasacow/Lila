@@ -542,7 +542,7 @@ const json& slotTypeRows()
  ["facade.ivy", "Wall ivy", [300, 380, 20], "wall", "panel", ["facade", "building", "vegetation", "condition"], "Ivy climbing a neglected wall from the ground."],
  ["plant.garden.tree", "Garden tree", [250, 350, 250], "ground", "bush", ["building", "vegetation", "garden"], "A clipped garden tree in a well kept yard."],
  ["plant.garden.shrub", "Garden shrub", [100, 90, 100], "ground", "bush", ["building", "vegetation", "garden"], "A shrub in a well kept yard."],
- ["prop.car.parked", "Parked car", [150, 150, 340], "ground", "box", ["building", "vehicle"], "A car parked in a lot's drive, nose to the street; +Z out."],
+ ["vehicle.car", "Car", [170, 150, 420], "ground", "box", ["vehicle"], "A car, parked or to drive: the game's own vehicles stand here. +Z its nose."],
  ["shopfront", "Shopfront", [250, 280, 15], "wall", "window", ["opening", "facade", "commercial", "building"], "A shop's glazing and frame on a ground floor."],
  ["door.balcony", "Balcony door", [120, 230, 8], "wall", "door", ["opening", "facade", "building"], "A glazed door onto a balcony."],
  ["window.glazing", "Glazing", [300, 280, 12], "wall", "window", ["opening", "facade", "building"], "Bay-wide glazing of a glass facade."],

@@ -784,7 +784,7 @@ TEST_CASE("buildings: lot walls by kind, parked cars and ivy keep clear of the d
             if (m.type.rfind("wall.perimeter", 0) == 0)
                 CHECK(m.type == "wall.perimeter.hedge");
             const Vec2 at(m.origin.x, m.origin.z);
-            if (m.type == "prop.car.parked")
+            if (m.type == "vehicle.car")
             {
                 ++cars;
                 for (const Vec2& d : doors)

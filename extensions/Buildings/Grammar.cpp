@@ -2272,7 +2272,7 @@ void extras(Ctx& c, const TierPlan& base)
                 if (drive)
                 {
                     const Vec2 at = carAt(gc);
-                    c.addModule(groundModule({at.x, c.spec.groundAt(at), at.y}, noseOut ? face : glm::normalize(q - p), "prop.car.parked", "car",
+                    c.addModule(groundModule({at.x, c.spec.groundAt(at), at.y}, noseOut ? face : glm::normalize(q - p), "vehicle.car", "car",
                                              "site/car", {150.0, 150.0, 340.0}));
                 }
                 else

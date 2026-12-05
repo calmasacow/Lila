@@ -45,7 +45,7 @@ std::string furnitureSlotType(const std::string& kind)
         {"streetSign", "sign.street"},   {"namePlaque", "sign.street.plaque"}, {"bench", "furniture.bench"},
         {"bin", "furniture.bin"},        {"bollard", "furniture.bollard"},   {"hydrant", "furniture.hydrant"},
         {"well", "furniture.well"},      {"stall", "furniture.stall"},       {"cart", "furniture.cart"},
-        {"utilityPole", "utility.pole"}, {"guardrail", "road.guardrail"}, {"retainingWall", "lot.retainingWall"}, {"stopMarking", "road.marking.stop"}, {"vendingMachine", "furniture.vending"}, {"phoneBox", "furniture.phoneBox"},
+        {"utilityPole", "utility.pole"}, {"guardrail", "road.guardrail"}, {"parkedCar", "vehicle.car"}, {"retainingWall", "lot.retainingWall"}, {"stopMarking", "road.marking.stop"}, {"vendingMachine", "furniture.vending"}, {"phoneBox", "furniture.phoneBox"},
         {"busStop", "furniture.busStop"}, {"manhole", "furniture.manhole"}, {"garbageNet", "furniture.garbageNet"},
         {"coinLocker", "furniture.coinLocker"}, {"koban", "police.koban"}};
     auto it = types.find(kind);

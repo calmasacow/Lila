@@ -109,7 +109,6 @@ void registerShippedTypes()
              "The stop word painted on a carriageway before a stop line, lying flat: +Z, the word's top, towards the junction."),
         type("road.guardrail", "Guardrail segment", {400, 80, 20}, A::Ground, "box", {"street", "road"}, "A guardrail segment at a road's edge over a drop: +X along the road, +Z facing it."),
         type("furniture.curveMirror", "Curve mirror", {80, 300, 30}, A::Ground, "pole", {"street", "japan"}, "A convex traffic mirror on a pole across a blind junction; +Z faces the drivers it shows the way to."),
-        type("furniture.parkedCar", "Parked car (lot)", {170, 150, 400}, A::Ground, "box", {"street", "vacant"}, "A car parked on an empty lot; +Z to the street."),
         type("furniture.cropRow", "Crop row", {300, 50, 50}, A::Ground, "box", {"vacant", "vegetation"}, "A row of vegetables on an empty lot, along X, parallel to the street."),
         type("furniture.weeds", "Weeds", {200, 80, 200}, A::Ground, "box", {"vacant", "vegetation"}, "Weeds or abandoned planters on an empty lot."),
         type("utility.pole", "Utility pole", {40, 1200, 40}, A::Ground, "pole", {"street", "utility"}, "A concrete utility pole carrying overhead wires; +Z across the street."),
