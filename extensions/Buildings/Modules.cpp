@@ -539,6 +539,7 @@ const json& slotTypeRows()
  ["wall.perimeter.hedge", "Lot hedge", [600, 250, 30], "ground", "bush", ["site", "building", "vegetation"], "A clipped hedge round a lot. Stretches along its side."],
  ["wall.perimeter.breeze", "Breeze block wall", [600, 250, 30], "ground", "box", ["site", "building"], "A lot wall of open breeze blocks. Stretches along its side."],
  ["wall.perimeter.fence", "Lot fence", [600, 250, 30], "ground", "panel", ["site", "building"], "A metal or timber fence round a lot. Stretches along its side."],
+ ["wall.post", "Lot wall post", [30, 150, 30], "ground", "box", ["site", "building"], "A post or pier where a lot wall turns or ends."],
  ["facade.ivy", "Wall ivy", [300, 380, 20], "wall", "panel", ["facade", "building", "vegetation", "condition"], "Ivy climbing a neglected wall from the ground."],
  ["plant.garden.tree", "Garden tree", [250, 350, 250], "ground", "bush", ["building", "vegetation", "garden"], "A clipped garden tree in a well kept yard."],
  ["plant.garden.shrub", "Garden shrub", [100, 90, 100], "ground", "bush", ["building", "vegetation", "garden"], "A shrub in a well kept yard."],

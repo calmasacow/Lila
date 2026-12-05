@@ -2309,6 +2309,31 @@ void extras(Ctx& c, const TierPlan& base)
             else
                 band(e, start, end, id);
         }
+        // A post where the wall turns or ends: straight pieces leave a notch at a bend, and block walls are built with a pier there.
+        if (!wallType.ends_with(".hedge"))
+            for (size_t v = 0; v < n; ++v)
+            {
+                const bool before = drawn[(v + n - 1) % n] != 0, after = drawn[v] != 0;
+                if (!before && !after)
+                    continue;
+                const Vec2 at = wall[v], prev = wall[(v + n - 1) % n], next = wall[(v + 1) % n];
+                const Vec2 d0 = glm::normalize(at - prev), d1 = glm::normalize(next - at);
+                if (before && after && glm::dot(d0, d1) > std::cos(12.0 * kPi / 180.0))
+                    continue;
+                Vec2 face = (before ? outward(prev, at) : Vec2(0.0)) + (after ? outward(at, next) : Vec2(0.0));
+                face = glm::length(face) > 1e-9 ? glm::normalize(face) : outward(at, next);
+                double lo = 1e9, hi = -1e9;
+                for (const Vec2 q : {at, at - d0 * 20.0, at + d1 * 20.0})
+                {
+                    const double h = c.spec.groundAt(q);
+                    lo = std::min(lo, h), hi = std::max(hi, h);
+                }
+                Module m = groundModule({at.x, lo - 10.0, at.y}, face, "wall.post", "perimeter", "site/post" + std::to_string(v),
+                                        {30.0, hi + st.perimeterWall - (lo - 10.0), 30.0});
+                m.shell = true;
+                m.data = {{"nominalHeight", st.perimeterWall + 10.0}};
+                c.addModule(std::move(m));
+            }
         if (st.pool && off >= 400.0)
         {
             const Vec2 ctr = centroid(ring);
@@ -2349,7 +2374,7 @@ void footClutter(Ctx& c, const TierPlan& base)
     {
         if (keepsGroundClear(m.type) && m.origin.y < c.floor0 + 50.0)
             taken.push_back({m.origin.x, m.origin.z});
-        if (m.type == "wall.perimeter" || m.type == "gate")
+        if (m.type.starts_with("wall.perimeter") || m.type == "wall.post" || m.type == "gate")
         {
             const Vec2 o(m.origin.x, m.origin.z), x = glm::normalize(Vec2(m.x.x, m.x.z) + Vec2(1e-12, 0.0));
             walls.push_back({o - x * (m.size.x * 0.5), o + x * (m.size.x * 0.5)});

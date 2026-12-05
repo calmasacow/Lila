@@ -693,6 +693,15 @@ TEST_CASE("buildings: a sampled ground patch round the lot puts what stands on t
             CHECK(m.origin.y <= s.groundAt({m.origin.x + half.x, m.origin.z + half.z}) + 0.01);
         }
     CHECK(pieces > 4);
+    // A post at each turn of the wall, standing on the ground.
+    int posts = 0;
+    for (const Module& m : made->modules)
+        if (m.type == "wall.post")
+        {
+            ++posts;
+            CHECK(m.origin.y <= s.groundAt({m.origin.x, m.origin.z}) + 0.01);
+        }
+    CHECK(posts >= 2);
 }
 
 TEST_CASE("buildings: run-down buildings board over some windows when the style allows it, new ones none")
