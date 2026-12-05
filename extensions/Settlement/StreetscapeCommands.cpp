@@ -45,7 +45,7 @@ std::string furnitureSlotType(const std::string& kind)
         {"streetSign", "sign.street"},   {"namePlaque", "sign.street.plaque"}, {"bench", "furniture.bench"},
         {"bin", "furniture.bin"},        {"bollard", "furniture.bollard"},   {"hydrant", "furniture.hydrant"},
         {"well", "furniture.well"},      {"stall", "furniture.stall"},       {"cart", "furniture.cart"},
-        {"utilityPole", "utility.pole"}, {"guardrail", "road.guardrail"}, {"vendingMachine", "furniture.vending"}, {"phoneBox", "furniture.phoneBox"},
+        {"utilityPole", "utility.pole"}, {"guardrail", "road.guardrail"}, {"retainingWall", "lot.retainingWall"}, {"vendingMachine", "furniture.vending"}, {"phoneBox", "furniture.phoneBox"},
         {"busStop", "furniture.busStop"}, {"manhole", "furniture.manhole"}, {"garbageNet", "furniture.garbageNet"},
         {"coinLocker", "furniture.coinLocker"}, {"koban", "police.koban"}};
     auto it = types.find(kind);
@@ -226,7 +226,8 @@ json writeFurnitureSlots(Graph& g, const Rebuilt& r, const std::vector<Furniture
             s.tags.push_back("payphone");
         if (p.kind == "phoneBox" || p.kind == "koban" || p.kind == "coinLocker")
             s.tags.push_back("gameplay");
-        s.transform = world * glm::translate(glm::dmat4(1.0), p.p) * glm::rotate(glm::dmat4(1.0), glm::radians(p.heading), glm::dvec3(0, 1, 0));
+        s.transform = world * glm::translate(glm::dmat4(1.0), p.p) * glm::rotate(glm::dmat4(1.0), glm::radians(p.heading), glm::dvec3(0, 1, 0)) *
+                      glm::scale(glm::dmat4(1.0), p.scale);
         s.payload.unrealMesh = furnitureAsset(edits, p.kind);
         if (assets.is_object() && assets.contains(p.kind) && assets[p.kind].is_string())
             s.payload.item = assets[p.kind].get<std::string>();
@@ -492,7 +493,8 @@ void registerStreetscapeCommands(ext::Context& ctx)
                "parking, a vegetable plot, weeds) on a grid square to its street side, spacing across and minWidth deep; a rule with where back goes only on open "
                "lots, which are bare ground. A junction set with a curveMirror "
                "rule puts a curve mirror across each unsignalled T-junction from the street ending there. A guardrail rule in a "
-               "road profile's set rails its edges where the ground falls away, one segment per spacing. Every "
+               "road profile's set rails its edges where the ground falls away, one segment per spacing. A retaining set's rule puts "
+               "retaining walls on lot street sides that stand above the street (minWidth cm, 80 by default). Every "
                "placement has a stable id that unrelated edits don't change.\n\n"
                "Use sets= to replace a profile's rules, as {profile: [{kind, spacing, where, sides, minWidth}]}. In it, "
                "where is kerb, back, verge, median or edge and sides is both, alternate, right or left. With realize=True it places "

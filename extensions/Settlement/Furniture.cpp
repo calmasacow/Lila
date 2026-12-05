@@ -719,6 +719,46 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             }
         }
     }
+    // Retaining walls: a retaining set's rule walks every lot's street sides in pieces of its spacing; where the lot stands
+    // at least its minWidth (cm, 80 when 0) above the street a metre either side of the edge, a wall stands on the edge
+    // from the street's ground to a little over the lot's, facing the street.
+    if (const std::vector<FurnitureRule>* retaining = setRules("retaining"))
+        for (const FurnitureRule& rule : *retaining)
+        {
+            const double piece = std::max(rule.spacing, 100.0), least = rule.minWidth > 0.0 ? rule.minWidth : 80.0;
+            for (const Lot& lot : l.lots)
+            {
+                const auto& pts = lot.outline.pts;
+                for (size_t k = 0; k < pts.size() && k < lot.outline.tag.size(); ++k)
+                {
+                    if (lot.outline.tag[k] < 0)
+                        continue;
+                    const Vec2 a = pts[k], b = pts[(k + 1) % pts.size()];
+                    const double len = glm::length(b - a);
+                    if (len < 0.5 * piece)
+                        continue;
+                    const Vec2 d = (b - a) / len;
+                    const Vec2 inward = contains(pts, 0.5 * (a + b) + kerbSide(d) * 20.0) ? kerbSide(d) : -kerbSide(d);
+                    const int n = std::max(1, int(std::lround(len / piece)));
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const Vec2 q = a + d * (len * (i + 0.5) / n);
+                        const double inner = ground.surfaceHeight(q + inward * 100.0), outer = ground.surfaceHeight(q - inward * 100.0);
+                        if (inner - outer < least)
+                            continue;
+                        FurniturePlacement x;
+                        x.id = furnitureMix(furnitureMix(furnitureMix(lot.key, textKey(rule.kind)), uint64_t(k)), uint64_t(i)) & kStreetscapeIdMask;
+                        x.kind = rule.kind;
+                        x.p = glm::dvec3(q.x, outer - 10.0, q.y);
+                        x.heading = headingOf(-inward);
+                        x.block = lot.block;
+                        x.profile = "retaining";
+                        x.scale = glm::dvec3(len / n / 400.0, (inner - outer + 25.0) / 150.0, 1.0);
+                        out.push_back(std::move(x));
+                    }
+                }
+            }
+        }
     if (const std::vector<FurnitureRule>* yard = setRules("yard"))
         for (const Envelope& env : l.envelopes)
         {

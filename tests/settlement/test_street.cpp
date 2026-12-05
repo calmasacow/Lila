@@ -768,7 +768,7 @@ TEST_CASE("settlement furniture: wires run pole to pole and drop to buildings; c
     CHECK(run("settlementFurniture", {{"args", {grown}}, {"sets", mirrors}})["byKind"].value("curveMirror", 0) > 0);
 }
 
-TEST_CASE("settlement furniture: a guardrail rule rails the road edges the ground falls away from, facing the road")
+TEST_CASE("settlement furniture: guardrails where the ground falls from a road, retaining walls where a lot stands above it")
 {
     Site site{.size = 100000.0};
     const Layout l = build(site, Ground::plane(), styled("usTown"));
@@ -789,9 +789,20 @@ TEST_CASE("settlement furniture: a guardrail rule rails the road edges the groun
             CHECK(std::sin(p.heading * 3.14159265358979 / 180.0) > 0.3); // facing uphill (+x), to the road
         }
     CHECK(rails > 10);
+    // Retaining walls on the lots standing above their street, facing it: downhill, -x.
+    sets.push_back({"retaining", {{"retainingWall", 400.0, "edge", "both", 0.0}}});
+    int walls = 0;
+    for (const FurniturePlacement& p : placeFurniture(l, roadNetwork(l, slope), slope, sets))
+        if (p.kind == "retainingWall")
+        {
+            ++walls;
+            CHECK(std::sin(p.heading * 3.14159265358979 / 180.0) < -0.3);
+            CHECK(p.scale.y > 0.5);
+        }
+    CHECK(walls > 10);
     // On flat ground nothing falls away.
     int flat = 0;
     for (const FurniturePlacement& p : placeFurniture(l, roadNetwork(l, Ground::plane()), Ground::plane(), sets))
-        flat += p.kind == "guardrail";
+        flat += p.kind == "guardrail" || p.kind == "retainingWall";
     CHECK(flat == 0);
 }
