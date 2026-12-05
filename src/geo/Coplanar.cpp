@@ -210,12 +210,15 @@ int separateCoplanar(Mesh& m, double offset, int passes)
             const glm::dvec3 e = hi[size_t(s)] - lo[size_t(s)];
             return e.x * e.y + e.y * e.z + e.z * e.x;
         };
-        // One move per shell per pass: the sum of the normals it has to clear, normalised.
+        // One move per shell per pass: the sum of the normals it has to clear, normalised. A normal against the sum so far
+        // (a part flush on both faces, front and back) is left out: moving along either clears both.
         std::unordered_map<int, glm::dvec3> push;
         for (const CoplanarOverlap& o : found)
         {
             const int s = size(o.shellA) <= size(o.shellB) ? o.shellA : o.shellB;
-            push[s] += o.normal;
+            glm::dvec3& sum = push.try_emplace(s, glm::dvec3(0.0)).first->second;
+            if (glm::dot(sum, o.normal) >= 0.0)
+                sum += o.normal;
         }
         std::vector<glm::dvec3> delta(size_t(count), glm::dvec3(0.0));
         for (const auto& [s, n] : push)
