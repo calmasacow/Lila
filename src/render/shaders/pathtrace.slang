@@ -92,7 +92,20 @@ static const uint kNormalXY = 1 << 17;
 static const uint kGreyBase = 1 << 18;
 static const uint kTintBaseMap = 1 << 23;
 static const uint kInstanceColor = 1 << 20;
+static const uint kVertexColorShaded = 1 << 11;
+static const uint kVertexColorUnlit = 1 << 12;
+static const uint kColorChannelShift = 13; // 3 bits: 0 rgb, 1 r, 2 g, 3 b, 4 a
 static const uint kNoHandle = 0xffff;
+
+/** The vertex color as the mesh shader shows it: one channel isolates as grayscale, display-encoded. */
+float3 vertexColor(float4 c, uint flags)
+{
+    uint channel = (flags >> kColorChannelShift) & 7;
+    if (channel == 0)
+        return max(c.rgb, 0.0);
+    float v = saturate(channel == 1 ? c.r : channel == 2 ? c.g : channel == 3 ? c.b : c.a);
+    return (v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)).xxx;
+}
 
 /** The frame's parameters, loaded once by each entry point. */
 static PtParams gP;
@@ -383,6 +396,7 @@ Hit hitOf(uint instanceIndex, uint prim, float2 bary, float3 rayDir, float rayT,
     float3 nn = float3(0, 0, 0);
     float2 uv = float2(0, 0);
     float4 tg = float4(0, 0, 0, 0);
+    float4 col = float4(0, 0, 0, 0);
     const bool uv1 = (s.flags & kUv1) != 0;
     for (uint k = 0; k < 3; ++k)
     {
@@ -391,6 +405,8 @@ Hit hitOf(uint instanceIndex, uint prim, float2 bary, float3 rayDir, float rayT,
         nn += float3(v[3], v[4], v[5]) * w[k];
         uv += (uv1 ? float2(v[8], v[9]) : float2(v[6], v[7])) * w[k];
         tg += float4(v[10], v[11], v[12], v[13]) * w[k];
+        const uint2 c = uint2(asuint(v[14]), asuint(v[15]));
+        col += float4(f16tof32(c.x), f16tof32(c.x >> 16), f16tof32(c.y), f16tof32(c.y >> 16)) * w[k];
     }
     float3x3 m = float3x3(inst.rows[0].xyz, inst.rows[1].xyz, inst.rows[2].xyz);
     float3x3 cof = cofactor(m);
@@ -432,10 +448,12 @@ Hit hitOf(uint instanceIndex, uint prim, float2 bary, float3 rayDir, float rayT,
         const float4 tint = float4(f16tof32(inst.tint.x), f16tof32(inst.tint.x >> 16), f16tof32(inst.tint.y), f16tof32(inst.tint.y >> 16));
         h.baseColor = lerp(h.baseColor, (s.flags & kBaseColorMap) != 0 ? h.baseColor * tint.rgb : tint.rgb, saturate(tint.a));
     }
+    if ((s.flags & (kVertexColorShaded | kVertexColorUnlit)) != 0)
+        h.baseColor *= vertexColor(col, s.flags);
     h.masked = (s.flags & kMasked) != 0;
     h.translucent = (s.flags & kTranslucent) != 0;
     h.clip = s.surface.w;
-    h.unlit = uint(s.emissive.w + 0.5) == 4;
+    h.unlit = uint(s.emissive.w + 0.5) == 4 || (s.flags & kVertexColorUnlit) != 0;
     if ((s.flags & kNormalMap) != 0)
     {
         float4 tn4 = sampleMap(s, 1, h.uv);
