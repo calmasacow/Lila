@@ -357,6 +357,7 @@ json Spec::toJson() const
               {"style", style},
               {"styleFrom", styleFrom},
               {"name", name},
+              {"household", household},
               {"corner", corner},
               {"landmark", landmark},
               {"era", era},
@@ -424,7 +425,7 @@ Spec Spec::fromJson(const json& j)
     s.entrances = ringOf(j.value("entrances", json::array()));
     for (auto [k, v] : {std::pair{"program", &s.program}, std::pair{"use", &s.use}, std::pair{"groundUse", &s.groundUse},
                         std::pair{"style", &s.style}, std::pair{"styleFrom", &s.styleFrom}, std::pair{"name", &s.name},
-                        std::pair{"corner", &s.corner}, std::pair{"landmark", &s.landmark}, std::pair{"era", &s.era},
+                        std::pair{"household", &s.household}, std::pair{"corner", &s.corner}, std::pair{"landmark", &s.landmark}, std::pair{"era", &s.era},
                         std::pair{"colour", &s.colour}, std::pair{"roofColour", &s.roofColour}, std::pair{"material", &s.material},
                         std::pair{"roofMaterial", &s.roofMaterial}, std::pair{"osmId", &s.osmId}})
         read(j, k, *v);

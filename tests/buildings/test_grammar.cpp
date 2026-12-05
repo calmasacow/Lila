@@ -580,6 +580,25 @@ TEST_CASE("buildings: a gable roof's fascias and verges carry the band across th
     CHECK(fascias >= 4);
 }
 
+TEST_CASE("buildings: a home's nameplates carry its household's name")
+{
+    Spec s = rect(0, 0, 1200, 900, 2, {0, 2, 2, 2}, 0x73);
+    s.household = "Kanemura";
+    int plates = 0;
+    for (auto [id, st] : styles())
+    {
+        st.doorClutter = 1.0;
+        const auto r = generate(s, st, {});
+        for (const Module& m : r->modules)
+            if (m.type == "facade.nameplate")
+            {
+                ++plates;
+                CHECK(m.data.value("text", std::string()) == "Kanemura");
+            }
+    }
+    CHECK(plates > 0);
+}
+
 TEST_CASE("buildings: bay rhythm: blank piers on street fronts, sparser side walls, none facing a neighbour close by")
 {
     const Style& st = styles().at("residential");

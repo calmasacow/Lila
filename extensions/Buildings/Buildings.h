@@ -344,6 +344,7 @@ struct Spec
     Vec2 front{0.0, 1.0}, ridge{1.0, 0.0};
     std::vector<Vec2> entrances;
     std::string program, use, groundUse, style, styleFrom, name, corner = "none", landmark, era;
+    std::string household; // family name on the nameplate of a home
     std::vector<Business> businesses;
     std::string colour, roofColour, material, roofMaterial, osmId;
     int wealth = 1;

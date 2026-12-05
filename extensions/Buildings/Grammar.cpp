@@ -232,7 +232,10 @@ void doorClutter(Ctx& c, const Frame& f, double oc, double ow, double t0, double
     if (c.rnd(bpath + "/post") < st.doorClutter)
     {
         c.addModule(wallModule(f, oc - ow * 0.5 - 35.0, t0 + 100.0, -1.0, "facade.mailbox", "mailbox", bpath + "/mailbox", {35.0, 40.0, 20.0}));
-        c.addModule(wallModule(f, oc - ow * 0.5 - 35.0, t0 + 155.0, -1.0, "facade.nameplate", "nameplate", bpath + "/nameplate", {25.0, 30.0, 4.0}));
+        Module plate = wallModule(f, oc - ow * 0.5 - 35.0, t0 + 155.0, -1.0, "facade.nameplate", "nameplate", bpath + "/nameplate", {25.0, 30.0, 4.0});
+        if (!c.spec.household.empty())
+            plate.data = {{"text", c.spec.household}};
+        c.addModule(std::move(plate));
     }
     if (c.rnd(bpath + "/plant") < st.doorClutter)
         c.addModule(groundModule(f.at(oc + ow * 0.5 + 55.0, c.groundLo, -45.0), out, "plant.potted", "planter", bpath + "/planter", {60.0, 80.0, 60.0}));

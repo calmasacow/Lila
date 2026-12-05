@@ -1380,6 +1380,10 @@ void registerCommands(ext::Context& ctx)
                     s->name = book.place(lila::names::Kind::Business, s->program.empty() ? "shop" : s->program, s->key);
                     ++named;
                 }
+                // Every home a family name for its nameplate.
+                for (Spec& s : specs)
+                    if (s.household.empty())
+                        s.household = lila::names::familyName(culture, s.key);
             }
             const std::string group = a.get<std::string>("name", settlement.empty() ? std::string("Buildings") : settlement + "_Buildings");
             json out = layout(std::move(specs), group, settlement, a.get<double>("cell", 6400.0), a.get<bool>("standalone", false), cmd);

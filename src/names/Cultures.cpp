@@ -1437,6 +1437,12 @@ std::string districtName(std::string_view culture, uint64_t h, int attempt)
     return c.districtPrefix + root;
 }
 
+std::string familyName(std::string_view culture, uint64_t key)
+{
+    requireCulture(culture);
+    return pick(vocab(culture).surnames, hash64(key ^ 0x5851F42D4C957F2Dull));
+}
+
 std::string placeName(std::string_view culture, Kind kind, std::string_view program, uint64_t key, int attempt)
 {
     requireCulture(culture);
