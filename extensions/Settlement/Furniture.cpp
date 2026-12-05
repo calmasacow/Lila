@@ -279,6 +279,36 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
         for (size_t r = 0; r < set->rules.size(); ++r)
         {
             const FurnitureRule& rule = set->rules[r];
+            // Guardrails: a segment of the rule's spacing at the road's edge, on each side where the ground falls away
+            // past it; +Z faces the road.
+            if (rule.kind == "guardrail")
+            {
+                constexpr double kDrop = 150.0, kLook = 350.0;
+                const int n = std::max(1, int(length / std::max(rule.spacing, 100.0)));
+                const uint64_t ruleKey = furnitureMix(lineKey, textKey(rule.kind) + r);
+                for (int slot = 0; slot < n; ++slot)
+                {
+                    Vec2 p, d;
+                    sample((slot + 0.5) * length / n, &p, &d);
+                    for (int side : {1, -1})
+                    {
+                        const Vec2 away = kerbSide(d) * double(side), inner = p + away * std::max(0.0, sec.half() - 10.0);
+                        const double top = ground.surfaceHeight(inner);
+                        if (top - ground.surfaceHeight(inner + away * kLook) < kDrop)
+                            continue;
+                        FurniturePlacement x;
+                        x.id = furnitureMix(furnitureMix(ruleKey, uint64_t(slot)), uint64_t(side + 2)) & kStreetscapeIdMask;
+                        x.kind = rule.kind;
+                        const Vec2 q = inner + away * 40.0;
+                        x.p = glm::dvec3(q.x, top + kRoadTop, q.y);
+                        x.heading = headingOf(-away);
+                        x.street = line.street;
+                        x.profile = prof.name;
+                        out.push_back(std::move(x));
+                    }
+                }
+                continue;
+            }
             double offset = 0.0, up = kRoadTop;
             bool fits = true;
             if (rule.where == "median")

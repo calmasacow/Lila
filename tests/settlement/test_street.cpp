@@ -767,3 +767,31 @@ TEST_CASE("settlement furniture: wires run pole to pole and drop to buildings; c
     const std::string grown = run("settlementCreate", {{"profile", "europeanCity"}, {"size", 50000.0}, {"blocks", false}})["mesh"].get<std::string>();
     CHECK(run("settlementFurniture", {{"args", {grown}}, {"sets", mirrors}})["byKind"].value("curveMirror", 0) > 0);
 }
+
+TEST_CASE("settlement furniture: a guardrail rule rails the road edges the ground falls away from, facing the road")
+{
+    Site site{.size = 100000.0};
+    const Layout l = build(site, Ground::plane(), styled("usTown"));
+    // Ground rising 60 cm a metre towards +x: a street along z drops away on its -x side.
+    const double r = 150000.0, h = 0.6 * r;
+    const std::vector<glm::dvec3> pts = {{-r, -h, -r}, {-r, -h, r}, {r, h, r}, {r, h, -r}};
+    const std::vector<geo::Index> sizes = {4}, corners = {0, 1, 2, 3};
+    const Ground slope = Ground::fromMesh(geo::Mesh::fromPolygons(pts, sizes, corners), 200.0);
+    std::vector<FurnitureSet> sets = furnitureSets(false);
+    for (FurnitureSet& s : sets)
+        if (s.profile != "park" && s.profile != "yard")
+            s.rules.push_back({"guardrail", 400.0, "edge", "both", 0.0});
+    int rails = 0;
+    for (const FurniturePlacement& p : placeFurniture(l, roadNetwork(l, slope), slope, sets))
+        if (p.kind == "guardrail")
+        {
+            ++rails;
+            CHECK(std::sin(p.heading * 3.14159265358979 / 180.0) > 0.3); // facing uphill (+x), to the road
+        }
+    CHECK(rails > 10);
+    // On flat ground nothing falls away.
+    int flat = 0;
+    for (const FurniturePlacement& p : placeFurniture(l, roadNetwork(l, Ground::plane()), Ground::plane(), sets))
+        flat += p.kind == "guardrail";
+    CHECK(flat == 0);
+}
