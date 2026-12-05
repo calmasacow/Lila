@@ -555,7 +555,7 @@ bool scheduleItemLoad()
     {
         // Everything named is loaded, but slots evaluated while the scene was still reading may have cached placeholders.
         if (recoverMissingVisuals(Graph::current()))
-            touchPublishers(Graph::current());
+            slots::touchPublishers(Graph::current());
         return false;
     }
     try
@@ -929,7 +929,7 @@ void registerCommands()
                 refresh();
                 // The publishers drew placeholders for these items before they loaded; the rules didn't change, so refresh
                 // alone wouldn't redraw them.
-                touchPublishers(g);
+                slots::touchPublishers(g);
             }
             return {{"loaded", loaded}, {"missing", missing}};
         },
