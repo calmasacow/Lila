@@ -2371,7 +2371,22 @@ void footClutter(Ctx& c, const TierPlan& base)
                 return;
             // Standing things face out or along the wall, by turns.
             const Vec2 facing = c.rnd(id + "/f") < 0.5 ? out : (c.rnd(id + "/g") < 0.5 ? u : -u);
-            c.addModule(groundModule({p.x, c.spec.groundAt(p), p.y}, facing, type, kind, id, size, int(c.rnd(id + "/v") * 8.0)));
+            Module m = groundModule({p.x, c.spec.groundAt(p), p.y}, facing, type, kind, id, size, int(c.rnd(id + "/v") * 8.0));
+            // Small things settle on the slope under them (up to 25 degrees); plants and yard pieces stand upright.
+            if (k == "clutter")
+            {
+                constexpr double kStep = 30.0;
+                Vec3 n(c.spec.groundAt(p - Vec2(kStep, 0.0)) - c.spec.groundAt(p + Vec2(kStep, 0.0)), 2.0 * kStep,
+                       c.spec.groundAt(p - Vec2(0.0, kStep)) - c.spec.groundAt(p + Vec2(0.0, kStep)));
+                n = glm::normalize(n);
+                if (n.y < std::cos(25.0 * kPi / 180.0))
+                    n = glm::normalize(Vec3(n.x, 0.0, n.z) * std::sin(25.0 * kPi / 180.0) / std::max(1e-9, glm::length(Vec3(n.x, 0.0, n.z))) +
+                                       Vec3(0.0, std::cos(25.0 * kPi / 180.0), 0.0));
+                m.y = n;
+                m.x = glm::normalize(glm::cross(m.y, m.z));
+                m.z = glm::cross(m.x, m.y);
+            }
+            c.addModule(std::move(m));
             taken.push_back(p);
         };
         const int n = int(L / 100.0 * perM + c.rnd(ep + "/n"));
