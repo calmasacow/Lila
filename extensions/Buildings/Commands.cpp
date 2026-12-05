@@ -234,7 +234,32 @@ struct GroundSampler
     std::shared_ptr<const geo::Mesh> mesh;
     geo::MeshBvh bvh;
     bool ok = false;
-    explicit GroundSampler(const std::string& node)
+    std::string node;
+    /** A Terrain's own heightfield (what goes to Unreal), sampled in one call; empty when the ground isn't a Terrain. */
+    std::optional<std::vector<double>> terrain(const std::vector<Vec2>& pts) const
+    {
+        if (node.empty() || !ops::find("terrainSample"))
+            return std::nullopt;
+        try
+        {
+            json list = json::array();
+            for (const Vec2& p : pts)
+                list.push_back({p.x, p.y});
+            const json r = ops::execute("terrainSample", {{"args", {node}}, {"points", list}});
+            const json& samples = r.is_object() ? r.value("samples", json::array()) : r;
+            if (!samples.is_array() || samples.size() != pts.size())
+                return std::nullopt;
+            std::vector<double> out;
+            for (const json& q : samples)
+                out.push_back(q.value("height", 0.0));
+            return out;
+        }
+        catch (const std::exception&)
+        {
+            return std::nullopt;
+        }
+    }
+    explicit GroundSampler(const std::string& name) : node(name)
     {
         scene::Graph& g = G();
         scene::Node* n = node.empty() ? nullptr : g.find(node);
@@ -271,32 +296,36 @@ void sampleCorners(Spec& s, const GroundSampler& gs)
     if (!gs.ok)
         return;
     std::vector<double> hs;
-    for (const Vec2& p : s.footprint)
-    {
-        const std::optional<double> h = gs.at(p);
-        if (!h)
-            return;
-        hs.push_back(*h);
-    }
+    if (std::optional<std::vector<double>> t = gs.terrain(s.footprint))
+        hs = std::move(*t);
+    else
+        for (const Vec2& p : s.footprint)
+        {
+            const std::optional<double> h = gs.at(p);
+            if (!h)
+                return;
+            hs.push_back(*h);
+        }
     s.cornerGround = hs;
     s.ground = std::min(s.ground, *std::min_element(hs.begin(), hs.end()));
     s.highGround = std::max(s.highGround, *std::max_element(hs.begin(), hs.end()));
-    // The ground round the lot as well, at most 12 by 12 samples over the footprint and 8 m round it.
+    // The ground round the lot as well, at most 20 by 20 samples over the footprint and 8 m round it.
     constexpr double kMargin = 800.0;
-    constexpr int kMaxSide = 12;
+    constexpr int kMaxSide = 20;
     Vec2 lo(1e300), hi(-1e300);
     for (const Vec2& p : s.footprint)
         lo = glm::min(lo, p), hi = glm::max(hi, p);
     lo -= Vec2(kMargin), hi += Vec2(kMargin);
-    const double cell = std::max(150.0, std::max(hi.x - lo.x, hi.y - lo.y) / (kMaxSide - 1));
+    const double cell = std::max(100.0, std::max(hi.x - lo.x, hi.y - lo.y) / (kMaxSide - 1));
     const int w = int(std::ceil((hi.x - lo.x) / cell)) + 1, h = int(std::ceil((hi.y - lo.y) / cell)) + 1;
-    std::vector<int32_t> patch(size_t(w) * size_t(h));
+    std::vector<Vec2> at;
     for (int z = 0; z < h; ++z)
         for (int x = 0; x < w; ++x)
-        {
-            const Vec2 q = lo + Vec2(x * cell, z * cell);
-            patch[size_t(z) * size_t(w) + size_t(x)] = int32_t(std::lround(gs.at(q).value_or(s.groundAt(q))));
-        }
+            at.push_back(lo + Vec2(x * cell, z * cell));
+    const std::optional<std::vector<double>> fromTerrain = gs.terrain(at);
+    std::vector<int32_t> patch(at.size());
+    for (size_t k = 0; k < at.size(); ++k)
+        patch[k] = int32_t(std::lround(fromTerrain ? (*fromTerrain)[k] : gs.at(at[k]).value_or(s.groundAt(at[k]))));
     s.patchOrigin = lo;
     s.patchCell = cell;
     s.patchW = w;
