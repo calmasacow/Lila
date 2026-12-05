@@ -333,6 +333,8 @@ gn::NodeDecl coverDecl()
                                {{"rules", rules}, {"count", kept.size()}, {"thinned", res.thinned}, {"missing", res.missing}, {"missingItems", missingItems}});
                 gn::Geometry out;
                 out.instances = std::move(inst);
+                // A forest is millions of pieces: drawn and sent instanced, never one realized mesh.
+                out.keepInstances = true;
                 c.out("instances", gn::makeGeometry(std::move(out)));
             },
     };
