@@ -13045,6 +13045,20 @@ def vertexColorFromMaterial(*objects: Any, colorSet: str | None = None, map: str
         target: auto (the component selection, or everything without one), all, selection, or element (whole shells of the selection). One of 'auto', 'all', 'selection', 'element'. Default 'auto'.
     """
 
+def vertexColorGrade(*objects: Any, colorSet: str | None = None, rgb: Any | None = None, r: Any | None = None, g: Any | None = None, b: Any | None = None, a: Any | None = None, target: str | None = None) -> Any:
+    """Levels and curves per channel. rgb applies to red, green and blue before their own r, g and b; a is alpha. Each is {"levels": [inBlack, inWhite, gamma, outBlack, outWhite], "curve": [[x, y], ...]}, either key optional.
+
+    Args:
+        objects: meshes.
+        colorSet: Color set. Empty uses the current one (made, white, when the mesh has none).
+        rgb: Levels and curve on red, green and blue together.
+        r: Levels and curve on red.
+        g: Levels and curve on green.
+        b: Levels and curve on blue.
+        a: Levels and curve on alpha.
+        target: auto (the component selection, or everything without one), all, selection, or element (whole shells of the selection). One of 'auto', 'all', 'selection', 'element'. Default 'auto'.
+    """
+
 def vertexColorGradient(*objects: Any, colorSet: str | None = None, type: str | None = None, start: Sequence[float] | None = None, end: Sequence[float] | None = None, axis: str | None = None, colorA: Sequence[Any] | None = None, colorB: Sequence[Any] | None = None, channels: str | None = None, target: str | None = None) -> Any:
     """Gradient fill: colorA at start to colorB at end (linear), or from start out to the distance of end (radial), world space. Without start and end it spans the target points along axis.
 

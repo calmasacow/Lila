@@ -573,6 +573,47 @@ void registerCommands()
     });
 
     ops::registerCommand({
+        .name = "vertexColorGrade",
+        .doc = "Levels and curves per channel. rgb applies to red, green and blue before their own r, g and b; a is alpha. Each is "
+               "{\"levels\": [inBlack, inWhite, gamma, outBlack, outWhite], \"curve\": [[x, y], ...]}, either key optional.",
+        .positionalDoc = "meshes",
+        .flags = {setFlag(),
+                  {"rgb", "", T::Any, nullptr, "Levels and curve on red, green and blue together."},
+                  {"r", "", T::Any, nullptr, "Levels and curve on red."},
+                  {"g", "", T::Any, nullptr, "Levels and curve on green."},
+                  {"b", "", T::Any, nullptr, "Levels and curve on blue."},
+                  {"a", "", T::Any, nullptr, "Levels and curve on alpha."},
+                  targetFlag()},
+        .run = [](const Args& a) -> json {
+            Grade gr;
+            const char* keys[] = {"rgb", "r", "g", "b", "a"};
+            for (size_t k = 0; k < 5; ++k)
+            {
+                if (!a.has(keys[k]) || a.flags[keys[k]].is_null())
+                    continue;
+                const json& j = a.flags[keys[k]];
+                if (!j.is_object())
+                    throw CommandError(std::string("vertexColorGrade: ") + keys[k] + " must be an object with levels and/or curve");
+                if (j.contains("levels"))
+                {
+                    const json& l = j["levels"];
+                    if (!l.is_array() || l.size() != 5)
+                        throw CommandError("vertexColorGrade: levels is [inBlack, inWhite, gamma, outBlack, outWhite]");
+                    gr[k].levels = {l[0].get<float>(), l[1].get<float>(), l[2].get<float>(), l[3].get<float>(), l[4].get<float>()};
+                }
+                if (j.contains("curve"))
+                {
+                    for (const json& pt : j["curve"])
+                        gr[k].curve.push_back({pt.at(0).get<float>(), pt.at(1).get<float>()});
+                    std::ranges::sort(gr[k].curve, {}, [](const glm::vec2& v) { return v.x; });
+                }
+            }
+            return editEach(a, "vertexColorGrade", "Vertex Color Levels and Curves",
+                            [&](Node&, geo::Mesh& m, const std::string& set, std::span<const geo::Index> pts) { return grade(m, set, pts, gr); });
+        },
+    });
+
+    ops::registerCommand({
         .name = "vertexColorBlur",
         .doc = "Smooth vertex colors across edges. A negative strength sharpens instead.",
         .positionalDoc = "meshes",

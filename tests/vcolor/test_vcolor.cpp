@@ -362,6 +362,23 @@ TEST_CASE("vertexColorFromMaterial bakes material constants and textures")
     std::filesystem::remove(png);
 }
 
+TEST_CASE("vertexColorGrade applies levels then curves, RGB before each channel")
+{
+    run("newScene");
+    std::string box = mesh("polyCube", "Box");
+    run("polyColorSet", {{"args", {box}}, {"create", true}, {"colorSet", "Grade"}, {"fill", {0.5, 0.5, 0.5, 0.25}}});
+    run("vertexColorGrade", {{"args", {box}},
+                             {"rgb", {{"levels", {0.0, 1.0, 2.0, 0.0, 1.0}}}},
+                             {"r", {{"curve", {{0.0, 0.0}, {1.0, 0.5}}}}},
+                             {"a", {{"levels", {0.0, 0.5, 1.0, 0.0, 1.0}}}}});
+    const float lifted = std::sqrt(0.5f);
+    CHECK(allCorners(*outMesh(box), "Grade", {lifted * 0.5f, lifted, lifted, 0.5f}, 1e-3f));
+    run("undo");
+    CHECK(allCorners(*outMesh(box), "Grade", {0.5f, 0.5f, 0.5f, 0.25f}));
+    CHECK(vcolor::toneCurve({}, 0.3f) == doctest::Approx(0.3f));
+    CHECK(vcolor::toneCurve({{0.0f, 0.2f}, {1.0f, 0.2f}}, 0.7f) == doctest::Approx(0.2f));
+}
+
 TEST_CASE("fill, gradient, adjust, blur and bake commands")
 {
     run("newScene");
