@@ -1804,10 +1804,13 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
     for (const Vec2& q : ring)
         centre += q / double(ring.size());
     const std::string rpath = owner >= 0 && size_t(owner) < c.r.modules.size() ? c.r.modules[size_t(owner)].path : std::string("roof");
-    if (c.st.ridgeEnds && roofMat == MatKawara)
+    // End tiles sit at a ridge's two ends, facing out along it. A pyramid's apex, or a ridge too short to hold two, has none.
+    if (c.st.ridgeEnds && roofMat == MatKawara && ridge.size() >= 2 && glm::length(ridge[0] - ridge[1]) >= 200.0)
         for (size_t k = 0; k < ridge.size() && k < 4; ++k)
         {
-            const Vec2 out = Vec2(ridge[k].x, ridge[k].z) - centre;
+            const Vec3& other = ridge[k == 0 ? 1 : (k == 1 ? 0 : (k ^ 1))];
+            const Vec2 along = Vec2(ridge[k].x - other.x, ridge[k].z - other.z);
+            const Vec2 out = glm::length(along) > 1.0 ? along : Vec2(ridge[k].x, ridge[k].z) - centre;
             c.addModule(groundModule(ridge[k], out, "roof.ridgeEnd", "ridgeEnd", rpath + "/ridgeEnd" + std::to_string(k), {60.0, 60.0, 30.0}));
         }
     if (!ridge.empty() && c.rnd(rpath + "/antenna") < c.st.antennas)
@@ -2099,9 +2102,23 @@ void extras(Ctx& c, const TierPlan& base)
                                  {span + 160.0, c.floor0 - porchGround, depth + 80.0}));
     }
 
-    // Perimeter wall round the lot, with a gate on the front, and a pool behind the house.
-    if (st.perimeterWall > 0.0)
+    // Perimeter wall round the lot, with a gate on the front, and a pool behind the house. Some lots stay open, and the
+    // wall's kind (a hedge, breeze blocks) is picked per lot.
+    if (st.perimeterWall > 0.0 && c.rnd("site/walled") < st.walledShare)
     {
+        std::string wallType = "wall.perimeter";
+        {
+            double total = 0.0;
+            for (const auto& [kind, w] : st.perimeterKinds)
+                total += std::max(0.0, w);
+            double roll = c.rnd("site/wallKind") * total;
+            for (const auto& [kind, w] : st.perimeterKinds)
+                if ((roll -= std::max(0.0, w)) < 0.0)
+                {
+                    wallType = kind.empty() ? "wall.perimeter" : "wall.perimeter." + kind;
+                    break;
+                }
+        }
         // Clear of a portico's columns; never past half the gap to a neighbour, and short of a party line.
         const double off = std::max(std::clamp(std::max(c.spec.setbackFront, c.spec.setbackSide), 250.0, 900.0), st.columns > 0 ? 560.0 : 0.0);
         std::vector<double> in(ring.size(), -off);
@@ -2127,7 +2144,7 @@ void extras(Ctx& c, const TierPlan& base)
             const Vec2 m2 = p + u * (0.5 * (s0.gap + L - s1.gap));
             const double g = c.spec.groundAt(m2);
             const double low = std::min({g, c.spec.groundAt(p), c.spec.groundAt(q)}) - 20.0, top = g + st.perimeterWall;
-            Module m = groundModule({m2.x, g, m2.y}, outward(p, q), "wall.perimeter", "perimeter", id, {L - s0.gap - s1.gap, st.perimeterWall, 30.0});
+            Module m = groundModule({m2.x, g, m2.y}, outward(p, q), wallType, "perimeter", id, {L - s0.gap - s1.gap, st.perimeterWall, 30.0});
             m.shell = true;
             const int owner = c.addModule(std::move(m));
             ringBand(c.r.shell, wall, e, s0, s1, low, top - 8.0, -15.0, 15.0, MatRender, TrimRender, owner, PartWall, c.cRender, false, false, true);
@@ -2144,13 +2161,45 @@ void extras(Ctx& c, const TierPlan& base)
             if (st.gate && int(e) == fe && L > 600.0)
             {
                 const double gw = 420.0;
+                // A drive: the opening stays open and a car stands inside it, nose to the street where the yard is deep enough,
+                // else along the wall.
+                const double yard = -in[e];
+                const Vec2 face = outward(p, q), u = (q - p) / L;
+                const bool noseOut = yard >= 420.0;
+                auto carAt = [&](double centre) { return p + u * centre - face * (noseOut ? std::min(yard * 0.5, 240.0) : yard * 0.5); };
+                // The car stands at least 3 m from every ground-floor door and step, at whichever end of the wall allows it.
+                auto clear = [&](Vec2 at) {
+                    for (const Module& m : c.r.modules)
+                        if ((m.type.starts_with("door") || m.type == "steps") && m.origin.y < c.floor0 + 100.0 &&
+                            glm::length(Vec2(m.origin.x, m.origin.z) - at) < 300.0)
+                            return false;
+                    return true;
+                };
+                double gc = L * 0.5;
+                bool drive = false;
+                if (c.rnd("site/parking") < st.parking && yard >= 220.0)
+                    for (const double centre : {gw * 0.5 + 80.0, L - gw * 0.5 - 80.0})
+                        if (clear(carAt(centre)))
+                        {
+                            gc = centre;
+                            drive = true;
+                            break;
+                        }
                 // The walls run into the gate's posts.
-                const double cut = L * 0.5 + gw * 0.5 + 15.0;
-                band(e, start, {false, cut}, id + "a");
-                band(e, {false, cut}, end, id + "b");
-                const Vec2 gq = p + (q - p) * 0.5;
-                Module g = groundModule({gq.x, c.spec.groundAt(gq), gq.y}, outward(p, q), "gate", "gate", "site/gate", {gw, st.perimeterWall + 40.0, 20.0});
-                c.addModule(std::move(g));
+                band(e, start, {false, L - gc + gw * 0.5 + 15.0}, id + "a");
+                band(e, {false, gc + gw * 0.5 + 15.0}, end, id + "b");
+                const Vec2 gq = p + (q - p) * (gc / L);
+                if (drive)
+                {
+                    const Vec2 at = carAt(gc);
+                    c.addModule(groundModule({at.x, c.spec.groundAt(at), at.y}, noseOut ? face : glm::normalize(q - p), "prop.car.parked", "car",
+                                             "site/car", {150.0, 150.0, 340.0}));
+                }
+                else
+                {
+                    Module g = groundModule({gq.x, c.spec.groundAt(gq), gq.y}, face, "gate", "gate", "site/gate", {gw, st.perimeterWall + 40.0, 20.0});
+                    c.addModule(std::move(g));
+                }
             }
             else
                 band(e, start, end, id);

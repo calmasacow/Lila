@@ -233,6 +233,10 @@ struct Style
     int columns = 0;          // portico columns at the main entrance
     int domes = 0;            // domes on the roof
     double perimeterWall = 0.0; // height of a wall round the lot, 0 none
+    double walledShare = 1.0;   // share of lots that get the wall (the rest stay open)
+    /** Weighted kinds of lot wall: "" the plain wall.perimeter, else wall.perimeter.<kind> (hedge, breeze, fence...). */
+    std::map<std::string, double> perimeterKinds;
+    double parking = 0.0;       // chance a walled lot's gate is an open drive with a car parked inside (prop.car.parked)
     bool gate = false, pool = false;
     int bellTowers = 0;
     double rebar = 0.0;       // chance of rebar left standing on the roof

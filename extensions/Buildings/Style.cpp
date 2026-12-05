@@ -160,6 +160,9 @@ Style Style::fromJson(const json& j, std::string* error)
     read(e, "columns", s.columns);
     read(e, "domes", s.domes);
     read(e, "perimeterWall", s.perimeterWall);
+    read(e, "walledShare", s.walledShare);
+    read(e, "perimeterKinds", s.perimeterKinds);
+    read(e, "parking", s.parking);
     read(e, "gate", s.gate);
     read(e, "pool", s.pool);
     read(e, "bellTowers", s.bellTowers);
@@ -221,7 +224,8 @@ json Style::toJson() const
                  {"antennas", antennas}, {"railings", railings}, {"ridgeEnds", ridgeEnds},
                  {"waterTanks", waterTanks}, {"clutter", clutter}, {"rebar", rebar}};
     j["massing"] = {{"podium", podium}, {"towerInset", towerInset}, {"stepEvery", stepEvery}, {"stepInset", stepInset}, {"wallThickness", wallThickness}};
-    j["extras"] = {{"columns", columns}, {"domes", domes}, {"perimeterWall", perimeterWall}, {"gate", gate}, {"pool", pool},
+    j["extras"] = {{"columns", columns},   {"domes", domes}, {"perimeterWall", perimeterWall}, {"walledShare", walledShare},
+                   {"perimeterKinds", perimeterKinds}, {"parking", parking}, {"gate", gate}, {"pool", pool},
                    {"bellTowers", bellTowers}, {"enterable", enterable}};
     j["palette"] = {{"render", hexes(renders)}, {"trim", hexes(trims)}, {"roof", hexes(roofs)}, {"base", hexes(bases)}, {"dirt", {dirt.x, dirt.y}}};
     if (!moduleTones.empty())
