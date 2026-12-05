@@ -368,6 +368,18 @@ Soup build(const std::string& kind, Vec3 sz, int variant)
         box(s, {-3.0, 45.0, -d * 0.35}, {3.0, 50.0, d * 0.35}, MatMetal);
         box(s, {-25.0, h - 5.0, d * 0.3}, {25.0, h, d * 0.35}, MatMetal);
     }
+    else if (kind == "clutter")
+    {
+        // A crate and a sack beside it.
+        box(s, {-hw, 0.0, -d * 0.5}, {hw * 0.2, h * 0.6, d * 0.4}, MatWood);
+        box(s, {hw * 0.3, 0.0, -d * 0.3}, {hw, h * 0.4, d * 0.3}, MatDark);
+    }
+    else if (kind == "yard")
+    {
+        // A covered heap: a low wide block with a smaller one on it.
+        box(s, {-hw, 0.0, -d * 0.5}, {hw, h * 0.5, d * 0.5}, MatDark);
+        box(s, {-hw * 0.5, h * 0.5, -d * 0.3}, {hw * 0.4, h, d * 0.3}, MatWood);
+    }
     else if (kind == "dish")
     {
         box(s, {-3.0, 0.0, -3.0}, {3.0, h * 0.6, 3.0}, MatMetal);
@@ -486,7 +498,7 @@ const std::vector<std::string>& placeholderKinds()
                                                "rebar",  "steps",   "portico", "perimeter", "gate",   "pool",      "dome",   "wall",
                                                "pilaster", "cornice", "corner", "band",    "plinth",  "roof",   "bladeSign", "stairs",
                                                "noren",  "wallLamp", "mailbox", "nameplate", "gasMeter", "planter", "bicycle", "dish",
-                                               "railing", "ridgeEnd", "payphone", "atm"};
+                                               "railing", "ridgeEnd", "payphone", "atm", "clutter", "yard"};
     return k;
 }
 
@@ -527,6 +539,11 @@ const json& slotTypeRows()
  ["facade.nameplate", "Nameplate", [25, 30, 4], "wall", "panel", ["facade", "residential", "building", "japan"], "A family nameplate (hyosatsu) and intercom by a door."],
  ["plant.potted", "Potted plant", [60, 80, 60], "ground", "bush", ["vegetation", "building"], "Plants in pots at a doorstep."],
  ["prop.bicycle", "Bicycle", [180, 100, 60], "ground", "box", ["building", "street"], "A parked bicycle; +Z along it."],
+ ["prop.clutter.new", "Clutter, new", [80, 80, 60], "ground", "box", ["building", "clutter", "condition"], "Tidy things at the foot of a well kept building's wall: a planter, a delivery box."],
+ ["prop.clutter.lived", "Clutter, lived-in", [80, 80, 60], "ground", "box", ["building", "clutter", "condition"], "Everyday things at the foot of a lived-in building's wall: crates, buckets, gas cylinders."],
+ ["prop.clutter.rundown", "Clutter, run-down", [80, 80, 60], "ground", "box", ["building", "clutter", "condition"], "Junk at the foot of a run-down building's wall: broken pots, planks, scrap."],
+ ["prop.yard.lived", "Yard clutter, lived-in", [200, 150, 150], "ground", "box", ["building", "clutter", "condition"], "Bigger things out in a lived-in yard: pallets, a stack of crates."],
+ ["prop.yard.rundown", "Yard clutter, run-down", [200, 150, 150], "ground", "box", ["building", "clutter", "condition"], "Bigger junk out in a run-down yard: an old fridge, tyres, a tarp over a pile."],
  ["utility.gas", "Gas meter", [60, 130, 40], "wall", "box", ["facade", "utility", "building"], "A gas meter with propane cylinders under it."],
  ["roof.clutter.dish", "Satellite dish", [60, 70, 40], "wall", "box", ["roof", "facade", "building"], "A satellite dish on a balcony or roof."],
  ["roof.railing", "Roof railing", [600, 110, 5], "roof", "panel", ["roof", "building"], "Railings along a flat roof's edge; stretches along it."],

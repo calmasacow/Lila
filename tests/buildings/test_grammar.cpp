@@ -646,3 +646,45 @@ TEST_CASE("buildings: a party wall standing clear above a lower neighbour carrie
         CHECK(onParty == (neighbour < 1e9));
     }
 }
+
+TEST_CASE("buildings: condition comes from wealth and era unless set, and picks the clutter round the walls")
+{
+    Style st = styles().at("residential");
+    Spec s = rect(0, 0, 2400, 1600, 2, {0, 2, 2, 2});
+    s.wealth = 2;
+    CHECK(std::string(conditionBand(conditionOf(s, {}, st))) == "new");
+    s.wealth = 1;
+    CHECK(std::string(conditionBand(conditionOf(s, {}, st))) == "lived");
+    s.wealth = 0;
+    s.era = "early";
+    CHECK(std::string(conditionBand(conditionOf(s, {}, st))) == "rundown");
+    Edits set;
+    set.condition = 0.05;
+    CHECK(conditionOf(s, set, st) == doctest::Approx(0.05));
+
+    auto clutter = [](const Result& r, const std::string& prefix) {
+        int n = 0;
+        for (const Module& m : r.modules)
+            n += m.type.rfind(prefix, 0) == 0;
+        return n;
+    };
+    // Off in a style without footClutter.
+    st.footClutter = 0.0;
+    CHECK(clutter(*generate(s, st, {}), "prop.clutter.") == 0);
+
+    // A run-down house gathers far more than a new one, all of its band, and none in front of the door.
+    st.footClutter = 1.0;
+    Edits rundown, fresh;
+    rundown.condition = 0.9;
+    fresh.condition = 0.05;
+    const auto worn = generate(s, st, rundown);
+    const auto kept = generate(s, st, fresh);
+    CHECK(clutter(*worn, "prop.clutter.rundown") > clutter(*kept, "prop.clutter.new") + 3);
+    CHECK(clutter(*worn, "prop.clutter.new") == 0);
+    CHECK(clutter(*worn, "prop.yard.rundown") > 0);
+    for (const Module& m : worn->modules)
+        if (m.type.rfind("prop.", 0) == 0 && m.type.find("clutter") != std::string::npos)
+            CHECK(glm::length(Vec2(m.origin.x, m.origin.z) - s.entrances[0]) >= 180.0);
+    // Better kept is cleaner.
+    CHECK(kept->palette.dirt <= worn->palette.dirt);
+}

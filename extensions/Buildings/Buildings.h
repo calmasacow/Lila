@@ -246,6 +246,10 @@ struct Style
     double dishes = 0.0;      // chance a balcony carries a satellite dish
     double shopPhones = 0.0;  // chance a shop has a payphone by its door (the pink and red phones of shopfronts)
     double atms = 0.0;        // chance a commercial building has a cash machine in its front
+    /** Clutter at the foot of the walls and in the yard, by the building's condition (prop.clutter.<band>, prop.yard.<band>
+     *  slots): 0 none, 1 the usual amount. */
+    double footClutter = 0.0;
+    double conditionBias = 0.0; // added to every building's automatic condition (an older or newer town), -1 to 1
     bool glassFacade = false; // windows fill the bay (curtain wall look)
     bool enterable = false;   // W4 default
     // Palette
@@ -351,6 +355,8 @@ struct Edits
     std::optional<double> bayWidth, floorHeight;
     std::optional<std::string> roof;
     std::optional<bool> enterable;
+    /** 0 new to 1 derelict, overriding the one worked out from wealth and era. */
+    std::optional<double> condition;
     json palette = json::object(); // render, trim, roof: "#rrggbb"
     /** Bay paint by "t0/f2/l0/b3": window, door, shopfront, wall, arcade. */
     std::map<std::string, std::string> bays;
@@ -365,6 +371,14 @@ struct Edits
     json toJson() const;
     static Edits fromJson(const json& j);
 };
+
+/**
+ * A building's condition, 0 new to 1 derelict: its edit's when set, else worked out from its wealth (poorer is worse kept),
+ * its era (older is worse kept) and the style's conditionBias, spread a little per building.
+ */
+double conditionOf(const Spec& s, const Edits& e, const Style& st);
+/** The condition band: "new" below 0.2, "lived" below 0.5, else "rundown". */
+const char* conditionBand(double condition);
 
 // Generation ----------------------------------------------------------------------------------------------------------
 

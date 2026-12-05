@@ -539,6 +539,35 @@ json fillLayerGaps(const std::string& set, const std::string& terrain, const std
     return {{"layer", layerId}, {"zone", zoneId}, {"polygons", parts}, {"holes", holes}, {"areaM2", area * 1e-4}};
 }
 
+/**
+ * A settlement's buildings.condition: {districts: {district name or id: 0 to 1}, areas: [{polygon, value}]}, later entries winning.
+ * Buildings left out keep the condition worked out from their wealth and era. Returns the counts by band.
+ */
+json applyCondition(const std::string& mesh, const json& cond)
+{
+    json applied = json::array();
+    if (cond.contains("districts") && cond["districts"].is_object() && !cond["districts"].empty())
+    {
+        const json names = run("settlementNames", {{"args", {mesh}}});
+        for (const json& d : names.value("districts", json::array()))
+        {
+            const std::string dn = d.value("name", std::string());
+            const std::string key = cond["districts"].contains(dn) ? dn : std::to_string(d.value("id", -1));
+            if (!cond["districts"].contains(key) || !cond["districts"][key].is_number() || !d.contains("outline"))
+                continue;
+            run("buildingCondition", {{"polygon", d["outline"]}, {"value", cond["districts"][key]}, {"limit", 0}});
+            applied.push_back({{"district", dn}, {"value", cond["districts"][key]}});
+        }
+    }
+    for (const json& area : cond.value("areas", json::array()))
+        if (area.is_object() && area.contains("polygon") && area.value("value", json()).is_number())
+        {
+            run("buildingCondition", {{"polygon", area["polygon"]}, {"value", area["value"]}, {"limit", 0}});
+            applied.push_back({{"area", area.value("name", std::string())}, {"value", area["value"]}});
+        }
+    return {{"applied", applied}};
+}
+
 /** Interiors for the buildings the spec's edits mark enterable: an edit alone marks them, buildingMakeEnterable makes the rooms. */
 void makeEnterable(Steps& st, const std::string& groupName, const json& edits)
 {
@@ -1320,6 +1349,8 @@ json buildWorld(json spec, const BuildOptions& o)
                 }
                 out["districtStyles"] = styled;
             }
+            if (b.is_object() && b.contains("condition") && b["condition"].is_object() && ops::find("buildingCondition"))
+                out["condition"] = applyCondition(mesh, b["condition"]);
             return out;
         });
         if (Node* grp = findAsked(groupName))

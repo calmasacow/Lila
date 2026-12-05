@@ -1904,6 +1904,67 @@ void registerCommands(ext::Context& ctx)
     });
 
     ctx.registerCommand({
+        .name = "buildingCondition",
+        .doc = "How well kept buildings are, 0 new to 1 derelict. It sets their dirt and, where the style has footClutter on, the "
+               "clutter round them: prop.clutter.<band> slots at the foot of the walls and prop.yard.<band> slots further out. Bands: "
+               "new below 0.2, lived (lived-in) below 0.5, rundown above. Unless set, a building's condition comes from its wealth, "
+               "era and style. Without value= this reports. value= sets it; auto=True goes back to the worked-out one. Returns "
+               "buildings [{id, condition, band, set}] (up to limit) and counts by band.",
+        .positionalDoc = "building ids or building meshes (default the selection's buildings)",
+        .flags = {{"building", "b", T::Any, nullptr, "Building id(s)."},
+                  {"polygon", "pg", T::List, nullptr, "Buildings inside [[x, z], ...]."},
+                  {"all", "", T::Bool, false, "Every building in the scene."},
+                  {"value", "v", T::Float, nullptr, "Condition to set, 0 to 1.", {}, {}, 0.0, 1.0},
+                  {"auto", "", T::Bool, false, "Clear set conditions, so they are worked out again."},
+                  {"limit", "l", T::Int, int64_t(200), "List at most this many buildings (the counts cover all).", {}, {}, 0.0}},
+        .run = [](const Args& a) -> json {
+            const char* cmd = "buildingCondition";
+            const std::vector<std::string> ids = targetIds(a, cmd);
+            if (ids.empty())
+                throw CommandError(std::string(cmd) + ": no buildings; name them, give polygon= or all=True");
+            if (a.has("value") || a.get<bool>("auto", false))
+            {
+                const bool clear = !a.has("value");
+                const double v = clear ? 0.0 : std::clamp(a.get<double>("value"), 0.0, 1.0);
+                editBuildings(ids, [&](const std::string&, json& e) {
+                    if (clear)
+                        e.erase("condition");
+                    else
+                        e["condition"] = v;
+                }, cmd);
+            }
+            const std::set<std::string> wanted(ids.begin(), ids.end());
+            G().evaluate();
+            json list = json::array();
+            std::map<std::string, int64_t> counts{{"new", 0}, {"lived", 0}, {"rundown", 0}};
+            const int64_t limit = a.get<int64_t>("limit", 200);
+            for (auto& [mesh, mod] : buildingMeshes())
+            {
+                std::shared_ptr<const Published> p = publishedFor(mod);
+                if (!p)
+                    continue;
+                const json edits = parseObject(getString(mod + ".edits"));
+                for (size_t i = 0; i < p->specs.size() && i < p->results.size(); ++i)
+                {
+                    const Spec& sp = p->specs[i];
+                    if (!wanted.count(sp.id))
+                        continue;
+                    const Edits ed = Edits::fromJson(edits.value(sp.id, json::object()));
+                    const std::shared_ptr<const Style> st = findStyle(p->results[i]->style);
+                    const double c = conditionOf(sp, ed, st ? *st : Style{});
+                    const std::string band = conditionBand(c);
+                    ++counts[band];
+                    if (limit == 0 || int64_t(list.size()) < limit)
+                        list.push_back({{"id", sp.id}, {"condition", c}, {"band", band}, {"set", ed.condition.has_value()}});
+                }
+            }
+            return {{"buildings", list}, {"counts", counts}};
+        },
+        .examples = {"buildingCondition(all=True)", "buildingCondition(polygon=[[0, 0], [8000, 0], [8000, 8000], [0, 8000]], value=0.8)",
+                     "buildingCondition('building:1a2b', auto=True)"},
+    });
+
+    ctx.registerCommand({
         .name = "buildingTrimSheet",
         .doc = "The LilaBuilding trim sheet shells are laid on: copied into the workspace's TrimSheets folder (the user's trim-sheets "
                "folder when no workspace is open) and baked with Trim Sheets "

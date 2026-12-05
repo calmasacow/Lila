@@ -133,6 +133,8 @@ Style Style::fromJson(const json& j, std::string* error)
     read(m, "dishes", s.dishes);
     read(m, "shopPhones", s.shopPhones);
     read(m, "atms", s.atms);
+    read(m, "footClutter", s.footClutter);
+    read(m, "conditionBias", s.conditionBias);
     const json r = j.value("roof", json::object());
     read(r, "kind", s.roof);
     read(r, "material", s.roofMaterial);
@@ -214,7 +216,7 @@ json Style::toJson() const
                     {"pilasters", pilasters}, {"cornice", cornice}, {"bands", bands}, {"corner", corner}, {"drainpipes", drainpipes},
                     {"sign", signKind}, {"bladeSigns", bladeSigns}, {"externalStairs", externalStairs},
                     {"noren", noren}, {"doorClutter", doorClutter}, {"wallLamps", wallLamps}, {"gasMeters", gasMeters}, {"dishes", dishes},
-                    {"shopPhones", shopPhones}, {"atms", atms}};
+                    {"shopPhones", shopPhones}, {"atms", atms}, {"footClutter", footClutter}, {"conditionBias", conditionBias}};
     j["roof"] = {{"kind", roof}, {"material", roofMaterial}, {"parapet", parapet}, {"overhang", overhang}, {"pitch", pitch}, {"eaveCurve", eaveCurve}, {"thickness", roofThickness}, {"eaveSpan", eaveSpan},
                  {"antennas", antennas}, {"railings", railings}, {"ridgeEnds", ridgeEnds},
                  {"waterTanks", waterTanks}, {"clutter", clutter}, {"rebar", rebar}};
@@ -542,11 +544,25 @@ double Spec::steppedLevel(Vec2 p, double plinth, double floor0) const
     return std::clamp(stepped, lo + 5.0, std::max(floor0, lo + 5.0));
 }
 
+// Condition ---------------------------------------------------------------------------------------------------------------
+
+double conditionOf(const Spec& s, const Edits& e, const Style& st)
+{
+    if (e.condition)
+        return std::clamp(*e.condition, 0.0, 1.0);
+    const double byWealth = s.wealth <= 0 ? 0.62 : s.wealth == 1 ? 0.33 : 0.1;
+    const double byEra = s.era == "medieval" || s.era == "early" ? 0.12 : s.era == "industrial" ? 0.08 : s.era == "future" ? -0.1 : 0.0;
+    const double spread = (unitRandom(s.key, 0xC0DE) - 0.5) * 0.24;
+    return std::clamp(byWealth + byEra + st.conditionBias + spread, 0.0, 1.0);
+}
+
+const char* conditionBand(double condition) { return condition < 0.2 ? "new" : condition < 0.5 ? "lived" : "rundown"; }
+
 // Edits -------------------------------------------------------------------------------------------------------------------
 
 bool Edits::empty() const
 {
-    return style.empty() && !floors && !seed && !bayWidth && !floorHeight && !roof && !enterable && palette.empty() && bays.empty() &&
+    return style.empty() && !floors && !seed && !bayWidth && !floorHeight && !roof && !enterable && !condition && palette.empty() && bays.empty() &&
            toggles.empty() && facadeBays.empty() && (!interior.is_object() || interior.empty());
 }
 
@@ -567,6 +583,8 @@ json Edits::toJson() const
         j["roof"] = *roof;
     if (enterable)
         j["enterable"] = *enterable;
+    if (condition)
+        j["condition"] = *condition;
     if (!palette.empty())
         j["palette"] = palette;
     if (!bays.empty())
@@ -598,6 +616,8 @@ Edits Edits::fromJson(const json& j)
         e.roof = j["roof"].get<std::string>();
     if (j.contains("enterable") && j["enterable"].is_boolean())
         e.enterable = j["enterable"].get<bool>();
+    if (j.contains("condition") && j["condition"].is_number())
+        e.condition = std::clamp(j["condition"].get<double>(), 0.0, 1.0);
     if (j.contains("palette") && j["palette"].is_object())
         e.palette = j["palette"];
     read(j, "bays", e.bays);

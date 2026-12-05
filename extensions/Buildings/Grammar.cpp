@@ -2169,6 +2169,97 @@ void extras(Ctx& c, const TierPlan& base)
     }
 }
 
+// Foot clutter ----------------------------------------------------------------------------------------------------------
+
+/** Whether a slot of this type keeps the ground in front of it clear (doors, steps, gates) or already stands there. */
+bool keepsGroundClear(const std::string& type)
+{
+    for (const char* p : {"door", "shopfront", "steps", "gate", "stairs", "shutter.rollup", "atm", "phone", "plant.", "prop.", "utility.", "portico", "column", "pool"})
+        if (type.starts_with(p))
+            return true;
+    return false;
+}
+
+/**
+ * Clutter by the building's condition: small things at the foot of its open walls (prop.clutter.<band>) and, on worse kept
+ * lots with room, bigger things further out in the yard (prop.yard.<band>). Clear of doors, steps and each other.
+ */
+void footClutter(Ctx& c, const TierPlan& base)
+{
+    if (c.st.footClutter <= 0.0)
+        return;
+    const double cond = conditionOf(c.spec, c.ed, c.st);
+    const std::string band = conditionBand(cond);
+    const Ring& ring = base.ring;
+    std::vector<Vec2> taken;
+    std::vector<std::pair<Vec2, Vec2>> walls; // perimeter walls and gates, as segments
+    for (const Module& m : c.r.modules)
+    {
+        if (keepsGroundClear(m.type) && m.origin.y < c.floor0 + 50.0)
+            taken.push_back({m.origin.x, m.origin.z});
+        if (m.type == "wall.perimeter" || m.type == "gate")
+        {
+            const Vec2 o(m.origin.x, m.origin.z), x = glm::normalize(Vec2(m.x.x, m.x.z) + Vec2(1e-12, 0.0));
+            walls.push_back({o - x * (m.size.x * 0.5), o + x * (m.size.x * 0.5)});
+        }
+    }
+    auto clearOf = [&](Vec2 p, double r) {
+        for (const Vec2& q : taken)
+            if (glm::length(p - q) < r)
+                return false;
+        for (const auto& [w0, w1] : walls)
+        {
+            const Vec2 d = w1 - w0;
+            const double t = std::clamp(glm::dot(p - w0, d) / std::max(glm::dot(d, d), 1e-9), 0.0, 1.0);
+            if (glm::length(p - (w0 + d * t)) < r * 0.5 + 30.0)
+                return false;
+        }
+        for (const Vec2& q : c.spec.entrances)
+            if (glm::length(p - q) < 180.0)
+                return false;
+        return true;
+    };
+    // Items per metre of open wall: one every 20 m or so on a new house, every 3 to 4 m on a derelict one.
+    const double perM = c.st.footClutter * (0.05 + 0.3 * std::pow(cond, 1.5));
+    const double yardPerM = band == "new" ? 0.0 : c.st.footClutter * 0.04 * (cond - 0.2);
+    for (size_t e = 0; e < ring.size(); ++e)
+    {
+        if (base.sides[e] == 1)
+            continue;
+        const double clear = e < base.clear.size() ? base.clear[e] : 1e9;
+        if (clear < 120.0)
+            continue;
+        const Vec2 a = ring[e], b = ring[(e + 1) % ring.size()];
+        const double L = glm::length(b - a);
+        if (L < 200.0)
+            continue;
+        const Vec2 u = (b - a) / L, out = outward(a, b);
+        const std::string ep = "site/clutter" + std::to_string(e);
+        auto place = [&](int i, double reach, const char* kind, Vec3 size, const std::string& type, double near) {
+            const std::string id = ep + (std::string_view(kind) == "yard" ? "/y" : "/c") + std::to_string(i);
+            const double s = 60.0 + c.rnd(id + "/s") * (L - 120.0);
+            const Vec2 p = a + u * s + out * reach;
+            if (!clearOf(p, near))
+                return;
+            // Standing things face out or along the wall, by turns.
+            const Vec2 facing = c.rnd(id + "/f") < 0.5 ? out : (c.rnd(id + "/g") < 0.5 ? u : -u);
+            c.addModule(groundModule({p.x, c.spec.groundAt(p), p.y}, facing, type, kind, id, size, int(c.rnd(id + "/v") * 8.0)));
+            taken.push_back(p);
+        };
+        const int n = int(L / 100.0 * perM + c.rnd(ep + "/n"));
+        for (int i = 0; i < n; ++i)
+            place(i, 30.0 + c.rnd(ep + "/d" + std::to_string(i)) * 20.0, "clutter", {80.0, 80.0, 60.0}, "prop.clutter." + band, 110.0);
+        if (clear >= 350.0 && yardPerM > 0.0)
+        {
+            const int ny = int(L / 100.0 * yardPerM + c.rnd(ep + "/ny"));
+            const double far = std::min(clear * 0.4, 260.0);
+            for (int i = 0; i < ny; ++i)
+                place(i, 120.0 + c.rnd(ep + "/yd" + std::to_string(i)) * std::max(0.0, far - 120.0), "yard", {200.0, 150.0, 150.0},
+                      "prop.yard." + band, 220.0);
+        }
+    }
+}
+
 // Proxies -------------------------------------------------------------------------------------------------------------------
 
 void proxies(Ctx& c, const std::vector<TierPlan>& tiers)
@@ -2228,7 +2319,8 @@ Palette paletteFor(const Ctx& c)
     p.trim = st.trims[size_t(p.trimIndex)];
     p.roof = st.roofs[size_t(p.roofIndex)];
     p.base = st.bases[size_t(pickIndex(st.bases.size(), 15))];
-    p.dirt = float(st.dirt.x + (st.dirt.y - st.dirt.x) * c.rnd(16));
+    // Better kept buildings sit at the clean end of the style's dirt range.
+    p.dirt = float(st.dirt.x + (st.dirt.y - st.dirt.x) * (0.75 * conditionOf(c.spec, c.ed, c.st) + 0.25 * c.rnd(16)));
     if (!c.spec.colour.empty())
     {
         p.render = hexColour(c.spec.colour, p.render);
@@ -2383,6 +2475,7 @@ std::shared_ptr<const Result> generate(const Spec& spec, const Style& style, con
     {
         LILA_ZONE_N("buildings.extras");
         extras(c, tiers.front());
+        footClutter(c, tiers.front());
     }
 
     // Floor plates and the core (W4).
