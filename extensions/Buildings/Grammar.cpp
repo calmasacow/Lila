@@ -2289,7 +2289,8 @@ void footClutter(Ctx& c, const TierPlan& base)
         const Vec2 u = (b - a) / L, out = outward(a, b);
         const std::string ep = "site/clutter" + std::to_string(e);
         auto place = [&](int i, double reach, const char* kind, Vec3 size, const std::string& type, double near) {
-            const std::string id = ep + (std::string_view(kind) == "yard" ? "/y" : "/c") + std::to_string(i);
+            const std::string_view k(kind);
+            const std::string id = ep + (k == "yard" ? "/y" : k == "garden" ? "/g" : "/c") + std::to_string(i);
             const double s = 60.0 + c.rnd(id + "/s") * (L - 120.0);
             const Vec2 p = a + u * s + out * reach;
             if (!clearOf(p, near))
@@ -2309,6 +2310,19 @@ void footClutter(Ctx& c, const TierPlan& base)
             for (int i = 0; i < ny; ++i)
                 place(i, 120.0 + c.rnd(ep + "/yd" + std::to_string(i)) * std::max(0.0, far - 120.0), "yard", {200.0, 150.0, 150.0},
                       "prop.yard." + band, 220.0);
+        }
+        // A garden on a well kept lot with room: a clipped tree here and there among shrubs, more the richer the owner.
+        if (clear >= 300.0 && c.st.gardens > 0.0 && cond < 0.55)
+        {
+            const double gardenPerM = c.st.gardens * 0.03 * (1.0 - cond / 0.55) * (0.6 + 0.4 * double(c.spec.wealth));
+            const int ng = int(L / 100.0 * gardenPerM + c.rnd(ep + "/ng"));
+            const double far = std::min(clear * 0.45, 300.0);
+            for (int i = 0; i < ng; ++i)
+            {
+                const bool tree = c.rnd(ep + "/gt" + std::to_string(i)) < 0.35;
+                place(i, 80.0 + c.rnd(ep + "/gd" + std::to_string(i)) * std::max(0.0, far - 80.0), "garden",
+                      tree ? Vec3(250.0, 350.0, 250.0) : Vec3(100.0, 90.0, 100.0), tree ? "plant.garden.tree" : "plant.garden.shrub", tree ? 260.0 : 120.0);
+            }
         }
     }
 }

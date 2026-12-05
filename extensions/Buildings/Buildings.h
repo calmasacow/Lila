@@ -256,6 +256,8 @@ struct Style
      *  slots): 0 none, 1 the usual amount. */
     double footClutter = 0.0;
     double conditionBias = 0.0; // added to every building's automatic condition (an older or newer town), -1 to 1
+    /** Garden planting in the yards of well kept lots, by condition and wealth (plant.garden.tree, plant.garden.shrub): 0 none, 1 usual. */
+    double gardens = 0.0;
     bool glassFacade = false; // windows fill the bay (curtain wall look)
     bool enterable = false;   // W4 default
     // Palette

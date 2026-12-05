@@ -368,6 +368,11 @@ Soup build(const std::string& kind, Vec3 sz, int variant)
         box(s, {-3.0, 45.0, -d * 0.35}, {3.0, 50.0, d * 0.35}, MatMetal);
         box(s, {-25.0, h - 5.0, d * 0.3}, {25.0, h, d * 0.35}, MatMetal);
     }
+    else if (kind == "garden")
+    {
+        box(s, {-hw * 0.15, 0.0, -d * 0.15}, {hw * 0.15, h * 0.4, d * 0.15}, MatDark);
+        box(s, {-hw, h * 0.3, -d * 0.5}, {hw, h, d * 0.5}, MatAwning);
+    }
     else if (kind == "canopy")
         box(s, {-hw, 0.0, 0.0}, {hw, h, d}, MatMetal);
     else if (kind == "laundry")
@@ -512,7 +517,7 @@ const std::vector<std::string>& placeholderKinds()
                                                "rebar",  "steps",   "portico", "perimeter", "gate",   "pool",      "dome",   "wall",
                                                "pilaster", "cornice", "corner", "band",    "plinth",  "roof",   "bladeSign", "stairs",
                                                "noren",  "wallLamp", "mailbox", "nameplate", "gasMeter", "planter", "bicycle", "dish",
-                                               "railing", "ridgeEnd", "payphone", "atm", "clutter", "yard", "car", "canopy", "laundry"};
+                                               "railing", "ridgeEnd", "payphone", "atm", "clutter", "yard", "car", "canopy", "laundry", "garden"};
     return k;
 }
 
@@ -527,6 +532,8 @@ const json& slotTypeRows()
  ["wall.perimeter.hedge", "Lot hedge", [600, 250, 30], "ground", "bush", ["site", "building", "vegetation"], "A clipped hedge round a lot. Stretches along its side."],
  ["wall.perimeter.breeze", "Breeze block wall", [600, 250, 30], "ground", "box", ["site", "building"], "A lot wall of open breeze blocks. Stretches along its side."],
  ["wall.perimeter.fence", "Lot fence", [600, 250, 30], "ground", "panel", ["site", "building"], "A metal or timber fence round a lot. Stretches along its side."],
+ ["plant.garden.tree", "Garden tree", [250, 350, 250], "ground", "bush", ["building", "vegetation", "garden"], "A clipped garden tree in a well kept yard."],
+ ["plant.garden.shrub", "Garden shrub", [100, 90, 100], "ground", "bush", ["building", "vegetation", "garden"], "A shrub in a well kept yard."],
  ["prop.car.parked", "Parked car", [150, 150, 340], "ground", "box", ["building", "vehicle"], "A car parked in a lot's drive, nose to the street; +Z out."],
  ["shopfront", "Shopfront", [250, 280, 15], "wall", "window", ["opening", "facade", "commercial", "building"], "A shop's glazing and frame on a ground floor."],
  ["door.balcony", "Balcony door", [120, 230, 8], "wall", "door", ["opening", "facade", "building"], "A glazed door onto a balcony."],
