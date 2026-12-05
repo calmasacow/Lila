@@ -287,10 +287,20 @@ void exec(ExecContext& c)
         });
     }
     pub->generated = int(todo.size());
+    // The cache holds at least every building the scene shows, so a big town never evicts the ones its other cells need.
+    size_t shown = 0;
+    {
+        std::lock_guard lock(gPubMutex);
+        for (const auto& [id, p] : gPub)
+            if (id != owner && p)
+                shown += p->results.size();
+    }
+    shown += n;
     {
         std::lock_guard lock(gGenMutex);
         for (size_t i : todo)
             gGen[keys[i]] = {pub->results[i], gTick};
+        gCacheFloor = std::max(gCacheFloor, shown + shown / 2);
         if (gGen.size() > std::max(kCacheMax, gCacheFloor))
         {
             std::vector<std::pair<uint64_t, uint64_t>> ages;

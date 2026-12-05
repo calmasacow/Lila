@@ -4,7 +4,6 @@
 #include "Buildings.h"
 #include "Interior.h"
 
-#include "RooftopLayout.h"
 
 #include <lila/Curves.h>
 #include <lila/Profile.h>
@@ -1834,42 +1833,41 @@ void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
     if (st.waterTanks <= 0.0 && st.clutter <= 0.0 && st.rebar <= 0.0)
         return;
     LILA_ZONE();
-    // The top as a mesh for the rooftop layout.
-    std::vector<Vec2> pts;
-    std::vector<uint32_t> tris;
-    triangulateWithHoles(tier.ring, tier.holes, pts, tris);
-    if (tris.empty())
+    // Free spots on the top: a 50 cm grid inside the outline, clear of its holes and at least the margin from every edge.
+    const double margin = 100.0; // the parapet plus half the widest piece (an AC unit)
+    if (std::abs(signedArea(tier.ring)) < 4.0 * 10000.0)
         return;
-    lila::geo::Mesh host;
-    std::vector<lila::geo::Index> ids;
-    for (const Vec2& p : pts)
-        ids.push_back(host.addPoint({p.x, tier.top, p.y}));
-    for (size_t t = 0; t + 2 < tris.size(); t += 3)
-        host.addFace({ids[tris[t]], ids[tris[t + 2]], ids[tris[t + 1]]});
-    weathering::rooftop::Options o;
-    o.edgeMargin = std::max(60.0, st.parapet > 0.0 ? 60.0 : 80.0);
-    o.railings = 0.0;
-    o.towers = 0.0;
-    o.cell = 50.0;
-    o.minArea = 4.0;
-    o.seed = uint32_t(c.key & 0xffffffffu);
-    weathering::rooftop::Result res;
-    try
+    Vec2 lo(1e300), hi(-1e300);
+    for (const Vec2& p : tier.ring)
     {
-        res = weathering::rooftop::layout(host, {}, {}, {}, {}, o);
+        lo = glm::min(lo, p);
+        hi = glm::max(hi, p);
     }
-    catch (const std::exception&)
-    {
-        return;
-    }
-    const auto* freeAttr = res.surface.pointAttrs().find(weathering::rooftop::kFreeAttr);
-    if (!freeAttr)
-        return;
-    const auto freeV = freeAttr->values<float>();
+    auto edgeDistance = [](const Ring& r, Vec2 p) {
+        double d = 1e300;
+        for (size_t k = 0; k < r.size(); ++k)
+        {
+            const Vec2 a = r[k], b = r[(k + 1) % r.size()], ab = b - a;
+            const double l2 = glm::dot(ab, ab);
+            const double t = l2 > 1e-12 ? std::clamp(glm::dot(p - a, ab) / l2, 0.0, 1.0) : 0.0;
+            d = std::min(d, glm::length(p - (a + ab * t)));
+        }
+        return d;
+    };
     std::vector<Vec3> spots;
-    for (lila::geo::Index p = 0; p < res.surface.pointCapacity(); ++p)
-        if (res.surface.pointValid(p) && p < freeV.size() && freeV[p] > 0.99f)
-            spots.push_back(res.surface.position(p));
+    const double cell = 50.0;
+    for (double z = lo.y + margin; z <= hi.y - margin; z += cell)
+        for (double x = lo.x + margin; x <= hi.x - margin; x += cell)
+        {
+            const Vec2 p(x, z);
+            if (!inside(tier.ring, p) || edgeDistance(tier.ring, p) < margin)
+                continue;
+            bool clear = true;
+            for (const Ring& h : tier.holes)
+                clear = clear && !inside(h, p) && edgeDistance(h, p) >= margin;
+            if (clear)
+                spots.push_back({x, tier.top, z});
+        }
     if (spots.empty())
         return;
     // Deterministic picks, kept apart.
