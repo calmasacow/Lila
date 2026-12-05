@@ -536,6 +536,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"rigTemplates.mirror", "flip-vertical"},
     {"rigTemplates.build", "body-scan"},
     {"rigTemplates.orient", "compass"},
+    {"rigTemplates.rig", "stretching"},
     {"rigTemplates.fromSkeleton", "template"},
     {"rigTemplates.picker", "hand-click"},
     {"window.rigTemplatesPanel", "template"},
