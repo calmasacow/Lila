@@ -690,6 +690,13 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
             const std::string id = key + "/lot/" + (lot.key ? linkHex(lot.key) : std::to_string(lot.id));
             json c = {{"footprint", xzLine(shape.pts)}, {"id", id}, {"layer", layer}, {"mode", padMode}, {"masks", json::array({"cityFootprint"})}};
             stamps.push_back({id, "terrainStampPad", c, linkHex(linkHash(c.dump()))});
+            // The rest of a built lot (its yard) is town too, so scatter that keeps out of towns keeps out of it.
+            if (it != byLot.end() && lot.outline.size() >= 3)
+            {
+                const std::string yid = key + "/yard/" + (lot.key ? linkHex(lot.key) : std::to_string(lot.id));
+                json y = {{"footprint", xzLine(lot.outline.pts)}, {"id", yid}, {"layer", layer}, {"mode", "mask"}, {"falloff", 0.0}, {"masks", json::array({"cityFootprint"})}};
+                stamps.push_back({yid, "terrainStampPad", y, linkHex(linkHash(y.dump()))});
+            }
         }
     }
     if (a.get<bool>("plazas", true))
@@ -907,8 +914,13 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
     const std::string rev = revisionOf(terrain, cmd);
     edits["terrain"] = {{"terrain", terrain}, {"revision", rev}, {"graded", made}, {"rivers", riverIds}, {"keys", keys}, {"roadLayer", roadLayer},
                         {"streets", a.get<bool>("streets", true)}};
-    // The plan is pinned at the graded terrain, so the grading itself never counts as a change to re-plan for.
-    if (edits.contains("plan") && !edits["plan"].is_null() && r.layout.plan == "pinned")
+    // The plan is pinned at the graded terrain, so the grading itself never counts as a change to re-plan for. Grading
+    // that only marks masks leaves the ground as it was, so a plan that follows the ground keeps following it.
+    const bool masksOnly = !a.get<bool>("streets", true) && !a.get<bool>("plazas", true) && !a.get<bool>("water", true) &&
+                           a.get<std::string>("padMode", "flatten") == "mask";
+    if (masksOnly)
+        out["plan"] = r.layout.plan;
+    else if (edits.contains("plan") && !edits["plan"].is_null() && r.layout.plan == "pinned")
     {
         edits["plan"]["revision"] = rev;
         out["plan"] = "pinned";
@@ -932,14 +944,17 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
     out["tunnelStreets"] = tunnels;
     out["roundabouts"] = rings.size();
     out["roundaboutsSent"] = sentRings;
-    int pads = 0, regions = 0, water = 0;
+    int pads = 0, yards = 0, regions = 0, water = 0;
     for (const Send& s : stamps)
     {
-        pads += s.command == "terrainStampPad";
+        const bool yard = s.id.find("/yard/") != std::string::npos;
+        pads += s.command == "terrainStampPad" && !yard;
+        yards += yard;
         regions += s.command == "terrainStampRegion";
         water += s.command == "terrainAddFeature" || s.command == "terrainStampQuay";
     }
     out["pads"] = pads;
+    out["yards"] = yards;
     out["regions"] = regions;
     out["waterFeatures"] = water + int(rivers.size());
     out["stampsSent"] = sentStamps;
@@ -1318,12 +1333,12 @@ void registerTerrainCommands(ext::Context& ctx)
                "in roadLayer). They get their cross-section from their road profile (lanes, lane width, sidewalk, kerb), the class's "
                "steepest grade, banking from the design speed, and cut and fill. They span bridges or tunnels where their edges are "
                "flagged (or an arterial crosses water). Junctions where three or more main roads meet become roundabouts "
-               "(terrainAddRoundabout). Lots become building pads (padMode) and squares become flat paved region stamps. Water the "
+               "(terrainAddRoundabout). Lots become building pads (padMode), with each built lot's whole outline in the cityFootprint mask that scatter keeps out of. Squares become flat paved region stamps. Water the "
                "settlement builds goes in too, with canals and moats as carved channels, quays down both banks (terrainStampQuay) "
                "and rivers as terrain rivers (terrainAddRiver). Parts are keyed by the settlement and their stable id, so "
                "grading again sends only what changed and removes what is gone. With replan, a pinned plan first catches up "
                "with terrain changes (settlementReplan). Grading pins the plan at the graded terrain, so the settlement no "
-               "longer moves when the ground under it changes until it is re-planned. Needs the Terrain extension. Returns "
+               "longer moves when the ground under it changes until it is re-planned; grading with only padMode=mask (streets, plazas and water off) leaves it unpinned. Needs the Terrain extension. Returns "
                "counts per kind (made and sent), what was unchanged and removed, the plan state, the revision and any errors.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"terrain", "tr", LinkT::String, nullptr, "The terrain to shape (default the settlement's ground)."},
@@ -1335,7 +1350,8 @@ void registerTerrainCommands(ext::Context& ctx)
                    {"arterial", "none"}},
                   {"roadLayer", "rl", LinkT::String, "CityRoads", "Terrain roads layer the streets go in."},
                   {"replan", "rp", LinkT::Bool, true, "Re-plan the regions the terrain changed in first."},
-                  {"padMode", "pm", LinkT::String, "flatten", "How pads meet the slope.", {"flatten", "carve", "raise", "blend", "plinth", "terraced", "stilts"}}},
+                  {"padMode", "pm", LinkT::String, "flatten", "How pads meet the slope; mask leaves the ground and only marks the lots.",
+                   {"flatten", "carve", "raise", "blend", "plinth", "terraced", "stilts", "mask"}}},
         .run = [](const Args& a) -> json {
             const std::vector<std::string> names = a.objects();
             if (names.size() != 1)
