@@ -279,6 +279,13 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     Hotkeys::get().install();
     render::Renderer::get().start();
     render::registerGpuBakeBackend();
+    // Before any shader builds, so a driver that crashes Lila while starting can't keep it from updating.
+    if (updater::updateBeforeStart())
+    {
+        updater::installPendingOnExit();
+        return 0;
+    }
+
     render::registerGpuDeformers();
     render::registerGpuClay();
     render::texgpu::registerTexGpu();
@@ -351,6 +358,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
         rc = app.exec();
         // Tearing the window down resizes and hides viewports, and a swapchain rebuilt for one of those crashes some drivers.
         render::Renderer::get().removeAllViewports();
+        QTimer::singleShot(60 * 1000, &window, [] { updater::startupFinished(); });
         docs::shutdown();
     }
     // A bake still running on the GPU must stop before the renderer does.
@@ -362,6 +370,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     io::recovery::endSession();
 
     mcp::Server::get().stop();
+    updater::startupFinished();
     stream::stopServer();
     render::Renderer::get().stop();
     mainq::setWakeup(nullptr);
