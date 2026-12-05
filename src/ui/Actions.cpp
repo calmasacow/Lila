@@ -1149,7 +1149,8 @@ void registerBuiltins()
             actions::add({.id = std::string("viewport.show.") + sm::name(k), .label = label, .category = "Display",
                           .run = [k] { sm::setShown(k, !sm::shown(k)); },
                           .doc = std::string(doc) + " Off hides them and leaves them unpickable, without changing their visibility.",
-                          .python = "lila.prefs.set(\"general\", \"" + key + "\", not lila.prefs.get(\"general\", \"" + key + "\", True))"});
+                          .python = "lila.prefs.set(\"general\", \"" + key + "\", not lila.prefs.get(\"general\", \"" + key + "\", True))",
+                          .checked = [k] { return sm::shown(k); }});
         }
     }
     actions::add({.id = "viewport.resetExposure", .label = "Reset Exposure and Gamma", .category = "Display", .run = [] {

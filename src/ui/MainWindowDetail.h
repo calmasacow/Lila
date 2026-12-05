@@ -67,6 +67,7 @@
 #include "ui/TopologyToolkit.h"
 #include "ui/CurveToolkit.h"
 #include "ui/VertexColorToolkit.h"
+#include "ui/SkinToolkit.h"
 #include "ui/LevelToolkit.h"
 #include "ui/RenderToolkit.h"
 #include "ui/ModifierStack.h"

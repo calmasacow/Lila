@@ -103,7 +103,7 @@ const std::vector<std::pair<std::string, json>>& presets()
         {"Texture", preset(with({"textureSets", "materialEditor"}), {"textureSets", "materialEditor"}, "Texture", {{"textureSets", {{"width", 460}}}})},
         {"Bake", preset(with({"baker", "textureSets", "materialEditor", "modifierStack"}), {"baker", "channelBox"}, "Texture", {{"baker", {{"width", 375}}}})},
         {"Render", preset(with({"renderToolkit"}), {"renderToolkit", "attributeEditor"}, "Render", {{"renderToolkit", {{"width", 360}}}})},
-        {"Rig", preset(with({"timeSlider"}), {"channelBox"}, "Rig", {{"outliner", {{"height", 0.5}}}})},
+        {"Rig", preset(with({"skinToolkit", "timeSlider"}), {"skinToolkit", "channelBox"}, "Rig", {{"outliner", {{"height", 0.5}}}})},
         {"Animate", preset(with({"animLayers", "graphEditor", "timeSlider"}), {"graphEditor", "channelBox"}, "Animate",
                            {{"outliner", {{"height", 0.45}}}, {"graphEditor", {{"height", 0.32}}}})},
         {"Level", preset(with({"levelToolkit", "blockworkToolkit", "stagehand.library", "modelingToolkit"}), {"levelToolkit", "channelBox"}, "Level",

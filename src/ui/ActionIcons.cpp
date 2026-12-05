@@ -270,6 +270,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"mesh.conformToObject", "shape-2"},
     {"window.curveToolkit", "vector-bezier-2"},
     {"window.vertexColorToolkit", "palette"},
+    {"window.skinToolkit", "bone"},
     {"curve.ezCurve", "vector-spline"},
     {"curve.bezierPen", "ballpen"},
     {"curve.cvTool", "vector-bezier"},
