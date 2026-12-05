@@ -1,6 +1,7 @@
 #include "ops/Command.h"
 #include "ops/Undo.h"
 #include "core/Profile.h"
+#include "geo/Coplanar.h"
 #include "geo/Mesh.h"
 #include "geo/Topology.h"
 #include "scene/Components.h"
@@ -591,6 +592,10 @@ json meshCheck(Node& n, const Args& a)
         issues.push_back(std::format("{} non-manifold vertices (parts touching at one point): polyMerge / polyBridge them properly.", bowties));
     if (degenerate)
         issues.push_back(std::format("{} zero-area faces: polyMerge(distance=0.01) on the mesh.", degenerate));
+    if (const size_t coplanar = geo::coplanarOverlaps(m).size())
+        issues.push_back(std::format("{} pairs of faces of different parts lie on top of each other, facing the same way: they flicker "
+                                     "in a renderer. meshSeparateCoplanar moves the parts apart.",
+                                     coplanar));
     if (a.has("maxTriangles") && int64_t(tris) > a.get<int64_t>("maxTriangles"))
         issues.push_back(std::format("{} triangles, over the budget of {}.", tris, a.get<int64_t>("maxTriangles")));
     if (ngons)

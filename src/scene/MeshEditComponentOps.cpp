@@ -2,6 +2,7 @@
 #include "ops/Undo.h"
 #include "core/Log.h"
 #include "core/Profile.h"
+#include "geo/Coplanar.h"
 #include "geo/Knife.h"
 #include "geo/LoopTools.h"
 #include "geo/Mesh.h"
@@ -389,6 +390,29 @@ void registerMeshEditComponentCommands()
                 }
                 return points(geo::mergeByDistance(m, sel, o));
             }, true);
+        },
+    });
+
+    ops::registerCommand({
+        .name = "meshSeparateCoplanar",
+        .doc = "Move apart the parts of a mesh whose faces lie on top of each other, facing the same way (they flicker in a "
+               "renderer): the smaller part of each such pair moves offset cm out along that face's normal, until none are "
+               "left. Works on the editable mesh, under its modifiers. meshCheck counts them. Returns how many parts moved.",
+        .positionalDoc = "[mesh...]",
+        .flags = {{"offset", "", T::Float, 0.1, "How far a part moves, cm.", {}, {}, 0.0}},
+        .run = [](const Args& a) -> json {
+            std::map<NodeId, Ids> given;
+            for (const std::string& name : a.objects())
+                given[meshArg(name, "meshSeparateCoplanar").id()] = {};
+            int moved = 0;
+            editSelected(
+                "Separate Coplanar", K::Face,
+                [&](geo::Mesh& m, const Ids&, const geo::SymmetryMap*) {
+                    moved += geo::separateCoplanar(m, a.get<double>("offset"));
+                    return EditResult{};
+                },
+                true, nullptr, given.empty() ? nullptr : &given);
+            return {{"moved", moved}};
         },
     });
 
