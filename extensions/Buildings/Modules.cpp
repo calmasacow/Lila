@@ -589,6 +589,7 @@ const json& slotTypeRows()
  ["roof.mansard", "Mansard roof", [800, 300, 800], "roof", "box", ["roof", "shell", "building"], "A mansard roof."],
  ["roof.clutter", "Roof clutter", [60, 60, 60], "roof", "box", ["roof", "building"], "Things standing on a flat roof."],
  ["roof.clutter.vent", "Roof vent", [50, 60, 50], "roof", "box", ["roof", "building"], "A vent on a flat roof."],
+ ["roof.clutter.solar", "Solar water heater", [200, 120, 150], "roof", "box", ["roof", "building"], "A solar water heater on a flat roof: panel and tank on a stand, the panel facing +Z."],
  ["roof.clutter.antenna", "Antenna", [30, 300, 30], "roof", "pole", ["roof", "building"], "An antenna mast."],
  ["tank", "Tank", [110, 130, 110], "roof", "cylinder", ["roof", "building"], "A tank."],
  ["tank.water", "Water tank", [110, 130, 110], "roof", "cylinder", ["roof", "building"], "A rooftop water tank (tinaco)."],

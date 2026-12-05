@@ -1823,7 +1823,7 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         c.addModule(groundModule(ridge.front(), c.spec.front, "roof.clutter.antenna", "antenna", rpath + "/antenna", {30.0, 300.0, 30.0}));
 }
 
-/** Water tanks, AC units, vents, antennas and rebar on a flat top, laid out with Weathering's rooftop rules. */
+/** Water tanks, solar water heaters, AC units, vents, antennas and rebar on a flat top, on free spots clear of its edges. */
 void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
 {
     const Style& st = c.st;
@@ -1839,7 +1839,7 @@ void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
             c.addModule(groundModule({mid.x, tier.top + std::max(0.0, st.parapet), mid.y}, n, "roof.railing", "railing",
                                      tierPath + "/roof/railing" + std::to_string(k), {len - 60.0, 110.0, 5.0}));
         }
-    if (st.waterTanks <= 0.0 && st.clutter <= 0.0 && st.rebar <= 0.0)
+    if (st.waterTanks <= 0.0 && st.clutter <= 0.0 && st.rebar <= 0.0 && st.solarHeaters <= 0.0)
         return;
     LILA_ZONE();
     // Free spots on the top: a 50 cm grid inside the outline, clear of its holes and at least the margin from every edge.
@@ -1904,6 +1904,9 @@ void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
             if (auto p = pick(100 + uint64_t(k), 160.0))
                 c.addModule(groundModule(*p, face, "tank.water", "tank", tierPath + "/roof/tank" + std::to_string(k), {110.0, 130.0, 110.0}));
     }
+    if (c.rnd(tierPath + "/solar") < st.solarHeaters)
+        if (auto p = pick(150, 220.0))
+            c.addModule(groundModule(*p, face, "roof.clutter.solar", "tank", tierPath + "/roof/solar", {200.0, 120.0, 150.0}, 2));
     const double area = std::abs(signedArea(tier.ring)) / 10000.0;
     const int clutter = int(std::min(8.0, area * st.clutter * 0.04 + c.rnd(tierPath + "/clutterN") * st.clutter * 2.0));
     for (int k = 0; k < clutter; ++k)
