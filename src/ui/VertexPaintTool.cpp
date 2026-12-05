@@ -1436,6 +1436,13 @@ void registerVertexPaintUi()
                   "Bakes curvature (0.5 flat, convex brighter) into vertex color channels.");
     commandAction("vcolor.bakeHeight", "Bake Height Gradient", "vertexColorBake", {{"type", "height"}},
                   "Bakes a bottom-to-top gradient into vertex color channels.");
+    actions::add({.id = "vcolor.bakeMaterial",
+                  .label = "Bake Material",
+                  .category = "Vertex Colors",
+                  .doc = "Bakes the material's base color, roughness, metallic, emissive or opacity into vertex color channels.",
+                  .command = "vertexColorFromMaterial",
+                  .call = json::object(),
+                  .keywords = {"material to vertex color", "texture to vertex color", "transfer", "albedo", "bake colors"}});
     commandAction("vcolor.masks", "Bake Masks", "vertexColorMasks", json::object(),
                   "Writes a 0/1 mask per object or material into vertex color channels, packed into mask sets.");
 }

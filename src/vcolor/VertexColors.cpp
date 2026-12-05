@@ -2,12 +2,14 @@
 
 #include "ops/Command.h"
 #include "ops/Undo.h"
+#include "core/Log.h"
 #include "core/Profile.h"
 #include "geo/ColorSets.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
+#include "vcolor/MaterialBake.h"
 
 #include <format>
 #include <map>
@@ -616,6 +618,55 @@ void registerCommands()
                 std::vector<float> values = bake(m, o);
                 return writeChannel(m, set, pts, values, ch);
             });
+        },
+    });
+
+    ops::registerCommand({
+        .name = "vertexColorFromMaterial",
+        .doc = "Bake each mesh's materials into a vertex color set: base color, roughness, metallic, emissive or opacity, from the "
+               "material's textures (averaged over each corner's part of its face) or its constants. Colors stay split where the "
+               "material changes unless split says otherwise. Returns {sets, warnings}.",
+        .positionalDoc = "meshes",
+        .flags = {setFlag(),
+                  {"map", "", T::String, "baseColor", "Material input to bake.", {"baseColor", "roughness", "metallic", "emissive", "opacity"}},
+                  {"split", "", T::String, "material",
+                   "Where a vertex keeps more than one color: material (where materials meet), none, or faces (every face its own).",
+                   {"material", "none", "faces"}},
+                  {"samples", "", T::Int, 8, "Most texture samples along each side of a corner's area.", {}, {}, 1.0, 64.0},
+                  {"uvSet", "", T::Int, 0, "UV set the textures are read with.", {}, {}, 0.0, 7.0},
+                  channelsFlag("rgb"),
+                  targetFlag()},
+        .run = [](const Args& a) -> json {
+            MaterialBakeOptions o;
+            const auto map = materialMapFromName(a.get<std::string>("map", "baseColor"));
+            const auto split = materialSplitFromName(a.get<std::string>("split", "material"));
+            if (!map || !split)
+                throw CommandError("vertexColorFromMaterial: unknown map or split");
+            o.map = *map;
+            o.split = *split;
+            o.maxSamples = a.get<int>("samples", 8);
+            o.uvSet = a.get<int>("uvSet", 0);
+            const uint8_t ch = channelsArg(a, "rgb");
+            std::vector<std::string> warnings;
+            json sets = editEach(a, "vertexColorFromMaterial", "Vertex Colors From Material",
+                                 [&](Node& n, geo::Mesh& m, const std::string& set, std::span<const geo::Index> pts) {
+                                     std::vector<std::string> own;
+                                     const std::vector<glm::vec4> baked = materialCorners(graph(), m, o, own);
+                                     for (std::string& w : own)
+                                         warnings.push_back(n.name() + ": " + std::move(w));
+                                     std::span<const glm::vec4> cur = geo::colors::values(m, set);
+                                     std::vector<glm::vec4> next(cur.begin(), cur.end());
+                                     for (geo::Index p : pts)
+                                         m.forEachPointCorner(p, [&](geo::Index c) {
+                                             for (int k = 0; k < 4; ++k)
+                                                 if (ch & (1u << k))
+                                                     next[c][k] = baked[c][k];
+                                         });
+                                     return setCorners(m, set, next);
+                                 });
+            for (const std::string& w : warnings)
+                log::warn("vertexColorFromMaterial: {}", w);
+            return json{{"sets", sets}, {"warnings", warnings}};
         },
     });
 

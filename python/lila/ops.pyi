@@ -13031,6 +13031,20 @@ def vertexColorFill(*objects: Any, colorSet: str | None = None, color: Sequence[
         target: auto (the component selection, or everything without one), all, selection, or element (whole shells of the selection). One of 'auto', 'all', 'selection', 'element'. Default 'auto'.
     """
 
+def vertexColorFromMaterial(*objects: Any, colorSet: str | None = None, map: str | None = None, split: str | None = None, samples: int | None = None, uvSet: int | None = None, channels: str | None = None, target: str | None = None) -> Any:
+    """Bake one input of each mesh's materials into a vertex color set. Textures are averaged over each corner's part of its face; an input without a texture gives its constant. Colors stay split where the material changes unless split says otherwise. Returns {sets, warnings}.
+
+    Args:
+        objects: meshes.
+        colorSet: Color set. Empty uses the current one (made, white, when the mesh has none).
+        map: Material input to bake. One of 'baseColor', 'roughness', 'metallic', 'emissive', 'opacity'. Default 'baseColor'.
+        split: Where a vertex keeps more than one color: material (where materials meet), none, or faces (every face its own). One of 'material', 'none', 'faces'. Default 'material'.
+        samples: Most texture samples along each side of a corner's area. Default 8.
+        uvSet: UV set the textures are read with. Default 0.
+        channels: Channels to change: some of r, g, b, a. Default 'rgb'.
+        target: auto (the component selection, or everything without one), all, selection, or element (whole shells of the selection). One of 'auto', 'all', 'selection', 'element'. Default 'auto'.
+    """
+
 def vertexColorGradient(*objects: Any, colorSet: str | None = None, type: str | None = None, start: Sequence[float] | None = None, end: Sequence[float] | None = None, axis: str | None = None, colorA: Sequence[Any] | None = None, colorB: Sequence[Any] | None = None, channels: str | None = None, target: str | None = None) -> Any:
     """Gradient fill: colorA at start to colorB at end (linear), or from start out to the distance of end (radial), world space. Without start and end it spans the target points along axis.
 
