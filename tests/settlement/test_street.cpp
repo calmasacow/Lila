@@ -789,10 +789,27 @@ TEST_CASE("settlement furniture: guardrails where the ground falls from a road, 
             CHECK(std::sin(p.heading * 3.14159265358979 / 180.0) > 0.3); // facing uphill (+x), to the road
         }
     CHECK(rails > 10);
-    // Retaining walls on the lots standing above their street, facing it: downhill, -x.
+    // Retaining walls on terraces standing above their street, facing it: downhill, -x. Ground in level terraces 10 m deep
+    // rising 2 m a step towards +x; on the even slope above there are none, being hillside.
+    std::vector<glm::dvec3> stairs;
+    std::vector<geo::Index> stairSizes, stairCorners;
+    // An 11 m step out of phase with the town's grid, so street edges land on every part of it.
+    for (double x = -r + 370.0, y = -h; x < r; x += 1100.0, y += 200.0)
+        for (const auto& [x0, x1, y0, y1] : {std::array<double, 4>{x, x + 1000.0, y, y}, std::array<double, 4>{x + 1000.0, x + 1100.0, y, y + 200.0}})
+        {
+            const geo::Index base = geo::Index(stairs.size());
+            stairs.insert(stairs.end(), {{x0, y0, -r}, {x0, y0, r}, {x1, y1, r}, {x1, y1, -r}});
+            stairSizes.push_back(4);
+            stairCorners.insert(stairCorners.end(), {base, base + 1, base + 2, base + 3});
+        }
+    const Ground terraces = Ground::fromMesh(geo::Mesh::fromPolygons(stairs, stairSizes, stairCorners), 100.0);
     sets.push_back({"retaining", {{"retainingWall", 400.0, "edge", "both", 0.0}}});
-    int walls = 0;
+    int hillside = 0;
     for (const FurniturePlacement& p : placeFurniture(l, roadNetwork(l, slope), slope, sets))
+        hillside += p.kind == "retainingWall";
+    CHECK(hillside == 0);
+    int walls = 0;
+    for (const FurniturePlacement& p : placeFurniture(l, roadNetwork(l, terraces), terraces, sets))
         if (p.kind == "retainingWall")
         {
             ++walls;

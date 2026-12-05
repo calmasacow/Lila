@@ -720,8 +720,9 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
         }
     }
     // Retaining walls: a retaining set's rule walks every lot's street sides in pieces of its spacing; where the lot stands
-    // at least its minWidth (cm, 80 when 0) above the street a metre either side of the edge, a wall stands on the edge
-    // from the street's ground to a little over the lot's, facing the street.
+    // at least its minWidth (cm, 80 when 0) above the street a metre either side of the edge, and is level enough behind
+    // to be a terrace rather than more hillside, a wall stands on the edge from the street's ground to a little over the
+    // lot's, facing the street.
     if (const std::vector<FurnitureRule>* retaining = setRules("retaining"))
         for (const FurnitureRule& rule : *retaining)
         {
@@ -744,7 +745,7 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                     {
                         const Vec2 q = a + d * (len * (i + 0.5) / n);
                         const double inner = ground.surfaceHeight(q + inward * 100.0), outer = ground.surfaceHeight(q - inward * 100.0);
-                        if (inner - outer < least)
+                        if (inner - outer < least || std::abs(ground.surfaceHeight(q + inward * 400.0) - inner) > 0.4 * (inner - outer))
                             continue;
                         FurniturePlacement x;
                         x.id = furnitureMix(furnitureMix(furnitureMix(lot.key, textKey(rule.kind)), uint64_t(k)), uint64_t(i)) & kStreetscapeIdMask;
