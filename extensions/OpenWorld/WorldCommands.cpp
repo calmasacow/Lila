@@ -582,17 +582,27 @@ json applyCondition(const std::string& mesh, const json& cond)
         const json names = run("settlementNames", {{"args", {mesh}}});
         for (const auto& [d, value] : districtsNamed(names, cond["districts"], unmatched))
             if (value.is_number())
-            {
-                run("buildingCondition", {{"polygon", d["outline"]}, {"value", value}, {"limit", 0}});
-                applied.push_back({{"district", d.value("name", std::string())}, {"value", value}});
-            }
+                try
+                {
+                    run("buildingCondition", {{"polygon", d["outline"]}, {"value", value}, {"limit", 0}});
+                    applied.push_back({{"district", d.value("name", std::string())}, {"value", value}});
+                }
+                catch (const CommandError&)
+                {
+                    unmatched.push_back(d.value("name", std::string()) + " (no buildings)");
+                }
     }
     for (const json& area : cond.value("areas", json::array()))
         if (area.is_object() && area.contains("polygon") && area.value("value", json()).is_number())
-        {
-            run("buildingCondition", {{"polygon", area["polygon"]}, {"value", area["value"]}, {"limit", 0}});
-            applied.push_back({{"area", area.value("name", std::string())}, {"value", area["value"]}});
-        }
+            try
+            {
+                run("buildingCondition", {{"polygon", area["polygon"]}, {"value", area["value"]}, {"limit", 0}});
+                applied.push_back({{"area", area.value("name", std::string())}, {"value", area["value"]}});
+            }
+            catch (const CommandError&)
+            {
+                unmatched.push_back(area.value("name", std::string("area")) + " (no buildings)");
+            }
     json out = {{"applied", applied}};
     if (!unmatched.empty())
     {
@@ -1372,10 +1382,24 @@ json buildWorld(json spec, const BuildOptions& o)
             {
                 const json names = run("settlementNames", {{"args", {mesh}}});
                 json styled = json::object(), unmatched = json::array();
+                json empty = json::array();
                 for (const auto& [d, style] : districtsNamed(names, b["districts"], unmatched))
                 {
-                    run("buildingStyle", {{"style", style}, {"polygon", d["outline"]}});
-                    styled[d.value("name", std::string())] = style;
+                    // A district can hold no buildings (a park, the lake shore): it is reported, and the rest still build.
+                    try
+                    {
+                        run("buildingStyle", {{"style", style}, {"polygon", d["outline"]}});
+                        styled[d.value("name", std::string())] = style;
+                    }
+                    catch (const CommandError&)
+                    {
+                        empty.push_back(d.value("name", std::string()));
+                    }
+                }
+                if (!empty.empty())
+                {
+                    out["districtsWithoutBuildings"] = empty;
+                    log::warn("World: {}'s buildings.districts styles districts with no buildings: {}", mesh, empty.dump());
                 }
                 out["districtStyles"] = styled;
                 if (!unmatched.empty())
