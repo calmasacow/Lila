@@ -1424,6 +1424,13 @@ json buildWorld(json spec, const BuildOptions& o)
                 call["args"] = {mesh};
                 return run("settlementFurniture", call);
             });
+        // The town's built lots go into the terrain's cityFootprint mask, so ground cover that keeps out of towns keeps
+        // out of its yards; the ground itself is left as it is.
+        if (!terrain.empty() && s.value("townMask", true) && ops::find("settlementGrade"))
+            st.run("townMask." + sname, [&] {
+                return run("settlementGrade", {{"args", {mesh}}, {"terrain", terrain}, {"streets", false}, {"plazas", false}, {"water", false},
+                                               {"roundabouts", "none"}, {"padMode", "mask"}});
+            });
     }
 
     if (!siteIds.empty() && !skipped("buildings") && ops::find("buildingCreate"))

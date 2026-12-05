@@ -89,7 +89,9 @@ const json& worldSpecSchema()
                                             "areas: [{polygon: [[x, z], ...], value}]}}: build it with the Buildings generator. condition sets how well kept "
                                             "buildings are (0 new to 1 derelict), which picks their dirt and the clutter round them; buildings left out "
                                             "work it out from their wealth and era. A district key is its name, its id or its rank by area (\"0\" the largest)."}}},
-             {"furniture", {{"description", "true or settlementFurniture flags: street furniture as slots."}}}});
+             {"furniture", {{"description", "true or settlementFurniture flags: street furniture as slots."}}},
+             {"townMask", {{"description", "Default true: the built lots go into the terrain's cityFootprint mask (settlementGrade with padMode mask), "
+                                           "so ground cover stays out of yards. The ground is not graded."}}}});
         json site = obj("A site kit: siteCreate's spec (siteInfo()['spec']) plus buildings.",
                         {{"kind", str("port, cruise, lighthouse, cemetery, airstrip, farm, village, compound, island (siteKinds).")},
                          {"id", str("Stable site id (slot ids start with site:<id>).")},
