@@ -129,6 +129,8 @@ Style Style::fromJson(const json& j, std::string* error)
     read(m, "noren", s.noren);
     read(m, "doorClutter", s.doorClutter);
     read(m, "wallLamps", s.wallLamps);
+    read(m, "doorCanopies", s.doorCanopies);
+    read(m, "laundry", s.laundry);
     read(m, "gasMeters", s.gasMeters);
     read(m, "dishes", s.dishes);
     read(m, "shopPhones", s.shopPhones);
@@ -218,7 +220,7 @@ json Style::toJson() const
     j["modules"] = {{"balconies", balconies}, {"balconyKind", balconyKind}, {"grilles", grilles}, {"acUnits", acUnits},
                     {"pilasters", pilasters}, {"cornice", cornice}, {"bands", bands}, {"corner", corner}, {"drainpipes", drainpipes},
                     {"sign", signKind}, {"bladeSigns", bladeSigns}, {"externalStairs", externalStairs},
-                    {"noren", noren}, {"doorClutter", doorClutter}, {"wallLamps", wallLamps}, {"gasMeters", gasMeters}, {"dishes", dishes},
+                    {"noren", noren}, {"doorClutter", doorClutter}, {"wallLamps", wallLamps}, {"doorCanopies", doorCanopies}, {"laundry", laundry}, {"gasMeters", gasMeters}, {"dishes", dishes},
                     {"shopPhones", shopPhones}, {"atms", atms}, {"footClutter", footClutter}, {"conditionBias", conditionBias}};
     j["roof"] = {{"kind", roof}, {"material", roofMaterial}, {"parapet", parapet}, {"overhang", overhang}, {"pitch", pitch}, {"eaveCurve", eaveCurve}, {"thickness", roofThickness}, {"eaveSpan", eaveSpan},
                  {"antennas", antennas}, {"railings", railings}, {"ridgeEnds", ridgeEnds},

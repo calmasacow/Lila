@@ -368,6 +368,14 @@ Soup build(const std::string& kind, Vec3 sz, int variant)
         box(s, {-3.0, 45.0, -d * 0.35}, {3.0, 50.0, d * 0.35}, MatMetal);
         box(s, {-25.0, h - 5.0, d * 0.3}, {25.0, h, d * 0.35}, MatMetal);
     }
+    else if (kind == "canopy")
+        box(s, {-hw, 0.0, 0.0}, {hw, h, d}, MatMetal);
+    else if (kind == "laundry")
+    {
+        box(s, {-hw, h - 4.0, -2.0}, {hw, h, 2.0}, MatMetal);
+        for (double x = -hw + 15.0; x < hw - 15.0; x += 45.0)
+            box(s, {x, h * 0.35, -1.0}, {x + 35.0, h - 8.0, 1.0}, MatRender);
+    }
     else if (kind == "car")
     {
         // Body and cabin, +Z the nose.
@@ -504,7 +512,7 @@ const std::vector<std::string>& placeholderKinds()
                                                "rebar",  "steps",   "portico", "perimeter", "gate",   "pool",      "dome",   "wall",
                                                "pilaster", "cornice", "corner", "band",    "plinth",  "roof",   "bladeSign", "stairs",
                                                "noren",  "wallLamp", "mailbox", "nameplate", "gasMeter", "planter", "bicycle", "dish",
-                                               "railing", "ridgeEnd", "payphone", "atm", "clutter", "yard", "car"};
+                                               "railing", "ridgeEnd", "payphone", "atm", "clutter", "yard", "car", "canopy", "laundry"};
     return k;
 }
 
@@ -545,6 +553,8 @@ const json& slotTypeRows()
  ["sign.blade", "Blade sign", [14, 400, 70], "wall", "sign", ["signage", "facade", "commercial", "building"], "A vertical sign standing out from a shop's wall, read along the street."],
  ["stairs.external", "External stairs", [420, 600, 120], "wall", "box", ["facade", "building"], "Steel stairs up a building's side to a walkway on each upper floor."],
  ["noren", "Noren", [140, 85, 4], "wall", "panel", ["facade", "commercial", "building", "japan"], "A split cloth curtain hung over a shop or inn door."],
+ ["door.canopy", "Door canopy", [200, 25, 90], "wall", "box", ["facade", "residential", "building", "japan"], "A small roof over a house door (hisashi), its top at the given height."],
+ ["balcony.laundry", "Balcony laundry", [200, 170, 30], "wall", "panel", ["facade", "residential", "building", "japan"], "Washing hung on a pole across a balcony, inside its railing. Stretches along it."],
  ["facade.mailbox", "Mailbox", [35, 40, 20], "wall", "box", ["facade", "residential", "building"], "A mailbox beside a house door."],
  ["facade.nameplate", "Nameplate", [25, 30, 4], "wall", "panel", ["facade", "residential", "building", "japan"], "A family nameplate (hyosatsu) and intercom by a door."],
  ["plant.potted", "Potted plant", [60, 80, 60], "ground", "bush", ["vegetation", "building"], "Plants in pots at a doorstep."],

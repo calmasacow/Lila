@@ -165,7 +165,7 @@ void fitToModule(glm::dmat4& frame, const Module& m)
         return;
     const std::string_view kind = std::string_view(m.type).substr(0, m.type.find('.'));
     const bool opening = kind == "window" || kind == "door" || kind == "shutter" || kind == "grille" || m.type == "shopfront";
-    if (opening || m.type.starts_with("wall.perimeter") || m.type == "roof.railing")
+    if (opening || m.type.starts_with("wall.perimeter") || m.type == "roof.railing" || m.type == "balcony.laundry" || m.type == "door.canopy")
         frame[0] *= m.size.x / t->footprint.x;
     if (opening)
         frame[1] *= m.size.y / t->footprint.y;

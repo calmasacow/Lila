@@ -224,6 +224,8 @@ void doorClutter(Ctx& c, const Frame& f, double oc, double ow, double t0, double
 {
     const Style& st = c.st;
     const Vec2 out(f.n.x, f.n.z), along(f.u.x, f.u.z);
+    if (c.rnd(bpath + "/canopy") < st.doorCanopies)
+        c.addModule(wallModule(f, oc, t1 + 8.0, -1.0, "door.canopy", "canopy", bpath + "/canopy", {ow + 60.0, 25.0, 90.0}));
     if (c.rnd(bpath + "/lamp") < st.wallLamps)
         c.addModule(wallModule(f, oc + ow * 0.5 + 30.0, t1 - 25.0, -1.0, "lamp.wall", "wallLamp", bpath + "/lamp", {30.0, 40.0, 30.0}));
     if (c.rnd(bpath + "/post") < st.doorClutter)
@@ -1338,6 +1340,10 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                     Module m = wallModule(f, oc, y0, -1.0, "balcony." + bk, "balcony", bpath + "/balcony",
                                           {std::min(bw - 10.0, ow + 80.0), 105.0, bk == "iron" ? 70.0 : 120.0}, v);
                     c.addModule(std::move(m));
+                    // Washing on a pole across the balcony, inside its railing.
+                    if (c.rnd(bpath + "/laundry") < st.laundry)
+                        c.addModule(wallModule(f, oc, y0 + 15.0, -(bk == "iron" ? 35.0 : 60.0), "balcony.laundry", "laundry", bpath + "/laundry",
+                                               {std::min(bw - 30.0, ow + 40.0), 170.0, 30.0}));
                     // On the balcony's floor at one end, facing out.
                     if (c.rnd(bpath + "/dish") < st.dishes)
                         c.addModule(wallModule(f, oc + std::min(bw - 10.0, ow + 80.0) * 0.5 - 45.0, y0 + 15.0, -(bk == "iron" ? 40.0 : 70.0), "roof.clutter.dish",
