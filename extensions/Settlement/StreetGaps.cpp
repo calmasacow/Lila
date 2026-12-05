@@ -508,13 +508,31 @@ StreetRegions streetRegionsIn(const StreetRegionInput& in, const C::Rect64* clip
     return out;
 }
 
-/** The rings whose bounds reach into box. */
+/**
+ * The rings whose bounds reach into box, cut to it. Every ring is solid (toPaths turns them all counter-clockwise), so a
+ * ring that runs far past the box, such as a long street, comes in as only its part in the box.
+ */
 std::vector<std::vector<Vec2>> ringsNear(const std::vector<std::vector<Vec2>>& rings, const std::vector<std::pair<Vec2, Vec2>>& bounds, Vec2 lo, Vec2 hi)
 {
-    std::vector<std::vector<Vec2>> out;
+    std::vector<std::vector<Vec2>> out, cut;
     for (size_t i = 0; i < rings.size(); ++i)
-        if (bounds[i].second.x >= lo.x && bounds[i].first.x <= hi.x && bounds[i].second.y >= lo.y && bounds[i].first.y <= hi.y)
-            out.push_back(rings[i]);
+    {
+        const auto& [a, b] = bounds[i];
+        if (b.x < lo.x || a.x > hi.x || b.y < lo.y || a.y > hi.y)
+            continue;
+        (a.x >= lo.x && a.y >= lo.y && b.x <= hi.x && b.y <= hi.y ? out : cut).push_back(rings[i]);
+    }
+    if (cut.empty())
+        return out;
+    const C::Rect64 box(std::llround(lo.x * kScale), std::llround(lo.y * kScale), std::llround(hi.x * kScale), std::llround(hi.y * kScale));
+    for (const C::Path64& p : C::RectClip(box, toPaths(cut)))
+    {
+        std::vector<Vec2> ring;
+        ring.reserve(p.size());
+        for (const C::Point64& q : p)
+            ring.push_back({double(q.x) / kScale, double(q.y) / kScale});
+        out.push_back(std::move(ring));
+    }
     return out;
 }
 
@@ -557,10 +575,15 @@ StreetRegions streetRegions(const StreetRegionInput& in)
         surfaceBounds.push_back(boundsOf(zone));
     const size_t nx = size_t(tx1 - tx0 + 1), ny = size_t(ty1 - ty0 + 1);
     std::vector<StreetRegions> tiles(nx * ny);
+    // The settings without the rings, which each tile picks for itself.
+    StreetRegionInput shell = in;
+    shell.carriage.clear(), shell.footprint.clear(), shell.filletZones.clear();
+    for (auto& [surface, zone] : shell.surfaces)
+        zone.clear();
     tbb::parallel_for(size_t(0), tiles.size(), [&](size_t k) {
         const double x0 = in.origin.x + double(tx0 + int64_t(k % nx)) * tile, y0 = in.origin.y + double(ty0 + int64_t(k / nx)) * tile;
         const Vec2 near0(x0 - kMargin, y0 - kMargin), near1(x0 + tile + kMargin, y0 + tile + kMargin);
-        StreetRegionInput t = in;
+        StreetRegionInput t = shell;
         t.footprint = ringsNear(in.footprint, footBounds, near0, near1);
         if (t.footprint.empty())
             return;
