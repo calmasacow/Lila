@@ -1981,6 +1981,20 @@ void roofs(Ctx& c, std::vector<TierPlan>& tiers)
                 kind = c.spec.roof.empty() ? "flat" : c.spec.roof;
             else
                 kind = c.st.roof;
+            // A style of several roof kinds picks one per building, the same for all its tiers.
+            if (!c.ed.roof && !c.st.roofKinds.empty())
+            {
+                double total = 0.0;
+                for (const auto& [k, w] : c.st.roofKinds)
+                    total += std::max(0.0, w);
+                double roll = c.rnd(uint64_t(0x500F)) * total;
+                for (const auto& [k, w] : c.st.roofKinds)
+                    if ((roll -= std::max(0.0, w)) < 0.0)
+                    {
+                        kind = k;
+                        break;
+                    }
+            }
         }
         if (kind == "skillion" || kind == "shed")
             kind = "flat";

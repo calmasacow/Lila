@@ -214,6 +214,8 @@ struct Style
     bool drainpipes = false;
     // Roof
     std::string roof = "flat"; // flat, hip, gable, dome, sheet, envelope (whatever the envelope says)
+    /** Weighted roof kinds picked per building, over roof (roof.kinds: {"hip": 2, "gable": 1}); empty takes roof. */
+    std::map<std::string, double> roofKinds;
     std::string roofMaterial = "tile"; // tile, kawara, sheet, concrete
     double parapet = 80.0, overhang = 30.0, pitch = 25.0;
     double eaveCurve = 0.0; // hip roofs: cm the eaves turn up at their edge, curving in over the overhang
