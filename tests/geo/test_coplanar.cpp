@@ -37,3 +37,23 @@ TEST_CASE("coplanar: a box's own faces and faces back to back don't count")
     m.append(moved(makeCube({}), {100.0, 0.0, 0.0}));
     CHECK(coplanarOverlaps(m).empty());
 }
+
+TEST_CASE("coplanar: two crossed battens, flush on top, overlap where they cross and separate")
+{
+    auto batten = [](double degrees) {
+        Mesh b = makeCube({.width = 160.0, .height = 9.0, .depth = 2.2});
+        const double a = glm::radians(degrees), c = std::cos(a), s = std::sin(a);
+        for (Index p = 0; p < b.pointCapacity(); ++p)
+            if (b.pointValid(p))
+            {
+                const glm::dvec3 q = b.position(p);
+                b.setPosition(p, {q.x * c - q.y * s, q.x * s + q.y * c, q.z + 4.0});
+            }
+        return b;
+    };
+    Mesh m = batten(37.0);
+    m.append(batten(-37.0));
+    CHECK(coplanarOverlaps(m).size() >= 2);
+    CHECK(separateCoplanar(m) >= 1);
+    CHECK(coplanarOverlaps(m).empty());
+}
