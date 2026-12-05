@@ -676,33 +676,62 @@ std::vector<Vec2> route(const Layout& l, const Ground& g, const Profile& p, Vec2
     const auto [tx, ty] = cellOf(b);
     std::vector<double> height(size_t(w) * h);
     std::vector<char> open(size_t(w) * h), wet(size_t(w) * h);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x)
+    {
+        LILA_ZONE_N("route grid");
+        // Inside the outline by contains()'s crossing rule, its crossings worked out once a row. Water only near its lines.
+        const std::vector<Vec2>& ring = l.outline.pts;
+        std::vector<std::pair<Vec2, Vec2>> waterBoxes;
+        for (const WaterLine& wl : l.water)
         {
-            const Vec2 q = at(x, y);
-            height[size_t(y) * w + x] = g.height(q);
-            open[size_t(y) * w + x] = contains(l.outline.pts, q) && g.solid(q);
-            wet[size_t(y) * w + x] = !l.water.empty() && bankDistance(q, l.water) < 0.0;
+            Vec2 wlo(std::numeric_limits<double>::max()), whi(-std::numeric_limits<double>::max());
+            for (const Vec2& q : wl.pts)
+                wlo = glm::min(wlo, q), whi = glm::max(whi, q);
+            waterBoxes.push_back({wlo - Vec2(0.5 * wl.width + 1.0), whi + Vec2(0.5 * wl.width + 1.0)});
         }
+        std::vector<double> crossings;
+        for (int y = 0; y < h; ++y)
+        {
+            const double qy = at(0, y).y;
+            crossings.clear();
+            for (size_t i = 0, j = ring.size() - 1; i < ring.size(); j = i++)
+                if ((ring[i].y > qy) != (ring[j].y > qy))
+                    crossings.push_back((ring[j].x - ring[i].x) * (qy - ring[i].y) / (ring[j].y - ring[i].y) + ring[i].x);
+            std::sort(crossings.begin(), crossings.end());
+            for (int x = 0; x < w; ++x)
+            {
+                const Vec2 q = at(x, y);
+                const size_t beyond = size_t(crossings.end() - std::upper_bound(crossings.begin(), crossings.end(), q.x));
+                height[size_t(y) * w + x] = g.height(q);
+                open[size_t(y) * w + x] = beyond % 2 == 1 && g.solid(q);
+                const bool nearWater = std::any_of(waterBoxes.begin(), waterBoxes.end(), [&](const std::pair<Vec2, Vec2>& bx) {
+                    return q.x >= bx.first.x && q.y >= bx.first.y && q.x <= bx.second.x && q.y <= bx.second.y;
+                });
+                wet[size_t(y) * w + x] = nearWater && bankDistance(q, l.water) < 0.0;
+            }
+        }
+    }
     // Exclusions close their cells and a margin of half the road around them.
     const double keep = clearance + 0.5 * cell;
-    for (const Polygon& x : l.exclusions)
     {
-        Vec2 xlo(std::numeric_limits<double>::max()), xhi(-std::numeric_limits<double>::max());
-        for (const Vec2& q : x.pts)
+        LILA_ZONE_N("route exclusions");
+        for (const Polygon& x : l.exclusions)
         {
-            xlo = glm::min(xlo, q);
-            xhi = glm::max(xhi, q);
-        }
-        const auto [x0, y0] = cellOf(xlo - Vec2(keep));
-        const auto [x1, y1] = cellOf(xhi + Vec2(keep));
-        for (int y = y0; y <= y1; ++y)
-            for (int cx = x0; cx <= x1; ++cx)
+            Vec2 xlo(std::numeric_limits<double>::max()), xhi(-std::numeric_limits<double>::max());
+            for (const Vec2& q : x.pts)
             {
-                const Vec2 q = at(cx, y);
-                if (contains(x.pts, q) || boundaryDistance(x.pts, q) < keep)
-                    open[size_t(y) * w + cx] = 0;
+                xlo = glm::min(xlo, q);
+                xhi = glm::max(xhi, q);
             }
+            const auto [x0, y0] = cellOf(xlo - Vec2(keep));
+            const auto [x1, y1] = cellOf(xhi + Vec2(keep));
+            for (int y = y0; y <= y1; ++y)
+                for (int cx = x0; cx <= x1; ++cx)
+                {
+                    const Vec2 q = at(cx, y);
+                    if (contains(x.pts, q) || boundaryDistance(x.pts, q) < keep)
+                        open[size_t(y) * w + cx] = 0;
+                }
+        }
     }
     open[size_t(sy) * w + sx] = open[size_t(ty) * w + tx] = 1;
 
