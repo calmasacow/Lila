@@ -20,4 +20,5 @@ if [ ! -f "$ROOT/$DIR/build.ninja" ]; then
     # The USD port only knows a Windows Python layout.
     cmake --preset linux -S "$ROOT" -B "$ROOT/$DIR" -DLILA_USD=OFF
 fi
+python3 "$ROOT/scripts/cmake_stamp.py" "$ROOT/$DIR" || exit 1
 cmake --build "$ROOT/$DIR" --config "$CONFIG"
