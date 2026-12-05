@@ -682,6 +682,17 @@ TEST_CASE("buildings: a sampled ground patch round the lot puts what stands on t
             CHECK(m.origin.y == doctest::Approx(s.groundAt({m.origin.x, m.origin.z})).epsilon(0.001));
         }
     CHECK(checked > 3);
+    // Lot walls step down the slope: several pieces, none standing above the ground at either end.
+    int pieces = 0;
+    for (const Module& m : made->modules)
+        if (m.type == "wall.perimeter")
+        {
+            ++pieces;
+            const Vec3 half = m.x * (0.5 * m.size.x);
+            CHECK(m.origin.y <= s.groundAt({m.origin.x - half.x, m.origin.z - half.z}) + 0.01);
+            CHECK(m.origin.y <= s.groundAt({m.origin.x + half.x, m.origin.z + half.z}) + 0.01);
+        }
+    CHECK(pieces > 4);
 }
 
 TEST_CASE("buildings: run-down buildings board over some windows when the style allows it, new ones none")

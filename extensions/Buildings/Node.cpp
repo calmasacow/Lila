@@ -169,6 +169,8 @@ void fitToModule(glm::dmat4& frame, const Module& m)
         frame[0] *= m.size.x / t->footprint.x;
     if (opening || m.type == "facade.ivy")
         frame[1] *= m.size.y / t->footprint.y;
+    else if (const double nominal = m.data.is_object() ? m.data.value("nominalHeight", 0.0) : 0.0; nominal > 1.0)
+        frame[1] *= m.size.y / nominal;
     if (m.type == "roof.ridgeEnd")
     {
         const double k = m.size.y / t->footprint.y;

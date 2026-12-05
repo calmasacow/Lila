@@ -2195,9 +2195,38 @@ void extras(Ctx& c, const TierPlan& base)
             const Vec2 m2 = p + u * (0.5 * (s0.gap + L - s1.gap));
             const double g = c.spec.groundAt(m2);
             const double low = std::min({g, c.spec.groundAt(p), c.spec.groundAt(q)}) - 20.0, top = g + st.perimeterWall;
-            Module m = groundModule({m2.x, g, m2.y}, outward(p, q), wallType, "perimeter", id, {L - s0.gap - s1.gap, st.perimeterWall, 30.0});
-            m.shell = true;
-            const int owner = c.addModule(std::move(m));
+            // Pieces each from just under their own lowest ground to the wall's height over their highest: a wall steps down a
+            // slope, as block walls are built, instead of one straight piece floating off it. A run is halved while its ground
+            // varies more than 20 cm and it is longer than 2.5 m, so flat runs stay whole.
+            std::vector<std::pair<double, double>> runs;
+            std::function<void(double, double)> split = [&](double b0, double b1) {
+                const Vec2 e0 = p + u * b0, e1 = p + u * b1, mid = p + u * (0.5 * (b0 + b1));
+                const double h0 = c.spec.groundAt(e0), h1 = c.spec.groundAt(e1), hm = c.spec.groundAt(mid);
+                if (b1 - b0 > 250.0 && std::max({h0, h1, hm}) - std::min({h0, h1, hm}) > 20.0)
+                {
+                    split(b0, 0.5 * (b0 + b1));
+                    split(0.5 * (b0 + b1), b1);
+                }
+                else
+                    runs.push_back({b0, b1});
+            };
+            split(s0.gap, L - s1.gap);
+            int owner = -1;
+            for (size_t k = 0; k < runs.size(); ++k)
+            {
+                const auto [b0, b1] = runs[k];
+                const Vec2 e0 = p + u * b0, e1 = p + u * b1, mid = 0.5 * (e0 + e1);
+                const double h0 = c.spec.groundAt(e0), h1 = c.spec.groundAt(e1), hm = c.spec.groundAt(mid);
+                const double base = std::min({h0, h1, hm}) - 10.0, crown = std::max({h0, h1, hm}) + st.perimeterWall;
+                Module m = groundModule({mid.x, base, mid.y}, outward(p, q), wallType, "perimeter", k == 0 ? id : id + "/p" + std::to_string(k),
+                                        {b1 - b0, crown - base, 30.0});
+                m.shell = true;
+                // Items are made at the style's wall height: they stretch from it to the piece's.
+                m.data = {{"nominalHeight", st.perimeterWall + 10.0}};
+                const int added = c.addModule(std::move(m));
+                if (k == 0)
+                    owner = added;
+            }
             ringBand(c.r.shell, wall, e, s0, s1, low, top - 8.0, -15.0, 15.0, MatRender, TrimRender, owner, PartWall, c.cRender, false, false, true);
             ringBand(c.r.shell, wall, e, s0, s1, top - 8.0, top, -18.0, 18.0, MatTrim, TrimCoping, owner, PartParapet, c.cTrim, true, true, true);
         };
