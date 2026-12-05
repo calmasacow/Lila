@@ -688,3 +688,49 @@ TEST_CASE("buildings: condition comes from wealth and era unless set, and picks 
     // Better kept is cleaner.
     CHECK(kept->palette.dirt <= worn->palette.dirt);
 }
+
+TEST_CASE("buildings: lot walls by kind, parked cars and ivy keep clear of the doors")
+{
+    Style st = styles().at("residential");
+    st.perimeterWall = 140.0;
+    st.gate = true;
+    st.walledShare = 1.0;
+    st.perimeterKinds = {{"hedge", 1.0}};
+    st.parking = 1.0;
+    st.ivy = 1.0;
+    st.footClutter = 1.0;
+    int cars = 0, ivy = 0;
+    for (uint64_t seed = 1; seed <= 24; ++seed)
+    {
+        Spec s = rect(0, 0, 1400, 1000, 1, {0, 2, 2, 2}, 0x500 + seed);
+        s.setbackFront = s.setbackSide = 500.0;
+        Edits worn;
+        worn.condition = 0.95;
+        const auto r = generate(s, st, worn);
+        std::vector<Vec2> doors;
+        for (const Module& m : r->modules)
+            if (m.type.rfind("door", 0) == 0 && m.origin.y < 150.0)
+                doors.push_back({m.origin.x, m.origin.z});
+        for (const Module& m : r->modules)
+        {
+            if (m.type.rfind("wall.perimeter", 0) == 0)
+                CHECK(m.type == "wall.perimeter.hedge");
+            const Vec2 at(m.origin.x, m.origin.z);
+            if (m.type == "prop.car.parked")
+            {
+                ++cars;
+                for (const Vec2& d : doors)
+                    CHECK(glm::length(at - d) >= 300.0);
+            }
+            if (m.type == "facade.ivy")
+            {
+                ++ivy;
+                for (const Vec2& d : doors)
+                    CHECK(glm::length(at - d) >= 250.0);
+                CHECK(m.origin.y + m.size.y <= r->lo.y + 2000.0);
+            }
+        }
+    }
+    CHECK(cars > 0);
+    CHECK(ivy > 0);
+}
