@@ -277,16 +277,16 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                 segs.push_back(sg);
             }
         }
-    auto onOtherStreet = [&](Vec2 q, size_t own) {
+    // On a street: another's carriageway and a little round it, or well inside its own (a straight rail on the inside of
+    // a bend cuts the corner).
+    auto onStreet = [&](Vec2 q, size_t own) {
         if (const auto it = segBins.find(segKey(int64_t(std::floor(q.x / kSegCell)), int64_t(std::floor(q.y / kSegCell)))); it != segBins.end())
             for (uint32_t i : it->second)
             {
                 const Seg& sg = segs[i];
-                if (sg.line == own)
-                    continue;
                 const Vec2 d = sg.b - sg.a;
                 const double t = std::clamp(glm::dot(q - sg.a, d) / std::max(glm::dot(d, d), 1e-9), 0.0, 1.0);
-                if (glm::length(sg.a + d * t - q) < sg.half + 50.0)
+                if (glm::length(sg.a + d * t - q) < (sg.line == own ? sg.half - 30.0 : sg.half + 50.0))
                     return true;
             }
         return false;
@@ -347,8 +347,8 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                         if (top - ground.surfaceHeight(inner + away * kLook) < kDrop)
                             continue;
                         const double reach = 0.5 * std::max(rule.spacing, 100.0);
-                        if (onOtherStreet(inner + away * 40.0, k) || onOtherStreet(inner + away * 40.0 + d * reach, k) ||
-                            onOtherStreet(inner + away * 40.0 - d * reach, k))
+                        if (onStreet(inner + away * 40.0, k) || onStreet(inner + away * 40.0 + d * reach, k) ||
+                            onStreet(inner + away * 40.0 - d * reach, k))
                             continue;
                         FurniturePlacement x;
                         x.id = furnitureMix(furnitureMix(ruleKey, uint64_t(slot)), uint64_t(side + 2)) & kStreetscapeIdMask;
