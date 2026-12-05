@@ -469,6 +469,8 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
     const bool curveMirrors = junctionRule("curveMirror");
     // A stopMarking rule paints the stop word on the carriageway of each stop-controlled approach, before its stop line.
     const bool stopMarkings = junctionRule("stopMarking");
+    // The street between two close junctions would take one marking for each beside the other: the first stands for both.
+    std::vector<Vec2> stopMarked;
     // Junctions: signals and signs on each vehicle approach by the control, a name sign on one corner.
     for (size_t ji = 0; ji < net.junctions.size(); ++ji)
     {
@@ -513,14 +515,16 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             else if (j.control == Control::Stop)
             {
                 add("stopSign", right + d * 100.0, d);
-                if (stopMarkings)
+                const Vec2 mark = planXZ(end.p) + d * 350.0;
+                if (stopMarkings && std::ranges::none_of(stopMarked, [&](Vec2 o) { return glm::length(o - mark) < 400.0; }))
                 {
-                    // Lying on the road, reading towards the junction: +Z (the word's top) faces it.
+                    stopMarked.push_back(mark);
+                    // Lying on the road a few cm up, clear of its drape, reading towards the junction: +Z (the word's top)
+                    // faces it.
                     FurniturePlacement x;
                     x.id = furnitureMix(furnitureMix(furnitureMix(jKey, textKey("stopMarking")), line.street), pointKey(planXZ(end.p))) & kStreetscapeIdMask;
                     x.kind = "stopMarking";
-                    const Vec2 q = planXZ(end.p) + d * 350.0;
-                    x.p = groundAt(q, kRoadTop + 0.5);
+                    x.p = groundAt(mark, kRoadTop + 4.0);
                     x.heading = headingOf(-d);
                     x.junction = int(ji);
                     x.profile = "junction";
