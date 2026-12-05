@@ -108,6 +108,8 @@ public:
      * 10 km terrain keeps cells near 2.5 m); past that the cells widen.
      */
     static Ground fromMesh(const geo::Mesh& mesh, double cell = 100.0, int maxSide = 4096);
+    /** fromMesh without its cache of recent grounds. */
+    static Ground fromMeshUncached(const geo::Mesh& mesh, double cell = 100.0, int maxSide = 4096);
 
     double height(Vec2 p) const;
     /** The mesh's own top surface at p (a raycast), else the grid height. For draping ribbons and outlines. */

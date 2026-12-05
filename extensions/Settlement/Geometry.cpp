@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
+#include <mutex>
 #include <numeric>
 
 namespace settlement
@@ -312,7 +314,51 @@ static bool findLattice(const geo::Mesh& mesh, Vec2 origin, Ground::Lattice& out
     return !first;
 }
 
+namespace
+{
+/** The mesh's identity for the ground cache: its counts, bounds and a sample of its points. */
+uint64_t groundKey(const geo::Mesh& mesh, double cell, int maxSide)
+{
+    uint64_t h = 1469598103934665603ull ^ uint64_t(mesh.numFaces()) ^ (uint64_t(mesh.numPoints()) << 32) ^ uint64_t(maxSide);
+    auto mix = [&](double v) {
+        uint64_t bits;
+        std::memcpy(&bits, &v, sizeof bits);
+        h = (h ^ bits) * 1099511628211ull;
+    };
+    mix(cell);
+    const auto pts = mesh.positions();
+    for (size_t i = 0; i < pts.size(); i += 61)
+        mix(pts[i].x), mix(pts[i].y), mix(pts[i].z);
+    if (!pts.empty())
+        mix(pts.back().x), mix(pts.back().y), mix(pts.back().z);
+    return h;
+}
+
+std::mutex gGroundMutex;
+/** The last few grounds made, newest last: a settlement asks for the same terrain's ground many times in one build. */
+std::vector<std::pair<uint64_t, std::shared_ptr<const Ground>>> gGrounds;
+} // namespace
+
 Ground Ground::fromMesh(const geo::Mesh& mesh, double cell, int maxSide)
+{
+    LILA_ZONE();
+
+    const uint64_t key = groundKey(mesh, cell, maxSide);
+    {
+        std::lock_guard lock(gGroundMutex);
+        for (const auto& [k, made] : gGrounds)
+            if (k == key)
+                return *made;
+    }
+    const Ground made = fromMeshUncached(mesh, cell, maxSide);
+    std::lock_guard lock(gGroundMutex);
+    gGrounds.push_back({key, std::make_shared<const Ground>(made)});
+    if (gGrounds.size() > 4)
+        gGrounds.erase(gGrounds.begin());
+    return made;
+}
+
+Ground Ground::fromMeshUncached(const geo::Mesh& mesh, double cell, int maxSide)
 {
     LILA_ZONE();
 
