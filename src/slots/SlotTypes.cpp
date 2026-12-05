@@ -106,6 +106,8 @@ void registerShippedTypes()
         type("utility.pole", "Utility pole", {40, 1200, 40}, A::Ground, "pole", {"street", "utility"}, "A concrete utility pole carrying overhead wires; +Z across the street."),
         type("utility.wire", "Overhead wires", {100, 30, 60}, A::Free, "box", {"street", "utility"},
              "The wires between two utility poles: +X runs from one pole top to the next, its scale the span over 100 cm."),
+        type("utility.wire.drop", "Service drop", {100, 5, 5}, A::Free, "box", {"street", "utility"},
+             "A single wire from a utility pole to a building: +X runs from the pole to the wall, its scale the span over 100 cm."),
         type("furniture.stall", "Market stall", {300, 250, 200}, A::Ground, "box", {"street", "commercial"}, "A market stall."),
         type("furniture.cart", "Cart", {200, 150, 120}, A::Ground, "box", {"street"}, "A cart."),
         type("furniture.well", "Well", {150, 120, 150}, A::Ground, "cylinder", {"street"}, "A well."),

@@ -23,6 +23,7 @@
 #include <cctype>
 #include <map>
 #include <set>
+#include <unordered_map>
 
 using namespace lila;
 
@@ -54,10 +55,9 @@ std::string furnitureSlotType(const std::string& kind)
 /** cm above the ground the overhead wires leave a utility pole. */
 constexpr double kWireHeight = 850.0;
 
-/** A utility.wire slot from pole a's top to pole b's: +X along the span, scaled so a 100 cm piece reaches. */
-slots::Slot wireSlot(const glm::dmat4& world, const std::string& owner, const std::string& root, const FurniturePlacement& a, const FurniturePlacement& b)
+/** A utility.wire slot from p0 to p1: +X along the span, scaled so a 100 cm piece reaches. */
+slots::Slot wireBetween(const glm::dmat4& world, const std::string& owner, const std::string& root, const std::string& path, glm::dvec3 p0, glm::dvec3 p1)
 {
-    const glm::dvec3 p0 = a.p + glm::dvec3(0.0, kWireHeight, 0.0), p1 = b.p + glm::dvec3(0.0, kWireHeight, 0.0);
     const glm::dvec3 span = p1 - p0;
     const double len = glm::length(span);
     const glm::dvec3 x = span / len, z = glm::normalize(glm::cross(x, glm::dvec3(0.0, 1.0, 0.0))), y = glm::cross(z, x);
@@ -67,13 +67,83 @@ slots::Slot wireSlot(const glm::dmat4& world, const std::string& owner, const st
     m[2] = glm::dvec4(z, 0.0);
     m[3] = glm::dvec4(p0 + span * 0.5, 1.0);
     slots::Slot s;
-    s.id = slots::makeId(owner, "wire/" + slots::hex(a.id) + "-" + slots::hex(b.id));
+    s.id = slots::makeId(owner, path);
     s.type = "utility.wire";
     s.owner = owner;
     s.regions = {root};
     s.tags = {"furniture", "utilityWire"};
     s.transform = world * m;
     return s;
+}
+
+/** A utility.wire slot from pole a's top to pole b's. */
+slots::Slot wireSlot(const glm::dmat4& world, const std::string& owner, const std::string& root, const FurniturePlacement& a, const FurniturePlacement& b)
+{
+    return wireBetween(world, owner, root, "wire/" + slots::hex(a.id) + "-" + slots::hex(b.id), a.p + glm::dvec3(0.0, kWireHeight, 0.0),
+                       b.p + glm::dvec3(0.0, kWireHeight, 0.0));
+}
+
+/**
+ * Service drops: a utility.wire.drop from the nearest utility pole within kReach to each building, ending
+ * on the side of its footprint nearest the pole, under its eaves.
+ */
+void addServiceDrops(const glm::dmat4& world, const std::string& root, const Layout& l, const std::vector<FurniturePlacement>& placed,
+                     std::vector<slots::Slot>& out)
+{
+    constexpr double kReach = 2500.0, kDropBelow = 80.0;
+    // Poles binned on a grid of the reach, so each building looks at the few round it.
+    std::unordered_map<int64_t, std::vector<const FurniturePlacement*>> poles;
+    auto cellOf = [](double v) { return int64_t(std::floor(v / kReach)); };
+    auto binKey = [](int64_t x, int64_t z) { return (x << 32) ^ (z & 0xFFFFFFFFll); };
+    for (const FurniturePlacement& p : placed)
+        if (p.kind == "utilityPole")
+            poles[binKey(cellOf(p.p.x), cellOf(p.p.z))].push_back(&p);
+    if (poles.empty())
+        return;
+    auto closest = [](Vec2 q, Vec2 a, Vec2 b) {
+        const Vec2 d = b - a;
+        const double len2 = glm::dot(d, d);
+        return len2 > 1e-9 ? a + d * std::clamp(glm::dot(q - a, d) / len2, 0.0, 1.0) : a;
+    };
+    // The point of the footprint nearest q.
+    auto wallNear = [&](const std::vector<Vec2>& pts, Vec2 q) {
+        Vec2 best = pts[0];
+        for (size_t k = 0; k < pts.size(); ++k)
+            if (const Vec2 c = closest(q, pts[k], pts[(k + 1) % pts.size()]); glm::length(c - q) < glm::length(best - q))
+                best = c;
+        return best;
+    };
+    for (const Envelope& env : l.envelopes)
+    {
+        const std::vector<Vec2>& pts = env.footprint.pts;
+        if (pts.size() < 3 || env.height <= 0.0)
+            continue;
+        const FurniturePlacement* pole = nullptr;
+        Vec2 wall(0.0);
+        double best = kReach;
+        Vec2 lo(1e300), hi(-1e300);
+        for (const Vec2& q : pts)
+            lo = glm::min(lo, q), hi = glm::max(hi, q);
+        for (int64_t x = cellOf(lo.x) - 1; x <= cellOf(hi.x) + 1; ++x)
+            for (int64_t z = cellOf(lo.y) - 1; z <= cellOf(hi.y) + 1; ++z)
+                if (const auto it = poles.find(binKey(x, z)); it != poles.end())
+                    for (const FurniturePlacement* p : it->second)
+                    {
+                        const Vec2 at(p->p.x, p->p.z);
+                        if (const Vec2 w = wallNear(pts, at); glm::length(w - at) < best)
+                            best = glm::length(w - at), pole = p, wall = w;
+                    }
+        if (!pole)
+            continue;
+        const Vec2 at(pole->p.x, pole->p.z);
+        const Vec2 out2 = glm::length(at - wall) > 1.0 ? glm::normalize(at - wall) : env.front;
+        const double y = std::min(env.top - 40.0, env.ground + 500.0);
+        const glm::dvec3 p0 = pole->p + glm::dvec3(0.0, kWireHeight - kDropBelow, 0.0), p1(wall.x + out2.x * 8.0, y, wall.y + out2.y * 8.0);
+        slots::Slot s = wireBetween(world, root + "/drops", root, "drop/" + slots::hex(pole->id) + "-" + slots::hex(env.key), p0, p1);
+        s.type = "utility.wire.drop";
+        s.tags.push_back("serviceDrop");
+        out.push_back(std::move(s));
+    }
 }
 
 /**
@@ -163,6 +233,7 @@ json writeFurnitureSlots(Graph& g, const Rebuilt& r, const std::vector<Furniture
         out.push_back(std::move(s));
     }
     addWireSpans(world, root, placed, out);
+    addServiceDrops(world, root, r.layout, placed, out);
     return slots::writeSet(g, mesh->name() + "_FurnitureSlots", mesh->id(), out, "settlementFurniture");
 }
 

@@ -731,3 +731,29 @@ TEST_CASE("settlement street regions: a town cut in tiles covers the same ground
     CHECK(tiled.road.size() == tiled.roadSurface.size());
     CHECK(tiled.walk.size() == tiled.walkGrass.size());
 }
+
+TEST_CASE("settlement furniture: wires run pole to pole and drop from the nearest pole to the buildings near one")
+{
+    if (!gn::findDecl("Settlement"))
+        REQUIRE(extensions::ExtensionManager::get().load(LILA_TEST_SETTLEMENT_PACKAGE) == "Settlement");
+    run("newScene");
+    const json made = run("settlementCreate", {{"profile", "japaneseTown"}, {"size", 60000.0}});
+    const std::string mesh = made["mesh"].get<std::string>();
+    const json f = run("settlementFurniture", {{"args", {mesh}}});
+    REQUIRE(f["byKind"].value("utilityPole", 0) > 2);
+    int spans = 0, drops = 0;
+    const json wires = run("slotFind", {{"type", "utility.wire"}, {"limit", 0}});
+    for (const json& s : wires["slots"])
+    {
+        const bool drop = s["id"].get<std::string>().find("/drops") != std::string::npos;
+        (drop ? drops : spans) += 1;
+        CHECK(s["type"] == (drop ? "utility.wire.drop" : "utility.wire"));
+    }
+    CHECK(spans > 0);
+    CHECK(drops > 0);
+    CHECK(drops <= int(run("settlementEnvelopes", {{"args", {mesh}}})["count"].get<int>()));
+    // Ids stay put across a rerun.
+    const json before = run("slotFind", {{"type", "utility.wire"}, {"limit", 0}});
+    run("settlementFurniture", {{"args", {mesh}}});
+    CHECK(run("slotFind", {{"type", "utility.wire"}, {"limit", 0}}) == before);
+}
