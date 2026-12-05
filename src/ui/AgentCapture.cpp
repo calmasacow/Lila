@@ -8,6 +8,7 @@
 #include "core/Profile.h"
 #include "geo/ColorSets.h"
 #include "geo/Mesh.h"
+#include "gn/Gn.h"
 #include "mcp/McpServer.h"
 #include "render/Renderer.h"
 #include "scene/Components.h"
@@ -382,6 +383,12 @@ void waitForMaterialMaps(scene::Graph& g, const std::vector<scene::NodeId>& node
     for (scene::NodeId id : nodes)
         if (scene::MeshPtr m = g.node(id)->as<scene::MeshPtr>(scene::MeshNode::kOutMesh))
             drawMaterials(*m);
+    // The pieces generators draw instanced (slot items, scattered props) carry their own materials.
+    for (const auto& [modifier, geometry] : gn::modifierGeometries())
+        if (geometry && geometry->instances)
+            for (const gn::GeometryPtr& ref : geometry->instances->references)
+                if (ref && ref->mesh)
+                    drawMaterials(*ref->mesh);
     if (!texLive::waitIdle(30000.0))
         log::warn("capture: texture sets still evaluating after 30 s, so captured as they stand");
     if (!textures::waitForLoads(30.0))
