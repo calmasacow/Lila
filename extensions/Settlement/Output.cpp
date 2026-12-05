@@ -19,6 +19,7 @@
 #include <numeric>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace settlement
 {
@@ -404,10 +405,14 @@ std::vector<Polygon> nearStreets(const Polygon& area, const Layout& l, std::span
                 near.fillPolygon(around.pts);
     for (size_t k = 0; k < near.on.size(); ++k)
         near.on[k] = near.on[k] && inside.on[k];
+    // The mask reaches a little past the area (its dilation, its outline tolerance): cut back to the area, so the ground of
+    // neighbouring lots and blocks meets instead of lying twice where they touch.
     std::vector<Polygon> out;
     for (const Polygon& p : near.outlines(1.5 * cell))
         if (Polygon q = makePolygon(p.pts); q.size() >= 3)
-            out.push_back(std::move(q));
+            for (Polygon& piece : piecesInside(q, area))
+                if (Polygon r = makePolygon(piece.pts); r.size() >= 3)
+                    out.push_back(std::move(r));
     return out;
 }
 } // namespace
@@ -1143,27 +1148,32 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
     const TriIndex roadIx = makeIndex(rg.road), walkIx = makeIndex(rg.walk);
     // cm: skirts reach this far into the ground, so no slope between their draped corners shows a gap under them.
     constexpr double kSkirtDepth = 15.0;
+    using Edge = std::pair<std::pair<int64_t, int64_t>, std::pair<int64_t, int64_t>>;
+    struct EdgeHash
+    {
+        size_t operator()(const Edge& e) const
+        {
+            uint64_t h = hash64(uint64_t(e.second.second));
+            h = hash64(uint64_t(e.second.first) ^ h);
+            h = hash64(uint64_t(e.first.second) ^ h);
+            return size_t(hash64(uint64_t(e.first.first) ^ h));
+        }
+    };
+    auto key = [](Vec2 p) { return std::pair<int64_t, int64_t>{std::llround(p.x * 100.0), std::llround(p.y * 100.0)}; };
+    auto edgeKey = [&](Vec2 p, Vec2 q) {
+        const auto a = key(p), b = key(q);
+        return a < b ? Edge{a, b} : Edge{b, a};
+    };
+    // The carriageway's edges: a sidewalk edge that is one of them already has the road's curb.
+    std::unordered_set<Edge, EdgeHash> roadEdges;
+    for (const std::array<Vec2, 3>& t : rg.road)
+        for (int k = 0; k < 3; ++k)
+            roadEdges.insert(edgeKey(t[size_t(k)], t[size_t(k + 1) % 3]));
     /** A region's tops, and a wall under each edge of them no neighbouring top shares: a curb or a skirt. */
     auto tops = [&](Polys& whole, const std::vector<std::array<Vec2, 3>>& tris, bool road) {
         const double lift = road ? roadLift : walkLift;
-        using Edge = std::pair<std::pair<int64_t, int64_t>, std::pair<int64_t, int64_t>>;
-        struct EdgeHash
-        {
-            size_t operator()(const Edge& e) const
-            {
-                uint64_t h = hash64(uint64_t(e.second.second));
-                h = hash64(uint64_t(e.second.first) ^ h);
-                h = hash64(uint64_t(e.first.second) ^ h);
-                return size_t(hash64(uint64_t(e.first.first) ^ h));
-            }
-        };
         std::unordered_map<Edge, int, EdgeHash> uses;
         uses.reserve(tris.size() * 2);
-        auto key = [](Vec2 p) { return std::pair<int64_t, int64_t>{std::llround(p.x * 100.0), std::llround(p.y * 100.0)}; };
-        auto edgeKey = [&](Vec2 p, Vec2 q) {
-            const auto a = key(p), b = key(q);
-            return a < b ? Edge{a, b} : Edge{b, a};
-        };
         for (const std::array<Vec2, 3>& t : tris)
             for (int k = 0; k < 3; ++k)
                 ++uses[edgeKey(t[size_t(k)], t[size_t(k + 1) % 3])];
@@ -1191,7 +1201,7 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
                     if (inside(road ? roadIx : walkIx, probe))
                         continue;
                     const bool curb = road && inside(walkIx, probe);
-                    if (!road && inside(roadIx, probe))
+                    if (!road && (inside(roadIx, probe) || roadEdges.contains(edgeKey(p, q))))
                         continue;
                     const FaceTags wall{top[0], top[1], top[2], road && !curb ? surface : SurfCurb};
                     const uint32_t p1 = m.point(at(p, lift)), q1 = m.point(at(q, lift));

@@ -967,6 +967,8 @@ StreetRegions streetRegions(const StreetRegionInput& in);
 
 /** The largest piece of a that lies inside within (counter-clockwise, no tags); empty when none does. */
 Polygon largestInside(const Polygon& a, const Polygon& within);
+/** Every piece of a inside within (no holes): pieces of neighbouring areas clipped this way only meet, never overlap. */
+std::vector<Polygon> piecesInside(const Polygon& a, const Polygon& within);
 /** The largest piece of a left once every ring in cut is taken away (counter-clockwise, no tags); empty when none is. */
 Polygon largestOutside(const Polygon& a, const std::vector<std::vector<Vec2>>& cut);
 

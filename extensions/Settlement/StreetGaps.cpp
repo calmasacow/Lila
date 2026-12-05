@@ -631,6 +631,22 @@ Polygon largestOutside(const Polygon& a, const std::vector<std::vector<Vec2>>& c
     return largestOf(C::Difference(toPaths({a.pts}), C::Union(toPaths(cut), C::FillRule::NonZero), C::FillRule::NonZero));
 }
 
+std::vector<Polygon> piecesInside(const Polygon& a, const Polygon& within)
+{
+    std::vector<Polygon> out;
+    for (const C::Path64& p : C::Intersect(toPaths({a.pts}), toPaths({within.pts}), C::FillRule::NonZero))
+    {
+        if (C::Area(p) <= 0.0)
+            continue;
+        Polygon q;
+        for (const C::Point64& v : C::TrimCollinear(p))
+            q.pts.push_back({double(v.x) / kScale, double(v.y) / kScale});
+        if (q.size() >= 3)
+            out.push_back(std::move(q));
+    }
+    return out;
+}
+
 Polygon largestInside(const Polygon& a, const Polygon& within)
 {
     return largestOf(C::Intersect(toPaths({a.pts}), toPaths({within.pts}), C::FillRule::NonZero));
