@@ -952,7 +952,7 @@ struct StreetRegionInput
     double cell = 100.0;     // cm: every triangle lies inside one cell of this grid from origin
     int diagonal = 0;        // 1 or 2: each cell also cut on the ground's diagonal (Ground::Lattice::mainDiagonal or not)
     Vec2 origin{0.0};
-    double tile = 40000.0;   // cm: a bigger town is cut in tiles this size (whole cells), in parallel; 0 cuts it in one piece
+    double tile = 20000.0;   // cm: a bigger town is cut in tiles this size (whole cells), in parallel; 0 cuts it in one piece
 };
 
 /** Street tops as counter-clockwise triangles in plan: the carriageway per surface, and sidewalks and islands. */
