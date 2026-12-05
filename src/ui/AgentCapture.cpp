@@ -9,6 +9,7 @@
 #include "geo/ColorSets.h"
 #include "geo/Mesh.h"
 #include "gn/Gn.h"
+#include "slots/Slots.h"
 #include "mcp/McpServer.h"
 #include "render/Renderer.h"
 #include "scene/Components.h"
@@ -389,6 +390,10 @@ void waitForMaterialMaps(scene::Graph& g, const std::vector<scene::NodeId>& node
             for (const gn::GeometryPtr& ref : geometry->instances->references)
                 if (ref && ref->mesh)
                     drawMaterials(*ref->mesh);
+    for (scene::NodeId id : g.nodes())
+        if (const scene::Node* n = g.node(id); n && n->type().isA(slots::kSetType) && scene::effectivelyVisible(g, id))
+            for (const slots::DrawBatch& b : slots::drawBatches(g, id))
+                drawMaterials(*b.mesh);
     if (!texLive::waitIdle(30000.0))
         log::warn("capture: texture sets still evaluating after 30 s, so captured as they stand");
     if (!textures::waitForLoads(30.0))
