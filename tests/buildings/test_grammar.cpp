@@ -556,6 +556,30 @@ TEST_CASE("buildings: corner boards wrap each outer corner without lying over an
     CHECK(bad.empty());
 }
 
+TEST_CASE("buildings: a gable roof's fascias and verges carry the band across their depth")
+{
+    Style st = styles().at("residential");
+    st.roof = "gable";
+    st.roofThickness = 20.0;
+    st.overhang = 60.0;
+    st.pitch = 30.0;
+    const auto r = generate(rect(0, 0, 1200, 800, 2, {0, 2, 2, 2}, 0x72), st, {});
+    double v0, v1;
+    trimRange(TrimBand, v0, v1);
+    int fascias = 0;
+    for (size_t f = 0, off = 0; f < r->shell.sizes.size(); off += r->shell.sizes[f], ++f)
+    {
+        if (r->shell.trim[f] != TrimBand || r->shell.part[f] != PartCornice)
+            continue;
+        float lo = 1e9f, hi = -1e9f;
+        for (uint32_t k = 0; k < r->shell.sizes[f]; ++k)
+            lo = std::min(lo, r->shell.uvs[off + k].y), hi = std::max(hi, r->shell.uvs[off + k].y);
+        ++fascias;
+        CHECK(hi - lo > 0.4 * (v1 - v0));
+    }
+    CHECK(fascias >= 4);
+}
+
 TEST_CASE("buildings: bay rhythm: blank piers on street fronts, sparser side walls, none facing a neighbour close by")
 {
     const Style& st = styles().at("residential");

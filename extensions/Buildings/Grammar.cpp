@@ -1774,14 +1774,43 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         pts.clear();
         uv.clear();
         const int part = fi < parts.size() ? parts[fi] : 0;
+        // Gables and fascias are laid in their own plane: u along the face, v up it (a fascia's v across its depth, from its
+        // lower edge), so a sloping verge gets the whole band rather than one stretched row of it.
+        Vec3 along{1.0, 0.0, 0.0}, upFace = kUp;
+        double base = y;
+        if (part == 1 || part == 3)
+        {
+            std::vector<Vec3> fp;
+            for (lila::geo::Index cr : rr.mesh.faceCorners(fi))
+                fp.push_back(rr.mesh.position(rr.mesh.cornerPoint(cr)));
+            Vec3 n{0.0};
+            for (size_t k = 0; k < fp.size(); ++k)
+                n += glm::cross(fp[k], fp[(k + 1) % fp.size()]);
+            n = glm::length(n) > 1e-9 ? glm::normalize(n) : Vec3(0.0, 0.0, 1.0);
+            if (part == 1)
+                along = glm::length(glm::cross(kUp, n)) > 1e-6 ? glm::normalize(glm::cross(kUp, n)) : along;
+            else
+            {
+                double best = -1.0;
+                for (size_t k = 0; k < fp.size(); ++k)
+                    if (const Vec3 d = fp[(k + 1) % fp.size()] - fp[k]; glm::length(d) > best)
+                        best = glm::length(d), along = glm::normalize(d);
+                upFace = glm::normalize(glm::cross(n, along));
+                if (upFace.y < 0.0)
+                    upFace = -upFace;
+                base = 1e300;
+                for (const Vec3& q : fp)
+                    base = std::min(base, glm::dot(q, upFace));
+            }
+        }
         for (lila::geo::Index cr : rr.mesh.faceCorners(fi))
         {
             const Vec3 p = rr.mesh.position(rr.mesh.cornerPoint(cr));
             pts.push_back(p);
             if (part == 1)
-                uv.push_back(uvOf((p.x + p.z), p.y, y, TrimRender));
+                uv.push_back(uvOf(glm::dot(p, along), p.y, y, TrimRender));
             else if (part == 3)
-                uv.push_back(uvOf(p.x + p.z, p.y, y - 25.0, TrimBand));
+                uv.push_back(uvOf(glm::dot(p, along), glm::dot(p, upFace), base, TrimBand));
             else
                 uv.push_back(cr < uvs.size() ? uvs[cr] : glm::vec2(float(p.x / 200.0), float(p.z / 200.0)));
         }
