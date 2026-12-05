@@ -73,6 +73,7 @@ struct Ctx
     int floors = 1;
     bool business = false;
     bool slope = false;
+    const std::vector<TierPlan>* tiers = nullptr; // the building's tiers while its roofs are made
     std::string program; // the interior program, for the rooms fake interiors show
     int glazing = 0;     // placeholder variant offset: 10 glazes enterable buildings clear
     glm::vec4 cRender{1.0f}, cTrim{1.0f}, cBase{1.0f}, cRoof{1.0f};
@@ -1817,9 +1818,32 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
     // End tiles sit at a ridge's two ends, facing out along it. A pyramid's apex, or a ridge too short to hold two, has none.
     // Their size follows the roof's span: a house's are a third the height of a temple's.
     const double endTile = std::clamp(across * 0.05, 28.0, 60.0);
+    // Nor where the ridge runs into a wall: a higher tier of the building, a party wall or a taller neighbour.
+    auto againstWall = [&](const Vec3& q) {
+        const Vec2 p2(q.x, q.z);
+        auto near = [&](const Ring& r, double reach) {
+            for (size_t e = 0; e < r.size(); ++e)
+            {
+                const Vec2 a = r[e], b = r[(e + 1) % r.size()], d = b - a;
+                const double t = std::clamp(glm::dot(p2 - a, d) / std::max(glm::dot(d, d), 1e-9), 0.0, 1.0);
+                if (glm::length(a + d * t - p2) < reach)
+                    return int(e);
+            }
+            return -1;
+        };
+        if (c.tiers)
+            for (const TierPlan& other : *c.tiers)
+                if (&other != &tier && other.top > q.y - 10.0 && (inside(other.ring, p2) || near(other.ring, 80.0) >= 0))
+                    return true;
+        const int e = near(tier.ring, c.st.overhang + 80.0);
+        return e >= 0 && ((size_t(e) < tier.sides.size() && tier.sides[size_t(e)] == 1) ||
+                          (size_t(e) < tier.neighbourTop.size() && tier.neighbourTop[size_t(e)] < 1e8 && tier.neighbourTop[size_t(e)] > q.y - 10.0));
+    };
     if (c.st.ridgeEnds && roofMat == MatKawara && ridge.size() >= 2 && glm::length(ridge[0] - ridge[1]) >= 200.0)
         for (size_t k = 0; k < ridge.size() && k < 4; ++k)
         {
+            if (againstWall(ridge[k]))
+                continue;
             const Vec3& other = ridge[k == 0 ? 1 : (k == 1 ? 0 : (k ^ 1))];
             const Vec2 along = Vec2(ridge[k].x - other.x, ridge[k].z - other.z);
             const Vec2 out = glm::length(along) > 1.0 ? along : Vec2(ridge[k].x, ridge[k].z) - centre;
@@ -1976,6 +2000,7 @@ void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
 
 void roofs(Ctx& c, std::vector<TierPlan>& tiers)
 {
+    c.tiers = &tiers;
     for (size_t t = 0; t < tiers.size(); ++t)
     {
         TierPlan& tier = tiers[t];
