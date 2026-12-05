@@ -393,6 +393,7 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                 top = net.lines[size_t(j.ends[e].line)].cls;
                 named = int(e);
             }
+        std::vector<Vec2> mirrorsHere;
         for (size_t e = 0; e < j.ends.size(); ++e)
         {
             const RoadEnd& end = j.ends[e];
@@ -438,8 +439,14 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                 }
             if (curveMirrors && j.control != Control::Signal && vehicleEnds == 3 && !through)
             {
-                // Across the road this street meets: the widest of the junction's roads, plus a metre.
-                add("curveMirror", planXZ(j.p) - d * (across + 100.0) + kerbSide(d) * 150.0, d);
+                // Across the road this street meets: the widest of the junction's roads, plus a metre. A Y-junction's
+                // streets would put theirs side by side: one stands for both.
+                const Vec2 q = planXZ(j.p) - d * (across + 100.0) + kerbSide(d) * 150.0;
+                if (std::ranges::none_of(mirrorsHere, [&](Vec2 o) { return glm::length(o - q) < 300.0; }))
+                {
+                    add("curveMirror", q, d);
+                    mirrorsHere.push_back(q);
+                }
             }
         }
     }
