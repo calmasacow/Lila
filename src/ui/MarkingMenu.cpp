@@ -292,8 +292,8 @@ MarkingMenu::MarkingMenu(const json& def, Trigger trigger, Qt::MouseButton butto
     QScreen* screen = QGuiApplication::screenAt(cursor);
     setGeometry(screen ? screen->geometry() : QRect(cursor - QPoint(600, 600), QSize(1200, 1200)));
     mFit = QRectF(screen ? screen->availableGeometry().translated(-geometry().topLeft()) : rect());
-    const std::string fit = PrefStore::get().value<std::string>("general", kMarkingMenuFitPref, "columns");
-    mWrapColumns = fit == "columns" || PrefStore::get().value<bool>("general", kMarkingMenuMoveWrapsPref, false);
+    const std::string fit = PrefStore::get().value<std::string>("general", kMarkingMenuFitPref, "columnsCursor");
+    mWrapColumns = fit.starts_with("columns") || PrefStore::get().value<bool>("general", kMarkingMenuMoveWrapsPref, false);
 
     mCursor = mapFromGlobal(cursor);
     mLevels.push_back(buildLevel(def, mCursor));
@@ -307,8 +307,8 @@ MarkingMenu::MarkingMenu(const json& def, Trigger trigger, Qt::MouseButton butto
         level.center = mCursor - QPointF(0, lift);
         layout(level);
     }
-    // Only "move" takes the cursor along, so a flick from where the button went down picks the same slot.
-    if (lift > 0 && fit == "move")
+    // Only the cursor modes take it along, so a flick from where the button went down picks the same slot.
+    if (lift > 0 && (fit == "move" || fit == "columnsCursor"))
     {
         mCursor = level.center;
         QCursor::setPos(mapToGlobal(mCursor.toPoint()));

@@ -20,8 +20,9 @@
 namespace lila::ui
 {
 /**
- * How a menu whose list would run off the screen fits: "columns" wraps the list into more columns, "move" moves the menu
- * and cursor up, "moveMenu" moves the menu and leaves the cursor.
+ * How a menu whose list would run off the screen fits. "columnsCursor" wraps the list into more columns and, when that
+ * isn't enough, moves the menu and cursor up; "columns" moves only the menu then. "move" moves the menu and cursor up,
+ * "moveMenu" moves the menu and leaves the cursor.
  */
 inline constexpr const char* kMarkingMenuFitPref = "/markingMenu/fit";
 /** Moving also wraps the list into columns, so the menu moves only as far as the wrapped list needs. */
