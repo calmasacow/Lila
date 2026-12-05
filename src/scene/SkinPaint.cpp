@@ -755,7 +755,10 @@ void registerCommands()
                     ++accepted;
                 }
             if (!accepted)
+            {
+                log::warn("acceptSkinWeights: no automatic weights to accept");
                 return 0;
+            }
             // A layered skin's flags are the union of its layers', so every layer lets go of them at these points.
             if (auto l = skin::layers(g, skin))
             {
@@ -767,6 +770,7 @@ void registerCommands()
             }
             skin::setWeights(g, skin, t);
             skin::reportAutomatic(g);
+            log::info("acceptSkinWeights: {} vertices accepted", accepted);
             return accepted;
         },
     });
@@ -782,6 +786,14 @@ void registerCommands()
             if (mesh == kNoNode)
                 throw CommandError("selectAutomaticWeights: the skin feeds no mesh");
             std::vector<uint32_t> pts = skin::table(g, skin).automaticPoints();
+            if (pts.empty())
+            {
+                log::warn("selectAutomaticWeights: {} has no automatic weights. They appear where Lila splits weight for you, such as "
+                          "painting with Strict off; bound weights count as yours",
+                          g.node(mesh)->name());
+                return 0;
+            }
+            log::info("selectAutomaticWeights: {} vertices selected", pts.size());
             components::setMode(ComponentMode::Vertex);
             components::select(mesh, ComponentMode::Vertex, pts);
             return pts.size();
@@ -814,16 +826,26 @@ void registerCommands()
             for (uint32_t p : pointsOf(a, g, skin))
                 pts.push_back({p, a.get<float>("strength", 1.0f)});
             std::vector<char> fixed;
-            if (a.get<bool>("keepAuthored", true))
+            // Holding the authored vertices only means something when automatic ones sit between them; with none, all relax.
+            const bool anyAutomatic = std::any_of(pts.begin(), pts.end(), [&](const auto& p) { return t.pointAutomatic(p.first); });
+            if (a.get<bool>("keepAuthored", true) && anyAutomatic)
             {
                 fixed.assign(t.points.size(), 0);
                 for (size_t p = 0; p < t.points.size(); ++p)
                     fixed[p] = !t.pointAutomatic(p);
             }
+            const WeightTable before = t;
             skin::relaxPoints(*rest, t, pts, edit.locked(), edit.maxInfluences(), a.get<int>("iterations", 30), fixed.empty() ? nullptr : &fixed);
+            const size_t changed = t.changedPoints(before);
             edit.commit();
             skin::reportAutomatic(g);
-            return nullptr;
+            if (!changed)
+                log::warn("relaxSkinWeights: no weights changed. The vertices are locked or already smooth");
+            else if (a.get<bool>("keepAuthored", true) && !anyAutomatic)
+                log::info("relaxSkinWeights: {} vertices relaxed. None had automatic weights, so Keep Authored held none", changed);
+            else
+                log::info("relaxSkinWeights: {} vertices relaxed", changed);
+            return changed;
         },
     });
 
@@ -897,10 +919,17 @@ void registerCommands()
             }
             else
                 sample();
+            const WeightTable before = t;
             fit.solve(t, o.regularize);
+            const size_t changed = t.changedPoints(before, 1e-3f);
             edit.commit();
             skin::reportAutomatic(g);
-            return {{"samples", samples}, {"points", pts.size()}};
+            if (changed)
+                log::info("settleSkinWeights: {} vertices changed", changed);
+            else
+                log::warn("settleSkinWeights: no weights changed. The mesh already bends cleanly in this pose; pose the joints "
+                          "where it pinches (or give a frame range) and settle again");
+            return {{"samples", samples}, {"points", pts.size()}, {"changed", changed}};
         },
     });
 
