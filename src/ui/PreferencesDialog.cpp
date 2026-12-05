@@ -757,7 +757,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         choiceField(ui, "Marking menu list too long for the screen", kMarkingMenuFitPref,
                {{"Wraps into more columns", "columns"}, {"Moves the menu and cursor up", "move"}, {"Moves the menu up, not the cursor", "moveMenu"}},
                "columns");
-        toggleField(ui, "Moving the menu wraps the list too, and moves only as far as that needs", kMarkingMenuMoveWrapsPref, true);
+        toggleField(ui, "Moving the menu wraps the list too, and moves only as far as that needs", kMarkingMenuMoveWrapsPref, false);
         sectionHeader(ui, "Outliner Icons");
         for (int i = 0; i < outlinerStates::kCount; ++i)
         {
