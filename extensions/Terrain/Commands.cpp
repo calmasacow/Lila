@@ -625,7 +625,7 @@ std::vector<FlagDef> stampFlags(bool region)
         nodeFlag({"object", "obj", T::String, nullptr, "A mesh (its faces seen from above) or closed curve the stamp follows live."}, "mesh|curve"),
         {"id", "id", T::String, "", "Stable id. Stamping an id again replaces that stamp. Empty makes one."},
         {"layer", "ly", T::String, "Stamps", "Stamp layer (a Terrain Stamps node after erosion). The city uses City."},
-        {"mode", "m", T::String, "flatten", region ? "flatten, carve, raise, blend, or dredge (lowered by depth)." : "flatten, carve, raise, blend, plinth (no grading, a raised base), terraced (steps along the slope) or stilts (no grading, piles).",
+        {"mode", "m", T::String, "flatten", region ? "flatten, carve, raise, blend, or dredge (lowered by depth)." : "flatten, carve, raise, blend, plinth (no grading, a raised base), terraced (steps along the slope) stilts (no grading, piles) or mask (no grading, only its masks).",
          region ? std::vector<std::string>{"flatten", "carve", "raise", "blend", "dredge"} : stampModeNames()},
         {"level", "lv", T::String, "", "Target height from the ground under it: mean, min, max, median, or object (the source's lowest point). Default mean, or max for plinth and stilts.",
          {"", "mean", "min", "max", "median", "object"}},
@@ -850,8 +850,8 @@ void registerStampCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainStampPad",
         .doc = "Stamp a building pad into a terrain. Modes are flatten (cut and fill to one level), carve (cut only), raise (fill "
-               "only), blend, terraced (steps down the slope), plinth (ungraded, the building gets a raised base) or stilts "
-               "(ungraded, on piles).\n\n"
+               "only), blend, terraced (steps down the slope), plinth (ungraded, the building gets a raised base), stilts "
+               "(ungraded, on piles) or mask (ungraded, only writes its masks).\n\n"
                "The footprint is a polygon or follows a mesh (its faces seen from above) or closed curve live, so moving that "
                "object moves the pad. A skirt of falloff cm blends back to the ground. Stamps are in a layer after erosion, so "
                "erosion never re-cuts them. Stamping the same id again replaces it, and the coverage goes into masks (cityFootprint "
@@ -1982,6 +1982,9 @@ void registerContractCommands(ext::Context& ctx)
             };
             for (const StampEntry& e : stamps)
             {
+                // A mask stamp only marks ground: nothing is built or graded there to judge.
+                if (e.stamp.mode == StampMode::Mask)
+                    continue;
                 const json j = stampJson(f, e.stamp, e.result, e.layer);
                 const json at = j["center"];
                 const std::string about = e.layer + "/" + e.stamp.id;
