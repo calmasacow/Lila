@@ -210,7 +210,7 @@ struct Style
     bool pilasters = false;
     std::string cornice = "light"; // none, light, heavy, vigas
     bool bands = false;
-    std::string corner = "none"; // none, quoin, pilaster
+    std::string corner = "none"; // none, quoin, pilaster, board
     bool drainpipes = false;
     // Roof
     std::string roof = "flat"; // flat, hip, gable, dome, sheet, envelope (whatever the envelope says)

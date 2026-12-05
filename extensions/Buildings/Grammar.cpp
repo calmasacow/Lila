@@ -828,7 +828,11 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
     if (L < 20.0)
         return;
     const std::string fpath = "t" + std::to_string(tierIndex) + "/" + (courtyard ? "h" + std::to_string(holeIndex) : std::string()) + edgeId;
-    const Frame f = frameOf(a, b, double(fnv(fpath) % 8) * 100.0);
+    // U runs on round the ring, so the render's texture continues past each corner.
+    double around = 0.0;
+    for (size_t k = 0; k < edge; ++k)
+        around += glm::length(ring[(k + 1) % n] - ring[k]);
+    const Frame f = frameOf(a, b, around);
     Facade fac;
     fac.path = fpath;
     fac.tier = tierIndex;
@@ -938,7 +942,20 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                                   st.corner == "quoin" ? 1 : 0);
             m.shell = true;
             const int owner = c.addModule(std::move(m));
-            if (st.corner == "quoin")
+            if (st.corner == "board")
+            {
+                // A corner board wrapping both faces: this facade's start, run on past the corner by its own depth, and the
+                // previous facade's end.
+                const double depth = 3.0, w = std::min(cw, 14.0);
+                facadeBox(sh, f, -depth, w, stripBottom, stripTop, depth, MatTrim, TrimPilaster, owner, PartPilaster, c.cTrim);
+                const double lp = glm::length(a - prev);
+                if (lp > w * 2.0)
+                {
+                    const Frame fp = frameOf(prev, a, f.uOffset - lp);
+                    facadeBox(sh, fp, lp - w, lp, stripBottom, stripTop, depth, MatTrim, TrimPilaster, owner, PartPilaster, c.cTrim);
+                }
+            }
+            else if (st.corner == "quoin")
             {
                 // Alternating blocks up the corner.
                 for (double y = stripBottom; y < stripTop - 1.0; y += 60.0)
@@ -1156,10 +1173,10 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
             // Shell: the wall around the opening, the reveals, and the plinth under it.
             if (o.any())
             {
-                wallRect(sh, f, s0, o.s0, y0, y1, d0, fl.y0, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
-                wallRect(sh, f, o.s1, s1, y0, y1, d0, fl.y0, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
-                wallRect(sh, f, o.s0, o.s1, y0, o.t0, d0, fl.y0, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
-                wallRect(sh, f, o.s0, o.s1, o.t1, y1, d0, fl.y0, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
+                wallRect(sh, f, s0, o.s0, y0, y1, d0, wallBottom, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
+                wallRect(sh, f, o.s1, s1, y0, y1, d0, wallBottom, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
+                wallRect(sh, f, o.s0, o.s1, y0, o.t0, d0, wallBottom, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
+                wallRect(sh, f, o.s0, o.s1, o.t1, y1, d0, wallBottom, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
                 // Without rooms behind, the reveals run on past the module to a dark back, so an opening never shows the hollow shell.
                 const double depth = r.enterable ? st.reveal : st.reveal + kOpeningBack;
                 reveals(sh, f, o.s0, o.s1, o.t0, o.t1, d0, depth, MatRender, wallOwner, bayIndex, c.cRender, o.t0 > y0 + 1.0);
@@ -1171,7 +1188,7 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                 bay.openH = o.t1 - o.t0;
             }
             else
-                wallRect(sh, f, s0, s1, y0, y1, d0, fl.y0, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
+                wallRect(sh, f, s0, s1, y0, y1, d0, wallBottom, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
             if (ground && plinthOwner >= 0)
                 wallRect(sh, f, s0, s1, tier.bottom, y0, 0.0, tier.bottom, MatBase, TrimPlinth, plinthOwner, PartPlinth, bayIndex, c.cBase);
 

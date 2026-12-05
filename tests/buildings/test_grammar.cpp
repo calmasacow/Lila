@@ -538,6 +538,24 @@ TEST_CASE("buildings: no two faces of a building, or of neighbours across a part
     }
 }
 
+TEST_CASE("buildings: corner boards wrap each outer corner without lying over another face")
+{
+    Style st = styles().at("residential");
+    st.corner = "board";
+    st.cornerWidth = 14.0;
+    const auto r = generate(rect(0, 0, 1200, 900, 2, {0, 2, 2, 2}, 0x71), st, {});
+    int boards = 0;
+    for (size_t f = 0; f < r->shell.sizes.size(); ++f)
+        boards += r->shell.part[f] == PartPilaster;
+    CHECK(boards >= 4 * 2 * 3);
+    std::vector<FlatFace> faces;
+    facesOf(*r, 0, faces);
+    const std::vector<std::string> bad = coplanarOverlaps(faces);
+    for (size_t k = 0; k < std::min<size_t>(bad.size(), 8); ++k)
+        MESSAGE(bad[k]);
+    CHECK(bad.empty());
+}
+
 TEST_CASE("buildings: bay rhythm: blank piers on street fronts, sparser side walls, none facing a neighbour close by")
 {
     const Style& st = styles().at("residential");
