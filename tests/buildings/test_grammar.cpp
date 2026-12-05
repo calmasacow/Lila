@@ -647,6 +647,26 @@ TEST_CASE("buildings: a party wall standing clear above a lower neighbour carrie
     }
 }
 
+TEST_CASE("buildings: run-down buildings board over some windows when the style allows it, new ones none")
+{
+    Style st = styles().at("residential");
+    const Spec s = rect(0, 0, 2400, 1600, 3, {0, 2, 2, 2});
+    Edits derelict, fresh;
+    derelict.condition = 1.0;
+    fresh.condition = 0.05;
+    auto count = [](const Result& r, const char* type) {
+        return std::count_if(r.modules.begin(), r.modules.end(), [&](const Module& m) { return m.type == type; });
+    };
+    CHECK(count(*generate(s, st, derelict), "window.boards") == 0);
+    st.boardedWindows = 1.0;
+    const auto worn = generate(s, st, derelict);
+    const auto windows = count(*worn, st.windowKind.c_str());
+    CAPTURE(windows);
+    CHECK(count(*worn, "window.boards") > 0);
+    CHECK(count(*worn, "window.boards") < windows);
+    CHECK(count(*generate(s, st, fresh), "window.boards") == 0);
+}
+
 TEST_CASE("buildings: condition comes from wealth and era unless set, and picks the clutter round the walls")
 {
     Style st = styles().at("residential");

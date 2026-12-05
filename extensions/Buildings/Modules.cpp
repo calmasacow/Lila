@@ -370,6 +370,9 @@ Soup build(const std::string& kind, Vec3 sz, int variant)
     }
     else if (kind == "gutter")
         box(s, {-hw, 0.0, -d * 0.5}, {hw, h, d * 0.5}, MatMetal);
+    else if (kind == "boards")
+        for (int k = 0; k < 4; ++k)
+            box(s, {-hw, h * (0.08 + 0.24 * k), 0.0}, {hw, h * (0.08 + 0.24 * k) + h * 0.16, d}, MatWood);
     else if (kind == "ivy")
         box(s, {-hw, 0.0, 0.0}, {hw, h, d * 0.5}, MatAwning);
     else if (kind == "garden")
@@ -521,7 +524,7 @@ const std::vector<std::string>& placeholderKinds()
                                                "rebar",  "steps",   "portico", "perimeter", "gate",   "pool",      "dome",   "wall",
                                                "pilaster", "cornice", "corner", "band",    "plinth",  "roof",   "bladeSign", "stairs",
                                                "noren",  "wallLamp", "mailbox", "nameplate", "gasMeter", "planter", "bicycle", "dish",
-                                               "railing", "ridgeEnd", "payphone", "atm", "clutter", "yard", "car", "canopy", "laundry", "garden", "ivy", "gutter"};
+                                               "railing", "ridgeEnd", "payphone", "atm", "clutter", "yard", "car", "canopy", "laundry", "garden", "ivy", "gutter", "boards"};
     return k;
 }
 
@@ -591,6 +594,7 @@ const json& slotTypeRows()
  ["roof.mansard", "Mansard roof", [800, 300, 800], "roof", "box", ["roof", "shell", "building"], "A mansard roof."],
  ["roof.clutter", "Roof clutter", [60, 60, 60], "roof", "box", ["roof", "building"], "Things standing on a flat roof."],
  ["roof.clutter.vent", "Roof vent", [50, 60, 50], "roof", "box", ["roof", "building"], "A vent on a flat roof."],
+ ["window.boards", "Boarded window", [140, 140, 5], "window", "panel", ["window", "building", "rundown"], "Boards nailed over a window of a run-down building, in front of its frame; stretches to the opening."],
  ["roof.gutter", "Eaves gutter", [300, 12, 12], "roof", "panel", ["roof", "building"], "A gutter along an eave, its lip at the top; stretches along it."],
  ["roof.clutter.solar", "Solar water heater", [200, 120, 150], "roof", "box", ["roof", "building"], "A solar water heater on a flat roof: panel and tank on a stand, the panel facing +Z."],
  ["roof.clutter.antenna", "Antenna", [30, 300, 30], "roof", "pole", ["roof", "building"], "An antenna mast."],

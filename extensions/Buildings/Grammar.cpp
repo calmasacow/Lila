@@ -1307,6 +1307,10 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                     c.addModule(std::move(m));
                     op.kind = "window";
                     op.slot = openType;
+                    // Run-down buildings have some windows boarded over, more the worse they are kept.
+                    if (st.boardedWindows > 0.0 && !tower &&
+                        c.rnd(bpath + "/boards") < st.boardedWindows * std::clamp((conditionOf(c.spec, c.ed, c.st) - 0.55) * 1.4, 0.0, 0.6))
+                        c.addModule(wallModule(f, oc, o.t0 - 6.0, d0 - 5.0, "window.boards", "boards", bpath + "/boards", {ow + 16.0, oh + 12.0, 5.0}));
                     if (toggle("grille", ground ? c.rnd(bpath + "/grille") < st.grilles : c.rnd(bpath + "/grille") < st.grilles * 0.35))
                         c.addModule(wallModule(f, oc, o.t0 - 5.0, d0 - 4.0, "grille.window", "grille", bpath + "/grille", {ow + 12.0, oh + 10.0, 6.0},
                                                ground ? 0 : 1));
