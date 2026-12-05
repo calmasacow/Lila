@@ -543,6 +543,69 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                     }
             }
         }
+    // Vacant lots (no building envelope): the vacant set's rules are the uses one may be put to, such as gravel parking, a
+    // vegetable plot or weeds. Each lot takes one by its key and fills a grid of that rule's spacing laid square to its
+    // longest street side, items facing the street (parked cars nose out). Rules whose where is back need bare ground, so
+    // only open lots (dirt) take them.
+    if (const std::vector<FurnitureRule>* vacant = setRules("vacant"))
+    {
+        std::vector<char> built(l.lots.size(), 0);
+        for (const Envelope& env : l.envelopes)
+            if (env.lot >= 0 && size_t(env.lot) < built.size())
+                built[size_t(env.lot)] = 1;
+        for (size_t li = 0; li < l.lots.size(); ++li)
+        {
+            const Lot& lot = l.lots[li];
+            const auto& pts = lot.outline.pts;
+            if (built[li] || pts.size() < 3 || !lot.landmark.empty() || lot.area < 60.0 ||
+                (lot.use != Use::Residential && lot.use != Use::Commercial && lot.use != Use::Open))
+                continue;
+            size_t front = pts.size();
+            double frontLen = 0.0;
+            for (size_t k = 0; k < pts.size(); ++k)
+                if (k >= lot.outline.tag.size() || lot.outline.tag[k] >= 0 || lot.frontages == 0)
+                    if (const double len = glm::length(pts[(k + 1) % pts.size()] - pts[k]); len > frontLen)
+                        frontLen = len, front = k;
+            if (front == pts.size())
+                continue;
+            std::vector<const FurnitureRule*> fits;
+            for (const FurnitureRule& x : *vacant)
+                if (x.where != "back" || lot.use == Use::Open)
+                    fits.push_back(&x);
+            if (fits.empty())
+                continue;
+            const uint64_t pick = furnitureMix(lot.key, textKey("vacant"));
+            const FurnitureRule& rule = *fits[std::min(fits.size() - 1, size_t(unitRandom(pick) * double(fits.size())))];
+            const Vec2 a = pts[front], d = (pts[(front + 1) % pts.size()] - a) / frontLen;
+            const Vec2 inward = contains(pts, a + d * (0.5 * frontLen) + kerbSide(d) * 20.0) ? kerbSide(d) : -kerbSide(d);
+            const double step = std::max(rule.spacing, 100.0), rows = std::max(rule.minWidth, step);
+            const double heading = headingOf(-inward);
+            // Rise over run across a metre each way: lots left open for being too steep stay bare.
+            auto slopeAt = [&](Vec2 q) {
+                const double dx = ground.surfaceHeight(q + Vec2(50.0, 0.0)) - ground.surfaceHeight(q - Vec2(50.0, 0.0));
+                const double dz = ground.surfaceHeight(q + Vec2(0.0, 50.0)) - ground.surfaceHeight(q - Vec2(0.0, 50.0));
+                return std::hypot(dx, dz) / 100.0;
+            };
+            for (int iv = 0; iv < 200; ++iv)
+            {
+                const double t = rows * (iv + 0.5);
+                bool any = false;
+                for (int iu = 0; step * (iu + 0.5) < frontLen; ++iu)
+                {
+                    const Vec2 q = a + d * (step * (iu + 0.5)) + inward * t;
+                    if (!contains(pts, q))
+                        continue;
+                    any = true;
+                    if (boundaryDistance(pts, q) < std::max(150.0, std::min(step, rows) * 0.5) || slopeAt(q) > 0.3)
+                        continue;
+                    const uint64_t key = furnitureMix(pick, (uint64_t(iv) << 20) ^ uint64_t(iu));
+                    addAt(rule.kind, key, q, heading, lot.block, "vacant");
+                }
+                if (!any && t > frontLen * 4.0)
+                    break;
+            }
+        }
+    }
     if (const std::vector<FurnitureRule>* yard = setRules("yard"))
         for (const Envelope& env : l.envelopes)
         {
