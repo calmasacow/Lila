@@ -251,6 +251,7 @@ struct Style
     double doorCanopies = 0.0; // chance a house door gets a small roof over it (door.canopy)
     double laundry = 0.0;      // chance a balcony has washing hung out on a pole (balcony.laundry)
     double solarHeaters = 0.0; // chance a flat roof carries a solar water heater (roof.clutter.solar)
+    double gutters = 0.0;      // chance a pitched roof has gutters along its eaves (roof.gutter)
     double gasMeters = 0.0;   // chance a building gets a gas meter and cylinders on a side wall
     double dishes = 0.0;      // chance a balcony carries a satellite dish
     double shopPhones = 0.0;  // chance a shop has a payphone by its door (the pink and red phones of shopfronts)

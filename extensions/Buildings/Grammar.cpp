@@ -1821,6 +1821,21 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         }
     if (!ridge.empty() && c.rnd(rpath + "/antenna") < c.st.antennas)
         c.addModule(groundModule(ridge.front(), c.spec.front, "roof.clutter.antenna", "antenna", rpath + "/antenna", {30.0, 300.0, 30.0}));
+    // A gutter along each eave, at its lip: the eaves of a hip roof run past the walls by the overhang at both ends.
+    if (c.rnd(rpath + "/gutters") < c.st.gutters)
+        for (size_t e = 0; e < ring.size(); ++e)
+        {
+            if (std::find(ro.gables.begin(), ro.gables.end(), int(e)) != ro.gables.end() || (e < tier.sides.size() && tier.sides[e] == 1))
+                continue;
+            const Vec2 a = ring[e], b = ring[(e + 1) % ring.size()];
+            const double L = glm::length(b - a);
+            if (L < 150.0)
+                continue;
+            const Vec2 n = outward(a, b), mid = 0.5 * (a + b) + n * std::max(0.0, ro.overhang - 6.0);
+            const double lip = y - ro.overhang * std::tan(pitch * kPi / 180.0) - 4.0;
+            c.addModule(groundModule({mid.x, lip - 12.0, mid.y}, n, "roof.gutter", "gutter", rpath + "/gutter" + std::to_string(e),
+                                     {L + 2.0 * ro.overhang - 12.0, 12.0, 12.0}));
+        }
 }
 
 /** Water tanks, solar water heaters, AC units, vents, antennas and rebar on a flat top, on free spots clear of its edges. */

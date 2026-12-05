@@ -368,6 +368,8 @@ Soup build(const std::string& kind, Vec3 sz, int variant)
         box(s, {-3.0, 45.0, -d * 0.35}, {3.0, 50.0, d * 0.35}, MatMetal);
         box(s, {-25.0, h - 5.0, d * 0.3}, {25.0, h, d * 0.35}, MatMetal);
     }
+    else if (kind == "gutter")
+        box(s, {-hw, 0.0, -d * 0.5}, {hw, h, d * 0.5}, MatMetal);
     else if (kind == "ivy")
         box(s, {-hw, 0.0, 0.0}, {hw, h, d * 0.5}, MatAwning);
     else if (kind == "garden")
@@ -519,7 +521,7 @@ const std::vector<std::string>& placeholderKinds()
                                                "rebar",  "steps",   "portico", "perimeter", "gate",   "pool",      "dome",   "wall",
                                                "pilaster", "cornice", "corner", "band",    "plinth",  "roof",   "bladeSign", "stairs",
                                                "noren",  "wallLamp", "mailbox", "nameplate", "gasMeter", "planter", "bicycle", "dish",
-                                               "railing", "ridgeEnd", "payphone", "atm", "clutter", "yard", "car", "canopy", "laundry", "garden", "ivy"};
+                                               "railing", "ridgeEnd", "payphone", "atm", "clutter", "yard", "car", "canopy", "laundry", "garden", "ivy", "gutter"};
     return k;
 }
 
@@ -589,6 +591,7 @@ const json& slotTypeRows()
  ["roof.mansard", "Mansard roof", [800, 300, 800], "roof", "box", ["roof", "shell", "building"], "A mansard roof."],
  ["roof.clutter", "Roof clutter", [60, 60, 60], "roof", "box", ["roof", "building"], "Things standing on a flat roof."],
  ["roof.clutter.vent", "Roof vent", [50, 60, 50], "roof", "box", ["roof", "building"], "A vent on a flat roof."],
+ ["roof.gutter", "Eaves gutter", [300, 12, 12], "roof", "panel", ["roof", "building"], "A gutter along an eave, its lip at the top; stretches along it."],
  ["roof.clutter.solar", "Solar water heater", [200, 120, 150], "roof", "box", ["roof", "building"], "A solar water heater on a flat roof: panel and tank on a stand, the panel facing +Z."],
  ["roof.clutter.antenna", "Antenna", [30, 300, 30], "roof", "pole", ["roof", "building"], "An antenna mast."],
  ["tank", "Tank", [110, 130, 110], "roof", "cylinder", ["roof", "building"], "A tank."],
