@@ -328,6 +328,15 @@ struct Spec
     double ground = 0.0;     // lowest ground under the footprint
     double highGround = 0.0; // highest
     std::vector<double> cornerGround; // per footprint point, when sampled
+    /**
+     * The real ground round the building, when sampled (buildingCreate with a ground): heights in whole cm over a grid
+     * from patchOrigin, patchCell apart, patchW by patchH, row by row. groundAt reads it inside and falls back to the
+     * corners outside, so what stands on the lot (walls, gates, cars, clutter, steps) stands on the terrain.
+     */
+    Vec2 patchOrigin{0.0};
+    double patchCell = 0.0;
+    int patchW = 0, patchH = 0;
+    std::vector<int32_t> patch;
     double top = 0.0;        // top of the walls plus roof (envelope top)
     double roofHeight = 0.0;
     int floors = 1;

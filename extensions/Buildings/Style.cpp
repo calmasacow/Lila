@@ -368,6 +368,8 @@ json Spec::toJson() const
               {"setbackSide", setbackSide}};
     if (!cornerGround.empty())
         j["cornerGround"] = cornerGround;
+    if (!patch.empty())
+        j["groundPatch"] = {{"origin", {patchOrigin.x, patchOrigin.y}}, {"cell", patchCell}, {"w", patchW}, {"h", patchH}, {"cm", patch}};
     if (!clearance.empty())
         j["clearance"] = clearance;
     if (!neighbourTop.empty())
@@ -399,6 +401,18 @@ Spec Spec::fromJson(const json& j)
     read(j, "ground", s.ground);
     s.highGround = j.value("highGround", s.ground);
     read(j, "cornerGround", s.cornerGround);
+    if (const json gp = j.value("groundPatch", json()); gp.is_object())
+    {
+        const json o = gp.value("origin", json::array());
+        if (o.is_array() && o.size() == 2)
+            s.patchOrigin = {o[0].get<double>(), o[1].get<double>()};
+        s.patchCell = gp.value("cell", 0.0);
+        s.patchW = gp.value("w", 0);
+        s.patchH = gp.value("h", 0);
+        read(gp, "cm", s.patch);
+        if (s.patchCell <= 0.0 || s.patchW < 2 || s.patchH < 2 || s.patch.size() != size_t(s.patchW) * size_t(s.patchH))
+            s.patch.clear();
+    }
     read(j, "top", s.top);
     read(j, "roofHeight", s.roofHeight);
     read(j, "floors", s.floors);
@@ -520,6 +534,17 @@ Spec Spec::fromEnvelope(const json& env, const std::string& settlement)
 
 double Spec::groundAt(Vec2 p) const
 {
+    if (!patch.empty())
+    {
+        const double fx = (p.x - patchOrigin.x) / patchCell, fz = (p.y - patchOrigin.y) / patchCell;
+        if (fx >= 0.0 && fz >= 0.0 && fx <= patchW - 1 && fz <= patchH - 1)
+        {
+            const int x0 = std::min(int(fx), patchW - 2), z0 = std::min(int(fz), patchH - 2);
+            const double tx = fx - x0, tz = fz - z0;
+            auto at = [&](int x, int z) { return double(patch[size_t(z) * size_t(patchW) + size_t(x)]); };
+            return (at(x0, z0) * (1 - tx) + at(x0 + 1, z0) * tx) * (1 - tz) + (at(x0, z0 + 1) * (1 - tx) + at(x0 + 1, z0 + 1) * tx) * tz;
+        }
+    }
     if (cornerGround.size() != footprint.size() || footprint.size() < 3)
         return ground;
     // Inverse distance over the sampled corners: smooth, exact at each corner.

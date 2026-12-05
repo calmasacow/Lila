@@ -281,6 +281,27 @@ void sampleCorners(Spec& s, const GroundSampler& gs)
     s.cornerGround = hs;
     s.ground = std::min(s.ground, *std::min_element(hs.begin(), hs.end()));
     s.highGround = std::max(s.highGround, *std::max_element(hs.begin(), hs.end()));
+    // The ground round the lot as well, at most 12 by 12 samples over the footprint and 8 m round it.
+    constexpr double kMargin = 800.0;
+    constexpr int kMaxSide = 12;
+    Vec2 lo(1e300), hi(-1e300);
+    for (const Vec2& p : s.footprint)
+        lo = glm::min(lo, p), hi = glm::max(hi, p);
+    lo -= Vec2(kMargin), hi += Vec2(kMargin);
+    const double cell = std::max(150.0, std::max(hi.x - lo.x, hi.y - lo.y) / (kMaxSide - 1));
+    const int w = int(std::ceil((hi.x - lo.x) / cell)) + 1, h = int(std::ceil((hi.y - lo.y) / cell)) + 1;
+    std::vector<int32_t> patch(size_t(w) * size_t(h));
+    for (int z = 0; z < h; ++z)
+        for (int x = 0; x < w; ++x)
+        {
+            const Vec2 q = lo + Vec2(x * cell, z * cell);
+            patch[size_t(z) * size_t(w) + size_t(x)] = int32_t(std::lround(gs.at(q).value_or(s.groundAt(q))));
+        }
+    s.patchOrigin = lo;
+    s.patchCell = cell;
+    s.patchW = w;
+    s.patchH = h;
+    s.patch = std::move(patch);
 }
 
 /** The settlement's modifier (the one with edits and ground) and its ground mesh. */

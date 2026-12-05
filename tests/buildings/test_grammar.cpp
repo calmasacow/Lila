@@ -647,6 +647,43 @@ TEST_CASE("buildings: a party wall standing clear above a lower neighbour carrie
     }
 }
 
+TEST_CASE("buildings: a sampled ground patch round the lot puts what stands on the lot on the real ground")
+{
+    Spec s = rect(0, 0, 1200, 900, 2, {0, 2, 2, 2});
+    // Ground falling 40 cm a metre towards -z, past the footprint: what the corners alone can't tell.
+    s.patchOrigin = {-1200.0, -1200.0};
+    s.patchCell = 200.0;
+    s.patchW = 19;
+    s.patchH = 17;
+    for (int z = 0; z < s.patchH; ++z)
+        for (int x = 0; x < s.patchW; ++x)
+            s.patch.push_back(int32_t(std::lround(0.4 * (s.patchOrigin.y + z * s.patchCell))));
+    s.cornerGround = {s.groundAt({0, 0}), s.groundAt({1200, 0}), s.groundAt({1200, 900}), s.groundAt({0, 900})};
+    s.ground = *std::min_element(s.cornerGround.begin(), s.cornerGround.end());
+    s.highGround = *std::max_element(s.cornerGround.begin(), s.cornerGround.end());
+    CHECK(s.groundAt({600.0, -1000.0}) == doctest::Approx(-400.0));
+    const Spec back = Spec::fromJson(s.toJson());
+    CHECK(back.patch == s.patch);
+    CHECK(back.groundAt({600.0, -1000.0}) == doctest::Approx(-400.0));
+
+    Style st = styles().at("residential");
+    st.perimeterWall = 140.0;
+    st.walledShare = 1.0;
+    st.gate = true;
+    st.footClutter = 1.0;
+    Edits worn;
+    worn.condition = 0.9;
+    int checked = 0;
+    const auto made = generate(s, st, worn);
+    for (const Module& m : made->modules)
+        if (m.type == "gate" || m.type.rfind("prop.clutter.", 0) == 0 || m.type.rfind("prop.yard.", 0) == 0)
+        {
+            ++checked;
+            CHECK(m.origin.y == doctest::Approx(s.groundAt({m.origin.x, m.origin.z})).epsilon(0.001));
+        }
+    CHECK(checked > 3);
+}
+
 TEST_CASE("buildings: run-down buildings board over some windows when the style allows it, new ones none")
 {
     Style st = styles().at("residential");
