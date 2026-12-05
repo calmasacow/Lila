@@ -17,7 +17,7 @@ namespace trims
 {
 namespace
 {
-constexpr std::array<std::pair<Style, const char*>, 27> kStyles = {{
+constexpr std::array<std::pair<Style, const char*>, 28> kStyles = {{
     {Style::Flat, "flat"},
     {Style::Raised, "raised"},
     {Style::Recessed, "recessed"},
@@ -45,6 +45,7 @@ constexpr std::array<std::pair<Style, const char*>, 27> kStyles = {{
     {Style::Rail, "rail"},
     {Style::Conduit, "conduit"},
     {Style::Hazard, "hazard"},
+    {Style::Bricks, "bricks"},
 }};
 
 constexpr std::array<std::pair<uv::TrimKind, const char*>, 6> kKinds = {{

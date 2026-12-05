@@ -2,6 +2,7 @@
 
 #include "core/Profile.h"
 #include "geo/Mesh.h"
+#include "gn/Gn.h"
 #include "gn/InstanceView.h"
 #include "gn/NodesCommon.h"
 #include "math/Color.h"
@@ -310,8 +311,9 @@ void servicePending(scene::Graph& g)
         poolForTag(t, true);
     for (const auto& [key, rt] : work.visuals)
         visualFor(g, rt.first, rt.second, false);
+    // A modifier keeps its step results while its inputs stay the same, so a touch alone would draw the placeholders again.
     for (NodeId n : work.publishers)
-        if (n != 0 && g.node(n))
+        if (n != 0 && g.node(n) && !gn::rerunModifier(g, n))
             g.touch(n);
 }
 

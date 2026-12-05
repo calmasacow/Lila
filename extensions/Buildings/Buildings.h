@@ -79,6 +79,7 @@ enum Mat : int32_t
     MatWood,
     MatDark,
     MatGlassClear, // glazing of enterable buildings, seen through into the rooms
+    MatKawara,     // fired clay roof tiles (kawara)
     MatCount
 };
 const char* matName(int m);
@@ -213,8 +214,14 @@ struct Style
     bool drainpipes = false;
     // Roof
     std::string roof = "flat"; // flat, hip, gable, dome, sheet, envelope (whatever the envelope says)
-    std::string roofMaterial = "tile"; // tile, sheet, concrete
+    std::string roofMaterial = "tile"; // tile, kawara, sheet, concrete
     double parapet = 80.0, overhang = 30.0, pitch = 25.0;
+    double eaveCurve = 0.0; // hip roofs: cm the eaves turn up at their edge, curving in over the overhang
+    double roofThickness = 18.0; // pitched roofs: the slab, cm, shown at the eaves and gables (sheet roofs take at most 8)
+    double eaveSpan = 0.0;  // share of the roof's rise the eave curve climbs, past the overhang (0 the overhang only); walls rise to meet it
+    double antennas = 0.0;  // chance a pitched roof carries a TV antenna on its ridge
+    double railings = 0.0;  // chance a flat roof has railings round its edge
+    bool ridgeEnds = false; // end tiles (onigawara) at the ends of each ridge
     double waterTanks = 0.0, clutter = 0.0;
     // Massing
     int podium = 0;          // floors of a full-footprint podium under an inset tower
@@ -230,6 +237,19 @@ struct Style
     int bellTowers = 0;
     double rebar = 0.0;       // chance of rebar left standing on the roof
     std::string signKind = "sign.storefront";
+    double bladeSigns = 0.0;     // chance a shop's street facade carries a vertical sign standing out from the wall
+    double externalStairs = 0.0; // chance a building of two floors or more gets steel stairs up its side to the top floor
+    double noren = 0.0;       // chance a shop door gets a cloth noren over it
+    double doorClutter = 0.0; // chance a house door gets a mailbox and nameplate, a potted plant, and sometimes a bicycle
+    double wallLamps = 0.0;   // chance a door gets a lamp beside it
+    double gasMeters = 0.0;   // chance a building gets a gas meter and cylinders on a side wall
+    double dishes = 0.0;      // chance a balcony carries a satellite dish
+    double shopPhones = 0.0;  // chance a shop has a payphone by its door (the pink and red phones of shopfronts)
+    double atms = 0.0;        // chance a commercial building has a cash machine in its front
+    /** Clutter at the foot of the walls and in the yard, by the building's condition (prop.clutter.<band>, prop.yard.<band>
+     *  slots): 0 none, 1 the usual amount. */
+    double footClutter = 0.0;
+    double conditionBias = 0.0; // added to every building's automatic condition (an older or newer town), -1 to 1
     bool glassFacade = false; // windows fill the bay (curtain wall look)
     bool enterable = false;   // W4 default
     // Palette
@@ -335,6 +355,8 @@ struct Edits
     std::optional<double> bayWidth, floorHeight;
     std::optional<std::string> roof;
     std::optional<bool> enterable;
+    /** 0 new to 1 derelict, overriding the one worked out from wealth and era. */
+    std::optional<double> condition;
     json palette = json::object(); // render, trim, roof: "#rrggbb"
     /** Bay paint by "t0/f2/l0/b3": window, door, shopfront, wall, arcade. */
     std::map<std::string, std::string> bays;
@@ -349,6 +371,14 @@ struct Edits
     json toJson() const;
     static Edits fromJson(const json& j);
 };
+
+/**
+ * A building's condition, 0 new to 1 derelict: its edit's when set, else worked out from its wealth (poorer is worse kept),
+ * its era (older is worse kept) and the style's conditionBias, spread a little per building.
+ */
+double conditionOf(const Spec& s, const Edits& e, const Style& st);
+/** The condition band: "new" below 0.2, "lived" below 0.5, else "rundown". */
+const char* conditionBand(double condition);
 
 // Generation ----------------------------------------------------------------------------------------------------------
 

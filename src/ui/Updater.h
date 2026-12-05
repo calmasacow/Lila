@@ -71,6 +71,13 @@ LILA_UI_API std::vector<std::string> changedFiles(const std::filesystem::path& d
 
 /** The startup check, a few seconds after launch. Quiet when there's nothing new or the check fails. */
 LILA_UI_API void startAutoCheck(QWidget* window);
+/**
+ * Called before the renderer starts. When the last start never reached startupFinished (a driver crash while building
+ * shaders, say) and a newer Lila is out, offers it first; true means it downloaded and Lila should exit to install it.
+ */
+LILA_UI_API bool updateBeforeStart();
+/** Lila has run long enough after starting that a crash is no longer a failed start. */
+LILA_UI_API void startupFinished();
 /** Help > Check for Updates: also says when Lila is up to date or the check failed. */
 LILA_UI_API void checkNow(QWidget* window);
 /** Help > Reinstall Lila: downloads the newest full installer and runs it over the install, whatever its state. */

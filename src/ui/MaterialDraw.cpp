@@ -231,6 +231,8 @@ render::Material convert(const scene::Node& n)
         m.flags |= render::MatNoInstanceColor;
     if (n.as<bool>(kInstanceColor2))
         m.flags |= render::MatInstanceColor2;
+    if (n.as<bool>(kTintBaseColorMap))
+        m.flags |= render::MatTintBaseMap;
     m.style = style(n);
     return m;
 }

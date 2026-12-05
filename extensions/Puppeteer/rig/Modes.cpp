@@ -176,7 +176,16 @@ void ensureCharacter()
         runCommand("autoSelectAs", {{"args", {root}}});
         captureBindPose(g, top, meshes);
         runCommand("select", {{"args", selected}});
-        viewportToast::show(QString("%1 is now a Puppeteer character").arg(QString::fromStdString(name)));
+        bool hasIk = false;
+        for (NodeId j : g.descendants(top))
+            hasIk = hasIk || chainContaining(g, j);
+        if (hasIk)
+            viewportToast::show(QString("%1 is now a Puppeteer character").arg(QString::fromStdString(name)));
+        else
+            viewportToast::show(QString("%1 is now a Puppeteer character without IK. No rig template matches its joint names: "
+                                        "rename them, or see Rig a character in the docs")
+                                    .arg(QString::fromStdString(name)),
+                                nullptr, 8000, viewportToast::Kind::Warning);
         return;
     }
 }

@@ -8,6 +8,7 @@
 #include <lila/Extension.h>
 #include <lila/GeometryNodes.h>
 #include <lila/Graph.h>
+#include <lila/ImageIO.h>
 #include <lila/Log.h>
 #include <lila/Mesh.h>
 #include <lila/Names.h>
@@ -22,6 +23,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <array>
 #include <fstream>
 #include <set>
 
@@ -464,6 +466,114 @@ Spec specFromMesh(const std::string& mesh, const Args& a, const char* cmd)
     return s;
 }
 
+fs::path trimSheetFile();
+
+/**
+ * The sheet's base colour with each trim strip scaled so its average is a light neutral (T_TS_<sheet>_Tint.png beside it,
+ * rewritten when the colour map is newer): multiplied by a palette colour it keeps that colour and adds the strip's detail.
+ * Empty when the sheet has no colour map.
+ */
+fs::path tintMap(const fs::path& bc, const fs::path& sheet)
+{
+    std::error_code ec;
+    if (!fs::exists(bc, ec))
+        return {};
+    std::string name = bc.stem().string();
+    if (name.size() > 3 && name.ends_with("_BC"))
+        name.resize(name.size() - 3);
+    const fs::path out = bc.parent_path() / (name + "_Tint.png");
+    if (fs::exists(out, ec) && fs::last_write_time(out, ec) >= fs::last_write_time(bc, ec))
+        return out;
+    std::string err;
+    lila::image::Image im = lila::image::read(bc, &err);
+    if (im.rgba.empty())
+    {
+        log::warn("Buildings: {} could not be read ({}), so building shells show flat colours", bc.generic_string(), err);
+        return {};
+    }
+    auto toLinear = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    auto toDisplay = [](double v) { return v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055; };
+    // The trims' pixel rectangles, scaled from the sheet's size to the image's; the whole image when the sheet can't be read.
+    std::vector<std::array<int, 4>> rects;
+    try
+    {
+        std::ifstream in(sheet);
+        const json j = json::parse(in);
+        const double sx = double(im.width) / j.value("width", im.width), sy = double(im.height) / j.value("height", im.height);
+        for (const json& t : j.value("trims", json::array()))
+            rects.push_back({int(t["min"][0].get<double>() * sx), int(t["min"][1].get<double>() * sy), int(t["max"][0].get<double>() * sx),
+                             int(t["max"][1].get<double>() * sy)});
+    }
+    catch (const std::exception&)
+    {
+        rects.clear();
+    }
+    if (rects.empty())
+        rects.push_back({0, 0, im.width, im.height});
+    constexpr double kLevel = 0.85;
+    for (const auto& [x0, y0, x1, y1] : rects)
+    {
+        double mean[3] = {0.0, 0.0, 0.0};
+        size_t count = 0;
+        for (int y = std::max(y0, 0); y < std::min(y1, im.height); ++y)
+            for (int x = std::max(x0, 0); x < std::min(x1, im.width); ++x, ++count)
+                for (int k = 0; k < 3; ++k)
+                    mean[k] += toLinear(im.rgba[(size_t(y) * im.width + x) * 4 + k]);
+        if (count == 0)
+            continue;
+        for (double& m : mean)
+            m = std::max(m / double(count), 1e-4);
+        for (int y = std::max(y0, 0); y < std::min(y1, im.height); ++y)
+            for (int x = std::max(x0, 0); x < std::min(x1, im.width); ++x)
+                for (int k = 0; k < 3; ++k)
+                {
+                    float& v = im.rgba[(size_t(y) * im.width + x) * 4 + k];
+                    v = float(toDisplay(std::clamp(toLinear(v) / mean[k] * kLevel, 0.0, 1.0)));
+                }
+    }
+    try
+    {
+        lila::image::write(out, im, 8);
+    }
+    catch (const std::exception& e)
+    {
+        log::warn("Buildings: {} could not be written ({}), so building shells show flat colours", out.generic_string(), e.what());
+        return {};
+    }
+    return out;
+}
+
+/**
+ * Gives a style material the trim sheet's baked maps (beside the sheet): its colour as a tint map the material's palette colour
+ * multiplies, its normal and its ORM. Nothing changes while the sheet is unbaked.
+ */
+void applyTrimMaps(const std::string& material)
+{
+    const fs::path sheet = trimSheetFile();
+    if (sheet.empty())
+        return;
+    const std::string stem = sheet.stem().string();
+    const fs::path dir = sheet.parent_path() / (stem + "_Textures");
+    const fs::path n = dir / ("T_TS_" + stem + "_N.png"), orm = dir / ("T_TS_" + stem + "_ORM.png");
+    std::error_code ec;
+    if (!fs::exists(n, ec))
+        return;
+    if (const fs::path tint = tintMap(dir / ("T_TS_" + stem + "_BC.png"), sheet); !tint.empty() && getString(material + ".baseColorMap") != tint.generic_string())
+    {
+        ops::execute("setAttr", {{"args", {material + ".baseColorMap", tint.generic_string()}}});
+        ops::execute("setAttr", {{"args", {material + ".tintBaseColorMap", true}}});
+    }
+    if (getString(material + ".normalMap") == n.generic_string())
+        return;
+    ops::execute("setAttr", {{"args", {material + ".normalMap", n.generic_string()}}});
+    ops::execute("setAttr", {{"args", {material + ".normalFormat", "directx"}}});
+    if (fs::exists(orm, ec))
+    {
+        ops::execute("setAttr", {{"args", {material + ".ormMap", orm.generic_string()}}});
+        ops::execute("setAttr", {{"args", {material + ".packedLayout", "orm"}}});
+    }
+}
+
 /** Creates the Lila materials for every style used (render, trim, roof per palette entry; base) and the shared module ones. */
 int ensureMaterials(const std::set<std::string>& styleIds)
 {
@@ -486,12 +596,15 @@ int ensureMaterials(const std::set<std::string>& styleIds)
     for (const std::string& id : styleIds)
         if (std::shared_ptr<const Style> s = findStyle(id) ? findStyle(id) : nearestStyle(id))
             for (auto& [name, col] : styleMaterials(*s))
+            {
                 make(name, col, 0.85);
+                applyTrimMaps(name);
+            }
     static const std::pair<int, glm::vec3> kShared[] = {
         {MatRooftop, {0.32f, 0.31f, 0.3f}}, {MatGlass, {0.05f, 0.07f, 0.09f}}, {MatFrame, {0.85f, 0.85f, 0.82f}}, {MatDoor, {0.18f, 0.09f, 0.04f}},
         {MatMetal, {0.25f, 0.26f, 0.27f}},  {MatSign, {0.75f, 0.72f, 0.65f}},  {MatSignFace, {0.9f, 0.9f, 0.88f}}, {MatAwning, {0.6f, 0.1f, 0.08f}},
         {MatConcrete, {0.45f, 0.44f, 0.42f}}, {MatStone, {0.4f, 0.37f, 0.33f}}, {MatWater, {0.03f, 0.25f, 0.35f}}, {MatWood, {0.25f, 0.14f, 0.07f}},
-        {MatDark, {0.03f, 0.03f, 0.03f}},     {MatGlassClear, {0.55f, 0.65f, 0.7f}}};
+        {MatDark, {0.03f, 0.03f, 0.03f}},     {MatGlassClear, {0.55f, 0.65f, 0.7f}}, {MatKawara, {0.2f, 0.22f, 0.25f}}};
     for (auto& [m, c] : kShared)
         make(matName(m), c, m == MatGlass || m == MatWater || m == MatGlassClear ? 0.1 : m == MatMetal ? 0.5 : 0.8, m == MatFrame, m == MatFrame);
     // Module trim and frames take each module's second tone; with none they keep their own colour.
@@ -1186,6 +1299,18 @@ void registerCommands(ext::Context& ctx)
                 if (!culture.empty())
                     cultureFrom = "settlement";
             }
+            // Else the culture the settlement names its streets in (its style's when it set none).
+            if (culture.empty() && !settlement.empty() && ops::find("settlementNames"))
+                try
+                {
+                    culture = ops::execute("settlementNames", {{"args", {settlement}}}).value("culture", std::string());
+                    if (!culture.empty())
+                        cultureFrom = "settlement";
+                }
+                catch (const std::exception&)
+                {
+                    culture.clear();
+                }
             if (culture.empty() || !lila::names::hasCulture(culture))
             {
                 culture = "mexican";
@@ -1776,6 +1901,67 @@ void registerCommands(ext::Context& ctx)
             return out;
         },
         .examples = {"buildingAge(polygon=[[0, 0], [8000, 0], [8000, 8000], [0, 8000]], dirt=0.7)", "buildingAge('building:1a2b', preset='Grunge')"},
+    });
+
+    ctx.registerCommand({
+        .name = "buildingCondition",
+        .doc = "How well kept buildings are, 0 new to 1 derelict. It sets their dirt and, where the style has footClutter on, the "
+               "clutter round them: prop.clutter.<band> slots at the foot of the walls and prop.yard.<band> slots further out. Bands: "
+               "new below 0.2, lived (lived-in) below 0.5, rundown above. Unless set, a building's condition comes from its wealth, "
+               "era and style. Without value= this reports. value= sets it; auto=True goes back to the worked-out one. Returns "
+               "buildings [{id, condition, band, set}] (up to limit) and counts by band.",
+        .positionalDoc = "building ids or building meshes (default the selection's buildings)",
+        .flags = {{"building", "b", T::Any, nullptr, "Building id(s)."},
+                  {"polygon", "pg", T::List, nullptr, "Buildings inside [[x, z], ...]."},
+                  {"all", "", T::Bool, false, "Every building in the scene."},
+                  {"value", "v", T::Float, nullptr, "Condition to set, 0 to 1.", {}, {}, 0.0, 1.0},
+                  {"auto", "", T::Bool, false, "Clear set conditions, so they are worked out again."},
+                  {"limit", "l", T::Int, int64_t(200), "List at most this many buildings (the counts cover all).", {}, {}, 0.0}},
+        .run = [](const Args& a) -> json {
+            const char* cmd = "buildingCondition";
+            const std::vector<std::string> ids = targetIds(a, cmd);
+            if (ids.empty())
+                throw CommandError(std::string(cmd) + ": no buildings; name them, give polygon= or all=True");
+            if (a.has("value") || a.get<bool>("auto", false))
+            {
+                const bool clear = !a.has("value");
+                const double v = clear ? 0.0 : std::clamp(a.get<double>("value"), 0.0, 1.0);
+                editBuildings(ids, [&](const std::string&, json& e) {
+                    if (clear)
+                        e.erase("condition");
+                    else
+                        e["condition"] = v;
+                }, cmd);
+            }
+            const std::set<std::string> wanted(ids.begin(), ids.end());
+            G().evaluate();
+            json list = json::array();
+            std::map<std::string, int64_t> counts{{"new", 0}, {"lived", 0}, {"rundown", 0}};
+            const int64_t limit = a.get<int64_t>("limit", 200);
+            for (auto& [mesh, mod] : buildingMeshes())
+            {
+                std::shared_ptr<const Published> p = publishedFor(mod);
+                if (!p)
+                    continue;
+                const json edits = parseObject(getString(mod + ".edits"));
+                for (size_t i = 0; i < p->specs.size() && i < p->results.size(); ++i)
+                {
+                    const Spec& sp = p->specs[i];
+                    if (!wanted.count(sp.id))
+                        continue;
+                    const Edits ed = Edits::fromJson(edits.value(sp.id, json::object()));
+                    const std::shared_ptr<const Style> st = findStyle(p->results[i]->style);
+                    const double c = conditionOf(sp, ed, st ? *st : Style{});
+                    const std::string band = conditionBand(c);
+                    ++counts[band];
+                    if (limit == 0 || int64_t(list.size()) < limit)
+                        list.push_back({{"id", sp.id}, {"condition", c}, {"band", band}, {"set", ed.condition.has_value()}});
+                }
+            }
+            return {{"buildings", list}, {"counts", counts}};
+        },
+        .examples = {"buildingCondition(all=True)", "buildingCondition(polygon=[[0, 0], [8000, 0], [8000, 8000], [0, 8000]], value=0.8)",
+                     "buildingCondition('building:1a2b', auto=True)"},
     });
 
     ctx.registerCommand({

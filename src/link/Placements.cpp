@@ -772,6 +772,31 @@ std::vector<Spot> spotsOf(scene::Graph& g, scene::NodeId id, const std::string& 
 }
 
 /** What a slot placement carries besides its frame: id, type, owner and data, and actor tags game code can search by. */
+/** Trees, plants and crops: every placement's slot type is one. They go to Unreal as foliage, paintable with its Foliage tool. */
+bool vegetation(const json& list)
+{
+    if (!list.is_array() || list.empty())
+        return false;
+    for (const json& p : list)
+    {
+        const std::string t = p.value("slotType", std::string());
+        const std::string_view kind = std::string_view(t).substr(0, t.find('.'));
+        if (kind != "tree" && kind != "plant" && kind != "crop")
+            return false;
+    }
+    return true;
+}
+
+/** The placement mode for a group under mode=auto: foliage for vegetation, else HISM past the threshold, else actors. */
+std::string autoMode(const PlacementOptions& o, const json& list, bool canInstance = true)
+{
+    if (o.mode != "auto")
+        return o.mode;
+    if (vegetation(list))
+        return "foliage";
+    return int(list.size()) > o.threshold && canInstance ? "hism" : "actors";
+}
+
 json slotFields(const slots::Slot& s, const slots::Resolved& r)
 {
     json tags = json::array({"LilaSlot:" + s.id, "LilaSlotType:" + s.type});
@@ -839,7 +864,7 @@ void addUnrealSlotGroups(const scene::Node& source, const std::string& prefix, s
     for (auto& [mesh, list] : unrealMeshes)
     {
         const std::string key = prefix + "mesh:" + slots::hex(slots::idHash(mesh));
-        const std::string mode = o.mode != "auto" ? o.mode : int(list.size()) > o.threshold ? "hism" : "actors";
+        const std::string mode = autoMode(o, list);
         groups.push_back({{"key", key},
                           {"source", source.fullPath()},
                           {"sourceId", source.id()},
@@ -921,7 +946,7 @@ void addSlotSetGroups(scene::Graph& g, scene::NodeId set, const std::string& set
         const std::string hash = slots::hex(slots::idHash(vkey));
         const std::string key = prefix + "visual:" + hash;
         const std::string asset = "SM_Slot_" + assetSafe(hash);
-        const std::string mode = o.mode != "auto" ? o.mode : int(list.size()) > o.threshold ? "hism" : "actors";
+        const std::string mode = autoMode(o, list);
         groups.push_back({{"key", key},
                           {"source", n->fullPath()},
                           {"sourceId", n->id()},
@@ -956,8 +981,8 @@ json buildPlan(scene::Graph& g, const std::vector<scene::NodeId>& roots, const P
 {
     LILA_ZONE();
 
-    if (o.mode != "auto" && o.mode != "actors" && o.mode != "ism" && o.mode != "hism" && o.mode != "customHlod")
-        throw CommandError("unrealPlaceInstances: mode is auto, actors, ism, hism or customHlod, not '" + o.mode + "'");
+    if (o.mode != "auto" && o.mode != "actors" && o.mode != "ism" && o.mode != "hism" && o.mode != "customHlod" && o.mode != "foliage")
+        throw CommandError("unrealPlaceInstances: mode is auto, actors, ism, hism, customHlod or foliage, not '" + o.mode + "'");
     if (o.collision != "auto" && o.collision != "none" && o.collision != "box" && o.collision != "convex" && o.collision != "complexAsSimple" && o.collision != "ucx")
         throw CommandError("unrealPlaceInstances: collision is auto, none, box, convex, complexAsSimple or ucx, not '" + o.collision + "'");
     g.evaluate();
@@ -1017,7 +1042,7 @@ json buildPlan(scene::Graph& g, const std::vector<scene::NodeId>& roots, const P
     json gnSources = json::array();
     json slotTable = json::array();
     auto group = [&](const std::string& key, const scene::Node& n, const std::string& asset, json list) {
-        const std::string mode = o.mode != "auto" ? o.mode : int(list.size()) > o.threshold && !simulates(list) ? "hism" : "actors";
+        const std::string mode = autoMode(o, list, !simulates(list));
         json shared = mode != "actors" ? sharedComponents(list) : json();
         json out{{"key", key},
                  {"source", n.fullPath()},
@@ -1341,9 +1366,10 @@ void registerPlacementCommands()
         .positionalDoc = "objects",
         .flags = {{"folder", "f", T::String, "/Game/Lila/Instances", "Content folder the assets go in. Each is SM_<source name>, with part of the source's link id appended when another mesh in the scene has the same name. The name is saved on the source, so it never changes."},
                   {"mode", "m", T::String, "auto",
-                   "How members are placed: actors, ism, hism, auto (actors up to threshold members, then hism), or customHlod "
-                   "(World Partition Custom HLOD actors in hlodLayer, shown while their cell is unloaded: HLOD proxies).",
-                   {"auto", "actors", "ism", "hism", "customHlod"}},
+                   "How members are placed: actors, ism, hism, foliage (instances of the level's foliage, one foliage type per mesh, "
+                   "paintable with the Foliage tool), auto (foliage for trees and plants, otherwise actors up to threshold members, then "
+                   "hism), or customHlod (World Partition Custom HLOD actors in hlodLayer, shown while their cell is unloaded: HLOD proxies).",
+                   {"auto", "actors", "ism", "hism", "foliage", "customHlod"}},
                   {"threshold", "t", T::Int, nullptr, "auto switches to hism above this many members (default the unreal pref /instanceThreshold, 50).", {}, {}, 0.0},
                   {"lightingChannels", "lc", T::Bool, true,
                    "Set the actors' and lights' Lighting Channels from Lila's channels. The plan's lightingChannels lists the "

@@ -765,6 +765,10 @@ void load(const fs::path& path)
     for (const std::string& w : warnings)
         log::warn("{}: {}", name, w);
     const SceneOrigin origin = noteOrigin(doc, name);
+    // Before the nodes evaluate: library items, building styles and trim sheets are read from the scene's workspace.
+    if (!Workspace::get().isOpen())
+        if (auto ws = Workspace::detect(path))
+            Workspace::get().open(*ws);
     {
         std::error_code ec;
         const auto size = fs::file_size(path, ec);
@@ -776,9 +780,6 @@ void load(const fs::path& path)
     setCurrentPath(path);
     state().origin = origin;
     markClean();
-    if (!Workspace::get().isOpen())
-        if (auto ws = Workspace::detect(path))
-            Workspace::get().open(*ws);
     log::info("opened {}", path.string());
     scene::scripts::sceneOpened();
     events::send({.type = events::Event::SceneOpened, .path = path});
@@ -938,6 +939,9 @@ void loadVersion(const fs::path& file, const fs::path& scene, bool keepPath, con
     for (const std::string& w : warnings)
         log::warn("{}: {}", file.filename().string(), w);
     const SceneOrigin origin = noteOrigin(doc, file.filename().string());
+    if (!Workspace::get().isOpen() && !scene.empty())
+        if (auto ws = Workspace::detect(scene))
+            Workspace::get().open(*ws);
     {
         std::error_code ec;
         const auto size = fs::file_size(file, ec);
@@ -955,9 +959,6 @@ void loadVersion(const fs::path& file, const fs::path& scene, bool keepPath, con
     }
     markClean();
     markModified();
-    if (!Workspace::get().isOpen() && !scene.empty())
-        if (auto ws = Workspace::detect(scene))
-            Workspace::get().open(*ws);
     log::info("opened {} as {}", file.string(), keepPath ? scene.string() : title);
     events::send({.type = events::Event::SceneOpened, .path = scene.empty() ? file : scene});
 }

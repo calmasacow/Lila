@@ -1019,21 +1019,36 @@ json buildRoad(const Terrain& f, const RoadEntry& e, const json& propAssets, jso
     for (const RoadResult::Prop& q : r.props)
         groups[{q.kind, q.side}].push_back(&q);
     std::set<std::string> boxed;
+    std::map<std::string, size_t> handedOut;
     for (const auto& [key, list] : groups)
     {
         const std::string& kind = key.first;
-        // A library asset stands at each place, turned along the road; boxes stand in when there is none.
-        if (const std::string asset = propAssets.is_object() ? propAssets.value(kind, std::string()) : std::string(); !asset.empty() && !boxed.count(kind))
+        // A library asset stands at each place, turned along the road; boxes stand in when there is none. A list of assets is
+        // handed out in order along the road (numbered bend signs), starting again past its end.
+        const json given = propAssets.is_object() ? propAssets.value(kind, json()) : json();
+        std::vector<std::string> assets;
+        if (given.is_string() && !given.get<std::string>().empty())
+            assets.push_back(given.get<std::string>());
+        else if (given.is_array())
+            for (const json& one : given)
+                if (one.is_string() && !one.get<std::string>().empty())
+                    assets.push_back(one.get<std::string>());
+        if (!assets.empty() && !boxed.count(kind))
         {
+            std::string asset = assets.front();
             try
             {
                 for (const RoadResult::Prop* q : list)
                 {
+                    asset = assets[handedOut[kind]++ % assets.size()];
                     const json placed = ops::execute("place", {{"args", {asset}}, {"at", vec3(p.world(q->at))}, {"snap", false}, {"rotate", headingOf(p.direction(q->direction))}});
                     for (const json& one : placed)
                     {
-                        nodes.push_back(one.at("node").get<std::string>());
-                        props.push_back(one.at("node"));
+                        // Full paths: a later asset's library copy can share this short name and make it ambiguous.
+                        const Node* placedNode = Graph::current().find(one.at("node").get<std::string>());
+                        const std::string at = placedNode ? placedNode->fullPath() : one.at("node").get<std::string>();
+                        nodes.push_back(at);
+                        props.push_back(at);
                     }
                 }
                 continue;
@@ -1049,6 +1064,14 @@ json buildRoad(const Terrain& f, const RoadEntry& e, const json& propAssets, jso
             boxes = {{{-12.0, 0.0, -12.0}, {12.0, kind == "mast" ? 650.0 : 800.0, 12.0}}};
         else if (kind == "edgeLight")
             boxes = {{{-15.0, 0.0, -15.0}, {15.0, 35.0, 15.0}}};
+        else if (kind == "curveMirror")
+            boxes = {{{-4.0, 0.0, -4.0}, {4.0, 300.0, 4.0}}, {{-40.0, 220.0, 4.0}, {40.0, 300.0, 10.0}}};
+        else if (kind == "bendSign")
+            boxes = {{{-4.0, 0.0, -4.0}, {4.0, 250.0, 4.0}}, {{-30.0, 190.0, 4.0}, {30.0, 250.0, 8.0}}};
+        else if (kind == "chevron")
+            boxes = {{{-4.0, 0.0, -4.0}, {4.0, 120.0, 4.0}}, {{-22.0, 60.0, 4.0}, {22.0, 120.0, 8.0}}};
+        else if (kind == "snowPole")
+            boxes = {{{-3.0, 0.0, -3.0}, {3.0, 500.0, 3.0}}};
         else
             boxes = {{{-6.0, 0.0, -6.0}, {6.0, 100.0, 6.0}}};
         // Runs break where props were skipped (tunnels, guardrails), so copies spread evenly only where they were evenly placed.
@@ -1315,7 +1338,8 @@ bool registerRoads(ext::Context& ctx)
                   {"layer", "ly", T::String, "", "Only this roads layer."},
                   {"props", "pp", T::Any, "library",
                    "library uses the Set Dressing assets Road/Delineator, Road/StreetLight, Road/EdgeLight and Road/CatenaryMast. boxes "
-                   "uses plain stand-ins. Or give {kind: asset id} for marker, pole, edgeLight and mast (the rest from the library)."}},
+                   "uses plain stand-ins. Or give {kind: asset id} for marker, pole, edgeLight, mast, curveMirror, chevron, snowPole and "
+                   "bendSign (the rest from the library). A list of ids is handed out in order along each road, as for numbered bend signs."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             const Terrain f = firstTerrain(a, "terrainRoadBuild");
@@ -1330,7 +1354,7 @@ bool registerRoads(ext::Context& ctx)
                 else if (pp.is_object())
                     assets.update(pp);
                 else if (!pp.is_string() || pp.get<std::string>() != "library")
-                    throw CommandError("terrainRoadBuild: props is library, boxes or {kind: asset id}");
+                    throw CommandError("terrainRoadBuild: props is library, boxes or {kind: asset id or list of ids}");
             }
             if (!assets.empty() && !ops::find("place"))
             {

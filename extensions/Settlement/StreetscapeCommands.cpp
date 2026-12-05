@@ -43,9 +43,89 @@ std::string furnitureSlotType(const std::string& kind)
         {"signal", "sign.traffic.signal"}, {"stopSign", "sign.traffic.stop"}, {"yieldSign", "sign.traffic.yield"},
         {"streetSign", "sign.street"},   {"namePlaque", "sign.street.plaque"}, {"bench", "furniture.bench"},
         {"bin", "furniture.bin"},        {"bollard", "furniture.bollard"},   {"hydrant", "furniture.hydrant"},
-        {"well", "furniture.well"},      {"stall", "furniture.stall"},       {"cart", "furniture.cart"}};
+        {"well", "furniture.well"},      {"stall", "furniture.stall"},       {"cart", "furniture.cart"},
+        {"utilityPole", "utility.pole"}, {"vendingMachine", "furniture.vending"}, {"phoneBox", "furniture.phoneBox"},
+        {"busStop", "furniture.busStop"}, {"manhole", "furniture.manhole"}, {"garbageNet", "furniture.garbageNet"},
+        {"coinLocker", "furniture.coinLocker"}, {"koban", "police.koban"}};
     auto it = types.find(kind);
     return it != types.end() ? it->second : "furniture." + kind;
+}
+
+/** cm above the ground the overhead wires leave a utility pole. */
+constexpr double kWireHeight = 850.0;
+
+/** A utility.wire slot from pole a's top to pole b's: +X along the span, scaled so a 100 cm piece reaches. */
+slots::Slot wireSlot(const glm::dmat4& world, const std::string& owner, const std::string& root, const FurniturePlacement& a, const FurniturePlacement& b)
+{
+    const glm::dvec3 p0 = a.p + glm::dvec3(0.0, kWireHeight, 0.0), p1 = b.p + glm::dvec3(0.0, kWireHeight, 0.0);
+    const glm::dvec3 span = p1 - p0;
+    const double len = glm::length(span);
+    const glm::dvec3 x = span / len, z = glm::normalize(glm::cross(x, glm::dvec3(0.0, 1.0, 0.0))), y = glm::cross(z, x);
+    glm::dmat4 m(1.0);
+    m[0] = glm::dvec4(x * (len / 100.0), 0.0);
+    m[1] = glm::dvec4(y, 0.0);
+    m[2] = glm::dvec4(z, 0.0);
+    m[3] = glm::dvec4(p0 + span * 0.5, 1.0);
+    slots::Slot s;
+    s.id = slots::makeId(owner, "wire/" + slots::hex(a.id) + "-" + slots::hex(b.id));
+    s.type = "utility.wire";
+    s.owner = owner;
+    s.regions = {root};
+    s.tags = {"furniture", "utilityWire"};
+    s.transform = world * m;
+    return s;
+}
+
+/**
+ * Wires between neighbouring utility poles of each street, as utility.wire slots (see wireSlot). Poles further apart than
+ * kMaxSpan get none. The pole at each end of a street's line also wires to the nearest pole of another street, so the lines
+ * carry on across junctions.
+ */
+void addWireSpans(const glm::dmat4& world, const std::string& root, const std::vector<FurniturePlacement>& placed, std::vector<slots::Slot>& out)
+{
+    constexpr double kMaxSpan = 6000.0, kAcross = 3500.0;
+    std::set<std::pair<uint64_t, uint64_t>> wired;
+    std::vector<const FurniturePlacement*> ends;
+    std::map<uint64_t, std::vector<const FurniturePlacement*>> byStreet;
+    for (const FurniturePlacement& p : placed)
+        if (p.kind == "utilityPole" && p.street)
+            byStreet[p.street].push_back(&p);
+    for (auto& [street, poles] : byStreet)
+    {
+        if (poles.size() < 2)
+            continue;
+        // In order along the street: by projection on the line through its two furthest-apart poles.
+        const glm::dvec3 a = poles.front()->p;
+        const FurniturePlacement* far = *std::max_element(poles.begin(), poles.end(), [&](auto* x, auto* y) { return glm::length(x->p - a) < glm::length(y->p - a); });
+        const glm::dvec3 dir = far->p - a;
+        std::sort(poles.begin(), poles.end(), [&](auto* x, auto* y) { return glm::dot(x->p - a, dir) < glm::dot(y->p - a, dir); });
+        const std::string owner = root + "/street/" + slots::hex(street);
+        for (size_t k = 0; k + 1 < poles.size(); ++k)
+        {
+            const double len = glm::length(poles[k + 1]->p - poles[k]->p);
+            if (len < 100.0 || len > kMaxSpan)
+                continue;
+            out.push_back(wireSlot(world, owner, root, *poles[k], *poles[k + 1]));
+            wired.insert(std::minmax(poles[k]->id, poles[k + 1]->id));
+        }
+        ends.push_back(poles.front());
+        ends.push_back(poles.back());
+    }
+    for (auto& [street, poles] : byStreet)
+        if (poles.size() == 1)
+            ends.push_back(poles.front());
+    for (const FurniturePlacement* e : ends)
+    {
+        const FurniturePlacement* best = nullptr;
+        double bestD = kAcross;
+        for (const auto& [street, poles] : byStreet)
+            if (street != e->street)
+                for (const FurniturePlacement* q : poles)
+                    if (const double d = glm::length(q->p - e->p); d < bestD && d >= 100.0)
+                        bestD = d, best = q;
+        if (best && wired.insert(std::minmax(e->id, best->id)).second)
+            out.push_back(wireSlot(world, root + "/junctions", root, *e, *best));
+    }
 }
 
 /**
@@ -71,12 +151,18 @@ json writeFurnitureSlots(Graph& g, const Rebuilt& r, const std::vector<Furniture
         s.owner = owner;
         s.regions = {root, "profile:" + p.profile};
         s.tags = {"furniture", p.kind};
+        // Kinds the game's systems look up: witnesses run to a phone or a koban, missions stash in lockers.
+        if (p.kind == "phoneBox")
+            s.tags.push_back("payphone");
+        if (p.kind == "phoneBox" || p.kind == "koban" || p.kind == "coinLocker")
+            s.tags.push_back("gameplay");
         s.transform = world * glm::translate(glm::dmat4(1.0), p.p) * glm::rotate(glm::dmat4(1.0), glm::radians(p.heading), glm::dvec3(0, 1, 0));
         s.payload.unrealMesh = furnitureAsset(edits, p.kind);
         if (assets.is_object() && assets.contains(p.kind) && assets[p.kind].is_string())
             s.payload.item = assets[p.kind].get<std::string>();
         out.push_back(std::move(s));
     }
+    addWireSpans(world, root, placed, out);
     return slots::writeSet(g, mesh->name() + "_FurnitureSlots", mesh->id(), out, "settlementFurniture");
 }
 
@@ -481,7 +567,7 @@ void registerStreetscapeCommands(ext::Context& ctx)
                "settlementEditStreet(name=). Names save with the scene and go out in settlementExport. Returns the culture, "
                "every street's name by stable id and the districts (id, name, area, center, outline in cm).",
         .positionalDoc = "settlement mesh or its modifier",
-        .flags = {{"culture", "cu", StreetT::String, nullptr, "Naming culture. Leave empty for the style's.", {"oldEnglish", "latin", "french", "spanish", "usGrid", "sector", "mexican", ""}},
+        .flags = {{"culture", "cu", StreetT::String, nullptr, "Naming culture (namingCultures). Leave empty for the style's."},
                   {"district", "d", StreetT::Int, nullptr, "A district's id, with name=."},
                   {"name", "n", StreetT::String, nullptr, "The district's new name. Empty goes back to the culture's."}},
         .run = [](const Args& a) -> json {

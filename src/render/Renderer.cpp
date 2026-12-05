@@ -1525,8 +1525,11 @@ struct Renderer::Impl
             f.chunks.clear();
         }
         destroySwapchain(v);
-        for (VkDescriptorSet set : {v.gtaoSet, v.denoiseSet, v.aoSampleSet, v.postSet, v.taaSets[0][0], v.taaSets[0][1], v.taaSets[1][0],
-                                    v.taaSets[1][1], v.composeSets[0], v.composeSets[1], v.composeSets[2], v.composeSets[3], v.volumeSet})
+        for (VkDescriptorSet set : {v.gtaoSet, v.denoiseSet, v.aoSampleSet, v.postSet, v.edlSet, v.taaSets[0][0], v.taaSets[0][1],
+                                    v.taaSets[1][0], v.taaSets[1][1], v.volumeSet})
+            if (set)
+                vkFreeDescriptorSets(vk.device, aoPool, 1, &set);
+        for (VkDescriptorSet set : v.composeSets)
             if (set)
                 vkFreeDescriptorSets(vk.device, aoPool, 1, &set);
         for (VkDescriptorSet set : v.bloomSets)
@@ -3601,6 +3604,7 @@ struct Renderer::Impl
         more = !result.converged;
         v.timing.pathSamples = result.samples;
 
+        s.pathTraceHandOver = FrameState::HandedOver{s.meshes, s.envBackground, s.ambientOcclusion, s.kuwahara, s.outline, s.groundShadow};
         s.externalScene = true;
         s.externalColor = result.color;
         s.externalDepth = result.depth;
@@ -6553,6 +6557,20 @@ struct Renderer::Impl
         FrameState& s = *held;
         if (s.cameraRelative && glm::length(s.eye) > kRebaseBeyond)
             rebaseOnEye(s);
+        // A state drawn again while the path tracer converges gets back the scene it handed over last time.
+        if (s.pathTraceHandOver)
+        {
+            const FrameState::HandedOver& h = *s.pathTraceHandOver;
+            s.meshes = h.meshes;
+            s.envBackground = h.envBackground;
+            s.ambientOcclusion = h.ambientOcclusion;
+            s.kuwahara = h.kuwahara;
+            s.outline = h.outline;
+            s.groundShadow = h.groundShadow;
+            s.externalScene = false;
+            s.externalColor = s.externalDepth = nullptr;
+            s.pathTraceHandOver.reset();
+        }
         if (s.externalScene)
             handOverScene(s);
 

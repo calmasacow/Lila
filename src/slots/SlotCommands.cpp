@@ -533,13 +533,17 @@ void prewarm(Graph& g)
 {
     StatePtr st = state();
     std::set<std::string> done;
+    bool recovered = false;
     for (const Slot& s : collect(g))
     {
         const Resolved r = detail::resolveImpl(s, *st, true);
         const std::string key = visualKey(r, s.type);
         if (!key.empty() && done.insert(key).second)
-            visualFor(g, r, s.type, true);
+            recovered = visualFor(g, r, s.type, true).recovered || recovered;
     }
+    // Collecting evaluated the publishers before these items loaded, so they drew placeholders.
+    if (recovered)
+        touchPublishers(g);
 }
 } // namespace
 
@@ -548,7 +552,12 @@ namespace detail
 bool scheduleItemLoad()
 {
     if (!ops::find("slotLoadItems") || unloadedItems(Graph::current()).empty())
+    {
+        // Everything named is loaded, but slots evaluated while the scene was still reading may have cached placeholders.
+        if (recoverMissingVisuals(Graph::current()))
+            slots::touchPublishers(Graph::current());
         return false;
+    }
     try
     {
         const json r = ops::execute("slotLoadItems", json::object());
@@ -918,6 +927,9 @@ void registerCommands()
                 clearVisuals();
                 prewarm(g);
                 refresh();
+                // The publishers drew placeholders for these items before they loaded; the rules didn't change, so refresh
+                // alone wouldn't redraw them.
+                slots::touchPublishers(g);
             }
             return {{"loaded", loaded}, {"missing", missing}};
         },

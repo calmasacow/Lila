@@ -63,6 +63,8 @@ struct LILA_SCENE_API WeightTable
     bool pointAutomatic(size_t p) const;
     /** Points with automatic weight. */
     std::vector<uint32_t> automaticPoints() const;
+    /** Points whose weights differ from other's by more than tolerance on some influence. */
+    size_t changedPoints(const WeightTable& other, float tolerance = 1e-4f) const;
 };
 
 /** One weight layer: weights blended over the layers below by opacity times the mask. */

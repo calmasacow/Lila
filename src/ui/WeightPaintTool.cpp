@@ -28,6 +28,7 @@
 #include "ui/Controls.h"
 #include "ui/Icons.h"
 #include "ui/Panels.h"
+#include "ui/SkinToolkit.h"
 #include "ui/Theme.h"
 #include "ui/Tools.h"
 #include "ui/UiCommon.h"
@@ -87,7 +88,6 @@ enum class Brush
 const char* kBrushNames[] = {"Add", "Replace", "Scale", "Relax", "Settle"};
 
 constexpr const char* kWeightPaintPrefix = "/weightPaint";
-constexpr const char* kWeightPaletteId = "rig.weightPaintPalette";
 constexpr const char* kShowAutomaticPref = "/rig/weightPaintShowAutomatic";
 
 struct WeightPaintSettings
@@ -713,18 +713,25 @@ private:
     bool mSyncing = false;
 };
 
-QDockWidget* weightPaletteDock()
-{
-    for (QWidget* w = gWeightPalette; w; w = w->parentWidget())
-        if (auto* d = qobject_cast<QDockWidget*>(w))
-            return d;
-    return nullptr;
-}
-
 void syncPalette()
 {
     if (gWeightPalette)
         gWeightPalette->sync();
+}
+
+void showWeightPalette()
+{
+    gWeightPalette = new WeightPaintPalette(nullptr);
+    if (hostSkinPaintSettings(gWeightPalette))
+    {
+        gWeightPalette->layout()->setContentsMargins(0, 0, 0, 4);
+        return;
+    }
+    log::warn("Skin toolkit unavailable: Paint Weights settings open in their own window");
+    gWeightPalette->setParent(mainWindow(), Qt::Tool);
+    gWeightPalette->setWindowTitle("Paint Weights");
+    gWeightPalette->resize(330, 640);
+    gWeightPalette->show();
 }
 
 // ------------------------------------------------------------------------------------------------ tool
@@ -741,8 +748,7 @@ public:
         gWeightTool = this;
         mAlive = std::make_shared<bool>(true);
         mControls.activate();
-        panels::show(kWeightPaletteId);
-        panels::placeToolPalette(weightPaletteDock());
+        showWeightPalette();
         std::weak_ptr<bool> alive = mAlive;
         mListener = scene::Graph::current().addListener([this, alive](scene::Change c, NodeId id) {
             // Values only matter on the skin (weights, layers) and its influence links (locks); the rest would refresh per frame.
@@ -768,8 +774,7 @@ public:
         scene::Graph::current().removeListener(mListener);
         mAlive.reset();
         gWeightTool = nullptr;
-        if (QDockWidget* d = weightPaletteDock())
-            d->hide();
+        delete gWeightPalette;
     }
 
     bool ownsBrushRadius() const override { return true; }
@@ -1807,16 +1812,6 @@ void startWeightPaint()
 
 void registerWeightPaint()
 {
-    panels::add({.id = kWeightPaletteId,
-                 .title = "Paint Weights",
-                 .create = [](QWidget* parent) -> QWidget* { return gWeightPalette = new WeightPaintPalette(parent); },
-                 .area = Qt::LeftDockWidgetArea,
-                 .icon = "brush",
-                 .open = false,
-                 .place = [](QDockWidget* d) { d->setProperty(panels::kOwnSizeProperty, true); },
-                 .floatFirst = true,
-                 .toolPalette = true,
-                 .docs = "weight-painting"});
     auto add = [](const char* id, const char* label, std::function<void()> fn, const char* python, const char* doc) {
         actions::add({.id = id, .label = label, .category = "Rig", .run = std::move(fn), .doc = doc, .python = python});
     };
@@ -1867,5 +1862,15 @@ void registerWeightPaint()
     optionBoxFor("rig.settleWeightsSimulate", "settleSkinWeights", {{"target", "simulate"}});
     optionBoxFor("rig.createWeightProxy", "createWeightProxy");
     actions::setEnabledWhen("rig.floodWeights", [] { return gWeightTool != nullptr; });
+    if (Action* paint = actions::registry().find("rig.paintWeights"))
+    {
+        paint->run = [] {
+            if (gWeightTool)
+                viewportTools::set(nullptr);
+            else
+                startWeightPaint();
+        };
+        paint->checked = [] { return gWeightTool != nullptr; };
+    }
 }
 } // namespace lila::ui

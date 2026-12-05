@@ -11,6 +11,7 @@
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QMessageBox>
@@ -19,6 +20,7 @@
 #include <QNetworkReply>
 #include <QPointer>
 #include <QProcess>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
@@ -98,6 +100,9 @@ State& state()
     static State s;
     return s;
 }
+
+/** Set once Lila closes itself to install a downloaded update. */
+bool gClosingForInstall = false;
 
 /** Stops a file check still running on a worker thread when Lila exits. */
 std::atomic<bool> gStopChecks{false};
@@ -365,6 +370,7 @@ void closeForInstall(QWidget* window)
     }
     if (!window->window()->close())
         return;
+    gClosingForInstall = true;
     // The installer starts the new Lila when it finishes if this flag exists.
     QDir().mkpath(updateDir());
     QFile flag(QDir(updateDir()).filePath("relaunch"));
@@ -789,6 +795,90 @@ void startAutoCheck(QWidget* window)
             offer(win, r);
         });
     });
+}
+
+namespace
+{
+QString startupMarker()
+{
+    return QString::fromStdWString((paths::userConfigDir() / "startup-unfinished").wstring());
+}
+
+/** The manifest, fetched before the event loop runs; false when the check fails. */
+bool fetchManifestNow(Release& out)
+{
+    QEventLoop loop;
+    bool ok = false;
+    fetchManifest([&](bool fetched, const Release& r) {
+        ok = fetched;
+        out = r;
+        loop.quit();
+    });
+    loop.exec();
+    return ok;
+}
+
+/** Downloads the update with a progress window; true once Lila should exit so it installs. */
+bool downloadBeforeStart(const Release& r)
+{
+    QProgressDialog dlg(QString("Downloading Lila %1").arg(QString::fromStdString(r.version)), "Start Without Updating", 0, 100);
+    dlg.setWindowTitle("Update");
+    dlg.setAutoClose(false);
+    dlg.setAutoReset(false);
+    dlg.setMinimumDuration(0);
+    QTimer poll;
+    QObject::connect(&poll, &QTimer::timeout, &dlg, [&dlg] {
+        if (const State& s = state(); s.download)
+            dlg.setValue(percent(*s.download));
+        else if (!s.checking)
+            dlg.close();
+    });
+    install(&dlg, r, true);
+    poll.start(200);
+    dlg.exec();
+    if (!gClosingForInstall)
+        endDownload(true);
+    return gClosingForInstall;
+}
+} // namespace
+
+bool updateBeforeStart()
+{
+    const QString marker = startupMarker();
+    const bool unfinished = QFile::exists(marker);
+    if (QFile f(marker); f.open(QIODevice::WriteOnly))
+        f.close();
+    if (!unfinished || !supported() || !PrefStore::get().value<bool>("general", kCheckPref, true))
+        return false;
+    Release r;
+    if (!fetchManifestNow(r) || compareVersions(r.version, version::number()) <= 0 || !installable(r))
+        return false;
+    if (PrefStore::get().value<std::string>("general", kSkipPref, "") == r.version)
+        return false;
+    log::info("the last start didn't finish; offering Lila {} before the renderer starts", r.version);
+    QMessageBox box;
+    box.setWindowTitle("Update");
+    box.setIcon(QMessageBox::Warning);
+    box.setText(QString("Lila closed while starting last time. Lila %1 is available and may fix that.").arg(QString::fromStdString(r.version)));
+    const bool metered = meteredConnection();
+    QStringList info{QString("You have %1.").arg(version::number())};
+    if (const QString line = downloadLine(preferredPackage(r)); !line.isEmpty())
+        info << line;
+    if (metered)
+        info << "This connection is metered.";
+    box.setInformativeText(info.join("\n\n"));
+    QPushButton* now = box.addButton("Update Now", QMessageBox::AcceptRole);
+    QPushButton* start = box.addButton("Start Lila", QMessageBox::RejectRole);
+    now->setToolTip("Downloads the update, installs it and opens the new Lila.");
+    box.setDefaultButton(metered ? start : now);
+    box.setEscapeButton(start);
+    box.exec();
+    return box.clickedButton() == now && downloadBeforeStart(r);
+}
+
+void startupFinished()
+{
+    QFile::remove(startupMarker());
 }
 
 void checkNow(QWidget* window)

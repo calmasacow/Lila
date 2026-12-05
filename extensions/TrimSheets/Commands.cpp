@@ -1166,7 +1166,7 @@ void registerCommands(ext::Context& ctx)
         .doc = "Change a trim sheet and save it. values= merges into the trim given by trim= (index or name), or into the sheet "
                "itself without trim=. For example {'profile': {'style': 'groove', 'bevelPx': 6}}, {'tags': ['edge']} or {'pxPerM': 1024}. "
                "add= appends a trim ({'name', 'min': [x, y], 'max': [x, y], 'kind', 'profile'}) and remove= deletes one. Profile "
-               "styles are flat, raised, recessed, doubleBevel, step, halfPipe, groove, ribs, rivets, bolts, vents, tread and planks. "
+               "styles are flat, raised, recessed, doubleBevel, step, halfPipe, groove, ribs, rivets, bolts, vents, tread, planks and bricks. "
                "Kinds are stripU, stripV, rect, radial, unique and flat. Rebake afterwards (trimSheetBake, trims= for just the changed "
                "ones). Returns the sheet summary.",
         .flags = {sheetFlag(),

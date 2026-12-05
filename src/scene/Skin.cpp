@@ -209,6 +209,24 @@ void WeightTable::markPointAuthored(size_t p)
         automatic[p].clear();
 }
 
+size_t WeightTable::changedPoints(const WeightTable& other, float tolerance) const
+{
+    size_t changed = 0;
+    for (size_t p = 0; p < std::max(points.size(), other.points.size()); ++p)
+    {
+        auto differs = [&](const WeightTable& a, const WeightTable& b) {
+            if (p >= a.points.size())
+                return false;
+            for (const Entry& e : a.points[p])
+                if (std::abs(e.second - b.get(p, e.first)) > tolerance)
+                    return true;
+            return false;
+        };
+        changed += differs(*this, other) || differs(other, *this);
+    }
+    return changed;
+}
+
 bool WeightTable::pointAutomatic(size_t p) const
 {
     if (p >= automatic.size() || p >= points.size())
@@ -1626,12 +1644,18 @@ void registerSkinCommandsImpl()
             NodeId skin = skin::resolve(g, objs.back(), "normalizeWeights");
             skin::WeightEdit edit(g, skin);
             WeightTable& t = edit.table();
+            const WeightTable before = t;
             for (uint32_t p : pointsArg(a, g, skin, true))
                 if (p < t.points.size())
                     t.normalize(p, edit.locked());
+            const size_t changed = t.changedPoints(before);
             edit.commit();
             skin::reportAutomatic(g);
-            return nullptr;
+            if (changed)
+                log::info("normalizeWeights: {} vertices normalized", changed);
+            else
+                log::warn("normalizeWeights: nothing to do, every vertex's weights already sum to 1");
+            return changed;
         },
     });
 
@@ -1654,12 +1678,19 @@ void registerSkinCommandsImpl()
             skin::WeightEdit edit(g, skin);
             WeightTable& t = edit.table();
             float threshold = a.get<float>("threshold");
+            const WeightTable before = t;
             for (uint32_t p : pointsArg(a, g, skin, true))
                 if (p < t.points.size())
                     t.prune(p, edit.maxInfluences(), threshold, edit.locked());
+            const size_t changed = t.changedPoints(before);
             edit.commit();
             skin::reportAutomatic(g);
-            return nullptr;
+            if (changed)
+                log::info("pruneWeights: {} vertices pruned", changed);
+            else
+                log::warn("pruneWeights: nothing to do, no weight is below {} and no vertex has more than {} influences", threshold,
+                          edit.maxInfluences());
+            return changed;
         },
     });
 

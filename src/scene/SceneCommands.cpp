@@ -986,12 +986,13 @@ void registerCommands()
             {"add", "add", T::Bool, false, ""},
             {"deselect", "d", T::Bool, false, ""},
             {"toggle", "tgl", T::Bool, false, ""},
-            {"clear", "cl", T::Bool, false, "Select nothing."},
+            {"clear", "cl", T::Bool, false, "Select nothing: objects and components."},
         },
         .run = [](const Args& a) -> json {
             if (a.get<bool>("clear"))
             {
                 Graph::current().select({});
+                components::clear();
                 return nullptr;
             }
             std::vector<std::string> names;
@@ -1006,6 +1007,9 @@ void registerCommands()
                               : a.get<bool>("toggle") ? SelectMode::Toggle
                                                      : SelectMode::Replace;
             Graph::current().select(idsOf(names), mode);
+            // Replacing the selection with nothing selects nothing at all, components included.
+            if (names.empty() && mode == SelectMode::Replace)
+                components::clear();
             return nullptr;
         },
     });

@@ -48,11 +48,14 @@ struct CoverInputs
 {
     std::vector<std::pair<const Term*, const std::vector<float>*>> terms;
     std::vector<const std::vector<float>*> weights;
+    /** The settlement masks (cityFootprint, landcover_urban), for rules kept out of towns. */
+    const std::vector<float>* town = nullptr;
+    const std::vector<float>* urban = nullptr;
     bool dead = false;
 
     double fit(const Heightfield& h, double x, double z) const
     {
-        if (dead)
+        if (dead || (town && coverSample(*town, h, x, z) > 0.05) || (urban && coverSample(*urban, h, x, z) > 0.25))
             return 0.0;
         double a = 1.0;
         for (const auto& [t, g] : terms)
@@ -136,7 +139,8 @@ json CoverSpec::toJson() const
                           {"sink", r.sink},
                           {"solid", r.solid},
                           {"minFit", r.minFit},
-                          {"faceDownhill", r.faceDownhill}});
+                          {"faceDownhill", r.faceDownhill},
+                          {"inTowns", r.inTowns}});
     }
     return {{"seed", seed}, {"maxCount", maxCount}, {"densityScale", densityScale}, {"rules", rulesJ}};
 }
@@ -220,6 +224,7 @@ CoverSpec CoverSpec::fromJson(const json& j)
         r.solid = rj.value("solid", r.solid);
         r.minFit = std::clamp(rj.value("minFit", r.minFit), 0.0, 1.0);
         r.faceDownhill = rj.value("faceDownhill", r.faceDownhill);
+        r.inTowns = rj.value("inTowns", r.inTowns);
         s.rules.push_back(std::move(r));
     }
     return s;
@@ -470,6 +475,11 @@ CoverResult scatterCover(const Heightfield& h, const CoverSpec& s, const std::ve
         };
         weights(rule.biomes, &biomeMask);
         weights(rule.layers, &layerMask);
+        if (!rule.inTowns)
+        {
+            in.town = fields.get("cityFootprint");
+            in.urban = fields.get("landcover_urban");
+        }
         if (in.weights.empty() && (!rule.biomes.empty() || !rule.layers.empty()))
             in.dead = true;
         for (size_t i = 0; i < rule.items.size(); ++i)

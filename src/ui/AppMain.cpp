@@ -96,6 +96,8 @@
 #include "ui/TopologyTool.h"
 #include "ui/TopologyToolkit.h"
 #include "ui/CurveToolkit.h"
+#include "ui/VertexColorToolkit.h"
+#include "ui/SkinToolkit.h"
 #include "ui/RigViewport.h"
 #include "ui/SculptPanel.h"
 #include "ui/Shelf.h"
@@ -173,6 +175,8 @@ void registerUi()
     registerTopologyActions();
     registerTopologyToolkitActions();
     registerCurveToolkitActions();
+    registerVertexColorToolkitActions();
+    registerSkinToolkitActions();
     registerKnifeActions();
     gpuDriver::registerActions();
     basicRenderer::registerActions();
@@ -275,6 +279,13 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     mainq::setWakeup([&app] { QMetaObject::invokeMethod(&app, [] { mainq::drain(); }, Qt::QueuedConnection); });
     mainq::drain();
 
+    // Before any shader builds, so a driver that crashes Lila while starting can't keep it from updating.
+    if (updater::updateBeforeStart())
+    {
+        updater::installPendingOnExit();
+        return 0;
+    }
+
     registerUi();
     Hotkeys::get().install();
     render::Renderer::get().start();
@@ -347,6 +358,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
                 io::fileTypes::applyPrefs();
         });
         updater::startAutoCheck(&window);
+        QTimer::singleShot(60 * 1000, &window, [] { updater::startupFinished(); });
         issueReport::startup(&window);
         rc = app.exec();
         // Tearing the window down resizes and hides viewports, and a swapchain rebuilt for one of those crashes some drivers.
@@ -358,6 +370,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     bake::cancelAsyncBake(true);
     telemetry::stop();
     achievementRules::stop();
+    updater::startupFinished();
     updater::installPendingOnExit();
     io::recovery::endSession();
 

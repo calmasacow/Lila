@@ -612,6 +612,14 @@ struct FrameState
      * On with no colour yet (the first frame has not arrived), the view shows the plain background.
      */
     bool externalScene = false;
+    /** What the path-traced view changed when it took this state's scene over, put back before the state draws again. */
+    struct HandedOver
+    {
+        DrawList meshes;
+        bool envBackground, ambientOcclusion, kuwahara, outline;
+        float groundShadow;
+    };
+    std::optional<HandedOver> pathTraceHandOver;
     /** Straight alpha over the background, row 0 at the top: RGBA8 sRGB or RGBA16F linear. Stretched to the view. */
     TexturePtr externalColor;
     /** R32F distance along the view axis in cm, 0 or less where nothing was hit; null when the renderer gave none. */

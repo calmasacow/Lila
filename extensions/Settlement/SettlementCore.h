@@ -369,6 +369,8 @@ struct Profile
     std::string blockType = "auto"; // the type ordinary blocks take (blockTypeName), auto chooses by era and block shape
     std::string lotMethod = "auto"; // how ordinary blocks are cut into lots (lotMethodName), auto chooses by block type and era
     double windAngle = 0.0;         // degrees: the prevailing wind blows toward this heading (0 is +X); industry goes downwind
+    // Road profiles (cross-sections) each street class takes, by class; empty takes defaultRoadProfile.
+    std::string roadArterial, roadCollector, roadLocal, roadAlley, roadPath;
     SitingRules siting;
 
     // Ranges the street metrics should land in (Boeing 2019 measures), checked by targetReport.

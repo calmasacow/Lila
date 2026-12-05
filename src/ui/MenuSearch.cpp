@@ -45,6 +45,13 @@ namespace lila::ui::menuSearch
 {
 namespace
 {
+/** Search text without hyphens, so "xray" finds X-Ray and "x-ray" finds a keyword spelled xray. */
+QString folded(QString s)
+{
+    s.remove('-');
+    return s;
+}
+
 QString plain(const QAction* a)
 {
     // Menus append the shortcut after a tab; the search box shows it in its own column.
@@ -71,7 +78,7 @@ QStringList keywordsOf(const QAction* a)
 bool keywordMatch(const QStringList& keywords, const QString& query)
 {
     return !query.isEmpty() &&
-           std::any_of(keywords.begin(), keywords.end(), [&](const QString& k) { return k.startsWith(query, Qt::CaseInsensitive); });
+           std::any_of(keywords.begin(), keywords.end(), [q = folded(query)](const QString& k) { return folded(k).startsWith(q, Qt::CaseInsensitive); });
 }
 
 bool keywordMatch(const QAction* a, const QString& query)
@@ -89,12 +96,12 @@ void setRowVisible(QAction* a, bool on)
 
 bool matches(const QAction* a, const QString& text, int depth = 0)
 {
-    if (plain(a).contains(text, Qt::CaseInsensitive) || keywordMatch(a, text))
+    if (folded(plain(a)).contains(folded(text), Qt::CaseInsensitive) || keywordMatch(a, text))
         return true;
     // A widget row has no text of its own; its labels name it.
     if (auto* wa = qobject_cast<const QWidgetAction*>(a); wa && wa->defaultWidget())
         for (const QLabel* l : wa->defaultWidget()->findChildren<QLabel*>())
-            if (l->text().contains(text, Qt::CaseInsensitive))
+            if (folded(l->text()).contains(folded(text), Qt::CaseInsensitive))
                 return true;
     if (QMenu* sub = a->menu(); sub && depth < 8)
         for (const QAction* c : sub->actions())
@@ -372,11 +379,12 @@ void collectTearOffs(QMenu* menu, const QString& label, const QString& path, std
 }
 
 /** Every word must appear in the label or the path; rows whose label starts with the query come first. */
-int score(const QString& label, const QString& path, const QString& query)
+int score(const QString& rawLabel, const QString& path, const QString& rawQuery)
 {
-    if (query.isEmpty())
+    if (rawQuery.isEmpty())
         return 1;
-    QString hay = label + ' ' + path;
+    const QString label = folded(rawLabel), query = folded(rawQuery);
+    QString hay = label + ' ' + folded(path);
     for (const QString& w : query.split(' ', Qt::SkipEmptyParts))
         if (!hay.contains(w, Qt::CaseInsensitive))
             return 0;

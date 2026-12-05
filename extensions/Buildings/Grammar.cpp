@@ -78,6 +78,9 @@ struct Ctx
     int glazing = 0;     // placeholder variant offset: 10 glazes enterable buildings clear
     glm::vec4 cRender{1.0f}, cTrim{1.0f}, cBase{1.0f}, cRoof{1.0f};
     int bayCounter = 0;
+    bool stairsPlaced = false; // external stairs go on one facade per building
+    bool gasPlaced = false;    // so does the gas meter
+    bool atmPlaced = false;    // and the cash machine
 
     double rnd(uint64_t salt) const { return unitRandom(key, salt); }
     double rnd(std::string_view s) const { return unitRandom(key, fnv(s)); }
@@ -215,7 +218,42 @@ Module wallModule(const Frame& f, double s, double t, double d, const std::strin
     return m;
 }
 
-Module groundModule(Vec3 at, Vec2 facing, const std::string& type, const std::string& kind, const std::string& path, Vec3 size, int variant = 0)
+Module groundModule(Vec3 at, Vec2 facing, const std::string& type, const std::string& kind, const std::string& path, Vec3 size, int variant = 0);
+
+/** What gathers round a house door: a lamp, a mailbox and nameplate on the wall, a potted plant and sometimes a bicycle. */
+void doorClutter(Ctx& c, const Frame& f, double oc, double ow, double t0, double t1, const std::string& bpath)
+{
+    const Style& st = c.st;
+    const Vec2 out(f.n.x, f.n.z), along(f.u.x, f.u.z);
+    if (c.rnd(bpath + "/lamp") < st.wallLamps)
+        c.addModule(wallModule(f, oc + ow * 0.5 + 30.0, t1 - 25.0, -1.0, "lamp.wall", "wallLamp", bpath + "/lamp", {30.0, 40.0, 30.0}));
+    if (c.rnd(bpath + "/post") < st.doorClutter)
+    {
+        c.addModule(wallModule(f, oc - ow * 0.5 - 35.0, t0 + 100.0, -1.0, "facade.mailbox", "mailbox", bpath + "/mailbox", {35.0, 40.0, 20.0}));
+        c.addModule(wallModule(f, oc - ow * 0.5 - 35.0, t0 + 155.0, -1.0, "facade.nameplate", "nameplate", bpath + "/nameplate", {25.0, 30.0, 4.0}));
+    }
+    if (c.rnd(bpath + "/plant") < st.doorClutter)
+        c.addModule(groundModule(f.at(oc + ow * 0.5 + 55.0, c.groundLo, -45.0), out, "plant.potted", "planter", bpath + "/planter", {60.0, 80.0, 60.0}));
+    if (c.rnd(bpath + "/bike") < st.doorClutter * 0.3)
+        c.addModule(groundModule(f.at(oc - ow * 0.5 - 130.0, c.groundLo, -45.0), along, "prop.bicycle", "bicycle", bpath + "/bicycle", {180.0, 100.0, 60.0}));
+}
+
+/** A shop door's noren, the payphone on the pier beside it and, once per building, a cash machine. */
+void shopDoorDressing(Ctx& c, const Frame& f, double oc, double ow, double t0, double oh, const std::string& bpath)
+{
+    const Style& st = c.st;
+    if (c.rnd(bpath + "/noren") < st.noren)
+        c.addModule(wallModule(f, oc, t0 + std::min(oh, 250.0) - 85.0, -2.0, "noren", "noren", bpath + "/noren", {ow + 20.0, 85.0, 4.0}));
+    if (c.rnd(bpath + "/phone") < st.shopPhones)
+        c.addModule(wallModule(f, oc + ow * 0.5 + 30.0, t0 + 95.0, -1.0, "phone.shop", "payphone", bpath + "/phone", {35.0, 50.0, 30.0}));
+    if (!c.atmPlaced && c.rnd(bpath + "/atm") < st.atms)
+    {
+        c.addModule(wallModule(f, oc - ow * 0.5 - 50.0, t0, -1.0, "atm", "atm", bpath + "/atm", {70.0, 170.0, 45.0}));
+        c.atmPlaced = true;
+    }
+}
+
+Module groundModule(Vec3 at, Vec2 facing, const std::string& type, const std::string& kind, const std::string& path, Vec3 size, int variant)
 {
     Module m;
     m.type = type;
@@ -1210,6 +1248,17 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                         if (r.enterable && !courtyard)
                             d.data = {{"entry", true}, {"interior", c.spec.id}};
                         c.addModule(std::move(d));
+                        // A payphone on the pier beside the shopfront, and a cash machine in some fronts.
+                        if (c.rnd(bpath + "/phone") < st.shopPhones)
+                            c.addModule(wallModule(f, o.s1 + 25.0, o.t0 + 95.0, -1.0, "phone.shop", "payphone", bpath + "/phone", {35.0, 50.0, 30.0}));
+                        if (!c.atmPlaced && c.rnd(bpath + "/atm") < st.atms)
+                        {
+                            c.addModule(wallModule(f, o.s0 + 45.0, o.t0, -1.0, "atm", "atm", bpath + "/atm", {70.0, 170.0, 45.0}));
+                            c.atmPlaced = true;
+                        }
+                        if (c.rnd(bpath + "/noren") < st.noren)
+                            c.addModule(wallModule(f, o.s1 - dw * 0.5 - 20.0, o.t0 + std::min(oh - 10.0, 250.0) - 85.0, -2.0, "noren", "noren",
+                                                   bpath + "/noren", {dw + 20.0, 85.0, 4.0}));
                         // In front of the door, which stands at one end of the shopfront.
                         stoop(o.s1 - dw * 0.5 - 20.0, dw);
                     }
@@ -1243,6 +1292,10 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                     op.kind = openKind == "rollup" ? "garage" : "door";
                     op.slot = openType;
                     stoop(oc, ow);
+                    if (ground && openKind == "door" && openType == "door.shop")
+                        shopDoorDressing(c, f, oc, ow, o.t0, oh, bpath);
+                    else if (ground && openKind == "door")
+                        doorClutter(c, f, oc, ow, o.t0, o.t1, bpath);
                 }
                 else
                 {
@@ -1286,6 +1339,10 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                     Module m = wallModule(f, oc, y0, -1.0, "balcony." + bk, "balcony", bpath + "/balcony",
                                           {std::min(bw - 10.0, ow + 80.0), 105.0, bk == "iron" ? 70.0 : 120.0}, v);
                     c.addModule(std::move(m));
+                    // On the balcony's floor at one end, facing out.
+                    if (c.rnd(bpath + "/dish") < st.dishes)
+                        c.addModule(wallModule(f, oc + std::min(bw - 10.0, ow + 80.0) * 0.5 - 45.0, y0 + 15.0, -(bk == "iron" ? 40.0 : 70.0), "roof.clutter.dish",
+                                               "dish", bpath + "/dish", {60.0, 70.0, 40.0}));
                 }
                 r.openings.push_back(std::move(op));
             }
@@ -1328,6 +1385,18 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
         c.addModule(std::move(m));
     }
 
+    // A blade sign at the facade's near end, from the first upper floor up, for the same business as the sign board.
+    if (st.bladeSigns > 0.0 && street && baseTier && signFirst >= 0 && tier.floors.size() >= 2 && c.rnd(fpath + "/blade") < st.bladeSigns)
+    {
+        const double yb = tier.floors[1].y0 + 20.0, yt = tier.top - 40.0;
+        if (yt - yb > 150.0)
+        {
+            Module m = wallModule(f, std::max(cw, 40.0), yb, -1.0, "sign.blade", "bladeSign", fpath + "/blade", {14.0, std::min(yt - yb, 900.0), 70.0});
+            m.data = {{"text", c.spec.businesses.empty() ? c.spec.name : c.spec.businesses.front().name}, {"face", "sides"}};
+            c.addModule(std::move(m));
+        }
+    }
+
     // Cornice at the wall top (not under a pitched roof's eaves).
     if (hasCornice)
     {
@@ -1352,6 +1421,23 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
     // A drainpipe at one end of street facades.
     if (st.drainpipes && street && baseTier && L > 400.0 && !arcade)
         c.addModule(wallModule(f, L - std::max(cw * 0.5, 8.0), c.groundLo, -7.5, "drainpipe", "drainpipe", fpath + "/drainpipe", {12.0, stripTop - 3.0 - c.groundLo, 12.0}));
+
+    // A gas meter and cylinders at the near end of one side or back facade.
+    if (st.gasMeters > 0.0 && !c.gasPlaced && !street && !courtyard && baseTier && L >= 250.0 && c.rnd(std::string_view("gas")) < st.gasMeters)
+    {
+        c.addModule(wallModule(f, cw + 60.0, c.groundLo, -1.0, "utility.gas", "gasMeter", fpath + "/gas", {60.0, 130.0, 40.0}));
+        c.gasPlaced = true;
+    }
+
+    // Steel stairs up one side or back facade to the top floor, at its far end.
+    if (st.externalStairs > 0.0 && !c.stairsPlaced && !street && !courtyard && baseTier && tier.floors.size() >= 2 && L >= 450.0 &&
+        c.rnd(std::string_view("stairs")) < st.externalStairs)
+    {
+        const double h = tier.floors.back().y0 - c.groundLo;
+        c.addModule(wallModule(f, L - 210.0 - cw, c.groundLo, -1.0, "stairs.external", "stairs", fpath + "/stairs", {420.0, h, 120.0},
+                               int(tier.floors.size()) - 1));
+        c.stairsPlaced = true;
+    }
 
     r.facades.push_back(fac);
 }
@@ -1383,6 +1469,9 @@ constexpr double kRisesAbove = 60.0;
  */
 Ring edgesMovedIn(const Ring& ring, const std::vector<double>& in);
 
+/** How far a parapet's coping stands proud of the wall on each face, cm. */
+constexpr double kCopingOverhang = 6.0;
+
 void parapet(Ctx& c, const Ring& wallRing, std::vector<int> sides, double y, double h, int owner, const std::vector<double>& neighbourTop = {})
 {
     const double t = 25.0;
@@ -1393,7 +1482,7 @@ void parapet(Ctx& c, const Ring& wallRing, std::vector<int> sides, double y, dou
         if (sides[e] == 1 && neighbourTop[e] < y - kRisesAbove)
         {
             sides[e] = 2;
-            in[e] = 3.0 + kPartyGap + 1.0;
+            in[e] = kCopingOverhang + kPartyGap + 1.0;
             held = true;
         }
     const Ring ring = held ? edgesMovedIn(wallRing, in) : wallRing;
@@ -1402,9 +1491,9 @@ void parapet(Ctx& c, const Ring& wallRing, std::vector<int> sides, double y, dou
         if (e < sides.size() && sides[e] == 1)
             continue;
         const auto [start, end] = bandEnds(ring, sides, e);
-        // The wall carried up, then a coping a little wider than it on top.
-        ringBand(c.r.shell, ring, e, start, end, y, y + h - 5.0, -t, 0.0, MatRender, TrimRender, owner, PartParapet, c.cRender, false, false, true);
-        ringBand(c.r.shell, ring, e, start, end, y + h - 5.0, y + h, -t - 2.0, 3.0, MatTrim, TrimCoping, owner, PartParapet, c.cTrim, true, true, true);
+        // The wall carried up, then a coping wider than it on both faces, deep enough to read as a capping stone.
+        ringBand(c.r.shell, ring, e, start, end, y, y + h - 10.0, -t, 0.0, MatRender, TrimRender, owner, PartParapet, c.cRender, false, false, true);
+        ringBand(c.r.shell, ring, e, start, end, y + h - 10.0, y + h, -t - kCopingOverhang, kCopingOverhang, MatTrim, TrimCoping, owner, PartParapet, c.cTrim, true, true, true);
     }
 }
 
@@ -1494,6 +1583,42 @@ Ring edgesMovedIn(const Ring& ring, const std::vector<double>& in)
     return out;
 }
 
+/** The part of a polygon between heights lo and hi (Sutherland-Hodgman against each), uvs carried along. */
+void sliceY(const std::vector<Vec3>& p, const std::vector<glm::vec2>& uv, double lo, double hi, std::vector<Vec3>& op, std::vector<glm::vec2>& ouv)
+{
+    std::vector<Vec3> a = p, b;
+    std::vector<glm::vec2> au = uv, bu;
+    for (int side = 0; side < 2; ++side)
+    {
+        b.clear();
+        bu.clear();
+        auto inside = [&](const Vec3& q) { return side == 0 ? q.y >= lo : q.y <= hi; };
+        const double cut = side == 0 ? lo : hi;
+        for (size_t k = 0; k < a.size(); ++k)
+        {
+            const size_t n = (k + 1) % a.size();
+            const bool ik = inside(a[k]), in = inside(a[n]);
+            if (ik)
+            {
+                b.push_back(a[k]);
+                bu.push_back(au[k]);
+            }
+            if (ik != in)
+            {
+                const double t = (cut - a[k].y) / (a[n].y - a[k].y);
+                b.push_back(a[k] + (a[n] - a[k]) * t);
+                bu.push_back(au[k] + (au[n] - au[k]) * float(t));
+            }
+        }
+        a.swap(b);
+        au.swap(bu);
+        if (a.size() < 3)
+            break;
+    }
+    op = std::move(a);
+    ouv = std::move(au);
+}
+
 void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owner)
 {
     // Party edges end in a gable at the party wall: pulled in by the overhang the roof adds, so the eaves never reach over
@@ -1550,6 +1675,7 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
     if (kind == "mansard")
         pitch = 60.0;
     ro.pitch = pitch;
+    ro.thickness = kind == "sheet" || c.st.roofMaterial == "sheet" ? std::min(c.st.roofThickness, 8.0) : c.st.roofThickness;
     ro.uvScale = 200.0;
     if (kind == "gable" || kind == "sheet")
     {
@@ -1587,7 +1713,31 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
     const auto parts = partAttr ? partAttr->values<int32_t>() : std::span<const int32_t>{};
     const auto* uvAttr = rr.mesh.cornerAttrs().find(lila::geo::attr::uvName(0));
     const auto uvs = uvAttr ? uvAttr->values<glm::vec2>() : std::span<const glm::vec2>{};
-    const int roofMat = (c.st.roofMaterial == "sheet" || kind == "sheet" || c.spec.roofMaterial == "metal") ? MatMetal : MatRoof;
+    const int roofMat = (c.st.roofMaterial == "sheet" || kind == "sheet" || c.spec.roofMaterial == "metal") ? MatMetal
+                        : c.st.roofMaterial == "kawara"                                                      ? MatKawara
+                                                                                                             : MatRoof;
+    // Upturned eaves: over the overhang, from the wall line (unmoved, so walls and gables still meet the roof) out to the eave.
+    double eaveY = y, ridgeY = y;
+    for (lila::geo::Index pi = 0; pi < rr.mesh.pointCapacity(); ++pi)
+        if (rr.mesh.pointValid(pi))
+        {
+            eaveY = std::min(eaveY, rr.mesh.position(pi).y);
+            ridgeY = std::max(ridgeY, rr.mesh.position(pi).y);
+        }
+    if (kind != "hip" || c.st.eaveCurve <= 0.0)
+        eaveY = y;
+    // eaveSpan carries the curve up the roof past the wall line; the walls then rise by the lift there (a frieze).
+    const double drop = y - eaveY, band = std::max(drop, std::clamp(c.st.eaveSpan, 0.0, 1.0) * (ridgeY - eaveY));
+    const bool curve = band > 1.0;
+    const double lift = std::min(c.st.eaveCurve, band * 0.9);
+    const double frieze = band > drop + 1.0 ? lift * std::pow(1.0 - drop / band, 2.0) : 0.0;
+    auto upturn = [&](Vec3 q) {
+        const double t = std::clamp(1.0 - (q.y - eaveY) / band, 0.0, 1.0);
+        q.y += lift * t * t;
+        return q;
+    };
+    std::vector<Vec3> sp;
+    std::vector<glm::vec2> suv;
     std::vector<Vec3> pts;
     std::vector<glm::vec2> uv;
     for (lila::geo::Index fi = 0; fi < rr.mesh.faceCapacity(); ++fi)
@@ -1612,14 +1762,75 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         const int trim = part == 1 ? TrimRender : part == 3 ? TrimBand : TrimNone;
         const int pt = part == 1 ? PartGable : part == 2 ? PartSoffit : part == 3 ? PartCornice : PartRoof;
         const glm::vec4 col = part == 1 ? c.cRender : part == 0 ? c.cRoof : c.cTrim;
-        c.r.shell.poly(pts.data(), uv.data(), pts.size(), mat, trim, owner, pt, -1, col);
+        if (!curve || (part == 1 && frieze <= 0.0))
+        {
+            c.r.shell.poly(pts.data(), uv.data(), pts.size(), mat, trim, owner, pt, -1, col);
+            continue;
+        }
+        // Cut into bands across the overhang so the turn-up bends rather than tilts.
+        constexpr int kBands = 4;
+        for (int k = -1; k <= kBands; ++k)
+        {
+            const double lo = k < 0 ? -1e30 : eaveY + band * k / kBands, hi = k < 0 ? eaveY : k == kBands ? 1e30 : eaveY + band * (k + 1) / kBands;
+            sliceY(pts, uv, lo, hi, sp, suv);
+            if (sp.size() < 3)
+                continue;
+            for (Vec3& q : sp)
+                q = upturn(q);
+            c.r.shell.poly(sp.data(), suv.data(), sp.size(), mat, trim, owner, pt, -1, col);
+        }
     }
+    // The frieze the walls rise by under a curve that climbs past the wall line, faced both ways.
+    if (frieze > 0.5)
+        for (size_t k = 0; k < ring.size(); ++k)
+        {
+            const Vec2 a = ring[k], b = ring[(k + 1) % ring.size()];
+            const Vec3 q[4] = {{a.x, y, a.y}, {b.x, y, b.y}, {b.x, y + frieze, b.y}, {a.x, y + frieze, a.y}};
+            const Vec3 r[4] = {q[1], q[0], q[3], q[2]};
+            const glm::vec2 fuv[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+            c.r.shell.poly(q, fuv, 4, MatTrim, TrimNone, owner, PartCornice, -1, c.cTrim);
+            c.r.shell.poly(r, fuv, 4, MatTrim, TrimNone, owner, PartCornice, -1, c.cTrim);
+        }
+
+    // The ridge: its end points, for end tiles and a TV antenna.
+    std::vector<Vec3> ridge;
+    for (lila::geo::Index pi = 0; pi < rr.mesh.pointCapacity(); ++pi)
+        if (rr.mesh.pointValid(pi) && rr.mesh.position(pi).y > ridgeY - 1.0)
+        {
+            const Vec3 p = rr.mesh.position(pi);
+            if (std::none_of(ridge.begin(), ridge.end(), [&](const Vec3& q) { return glm::length(q - p) < 50.0; }))
+                ridge.push_back(p);
+        }
+    Vec2 centre(0.0);
+    for (const Vec2& q : ring)
+        centre += q / double(ring.size());
+    const std::string rpath = owner >= 0 && size_t(owner) < c.r.modules.size() ? c.r.modules[size_t(owner)].path : std::string("roof");
+    if (c.st.ridgeEnds && roofMat == MatKawara)
+        for (size_t k = 0; k < ridge.size() && k < 4; ++k)
+        {
+            const Vec2 out = Vec2(ridge[k].x, ridge[k].z) - centre;
+            c.addModule(groundModule(ridge[k], out, "roof.ridgeEnd", "ridgeEnd", rpath + "/ridgeEnd" + std::to_string(k), {60.0, 60.0, 30.0}));
+        }
+    if (!ridge.empty() && c.rnd(rpath + "/antenna") < c.st.antennas)
+        c.addModule(groundModule(ridge.front(), c.spec.front, "roof.clutter.antenna", "antenna", rpath + "/antenna", {30.0, 300.0, 30.0}));
 }
 
 /** Water tanks, AC units, vents, antennas and rebar on a flat top, laid out with Weathering's rooftop rules. */
 void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
 {
     const Style& st = c.st;
+    // Railings along each edge of the top, on the parapet.
+    if (st.railings > 0.0 && c.rnd(tierPath + "/railings") < st.railings)
+        for (size_t k = 0; k < tier.ring.size(); ++k)
+        {
+            const Vec2 a = tier.ring[k], b = tier.ring[(k + 1) % tier.ring.size()];
+            const double len = glm::length(b - a);
+            if (len < 150.0 || (k < tier.sides.size() && tier.sides[k] == 1))
+                continue;
+            const Vec2 n = outward(a, b), mid = 0.5 * (a + b) - n * 30.0;
+            c.addModule(groundModule({mid.x, tier.top + std::max(0.0, st.parapet), mid.y}, n, "roof.railing", "railing",
+                                     tierPath + "/roof/railing" + std::to_string(k), {len - 60.0, 110.0, 5.0}));
+        }
     if (st.waterTanks <= 0.0 && st.clutter <= 0.0 && st.rebar <= 0.0)
         return;
     LILA_ZONE();
@@ -1701,7 +1912,7 @@ void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
         }
     if (c.rnd(tierPath + "/rebar") < st.rebar)
     {
-        // Rebar stands at the outer corners of the top, where the next floor's columns would rise: 45 cm in from both
+        // Rebar stands at the outer corners of the top, where the next floor's columns would rise: 55 cm in from both
         // sides (clear of a parapet), and only where that lands on the roof (an L-shaped top's inner corner is left out).
         const Ring& ring = tier.ring;
         const size_t n = ring.size();
@@ -1716,7 +1927,7 @@ void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
             const Vec2 a = glm::normalize(p - q), b = glm::normalize(r - q);
             const Vec2 bis = glm::normalize(a + b);
             const double half = 0.5 * std::acos(std::clamp(glm::dot(a, b), -1.0, 1.0));
-            const Vec2 at = q + bis * std::min(300.0, 45.0 / std::max(std::sin(half), 0.15));
+            const Vec2 at = q + bis * std::min(300.0, 55.0 / std::max(std::sin(half), 0.15));
             if (!inside(ring, at))
                 continue;
             c.addModule(groundModule({at.x, tier.top, at.y}, face, "rebar", "rebar", tierPath + "/roof/rebar" + std::to_string(placed), {20.0, 90.0, 20.0}));
@@ -1912,10 +2123,13 @@ void extras(Ctx& c, const TierPlan& base)
         // One mitred band round the lot, cut for the gate; each side a shell module rules can swap.
         auto band = [&](size_t e, BandEnd s0, BandEnd s1, const std::string& id) {
             const Vec2 p = wall[e], q = wall[(e + 1) % n];
-            const Vec2 m2 = 0.5 * (p + q);
+            // The module covers only this band's stretch of the side, short of a gate cut at either end.
+            const double L = glm::length(q - p);
+            const Vec2 u = L > 1e-9 ? (q - p) / L : Vec2(1.0, 0.0);
+            const Vec2 m2 = p + u * (0.5 * (s0.gap + L - s1.gap));
             const double g = c.spec.groundAt(m2);
             const double low = std::min({g, c.spec.groundAt(p), c.spec.groundAt(q)}) - 20.0, top = g + st.perimeterWall;
-            Module m = groundModule({m2.x, g, m2.y}, outward(p, q), "wall.perimeter", "perimeter", id, {glm::length(q - p), st.perimeterWall, 30.0});
+            Module m = groundModule({m2.x, g, m2.y}, outward(p, q), "wall.perimeter", "perimeter", id, {L - s0.gap - s1.gap, st.perimeterWall, 30.0});
             m.shell = true;
             const int owner = c.addModule(std::move(m));
             ringBand(c.r.shell, wall, e, s0, s1, low, top - 8.0, -15.0, 15.0, MatRender, TrimRender, owner, PartWall, c.cRender, false, false, true);
@@ -1951,6 +2165,97 @@ void extras(Ctx& c, const TierPlan& base)
                 depth = std::max(depth, glm::dot(q - ctr, -c.spec.front));
             const Vec2 at = ctr - glm::normalize(c.spec.front) * (depth + std::min(off * 0.5, 350.0));
             c.addModule(groundModule({at.x, c.spec.groundAt(at), at.y}, c.spec.front, "pool", "pool", "site/pool", {700.0, 0.0, std::min(off * 0.8, 400.0)}));
+        }
+    }
+}
+
+// Foot clutter ----------------------------------------------------------------------------------------------------------
+
+/** Whether a slot of this type keeps the ground in front of it clear (doors, steps, gates) or already stands there. */
+bool keepsGroundClear(const std::string& type)
+{
+    for (const char* p : {"door", "shopfront", "steps", "gate", "stairs", "shutter.rollup", "atm", "phone", "plant.", "prop.", "utility.", "portico", "column", "pool"})
+        if (type.starts_with(p))
+            return true;
+    return false;
+}
+
+/**
+ * Clutter by the building's condition: small things at the foot of its open walls (prop.clutter.<band>) and, on worse kept
+ * lots with room, bigger things further out in the yard (prop.yard.<band>). Clear of doors, steps and each other.
+ */
+void footClutter(Ctx& c, const TierPlan& base)
+{
+    if (c.st.footClutter <= 0.0)
+        return;
+    const double cond = conditionOf(c.spec, c.ed, c.st);
+    const std::string band = conditionBand(cond);
+    const Ring& ring = base.ring;
+    std::vector<Vec2> taken;
+    std::vector<std::pair<Vec2, Vec2>> walls; // perimeter walls and gates, as segments
+    for (const Module& m : c.r.modules)
+    {
+        if (keepsGroundClear(m.type) && m.origin.y < c.floor0 + 50.0)
+            taken.push_back({m.origin.x, m.origin.z});
+        if (m.type == "wall.perimeter" || m.type == "gate")
+        {
+            const Vec2 o(m.origin.x, m.origin.z), x = glm::normalize(Vec2(m.x.x, m.x.z) + Vec2(1e-12, 0.0));
+            walls.push_back({o - x * (m.size.x * 0.5), o + x * (m.size.x * 0.5)});
+        }
+    }
+    auto clearOf = [&](Vec2 p, double r) {
+        for (const Vec2& q : taken)
+            if (glm::length(p - q) < r)
+                return false;
+        for (const auto& [w0, w1] : walls)
+        {
+            const Vec2 d = w1 - w0;
+            const double t = std::clamp(glm::dot(p - w0, d) / std::max(glm::dot(d, d), 1e-9), 0.0, 1.0);
+            if (glm::length(p - (w0 + d * t)) < r * 0.5 + 30.0)
+                return false;
+        }
+        for (const Vec2& q : c.spec.entrances)
+            if (glm::length(p - q) < 180.0)
+                return false;
+        return true;
+    };
+    // Items per metre of open wall: one every 20 m or so on a new house, every 3 to 4 m on a derelict one.
+    const double perM = c.st.footClutter * (0.05 + 0.3 * std::pow(cond, 1.5));
+    const double yardPerM = band == "new" ? 0.0 : c.st.footClutter * 0.04 * (cond - 0.2);
+    for (size_t e = 0; e < ring.size(); ++e)
+    {
+        if (base.sides[e] == 1)
+            continue;
+        const double clear = e < base.clear.size() ? base.clear[e] : 1e9;
+        if (clear < 120.0)
+            continue;
+        const Vec2 a = ring[e], b = ring[(e + 1) % ring.size()];
+        const double L = glm::length(b - a);
+        if (L < 200.0)
+            continue;
+        const Vec2 u = (b - a) / L, out = outward(a, b);
+        const std::string ep = "site/clutter" + std::to_string(e);
+        auto place = [&](int i, double reach, const char* kind, Vec3 size, const std::string& type, double near) {
+            const std::string id = ep + (std::string_view(kind) == "yard" ? "/y" : "/c") + std::to_string(i);
+            const double s = 60.0 + c.rnd(id + "/s") * (L - 120.0);
+            const Vec2 p = a + u * s + out * reach;
+            if (!clearOf(p, near))
+                return;
+            // Standing things face out or along the wall, by turns.
+            const Vec2 facing = c.rnd(id + "/f") < 0.5 ? out : (c.rnd(id + "/g") < 0.5 ? u : -u);
+            c.addModule(groundModule({p.x, c.spec.groundAt(p), p.y}, facing, type, kind, id, size, int(c.rnd(id + "/v") * 8.0)));
+            taken.push_back(p);
+        };
+        const int n = int(L / 100.0 * perM + c.rnd(ep + "/n"));
+        for (int i = 0; i < n; ++i)
+            place(i, 30.0 + c.rnd(ep + "/d" + std::to_string(i)) * 20.0, "clutter", {80.0, 80.0, 60.0}, "prop.clutter." + band, 110.0);
+        if (clear >= 350.0 && yardPerM > 0.0)
+        {
+            const int ny = int(L / 100.0 * yardPerM + c.rnd(ep + "/ny"));
+            const double far = std::min(clear * 0.4, 260.0);
+            for (int i = 0; i < ny; ++i)
+                place(i, 120.0 + c.rnd(ep + "/yd" + std::to_string(i)) * std::max(0.0, far - 120.0), "yard", {200.0, 150.0, 150.0},
+                      "prop.yard." + band, 220.0);
         }
     }
 }
@@ -2014,7 +2319,8 @@ Palette paletteFor(const Ctx& c)
     p.trim = st.trims[size_t(p.trimIndex)];
     p.roof = st.roofs[size_t(p.roofIndex)];
     p.base = st.bases[size_t(pickIndex(st.bases.size(), 15))];
-    p.dirt = float(st.dirt.x + (st.dirt.y - st.dirt.x) * c.rnd(16));
+    // Better kept buildings sit at the clean end of the style's dirt range.
+    p.dirt = float(st.dirt.x + (st.dirt.y - st.dirt.x) * (0.75 * conditionOf(c.spec, c.ed, c.st) + 0.25 * c.rnd(16)));
     if (!c.spec.colour.empty())
     {
         p.render = hexColour(c.spec.colour, p.render);
@@ -2169,6 +2475,7 @@ std::shared_ptr<const Result> generate(const Spec& spec, const Style& style, con
     {
         LILA_ZONE_N("buildings.extras");
         extras(c, tiers.front());
+        footClutter(c, tiers.front());
     }
 
     // Floor plates and the core (W4).

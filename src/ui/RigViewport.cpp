@@ -534,6 +534,8 @@ void registerRigActions()
         PrefStore::get().set("general", "/rig/xrayJoints", !on);
         viewportTools::requestRedraw();
     }, "", "Draws joints through meshes so they can be seen and picked inside.");
+    if (Action* xray = actions::registry().find("rig.xrayJoints"))
+        xray->checked = [] { return PrefStore::get().value<bool>("general", "/rig/xrayJoints", false); };
 }
 } // namespace
 

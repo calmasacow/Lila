@@ -222,6 +222,7 @@ enum MaterialFlags : uint32_t
     MatUv1 = 1 << 10,
     MatNoInstanceColor = 1 << 21, // keeps its own base colour under a placement's instance colour
     MatInstanceColor2 = 1 << 22,  // takes a placement's second instance colour (the other tone of a two-tone piece)
+    MatTintBaseMap = 1 << 23,     // the base colour map multiplies the base colour
 };
 
 enum class ShadingModel : uint32_t

@@ -85,7 +85,10 @@ const json& worldSpecSchema()
              {"margin", num("Room round the imported streets, cm.")},
              {"culture", str("Naming culture. Defaults to the world's.")},
 {"create", obj("settlementCreate flags, for a settlement laid out by Settlement alone (outline, profile, seed, ...).")},
-             {"buildings", {{"description", "true, or {style, cell, lod, districts: {district name: style}}: build it with the Buildings generator."}}},
+             {"buildings", {{"description", "true, or {style, cell, lod, districts: {district name: style}, condition: {districts: {district name: 0 to 1}, "
+                                            "areas: [{polygon: [[x, z], ...], value}]}}: build it with the Buildings generator. condition sets how well kept "
+                                            "buildings are (0 new to 1 derelict), which picks their dirt and the clutter round them; buildings left out "
+                                            "work it out from their wealth and era."}}},
              {"furniture", {{"description", "true or settlementFurniture flags: street furniture as slots."}}}});
         json site = obj("A site kit: siteCreate's spec (siteInfo()['spec']) plus buildings.",
                         {{"kind", str("port, cruise, lighthouse, cemetery, airstrip, farm, village, compound, island (siteKinds).")},
@@ -127,9 +130,13 @@ const json& worldSpecSchema()
                                  {"enterable", {{"description", "Buildings given real interiors (buildingMakeEnterable) once everything is built: one pick or a "
                                                                  "list of them, each {programs: [police, church, civic, shop, ...], landmarks: true, styles: [...], "
                                                                  "ids: [building ids], limit, program, furnish}. A building is picked when any filter matches."}}}})},
-              {"slots", obj("Slot swap rules, per-slot overrides and pins (lila.slots).",
+              {"slots", obj("Slot swap rules, per-slot overrides, hand-placed slots and pins (lila.slots).",
                             {{"rules", {{"type", "array"}, {"description", "Rules as slotRule(rule=) takes them, applied in order."}, {"items", {{"type", "object"}}}}},
                              {"overrides", obj("{slot id: payload}.")},
+                             {"place", {{"type", "array"},
+                                        {"description", "Hand-placed slots, published into <name>_Slots after the sites: {id, type, at: [x, z], heading (degrees), "
+                                                        "height (absolute, cm) or offset (over the ground), tags, payload}."},
+                                        {"items", {{"type", "object"}, {"required", {"id", "type", "at"}}}}}},
                              {"pins", {{"type", "array"}, {"description", "Slot ids or 'owner:<id>' keys pinned after the build."}, {"items", {{"type", "string"}}}}}})},
               {"sites", {{"type", "array"}, {"items", site}}},
               {"zones", obj("Zones: a zone set's spec (lila://schema/zones) and generators run after it.",
@@ -231,6 +238,13 @@ void validateSpec(const json& spec)
             need(sl["overrides"].is_object(), "slots.overrides is a dict {slot id: payload}");
         if (sl.contains("pins"))
             need(sl["pins"].is_array(), "slots.pins is a list of keys");
+        if (sl.contains("place"))
+        {
+            need(sl["place"].is_array(), "slots.place is a list of slots");
+            for (const json& p : sl["place"])
+                need(p.is_object() && p.contains("id") && p.contains("type") && p.contains("at") && p["at"].is_array() && p["at"].size() >= 2,
+                     "slots.place entries are {id, type, at: [x, z], ...}");
+        }
     }
     if (spec.contains("buildings"))
     {

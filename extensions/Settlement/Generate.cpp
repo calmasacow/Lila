@@ -1730,7 +1730,12 @@ Layout build(const Site& site, const Ground& g, const Options& in, const WalkSur
     for (StreetClass c : {StreetClass::Arterial, StreetClass::Collector, StreetClass::Local, StreetClass::Alley, StreetClass::Path})
     {
         RoadProfile r;
-        builtinRoadProfile(defaultRoadProfile(c), &r);
+        const std::string& own = c == StreetClass::Arterial ? p.roadArterial : c == StreetClass::Collector ? p.roadCollector
+                               : c == StreetClass::Local    ? p.roadLocal
+                               : c == StreetClass::Alley    ? p.roadAlley
+                                                            : p.roadPath;
+        if (own.empty() || !builtinRoadProfile(own, &r))
+            builtinRoadProfile(defaultRoadProfile(c), &r);
         l.roads.push_back(r);
     }
     l.outline = makePolygon(outline);

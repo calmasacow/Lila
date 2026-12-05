@@ -994,7 +994,7 @@ void registerCoverCommand(ext::Context& ctx)
                "the forest biome, grass on the grass layer or debris below cliffs, or be your own. Each rule is {name, items, density "
                "(per m2 where it fits fully), footprint (cm kept clear, by default the item's size across), when: {input: [min, "
                "max], biome: name(s), layer: name(s)}, scale: [min, max], align (0 upright, 1 on the normal), turn (degrees), "
-               "sink (cm), solid (later rules keep clear of it), minFit, faceDownhill (turn +Z downhill)}. A rule can also be a "
+               "sink (cm), solid (later rules keep clear of it), minFit, faceDownhill (turn +Z downhill), inTowns (also grow inside settlements, the cityFootprint and landcover_urban masks; off by default)}. A rule can also be a "
                "slope band preset by name, or {preset, ...overrides}. The presets are "
                "scree (the cliffTalus band below cliffs), ledgePlants (flat spots near cliffs) and hangingRoots (cliff tops, "
                "facing downhill). Instances have rule, item, fit, random, slope and downhill. Pieces go where they fit, with a "
@@ -1097,12 +1097,13 @@ void registerCoverCommand(ext::Context& ctx)
             // Every piece becomes a slot: its rule picks the type, the rule's grid cell is its stable path.
             {
                 const json raw = a.flags.value("rules", json());
+                const json listed = raw.is_array() ? raw : raw.is_object() && raw.contains("rules") && raw["rules"].is_array() ? raw["rules"] : json::array();
                 std::string types;
                 for (size_t r = 0; r < spec.rules.size(); ++r)
                 {
                     std::string type = "plant." + surfIdentifier(spec.rules[r].name);
-                    if (raw.is_object() && raw.contains("rules") && raw["rules"].is_array() && r < raw["rules"].size() && raw["rules"][r].contains("slot"))
-                        type = raw["rules"][r]["slot"].get<std::string>();
+                    if (r < listed.size() && listed[r].is_object() && listed[r].contains("slot") && listed[r]["slot"].is_string())
+                        type = listed[r]["slot"].get<std::string>();
                     types += (types.empty() ? "" : ",") + type;
                 }
                 nodes.push_back({{"name", "Slots"},
