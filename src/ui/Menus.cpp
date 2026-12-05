@@ -209,8 +209,11 @@ features::Status sharedStatus(const std::vector<const Item*>& items, const std::
 
 QString statusTip(features::Status s)
 {
-    return s == features::Status::NotReady ? "Not ready for use yet: expect broken tools and lost work. Help > Roadmap shows what is ready."
-                                           : "Usable, with bugs to expect. Help > Roadmap shows what is ready.";
+    if (s == features::Status::NotReady)
+        return "Not ready for use yet: expect broken tools and lost work. Help > Roadmap shows what is ready.";
+    if (s == features::Status::OnHold)
+        return "Untested and may be unfinished. Work on it is paused. Help > Roadmap shows what is ready.";
+    return "Usable, with bugs to expect. Help > Roadmap shows what is ready.";
 }
 
 /** "  (in development)", after a row's label. */
