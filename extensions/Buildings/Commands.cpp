@@ -1299,6 +1299,18 @@ void registerCommands(ext::Context& ctx)
                 if (!culture.empty())
                     cultureFrom = "settlement";
             }
+            // Else the culture the settlement names its streets in (its style's when it set none).
+            if (culture.empty() && !settlement.empty() && ops::find("settlementNames"))
+                try
+                {
+                    culture = ops::execute("settlementNames", {{"args", {settlement}}}).value("culture", std::string());
+                    if (!culture.empty())
+                        cultureFrom = "settlement";
+                }
+                catch (const std::exception&)
+                {
+                    culture.clear();
+                }
             if (culture.empty() || !lila::names::hasCulture(culture))
             {
                 culture = "mexican";
