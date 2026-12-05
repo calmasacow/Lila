@@ -1525,8 +1525,11 @@ struct Renderer::Impl
             f.chunks.clear();
         }
         destroySwapchain(v);
-        for (VkDescriptorSet set : {v.gtaoSet, v.denoiseSet, v.aoSampleSet, v.postSet, v.taaSets[0][0], v.taaSets[0][1], v.taaSets[1][0],
-                                    v.taaSets[1][1], v.composeSets[0], v.composeSets[1], v.composeSets[2], v.composeSets[3], v.volumeSet})
+        for (VkDescriptorSet set : {v.gtaoSet, v.denoiseSet, v.aoSampleSet, v.postSet, v.edlSet, v.taaSets[0][0], v.taaSets[0][1],
+                                    v.taaSets[1][0], v.taaSets[1][1], v.volumeSet})
+            if (set)
+                vkFreeDescriptorSets(vk.device, aoPool, 1, &set);
+        for (VkDescriptorSet set : v.composeSets)
             if (set)
                 vkFreeDescriptorSets(vk.device, aoPool, 1, &set);
         for (VkDescriptorSet set : v.bloomSets)
