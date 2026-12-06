@@ -40,6 +40,13 @@ if (-not $DryRun) {
     & "$repo\scripts\release\symbols.ps1" -Check
 }
 
+# Seconds of source checks that would otherwise fail only after the build and most of the test gate.
+if (-not $SkipTests) {
+    $clashArgs = if (Test-Path "$BuildDir\compile_commands.json") { @("--build", $BuildDir) } else { @() }
+    python -I "$repo\scripts\unity_clashes.py" @clashArgs
+    if ($LASTEXITCODE -ne 0) { throw "Unity build clashes (listed above): rename the file-local names, or add the source to cmake\LilaUnitySkip.cmake." }
+}
+
 if (-not $SkipBuild) {
     cmd /c "scripts\env.cmd && cmake --build $BuildDir --config Release"
     if ($LASTEXITCODE -ne 0) { throw "Release build failed. If Lila is running from $BuildDir\bin\Release, close it." }

@@ -101,6 +101,7 @@ void registerToolkit(ext::Context& ctx)
                       .area = Qt::LeftDockWidgetArea,
                       .icon = "shirt",
                       .open = false,
+                      .keywords = {"cloth", "clothing", "garment"},
                       .docs = "tailor"});
 }
 } // namespace tailor

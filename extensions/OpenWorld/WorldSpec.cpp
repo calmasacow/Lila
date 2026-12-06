@@ -85,11 +85,13 @@ const json& worldSpecSchema()
              {"margin", num("Room round the imported streets, cm.")},
              {"culture", str("Naming culture. Defaults to the world's.")},
 {"create", obj("settlementCreate flags, for a settlement laid out by Settlement alone (outline, profile, seed, ...).")},
-             {"buildings", {{"description", "true, or {style, cell, lod, districts: {district name: style}, condition: {districts: {district name: 0 to 1}, "
+             {"buildings", {{"description", "true, or {style, cell, lod, districts: {district: style}, condition: {districts: {district: 0 to 1}, "
                                             "areas: [{polygon: [[x, z], ...], value}]}}: build it with the Buildings generator. condition sets how well kept "
                                             "buildings are (0 new to 1 derelict), which picks their dirt and the clutter round them; buildings left out "
-                                            "work it out from their wealth and era."}}},
-             {"furniture", {{"description", "true or settlementFurniture flags: street furniture as slots."}}}});
+                                            "work it out from their wealth and era. A district key is its name, its id or its rank by area (\"0\" the largest)."}}},
+             {"furniture", {{"description", "true or settlementFurniture flags: street furniture as slots."}}},
+             {"townMask", {{"description", "Default true: the built lots go into the terrain's cityFootprint mask (settlementGrade with padMode mask), "
+                                           "so ground cover stays out of yards. The ground is not graded."}}}});
         json site = obj("A site kit: siteCreate's spec (siteInfo()['spec']) plus buildings.",
                         {{"kind", str("port, cruise, lighthouse, cemetery, airstrip, farm, village, compound, island (siteKinds).")},
                          {"id", str("Stable site id (slot ids start with site:<id>).")},

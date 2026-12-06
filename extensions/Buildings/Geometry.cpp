@@ -72,6 +72,25 @@ Vec2 centroid(const Ring& r)
     return c / (3.0 * a);
 }
 
+/** The ring's narrowest width: over each side's direction, the farthest any corner stands from that side. */
+double ringWidth(const Ring& r)
+{
+    double best = std::numeric_limits<double>::max();
+    for (size_t e = 0; e < r.size(); ++e)
+    {
+        const Vec2 a = r[e], d = r[(e + 1) % r.size()] - a;
+        const double len = glm::length(d);
+        if (len < 1.0)
+            continue;
+        const Vec2 n(-d.y / len, d.x / len);
+        double far = 0.0;
+        for (const Vec2& q : r)
+            far = std::max(far, std::abs(glm::dot(q - a, n)));
+        best = std::min(best, far);
+    }
+    return best == std::numeric_limits<double>::max() ? 0.0 : best;
+}
+
 bool inside(const Ring& r, Vec2 p)
 {
     bool in = false;
@@ -367,6 +386,65 @@ void Soup::append(const Soup& o, int32_t ownerOffset, int32_t bayOffset)
         bay.push_back(v < 0 ? v : v + bayOffset);
 }
 
+namespace
+{
+/**
+ * Split normals for a soup whose faces share no points: corners at one place are shaded together across folds under 40
+ * degrees, so gutters, ridge caps and bevels read round while walls meet at hard corners.
+ */
+void writeSmoothNormals(lila::geo::Mesh& m, const Soup& s)
+{
+    using namespace lila::geo;
+    constexpr double kSmooth = 0.766; // cos 40 degrees
+    const size_t nf = s.sizes.size();
+    std::vector<Vec3> fn(nf, Vec3(0.0));
+    std::vector<uint32_t> first(nf + 1, 0);
+    for (size_t f = 0; f < nf; ++f)
+        first[f + 1] = first[f] + s.sizes[f];
+    for (size_t f = 0; f < nf; ++f)
+    {
+        Vec3 n(0.0);
+        for (uint32_t k = first[f]; k < first[f + 1]; ++k)
+            n += glm::cross(s.pts[k], s.pts[k + 1 < first[f + 1] ? k + 1 : first[f]]);
+        fn[f] = n; // twice the area along the normal: big faces weigh more
+    }
+    auto key = [](const Vec3& p) {
+        const int64_t x = std::llround(p.x * 20.0), y = std::llround(p.y * 20.0), z = std::llround(p.z * 20.0);
+        return uint64_t(x * 73856093) ^ uint64_t(y * 19349663) ^ uint64_t(z * 83492791);
+    };
+    std::unordered_map<uint64_t, std::vector<uint32_t>> at; // point index by place
+    at.reserve(s.pts.size());
+    std::vector<uint32_t> faceOf(s.pts.size());
+    for (size_t f = 0; f < nf; ++f)
+        for (uint32_t k = first[f]; k < first[f + 1]; ++k)
+        {
+            faceOf[k] = uint32_t(f);
+            at[key(s.pts[k])].push_back(k);
+        }
+    m.cornerAttrs().add(attr::kNormal, AttrType::Float3);
+    auto out = m.cornerAttrs().get<glm::vec3>(attr::kNormal);
+    for (Index f = 0; f < Index(nf); ++f)
+    {
+        const double len = glm::length(fn[size_t(f)]);
+        const Vec3 own = len > 1e-12 ? fn[size_t(f)] / len : Vec3(0.0, 1.0, 0.0);
+        for (Index c : m.faceCorners(f))
+        {
+            const Index p = m.cornerPoint(c);
+            Vec3 n(0.0);
+            for (uint32_t q : at[key(s.pts[p])])
+            {
+                const Vec3& g = fn[faceOf[q]];
+                const double gl = glm::length(g);
+                if (gl > 1e-12 && glm::dot(g / gl, own) >= kSmooth)
+                    n += g;
+            }
+            const double nl2 = glm::length(n);
+            out[c] = glm::vec3(nl2 > 1e-12 ? n / nl2 : own);
+        }
+    }
+}
+} // namespace
+
 lila::geo::Mesh toMesh(const Soup& s, const std::vector<std::string>& materialNames)
 {
     using namespace lila::geo;
@@ -407,6 +485,7 @@ lila::geo::Mesh toMesh(const Soup& s, const std::vector<std::string>& materialNa
             uv[c] = s.uvs[p];
             col[c] = s.colour[f];
         }
+    writeSmoothNormals(m, s);
     return m;
 }
 

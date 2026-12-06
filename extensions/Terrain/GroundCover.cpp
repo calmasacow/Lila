@@ -558,6 +558,9 @@ CoverResult scatterCover(const Heightfield& h, const CoverSpec& s, const std::ve
             p.slope = std::acos(std::clamp(p.normal.y, -1.0, 1.0)) * 57.29577951308232;
             if (const double hl = std::hypot(p.normal.x, p.normal.z); hl > 1e-9)
                 p.downhill = {p.normal.x / hl, 0.0, p.normal.z / hl};
+            // The grid this samples is coarser than the heightfield the engine draws: on a slope the true ground can lie half a
+            // cell's rise lower. Set in by that much, the piece never floats; a sunk foot doesn't show.
+            p.position.y -= std::min(200.0, 0.5 * h.cell * std::tan(std::min(p.slope, 75.0) * 0.017453292519943295));
             p.scale = scale;
             p.turn = (coverUnit(coverHash(c.hash, 5u, 19u)) * 2.0 - 1.0) * rule.turn / 57.29577951308232;
             // Facing downhill: the turn that brings +Z onto the downhill direction, jittered by turn.

@@ -17,6 +17,7 @@
 #include "math/Matrix.h"
 #include "math/Transform.h"
 #include "math/Unreal.h"
+#include "scene/ComponentPick.h"
 #include "scene/ArrayGroup.h"
 #include "scene/Georef.h"
 #include "scene/SkyAtmosphere.h"
@@ -55,13 +56,7 @@ std::string assetSafe(const std::string& name)
     return out.empty() ? "Unnamed" : out;
 }
 
-/** UCX_ and the other collision proxies Unreal reads by name: part of their parent's asset, never placed themselves. */
-bool collisionProxy(const std::string& name)
-{
-    return name.starts_with("UCX_") || name.starts_with("UBX_") || name.starts_with("USP_") || name.starts_with("UCP_");
-}
-
-bool placeable(const scene::Node* n) { return n && n->type().isA("mesh") && !n->type().isA("lattice") && !collisionProxy(n->name()); }
+bool placeable(const scene::Node* n) { return n && n->type().isA("mesh") && !n->type().isA("lattice") && !scene::selectionMask::isCollisionName(n->name()); }
 
 json vec(const math::Vector& v) { return json::array({v.x, v.y, v.z}); }
 
@@ -247,7 +242,7 @@ json extrasOf(scene::Graph& g, scene::NodeId id)
 bool hasUcxChildren(scene::Graph& g, scene::NodeId src)
 {
     for (scene::NodeId c : g.children(src))
-        if (const scene::Node* n = g.node(c); n && n->type().isA("mesh") && collisionProxy(n->name()))
+        if (const scene::Node* n = g.node(c); n && n->type().isA("mesh") && scene::selectionMask::isCollisionName(n->name()))
             return true;
     return false;
 }
@@ -608,7 +603,7 @@ std::string sourceHash(scene::Graph& g, scene::NodeId src)
         return {};
     std::string all = contentHash(*own);
     for (scene::NodeId c : g.children(src))
-        if (const scene::Node* n = g.node(c); n && n->type().isA("mesh") && collisionProxy(n->name()))
+        if (const scene::Node* n = g.node(c); n && n->type().isA("mesh") && scene::selectionMask::isCollisionName(n->name()))
             if (const scene::MeshPtr hull = meshOf(c))
                 all += n->name() + meshHash(*hull);
     return slots::hex(slots::idHash(all));

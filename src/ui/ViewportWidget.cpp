@@ -1,4 +1,5 @@
 #include "ui/PointCloudDisplay.h"
+#include "ui/SplatDisplay.h"
 #include "core/Log.h"
 #include "core/Release.h"
 #include "ui/ViewportWidgetDetail.h"
@@ -671,6 +672,15 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
         const glm::vec3 selected(themeLinear("wireSelected", kSelectedColor)), hot(themeLinear("wirePreselect", kPreselectColor));
         pointCloudDisplay::draw(
             s, cloudView, heightPx, g,
+            [&](scene::NodeId id) { return id != mLookThrough && scene::effectivelyVisible(g, id) && mIsolation.shows(id) && !mLodHidden.contains(id); },
+            [&](scene::NodeId id) {
+                if (!highlight)
+                    return glm::vec3(0.0f);
+                return g.isSelected(id) ? selected : mPreselect.mode == scene::ComponentMode::Object && mPreselect.node == id ? hot : glm::vec3(0.0f);
+            },
+            rv != nullptr);
+        splatDisplay::draw(
+            s, cloudView, g,
             [&](scene::NodeId id) { return id != mLookThrough && scene::effectivelyVisible(g, id) && mIsolation.shows(id) && !mLodHidden.contains(id); },
             [&](scene::NodeId id) {
                 if (!highlight)

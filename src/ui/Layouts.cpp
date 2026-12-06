@@ -84,6 +84,13 @@ json preset(std::vector<std::string> open, std::vector<std::string> raise, std::
     return {{"version", 1}, {"preset", std::move(p)}, {"menuSet", std::move(menuSet)}, {"viewport", {{"quad", false}, {"camera", "persp"}}}};
 }
 
+/** Other names menu search finds the layout's apply action by. */
+json withKeywords(json layout, std::vector<std::string> keywords)
+{
+    layout["keywords"] = std::move(keywords);
+    return layout;
+}
+
 const std::vector<std::pair<std::string, json>>& presets()
 {
     // Every layout keeps the outliner and the inspector (channels, attributes) on the right: the selection is always
@@ -110,7 +117,8 @@ const std::vector<std::pair<std::string, json>>& presets()
                          {{"stagehand.library", {{"height", 0.4}}}}, {"stagehand.library"})},
         {"Effects", preset(with({"timeSlider"}), {"channelBox"}, "Effects")},
         {"Groom", preset(with({"groomPalette"}), {"groomPalette", "channelBox"}, "Groom", {{"groomPalette", {{"width", 300}}}})},
-        {"Print", preset(with({"modelingToolkit"}), {"modelingToolkit", "channelBox"}, "Print")},
+        {"Print", withKeywords(preset(with({"printToolkit", "modelingToolkit"}), {"printToolkit", "channelBox"}, "Print"),
+                               {"3d print", "printing", "printer", "stl", "3mf", "slicer"})},
         {"Script", preset(with({"scriptEditor", "scriptOutput"}), {"scriptEditor", "channelBox"}, "Script", {{"scriptEditor", {{"height", 0.45}}}})},
     };
     return all;

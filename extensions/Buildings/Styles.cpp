@@ -148,8 +148,9 @@ void reloadStyles()
         replacements() = std::move(repl);
         loadedWorkspaceDir() = ws;
     }
+    // Generated buildings stay cached: their keys hash the style they were made with, so a changed style misses on its own,
+    // and the ones a scene's open just read from disk stay usable.
     ++gRevision;
-    clearGenerationCache();
 }
 
 std::shared_ptr<const Style> findStyle(const std::string& id)

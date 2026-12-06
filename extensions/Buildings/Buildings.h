@@ -42,6 +42,8 @@ double signedArea(const Ring& r);
 Ring cleanRing(Ring r, bool ccw = true);
 Vec2 centroid(const Ring& r);
 bool inside(const Ring& r, Vec2 p);
+/** The ring's narrowest width: over each side's direction, the farthest any corner stands from that side. */
+double ringWidth(const Ring& r);
 /** Each edge moved out (d > 0) or in along its normal, corners mitred (clamped). */
 Ring offsetRing(const Ring& r, double d);
 /** Outward normal of edge a -> b of a counter-clockwise ring. */
@@ -210,10 +212,12 @@ struct Style
     bool pilasters = false;
     std::string cornice = "light"; // none, light, heavy, vigas
     bool bands = false;
-    std::string corner = "none"; // none, quoin, pilaster
+    std::string corner = "none"; // none, quoin, pilaster, board
     bool drainpipes = false;
     // Roof
     std::string roof = "flat"; // flat, hip, gable, dome, sheet, envelope (whatever the envelope says)
+    /** Weighted roof kinds picked per building, over roof (roof.kinds: {"hip": 2, "gable": 1}); empty takes roof. */
+    std::map<std::string, double> roofKinds;
     std::string roofMaterial = "tile"; // tile, kawara, sheet, concrete
     double parapet = 80.0, overhang = 30.0, pitch = 25.0;
     double eaveCurve = 0.0; // hip roofs: cm the eaves turn up at their edge, curving in over the overhang
@@ -233,6 +237,10 @@ struct Style
     int columns = 0;          // portico columns at the main entrance
     int domes = 0;            // domes on the roof
     double perimeterWall = 0.0; // height of a wall round the lot, 0 none
+    double walledShare = 1.0;   // share of lots that get the wall (the rest stay open)
+    /** Weighted kinds of lot wall: "" the plain wall.perimeter, else wall.perimeter.<kind> (hedge, breeze, fence...). */
+    std::map<std::string, double> perimeterKinds;
+    double parking = 0.0;       // chance a walled lot's gate is an open drive with a car parked inside (prop.car.parked)
     bool gate = false, pool = false;
     int bellTowers = 0;
     double rebar = 0.0;       // chance of rebar left standing on the roof
@@ -242,6 +250,11 @@ struct Style
     double noren = 0.0;       // chance a shop door gets a cloth noren over it
     double doorClutter = 0.0; // chance a house door gets a mailbox and nameplate, a potted plant, and sometimes a bicycle
     double wallLamps = 0.0;   // chance a door gets a lamp beside it
+    double doorCanopies = 0.0; // chance a house door gets a small roof over it (door.canopy)
+    double laundry = 0.0;      // chance a balcony has washing hung out on a pole (balcony.laundry)
+    double solarHeaters = 0.0; // chance a flat roof carries a solar water heater (roof.clutter.solar)
+    double gutters = 0.0;      // chance a pitched roof has gutters along its eaves (roof.gutter)
+    double boardedWindows = 0.0; // 0 to 1: how readily a run-down building's windows are boarded over (window.boards)
     double gasMeters = 0.0;   // chance a building gets a gas meter and cylinders on a side wall
     double dishes = 0.0;      // chance a balcony carries a satellite dish
     double shopPhones = 0.0;  // chance a shop has a payphone by its door (the pink and red phones of shopfronts)
@@ -250,6 +263,10 @@ struct Style
      *  slots): 0 none, 1 the usual amount. */
     double footClutter = 0.0;
     double conditionBias = 0.0; // added to every building's automatic condition (an older or newer town), -1 to 1
+    /** Garden planting in the yards of well kept lots, by condition and wealth (plant.garden.tree, plant.garden.shrub): 0 none, 1 usual. */
+    double gardens = 0.0;
+    /** Ivy climbing the open walls of run-down buildings (facade.ivy), more the worse kept: 0 none, 1 usual. */
+    double ivy = 0.0;
     bool glassFacade = false; // windows fill the bay (curtain wall look)
     bool enterable = false;   // W4 default
     // Palette
@@ -313,6 +330,15 @@ struct Spec
     double ground = 0.0;     // lowest ground under the footprint
     double highGround = 0.0; // highest
     std::vector<double> cornerGround; // per footprint point, when sampled
+    /**
+     * The real ground round the building, when sampled (buildingCreate with a ground): heights in whole cm over a grid
+     * from patchOrigin, patchCell apart, patchW by patchH, row by row. groundAt reads it inside and falls back to the
+     * corners outside, so what stands on the lot (walls, gates, cars, clutter, steps) stands on the terrain.
+     */
+    Vec2 patchOrigin{0.0};
+    double patchCell = 0.0;
+    int patchW = 0, patchH = 0;
+    std::vector<int32_t> patch;
     double top = 0.0;        // top of the walls plus roof (envelope top)
     double roofHeight = 0.0;
     int floors = 1;
@@ -320,6 +346,7 @@ struct Spec
     Vec2 front{0.0, 1.0}, ridge{1.0, 0.0};
     std::vector<Vec2> entrances;
     std::string program, use, groundUse, style, styleFrom, name, corner = "none", landmark, era;
+    std::string household; // family name on the nameplate of a home
     std::vector<Business> businesses;
     std::string colour, roofColour, material, roofMaterial, osmId;
     int wealth = 1;

@@ -94,7 +94,7 @@ void MainWindow::buildMenus()
         });
     });
     menus::addActions("File", {"file.save", "file.saveAs", "file.incrementAndSave", "file.versions", "file.saveSceneTemplate", "#Validate", "validate.run", "window.validation", "#Import and Export", "file.import", "file.convertMaya",
-                        "file.exportSelection", "file.gameExporter", "file.exportMeshSequence", "file.exportWebViewer", "file.exportOnSave", "window.batchRun", "file.createReference", "#Unreal", "unreal.send", "animated.sendOptions", "unreal.sync", "unreal.sendBake", "unreal.sendSky", "unreal.sendVolumes", "groom.sendToUnreal",
+                        "file.exportSelection", "file.gameExporter", "file.exportMeshSequence", "file.exportWebViewer", "file.exportOnSave", "window.batchRun", "file.createReference", "#Unreal", "unreal.send", "animated.sendOptions", "unreal.sync", "unreal.sendBake", "unreal.sendSky", "unreal.sendVolumes", "unreal.sendSplat", "groom.sendToUnreal",
                         "deform.exportMLDeformer", "unreal.expressionRig", "unreal.connect","#Workspace", "file.openFolder"});
     addSubmenu("File", "Recent Folders", [this](QMenu* recent) {
         recent->setProperty(menuSearch::kNoSearchProperty, true);
@@ -115,6 +115,8 @@ void MainWindow::buildMenus()
     menus::addActions("Modify", {"#Transforms", "modify.freezeTransforms", "modify.findUnfrozenTransforms", "modify.resetTransforms", "modify.centerPivot", "modify.resetPivot", "modify.zeroPivot", "modify.zeroPivotX", "modify.zeroPivotY", "modify.zeroPivotZ", "modify.zeroPivotRotation", "modify.bakePivot", "modify.matchPivot", "modify.matchPivotPosition", "modify.matchPivotOrient", "modify.orientPivot", "modify.pinComponentPivot", "modify.resetComponentPivot",
                                  "#Snapping", "snapSurface.set", "snapSurface.clear", "snapSurface.toggle", "snapSurface.alignToNormal"});
     addSubmenu("Modify", "Scene Origin");
+    addSubmenu("Modify", "Gaussian Splat");
+    menus::addActions("Modify/Gaussian Splat", {"splat.level", "splat.clipBox", "splat.collision", "", "unreal.sendSplat"});
     menus::addActions("Modify/Scene Origin", {"modify.relocateScene", "modify.setDisplayOrigin", "modify.clearDisplayOrigin"});
     addSubmenu("Modify", "Turntable");
     menus::addActions("Modify/Turntable", {"turntable.putOn", "turntable.takeOff", "", "turntable.spin", "turntable.stepBack", "turntable.stepNext",
@@ -156,7 +158,7 @@ void MainWindow::buildMenus()
                           "select.edgesByCenter", "select.facesByCenter"});
 
     menu("Mesh", "Mesh", Area::MenuBar, {}, "", {"Model", "Sculpt", "Level"});
-    menus::addActions("Mesh", {"#Combine", "mesh.combine", "mesh.smartJoin", "mesh.separate", "mesh.tile", "mesh.splitMeshTool", "mesh.extract", "mesh.duplicateFaces", "mesh.boundingMesh", "mesh.collisionHull", "mesh.multiBoxBounds",
+    menus::addActions("Mesh", {"#Combine", "mesh.combine", "mesh.smartJoin", "mesh.separate", "mesh.tile", "mesh.splitMeshTool", "mesh.extract", "mesh.duplicateFaces", "mesh.boundingMesh", "mesh.collisionHull", "mesh.multiBoxBounds", "splat.collision",
                                "#Booleans", "mesh.booleanUnion", "mesh.booleanDifference", "mesh.booleanIntersection", "#Construct"});
     addSubmenu("Mesh", "Clay");
     menus::addActions("Mesh/Clay", {"clay.create", "clay.tool", "clay.addShape", "clay.addCut", "clay.group", "", "clay.refresh", "clay.convert"});
@@ -275,7 +277,7 @@ void MainWindow::buildMenus()
     menus::addActions("Deform", {"#Morph Targets", "deform.morph", "deform.addMorphTarget", "window.morphTargets"});
     addSubmenu("Deform", "Morph Tools");
     menus::addActions("Deform/Morph Tools", {"deform.editMorphTarget", "deform.extractMorphTarget", "deform.setMorphTarget", "deform.addInBetween",
-                                             "", "deform.flipMorphTarget", "deform.symmetrizeMorphTarget", "", "deform.showMorphPaths", "", "deform.removeMorphTarget"});
+                                             "", "deform.flipMorphTarget", "deform.symmetrizeMorphTarget", "deform.transferMorphTargets", "", "deform.showMorphPaths", "", "deform.removeMorphTarget"});
     addSubmenu("Deform", "Correctives");
     menus::addActions("Deform/Correctives", {"deform.sculptCorrective", "deform.addCorrective", "", "deform.poseDriver", "deform.setPoseDriverTarget"});
     menus::addActions("Deform", {"deform.driveChannel", "window.drivenChannels", "#Deformers", "deform.lattice"});
@@ -544,8 +546,8 @@ void MainWindow::buildPanelMenus()
                                  "", "display.smoothOff", "display.smoothCage", "display.smoothOn", "viewport.smoothSubdivisions",
                                  "viewport.modifierEdges"});
     menus::addActions("panel.Show", {"display.hide", "display.show", "display.showLastHidden", "display.showAll", "", "viewport.isolate", "viewport.isolateAdd",
-                              "viewport.isolateRemove", "viewport.show.curve", "viewport.show.mesh", "viewport.show.joint", "viewport.show.light",
-                              "viewport.show.locator", "rig.xrayJoints", "measure.toggleShow",
+                              "viewport.isolateRemove", "viewport.show.curve", "viewport.show.mesh", "viewport.show.collision", "viewport.show.joint",
+                              "viewport.show.light", "viewport.show.locator", "rig.xrayJoints", "measure.toggleShow",
                               "viewport.toggleImagePlanes", "referenceOverlay.toggle", "", "viewport.toggleDebugDraw", "viewport.clearDebugDraw"});
     menus::addActions("panel.Renderer", {"window.renderSettings"});
     menus::addActions("panel.Panels", {"viewport.lookThroughSelected"});

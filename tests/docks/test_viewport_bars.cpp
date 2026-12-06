@@ -46,7 +46,7 @@ TEST_CASE("viewport header drops labels, then folds items into the chevron as it
     header.show();
     QToolButton* chevron = chevronOf(header);
     REQUIRE(chevron);
-    QToolButton* overlays = buttonWithText(header, "Overlays");
+    QToolButton* overlays = buttonWithText(header, "Show");
     QToolButton* symmetry = buttonWithText(header, "Symmetry");
     REQUIRE(overlays);
     REQUIRE(symmetry);
@@ -157,7 +157,7 @@ TEST_CASE("Lighting popover: four modes, rotation follows the mode, and lighting
     REQUIRE(rotation);
     CHECK(rotation->value() == doctest::Approx(30.0));
 
-    QToolButton* overlays = buttonWithText(header, "Overlays");
+    QToolButton* overlays = buttonWithText(header, "Show");
     REQUIRE(overlays);
     Q_EMIT overlays->menu()->aboutToShow();
     for (QAction* a : overlays->menu()->actions())
@@ -269,14 +269,14 @@ TEST_CASE("viewport header settles at every width instead of flipping labels on 
     CHECK(labelSwaps > 0);
 }
 
-TEST_CASE("Overlays > Show lists every registered view overlay, checked per view; a hidden view skips its drawers")
+TEST_CASE("Show > View lists every registered view overlay, checked per view; a hidden view skips its drawers")
 {
     viewOverlays::add({.id = "test.lines", .label = "Test Lines", .doc = "Lines for the test.", .drawers = {"test.linesDrawer"}});
     ViewportWidget view;
     ViewportHeader header(&view);
     header.resize(1600, header.sizeHint().height());
     header.show();
-    QToolButton* overlays = buttonWithText(header, "Overlays");
+    QToolButton* overlays = buttonWithText(header, "Show");
     REQUIRE(overlays);
     auto row = [&]() -> QAction* {
         Q_EMIT overlays->menu()->aboutToShow();
@@ -284,7 +284,7 @@ TEST_CASE("Overlays > Show lists every registered view overlay, checked per view
         for (QAction* a : overlays->menu()->actions())
         {
             if (a->isSeparator())
-                inShow = a->text() == "Show";
+                inShow = a->text() == "View";
             if (a->data().toString() == "viewport.overlay.test.lines")
                 return inShow ? a : nullptr;
         }

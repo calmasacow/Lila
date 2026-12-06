@@ -11,6 +11,8 @@ lila_module(lila_link Scene
     Socket.cpp
     GroomSend.cpp
     GroomSend.h
+    SplatSend.cpp
+    SplatSend.h
     SplineSend.cpp
     SplineSend.h
     TextureSend.cpp

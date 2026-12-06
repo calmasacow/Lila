@@ -506,6 +506,22 @@ struct CloudPush
 };
 static_assert(sizeof(CloudPush) == 208, "matches CloudPush in pointcloud.slang");
 
+struct SplatPush
+{
+    glm::mat4 mvp{1.0f};
+    glm::mat4 toView{1.0f};
+    glm::vec4 focal{1.0f};
+    glm::vec4 eyeLocal{0.0f, 0.0f, 0.0f, 1.0f};
+    glm::vec4 tint{0.0f};
+    VkDeviceAddress splats = 0;
+    VkDeviceAddress order = 0;
+    uint32_t stride = 8;
+    uint32_t shDegree = 0;
+    uint32_t ortho = 0;
+    float gamma = 2.2f;
+};
+static_assert(sizeof(SplatPush) == 208, "matches SplatPush in splat.slang");
+
 struct EdlPush
 {
     glm::mat4 invProj{1.0f};
@@ -651,7 +667,9 @@ struct GpuChunk
     uint32_t count = 0;
     size_t bytes = 0;
     uint64_t lastUsed = 0;
-    std::shared_ptr<const PointChunk> keep;
+    std::shared_ptr<const void> keep;
+    /** A splat draw order: replaced as the camera moves, so dropped soon after its last frame. */
+    bool transient = false;
 };
 
 /** Point cloud chunks kept on the GPU, least recently drawn evicted past this; a frame uploads at most kCloudUploadBytes. */
@@ -968,6 +986,8 @@ struct Renderer::Impl
     /** Point clouds into their own target, and the eye-dome lighting pass that shades them into the scene. */
     VkPipeline cloudTargetPipeline = VK_NULL_HANDLE, edlPipeline = VK_NULL_HANDLE;
     VkPipelineLayout edlLayout = VK_NULL_HANDLE;
+    VkPipeline splatPipeline = VK_NULL_HANDLE, splatDepthPipeline = VK_NULL_HANDLE;
+    VkPipelineLayout splatLayout = VK_NULL_HANDLE;
     std::unordered_map<uint64_t, GpuChunk> chunkCache; // render thread only
     size_t chunkBytes = 0;
     VkPipelineLayout pointsLayout = VK_NULL_HANDLE, pointsCullLayout = VK_NULL_HANDLE;
@@ -2163,7 +2183,7 @@ struct Renderer::Impl
     {
         std::vector<std::pair<uint64_t, uint64_t>> byAge;
         for (auto& [key, g] : chunkCache)
-            if (g.lastUsed + 240 < frameCounter || chunkBytes > kCloudBytes)
+            if (g.lastUsed + (g.transient ? 8 : 240) < frameCounter || chunkBytes > kCloudBytes)
                 byAge.emplace_back(g.lastUsed, key);
         if (byAge.empty())
             return;
@@ -2171,7 +2191,7 @@ struct Renderer::Impl
         vkDeviceWaitIdle(vk.device);
         for (const auto& [used, key] : byAge)
         {
-            const bool stale = used + 240 < frameCounter;
+            const bool stale = used + (chunkCache[key].transient ? 8 : 240) < frameCounter;
             // Never what the last frames drew; past the budget, oldest first until a tenth is free again.
             if (used + 2 >= frameCounter || (!stale && chunkBytes <= kCloudBytes * 9 / 10))
                 continue;
@@ -3442,6 +3462,7 @@ struct Renderer::Impl
             if (d.cloud && d.cloud->layout && !d.cloud->layout->segments.empty())
                 uploadStrands(cmd, f, *d.cloud, d.cloud);
         uploadChunks(cmd, f, s);
+        uploadSplats(cmd, f, s);
         if (f.staging.size() != staged)
             memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                           VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
@@ -6010,6 +6031,17 @@ struct Renderer::Impl
                                                 true, false, true, 0.0f, false, true);
             vkDestroyShaderModule(vk.device, cloud, nullptr);
         }
+        splatLayout = layoutFor(sizeof(SplatPush), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+        if (VkShaderModule splat = module(loadSpirv("splat.spv")))
+        {
+            // No vertex input: six corners per splat instance, the splat read through the push constants' order.
+            VkPipelineVertexInputStateCreateInfo svin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+            splatPipeline = buildPipeline(splatLayout, splat, "splatVS", "splatPS", sceneFormat, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, svin, false, true);
+            VkPipelineColorBlendAttachmentState noColor{};
+            splatDepthPipeline = buildPipeline(splatLayout, splat, "splatVS", "splatDepthPS", sceneFormat, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, svin, true,
+                                               false, true, 0.0f, false, false, false, &noColor);
+            vkDestroyShaderModule(vk.device, splat, nullptr);
+        }
         edlLayout = layoutFor(sizeof(EdlPush), VK_SHADER_STAGE_FRAGMENT_BIT, aoSampleLayout);
         if (VkShaderModule edl = module(loadSpirv("edl.spv")))
         {
@@ -6335,13 +6367,13 @@ struct Renderer::Impl
                               &heightfields.wire, &heightfields.prepass, &heightfields.shadow,
                               &composeOverPipeline, &postPipeline, &externalPipeline,
                               &taaPipeline, &composePipeline, &composeSinglePipeline,
-                              &bloomDownPipeline, &bloomUpPipeline, &histogramPipeline, &averagePipeline, &shadowPipeline, &rtaoPipeline, &bevelPipeline, &rtShadowPipeline, &strandsPipeline, &cloudPipeline, &cloudTargetPipeline, &edlPipeline})
+                              &bloomDownPipeline, &bloomUpPipeline, &histogramPipeline, &averagePipeline, &shadowPipeline, &rtaoPipeline, &bevelPipeline, &rtShadowPipeline, &strandsPipeline, &cloudPipeline, &cloudTargetPipeline, &edlPipeline, &splatPipeline, &splatDepthPipeline})
             if (*p)
             {
                 vkDestroyPipeline(vk.device, *p, nullptr);
                 *p = VK_NULL_HANDLE;
             }
-        for (VkPipelineLayout* l : {&gridLayout, &linesLayout, &overlayTrisLayout, &meshLayout, &wireLayout, &contactLayout, &aoLayout, &aoApplyLayout, &pointsLayout, &pointsCullLayout, &strandsLayout, &cloudLayout, &edlLayout,
+        for (VkPipelineLayout* l : {&gridLayout, &linesLayout, &overlayTrisLayout, &meshLayout, &wireLayout, &contactLayout, &aoLayout, &aoApplyLayout, &pointsLayout, &pointsCullLayout, &strandsLayout, &cloudLayout, &edlLayout, &splatLayout,
                                     &imagePlaneLayout, &postLayout, &externalLayout, &taaLayout, &composeLayout, &bloomLayout,
                                     &exposureLayout, &rtaoLayout, &bevelLayout, &rtShadowLayout})
             if (*l)
@@ -7000,6 +7032,7 @@ struct Renderer::Impl
             drawEdl(cmd, v, s);
         else
             drawClouds(cmd, f, s, sceneViewProj, cloudPipeline);
+        drawSplats(cmd, s, sceneViewProj, v.extent);
         if (aoFast)
         {
             vkCmdEndRendering(cmd);
@@ -8671,6 +8704,78 @@ struct Renderer::Impl
                 uploaded += bytes;
                 chunkCache.emplace(c.points->key, std::move(g));
             }
+    }
+
+    /** The frame's splat buffers and draw orders not on the GPU yet; a splat buffer goes up whole. */
+    void uploadSplats(VkCommandBuffer cmd, Frame& f, const FrameState& s)
+    {
+        if (s.splats.empty())
+            return;
+        LILA_ZONE();
+        constexpr VkBufferUsageFlags kRead = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        auto upload = [&](uint64_t key, const std::vector<uint32_t>& words, const std::shared_ptr<const void>& keep, bool transient) {
+            if (words.empty() || chunkCache.contains(key))
+                return;
+            GpuChunk g;
+            g.bytes = words.size() * sizeof(uint32_t);
+            g.buffer = deviceBuffer(cmd, f, words.data(), g.bytes, kRead);
+            g.address = addressOf(g.buffer);
+            g.count = uint32_t(words.size());
+            g.keep = keep;
+            g.lastUsed = frameCounter;
+            g.transient = transient;
+            chunkBytes += g.bytes;
+            chunkCache.emplace(key, std::move(g));
+        };
+        for (const SplatDraw& d : s.splats)
+        {
+            if (!d.splats || !d.order)
+                continue;
+            upload(d.splats->key, d.splats->words, d.splats, false);
+            upload(d.order->key, d.order->index, d.order, true);
+        }
+    }
+
+    /** Gaussian splats in the scene pass (splat.slang), after everything opaque: blended back to front, then their opaque cores into depth. */
+    void drawSplats(VkCommandBuffer cmd, const FrameState& s, const glm::dmat4& viewProj, VkExtent2D extent)
+    {
+        if (!splatPipeline || s.splats.empty())
+            return;
+        LILA_ZONE();
+        for (VkPipeline pipeline : {splatPipeline, splatDepthPipeline})
+            if (pipeline)
+                drawSplatsWith(cmd, s, viewProj, extent, pipeline);
+    }
+
+    void drawSplatsWith(VkCommandBuffer cmd, const FrameState& s, const glm::dmat4& viewProj, VkExtent2D extent, VkPipeline pipeline)
+    {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        const bool ortho = s.proj[3][3] != 0.0;
+        for (const SplatDraw& d : s.splats)
+        {
+            auto data = d.splats ? chunkCache.find(d.splats->key) : chunkCache.end();
+            auto order = d.order ? chunkCache.find(d.order->key) : chunkCache.end();
+            if (data == chunkCache.end() || order == chunkCache.end() || d.order->index.empty())
+                continue;
+            data->second.lastUsed = order->second.lastUsed = frameCounter;
+            const glm::mat4 rel = relativeTo(d.world, s.renderOrigin);
+            SplatPush p;
+            p.mvp = glm::mat4(viewProj * glm::dmat4(rel));
+            p.toView = glm::mat4(s.view * glm::dmat4(rel));
+            p.focal = glm::vec4(float(s.proj[0][0]) * 0.5f * float(extent.width), float(s.proj[1][1]) * 0.5f * float(extent.height), float(extent.width),
+                                float(extent.height));
+            const glm::dvec3 eyeLocal = glm::dvec3(glm::inverse(d.world) * glm::dvec4(s.eye + s.renderOrigin, 1.0));
+            p.eyeLocal = glm::vec4(glm::vec3(eyeLocal), d.splatScale);
+            p.tint = glm::vec4(d.tint, glm::any(glm::greaterThan(d.tint, glm::vec3(0.0f))) ? 0.35f : 0.0f);
+            p.splats = data->second.address;
+            p.order = order->second.address;
+            p.stride = d.splats->stride;
+            p.shDegree = uint32_t(d.splats->shDegree);
+            p.ortho = ortho ? 1u : 0u;
+            p.gamma = s.gamma;
+            vkCmdPushConstants(cmd, splatLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
+            vkCmdDraw(cmd, 6, uint32_t(d.order->index.size()), 0, 0);
+        }
     }
 
     /** Streamed point clouds in the scene pass (pointcloud.slang): each resident chunk as points, through its cube. */

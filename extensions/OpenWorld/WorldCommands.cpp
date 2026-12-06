@@ -30,6 +30,7 @@
 #include <chrono>
 #include <format>
 #include <fstream>
+#include <numbers>
 #include <set>
 
 using namespace lila;
@@ -540,32 +541,76 @@ json fillLayerGaps(const std::string& set, const std::string& terrain, const std
 }
 
 /**
- * A settlement's buildings.condition: {districts: {district name or id: 0 to 1}, areas: [{polygon, value}]}, later entries winning.
+ * The districts a spec's district map names, as [district, value] pairs: a key is a district's name, its id, or its rank by area
+ * ("0" the largest). Keys that name none go in unmatched.
+ */
+std::vector<std::pair<json, json>> districtsNamed(const json& names, const json& map, json& unmatched)
+{
+    std::vector<json> ds;
+    for (const json& d : names.value("districts", json::array()))
+        if (d.contains("outline"))
+            ds.push_back(d);
+    std::vector<json> byArea = ds;
+    std::stable_sort(byArea.begin(), byArea.end(), [](const json& a, const json& b) { return a.value("areaM2", 0.0) > b.value("areaM2", 0.0); });
+    std::vector<std::pair<json, json>> out;
+    for (auto it = map.begin(); it != map.end(); ++it)
+    {
+        const std::string key = it.key();
+        const json* hit = nullptr;
+        for (const json& d : ds)
+            if (d.value("name", std::string()) == key || std::to_string(d.value("id", int64_t(-1))) == key)
+                hit = &d;
+        if (!hit && !key.empty() && key.size() < 6 && std::all_of(key.begin(), key.end(), [](char ch) { return ch >= '0' && ch <= '9'; }))
+            if (const size_t rank = std::stoul(key); rank < byArea.size())
+                hit = &byArea[rank];
+        if (hit)
+            out.push_back({*hit, it.value()});
+        else
+            unmatched.push_back(key);
+    }
+    return out;
+}
+
+/**
+ * A settlement's buildings.condition: {districts: {district name, id or rank: 0 to 1}, areas: [{polygon, value}]}, later entries winning.
  * Buildings left out keep the condition worked out from their wealth and era. Returns the counts by band.
  */
 json applyCondition(const std::string& mesh, const json& cond)
 {
-    json applied = json::array();
+    json applied = json::array(), unmatched = json::array();
     if (cond.contains("districts") && cond["districts"].is_object() && !cond["districts"].empty())
     {
         const json names = run("settlementNames", {{"args", {mesh}}});
-        for (const json& d : names.value("districts", json::array()))
-        {
-            const std::string dn = d.value("name", std::string());
-            const std::string key = cond["districts"].contains(dn) ? dn : std::to_string(d.value("id", -1));
-            if (!cond["districts"].contains(key) || !cond["districts"][key].is_number() || !d.contains("outline"))
-                continue;
-            run("buildingCondition", {{"polygon", d["outline"]}, {"value", cond["districts"][key]}, {"limit", 0}});
-            applied.push_back({{"district", dn}, {"value", cond["districts"][key]}});
-        }
+        for (const auto& [d, value] : districtsNamed(names, cond["districts"], unmatched))
+            if (value.is_number())
+                try
+                {
+                    run("buildingCondition", {{"polygon", d["outline"]}, {"value", value}, {"limit", 0}});
+                    applied.push_back({{"district", d.value("name", std::string())}, {"value", value}});
+                }
+                catch (const CommandError&)
+                {
+                    unmatched.push_back(d.value("name", std::string()) + " (no buildings)");
+                }
     }
     for (const json& area : cond.value("areas", json::array()))
         if (area.is_object() && area.contains("polygon") && area.value("value", json()).is_number())
-        {
-            run("buildingCondition", {{"polygon", area["polygon"]}, {"value", area["value"]}, {"limit", 0}});
-            applied.push_back({{"area", area.value("name", std::string())}, {"value", area["value"]}});
-        }
-    return {{"applied", applied}};
+            try
+            {
+                run("buildingCondition", {{"polygon", area["polygon"]}, {"value", area["value"]}, {"limit", 0}});
+                applied.push_back({{"area", area.value("name", std::string())}, {"value", area["value"]}});
+            }
+            catch (const CommandError&)
+            {
+                unmatched.push_back(area.value("name", std::string("area")) + " (no buildings)");
+            }
+    json out = {{"applied", applied}};
+    if (!unmatched.empty())
+    {
+        out["unmatchedDistricts"] = unmatched;
+        log::warn("World: {}'s buildings.condition names districts it doesn't have: {}", mesh, unmatched.dump());
+    }
+    return out;
 }
 
 /** Interiors for the buildings the spec's edits mark enterable: an edit alone marks them, buildingMakeEnterable makes the rooms. */
@@ -1337,17 +1382,32 @@ json buildWorld(json spec, const BuildOptions& o)
             if (b.is_object() && b.contains("districts") && b["districts"].is_object() && !b["districts"].empty())
             {
                 const json names = run("settlementNames", {{"args", {mesh}}});
-                json styled = json::object();
-                for (const json& d : names.value("districts", json::array()))
+                json styled = json::object(), unmatched = json::array();
+                json empty = json::array();
+                for (const auto& [d, style] : districtsNamed(names, b["districts"], unmatched))
                 {
-                    const std::string dn = d.value("name", std::string());
-                    const std::string key = b["districts"].contains(dn) ? dn : std::to_string(d.value("id", -1));
-                    if (!b["districts"].contains(key) || !d.contains("outline"))
-                        continue;
-                    run("buildingStyle", {{"style", b["districts"][key]}, {"polygon", d["outline"]}});
-                    styled[dn] = b["districts"][key];
+                    // A district can hold no buildings (a park, the lake shore): it is reported, and the rest still build.
+                    try
+                    {
+                        run("buildingStyle", {{"style", style}, {"polygon", d["outline"]}});
+                        styled[d.value("name", std::string())] = style;
+                    }
+                    catch (const CommandError&)
+                    {
+                        empty.push_back(d.value("name", std::string()));
+                    }
+                }
+                if (!empty.empty())
+                {
+                    out["districtsWithoutBuildings"] = empty;
+                    log::warn("World: {}'s buildings.districts styles districts with no buildings: {}", mesh, empty.dump());
                 }
                 out["districtStyles"] = styled;
+                if (!unmatched.empty())
+                {
+                    out["unmatchedDistricts"] = unmatched;
+                    log::warn("World: {}'s buildings.districts names districts it doesn't have: {}", mesh, unmatched.dump());
+                }
             }
             if (b.is_object() && b.contains("condition") && b["condition"].is_object() && ops::find("buildingCondition"))
                 out["condition"] = applyCondition(mesh, b["condition"]);
@@ -1364,6 +1424,13 @@ json buildWorld(json spec, const BuildOptions& o)
                 json call = s["furniture"].is_object() ? s["furniture"] : json::object();
                 call["args"] = {mesh};
                 return run("settlementFurniture", call);
+            });
+        // The town's built lots go into the terrain's cityFootprint mask, so ground cover that keeps out of towns keeps
+        // out of its yards; the ground itself is left as it is.
+        if (!terrain.empty() && s.value("townMask", true) && ops::find("settlementGrade"))
+            st.run("townMask." + sname, [&] {
+                return run("settlementGrade", {{"args", {mesh}}, {"terrain", terrain}, {"streets", false}, {"plazas", false}, {"water", false},
+                                               {"roundabouts", "none"}, {"padMode", "mask"}});
             });
     }
 
@@ -1506,9 +1573,25 @@ json buildWorld(json spec, const BuildOptions& o)
                     y = p["height"].get<double>();
                 else
                 {
-                    const json r = run("terrainSample", {{"args", {terrain}}, {"points", json::array({json::array({x, 0.0, z})})}});
+                    // A structure garage-sized and up stands on the highest ground under its corners, so its floor never sinks
+                    // into a slope.
+                    json pts = json::array({json::array({x, 0.0, z})});
+                    if (const slots::SlotType* t = slots::resolveType(p.at("type").get<std::string>());
+                        t && std::max(t->footprint.x, t->footprint.z) >= 250.0)
+                    {
+                        const double hd = p.value("heading", 0.0) * std::numbers::pi / 180.0, cs = std::cos(hd), sn = std::sin(hd);
+                        for (const double fx : {-0.5, 0.5})
+                            for (const double fz : {-0.5, 0.5})
+                            {
+                                const double lx = fx * t->footprint.x, lz = fz * t->footprint.z;
+                                pts.push_back(json::array({x + lx * cs + lz * sn, 0.0, z - lx * sn + lz * cs}));
+                            }
+                    }
+                    const json r = run("terrainSample", {{"args", {terrain}}, {"points", pts}});
                     const json& s = r.is_object() ? r["samples"] : r;
-                    y = s.at(0).value("height", 0.0);
+                    y = -1e30;
+                    for (const json& q : s)
+                        y = std::max(y, q.value("height", 0.0));
                 }
                 json slot = {{"id", p.at("id")}, {"type", p.at("type")}, {"position", {x, y + p.value("offset", 0.0), z}}, {"rotateY", p.value("heading", 0.0)}};
                 for (const char* k : {"tags", "payload", "regions"})

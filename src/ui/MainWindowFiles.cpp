@@ -12,6 +12,8 @@
 #include <QGuiApplication>
 #include <QMimeData>
 
+#include <set>
+
 namespace lila::ui
 {
 using namespace mainWindowDetail;
@@ -26,6 +28,20 @@ void toastIfNewer()
         return;
     viewportToast::showActive(QString("Saved by newer Lila %1. Saving here can lose data.").arg(QString::fromStdString(o.version)), 8000,
                               viewportToast::Kind::Error);
+}
+
+/** The Gaussian splat a node is or sits under, or null. */
+const scene::Node* splatHolding(const std::string& path)
+{
+    scene::Graph& g = scene::Graph::current();
+    for (const scene::Node* n = g.find(path); n;)
+    {
+        if (n->type().isA("gaussianSplat"))
+            return n;
+        const scene::NodeId up = g.parent(n->id());
+        n = up == scene::kNoNode ? nullptr : g.node(up);
+    }
+    return nullptr;
 }
 } // namespace
 
@@ -492,9 +508,27 @@ void MainWindow::sendToUnreal()
     };
     json send = json::array();
     std::vector<std::string> meshless;
+    int splats = 0;
+    std::set<std::string> sentSplats;
     for (const json& name : selection)
     {
         const std::string node = name.get<std::string>();
+        // A splat, or a shape under it, sends the splat with its collision: no content path to ask.
+        if (const scene::Node* top = splatHolding(node))
+        {
+            if (!sentSplats.insert(top->path()).second)
+                continue;
+            try
+            {
+                ops::execute("unrealSendSplat", {{"args", {top->path()}}}, CallSource::UI);
+                ++splats;
+            }
+            catch (const CommandError& e)
+            {
+                log::error("{}", e.what());
+            }
+            continue;
+        }
         const std::vector<scene::NodeId> meshes = meshesUnder(node);
         scene::Graph& g = scene::Graph::current();
         const bool skinned = std::ranges::any_of(meshes, [&g](scene::NodeId id) { return scene::skin::find(g, id) != scene::kNoNode; });
@@ -529,8 +563,12 @@ void MainWindow::sendToUnreal()
     }
     for (const std::string& node : meshless)
         log::warn("Send to Unreal: {} has no mesh under it, skipped (a skeleton goes with the skinned meshes)", node);
+    if (splats > 0)
+        viewportToast::showActive(splats == 1 ? QString("Sending 1 splat to Unreal") : QString("Sending %1 splats to Unreal").arg(splats));
     if (send.empty())
     {
+        if (splats > 0)
+            return;
         if (!meshless.empty())
             QMessageBox::information(this, "Send to Unreal", "Nothing to send: select meshes or the group holding them. A skeleton goes with its skinned meshes.");
         return;

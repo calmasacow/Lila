@@ -21,6 +21,7 @@
 class QCheckBox;
 class QHBoxLayout;
 class QListWidget;
+class QListWidgetItem;
 class QPushButton;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -103,7 +104,7 @@ private:
     void openExampleSelected();
     void openSampleSelected();
     void showRecentMenu(const QPoint& at);
-    void showExampleMenu(const QPoint& at);
+    void showExampleMenu(QListWidget* list, const QPoint& at);
     /** Moves a downloaded sample to the trash, with every sample sharing its download, and badges them for download again. */
     void trashSample(size_t index);
     /** Drops the scene from the recent files pref and the list. */
@@ -118,6 +119,8 @@ private:
     QWidget* makeShowcasePlaceholder();
     /** The examples list's width for that many cards across. */
     int examplesWidth(int across) const;
+    /** The highlighted example, in whichever group holds it; null when none is. */
+    QListWidgetItem* currentExample() const;
 
     Hooks mHooks;
     QWidget* mNews = nullptr;
@@ -130,7 +133,8 @@ private:
     std::vector<news::Item> mNewsItems;
     size_t mNewsShown = 0;
     QTreeWidget* mList = nullptr;
-    QListWidget* mExamples = nullptr;
+    /** The welcome column's example groups, in order. */
+    std::vector<QListWidget*> mExampleLists;
     std::vector<io::examples::Example> mExampleList;
     std::vector<io::samples::Sample> mSampleList;
     QElapsedTimer mReclaimFocus;

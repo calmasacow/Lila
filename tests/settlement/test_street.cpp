@@ -701,3 +701,129 @@ TEST_CASE("settlement streetscape: a street ending where only footpaths carry on
         CHECK(c["modes"]["vehicle"]["cannotReachExit"].empty());
     }
 }
+
+TEST_CASE("settlement street regions: a town cut in tiles covers the same ground as one cut whole")
+{
+    // A 2.4 km grid of 12 m streets with 3 m sidewalks: big enough for 6 x 6 tiles.
+    StreetRegionInput in;
+    auto box = [](double x0, double y0, double x1, double y1) { return std::vector<Vec2>{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}; };
+    for (int k = 0; k <= 16; ++k)
+    {
+        const double c = k * 15000.0;
+        in.footprint.push_back(box(-900.0, c - 900.0, 240900.0, c + 900.0));
+        in.footprint.push_back(box(c - 900.0, -900.0, c + 900.0, 240900.0));
+        in.carriage.push_back(box(-600.0, c - 600.0, 240600.0, c + 600.0));
+        in.carriage.push_back(box(c - 600.0, -600.0, c + 600.0, 240600.0));
+    }
+    in.cell = 100.0;
+    auto area = [](const std::vector<std::array<Vec2, 3>>& tris) {
+        double a = 0.0;
+        for (const auto& t : tris)
+            a += 0.5 * std::abs((t[1].x - t[0].x) * (t[2].y - t[0].y) - (t[2].x - t[0].x) * (t[1].y - t[0].y));
+        return a;
+    };
+    StreetRegionInput whole = in;
+    whole.tile = 0.0;
+    const StreetRegions one = streetRegions(whole), tiled = streetRegions(in);
+    INFO("road " << area(one.road) << " vs " << area(tiled.road) << ", walk " << area(one.walk) << " vs " << area(tiled.walk));
+    CHECK(area(tiled.road) == doctest::Approx(area(one.road)).epsilon(1e-6));
+    CHECK(area(tiled.walk) == doctest::Approx(area(one.walk)).epsilon(1e-6));
+    CHECK(tiled.road.size() == tiled.roadSurface.size());
+    CHECK(tiled.walk.size() == tiled.walkGrass.size());
+}
+
+TEST_CASE("settlement furniture: wires run pole to pole and drop to buildings; curve mirrors at T-junctions when asked")
+{
+    if (!gn::findDecl("Settlement"))
+        REQUIRE(extensions::ExtensionManager::get().load(LILA_TEST_SETTLEMENT_PACKAGE) == "Settlement");
+    run("newScene");
+    const json made = run("settlementCreate", {{"profile", "japaneseTown"}, {"size", 60000.0}});
+    const std::string mesh = made["mesh"].get<std::string>();
+    const json f = run("settlementFurniture", {{"args", {mesh}}});
+    REQUIRE(f["byKind"].value("utilityPole", 0) > 2);
+    int spans = 0, drops = 0;
+    const json wires = run("slotFind", {{"type", "utility.wire"}, {"limit", 0}});
+    for (const json& s : wires["slots"])
+    {
+        const bool drop = s["id"].get<std::string>().find("/drops") != std::string::npos;
+        (drop ? drops : spans) += 1;
+        CHECK(s["type"] == (drop ? "utility.wire.drop" : "utility.wire"));
+    }
+    CHECK(spans > 0);
+    CHECK(drops > 0);
+    CHECK(drops <= int(run("settlementEnvelopes", {{"args", {mesh}}})["count"].get<int>()));
+    // A junction set with a curveMirror rule: mirrors at T-junctions only, so none in this town's grid.
+    const json mirrors = {{"junction", json::array({{{"kind", "curveMirror"}}})}};
+    CHECK(run("settlementFurniture", {{"args", {mesh}}, {"sets", mirrors}})["byKind"].value("curveMirror", 0) == 0);
+    // A stop marking on the stop-controlled approaches: at most one per stop sign.
+    const json marked = run("settlementFurniture", {{"args", {mesh}}, {"sets", {{"junction", json::array({{{"kind", "stopMarking"}}})}}}});
+    CHECK(marked["byKind"].value("stopMarking", 0) > 0);
+    CHECK(marked["byKind"].value("stopMarking", 0) <= marked["byKind"].value("stopSign", -1));
+    CHECK(f["byKind"].value("curveMirror", 0) == 0);
+    // Ids stay put across a rerun.
+    run("settlementFurniture", {{"args", {mesh}}});
+    const json before = run("slotFind", {{"type", "utility.wire"}, {"limit", 0}});
+    run("settlementFurniture", {{"args", {mesh}}});
+    CHECK(run("slotFind", {{"type", "utility.wire"}, {"limit", 0}}) == before);
+
+    // A grown town has T-junctions, each with one mirror.
+    run("newScene");
+    const std::string grown = run("settlementCreate", {{"profile", "europeanCity"}, {"size", 50000.0}, {"blocks", false}})["mesh"].get<std::string>();
+    CHECK(run("settlementFurniture", {{"args", {grown}}, {"sets", mirrors}})["byKind"].value("curveMirror", 0) > 0);
+}
+
+TEST_CASE("settlement furniture: guardrails where the ground falls from a road, retaining walls where a lot stands above it")
+{
+    Site site{.size = 100000.0};
+    const Layout l = build(site, Ground::plane(), styled("usTown"));
+    // Ground rising 60 cm a metre towards +x: a street along z drops away on its -x side.
+    const double r = 150000.0, h = 0.6 * r;
+    const std::vector<glm::dvec3> pts = {{-r, -h, -r}, {-r, -h, r}, {r, h, r}, {r, h, -r}};
+    const std::vector<geo::Index> sizes = {4}, corners = {0, 1, 2, 3};
+    const Ground slope = Ground::fromMesh(geo::Mesh::fromPolygons(pts, sizes, corners), 200.0);
+    std::vector<FurnitureSet> sets = furnitureSets(false);
+    for (FurnitureSet& s : sets)
+        if (s.profile != "park" && s.profile != "yard")
+            s.rules.push_back({"guardrail", 400.0, "edge", "both", 0.0});
+    int rails = 0;
+    for (const FurniturePlacement& p : placeFurniture(l, roadNetwork(l, slope), slope, sets))
+        if (p.kind == "guardrail")
+        {
+            ++rails;
+            CHECK(std::sin(p.heading * 3.14159265358979 / 180.0) > 0.3); // facing uphill (+x), to the road
+        }
+    CHECK(rails > 10);
+    // Retaining walls on terraces standing above their street, facing it: downhill, -x. Ground in level terraces 10 m deep
+    // rising 2 m a step towards +x; on the even slope above there are none, being hillside.
+    std::vector<glm::dvec3> stairs;
+    std::vector<geo::Index> stairSizes, stairCorners;
+    // An 11 m step out of phase with the town's grid, so street edges land on every part of it.
+    for (double x = -r + 370.0, y = -h; x < r; x += 1100.0, y += 200.0)
+        for (const auto& [x0, x1, y0, y1] : {std::array<double, 4>{x, x + 1000.0, y, y}, std::array<double, 4>{x + 1000.0, x + 1100.0, y, y + 200.0}})
+        {
+            const geo::Index base = geo::Index(stairs.size());
+            stairs.insert(stairs.end(), {{x0, y0, -r}, {x0, y0, r}, {x1, y1, r}, {x1, y1, -r}});
+            stairSizes.push_back(4);
+            stairCorners.insert(stairCorners.end(), {base, base + 1, base + 2, base + 3});
+        }
+    const Ground terraces = Ground::fromMesh(geo::Mesh::fromPolygons(stairs, stairSizes, stairCorners), 100.0);
+    sets.push_back({"retaining", {{"retainingWall", 400.0, "edge", "both", 0.0}}});
+    int hillside = 0;
+    for (const FurniturePlacement& p : placeFurniture(l, roadNetwork(l, slope), slope, sets))
+        hillside += p.kind == "retainingWall";
+    CHECK(hillside == 0);
+    int walls = 0;
+    for (const FurniturePlacement& p : placeFurniture(l, roadNetwork(l, terraces), terraces, sets))
+        if (p.kind == "retainingWall")
+        {
+            ++walls;
+            CHECK(std::sin(p.heading * 3.14159265358979 / 180.0) < -0.3);
+            CHECK(p.scale.y > 0.5);
+        }
+    CHECK(walls > 10);
+    // On flat ground nothing falls away.
+    int flat = 0;
+    for (const FurniturePlacement& p : placeFurniture(l, roadNetwork(l, Ground::plane()), Ground::plane(), sets))
+        flat += p.kind == "guardrail" || p.kind == "retainingWall";
+    CHECK(flat == 0);
+}

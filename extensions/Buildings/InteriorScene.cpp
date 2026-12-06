@@ -849,10 +849,17 @@ void registerInterior(ext::Context& ctx)
             }, cmd);
             IG().evaluate();
             ensureBuildingMaterials({});
-            json results = json::array();
+            json results = json::array(), skipped = json::array();
             for (const std::string& id : ids)
             {
                 std::shared_ptr<const Interior> in = interiorOf(id);
+                // A building picked by program or style can be gone once the edits re-evaluate (now unbuilt on its lot): it
+                // is listed, and the others still get their interiors.
+                if (!in && picking)
+                {
+                    skipped.push_back(id);
+                    continue;
+                }
                 json added;
                 if (in && in->entries.empty() && a.get<bool>("entry", true))
                     if (auto loc = locateBuilding(id))
@@ -872,7 +879,13 @@ void registerInterior(ext::Context& ctx)
                     r["clutter"] = scatterClutter(id, a.flags["clutter"], a.get<double>("clutterDensity", 0.4), a.get<bool>("settle", true), cmd);
                 results.push_back(r);
             }
-            return {{"buildings", results}, {"count", results.size()}};
+            json out = {{"buildings", results}, {"count", results.size()}};
+            if (!skipped.empty())
+            {
+                lila::log::warn("buildingMakeEnterable: {} picked buildings no longer stand and were skipped", skipped.size());
+                out["skipped"] = skipped;
+            }
+            return out;
         },
         .examples = {"buildingMakeEnterable('building:1a2b')", "buildingMakeEnterable('building:1a2b', program='bar')",
                      "buildingMakeEnterable(['building:1a2b', 'building:3c4d'], furnish=False)",

@@ -7,6 +7,7 @@
 #include "Stagehand.h"
 
 #include <lila/Command.h>
+#include <lila/Events.h>
 #include <lila/Extension.h>
 #include <lila/Log.h>
 #include <lila/Mesh.h>
@@ -569,6 +570,44 @@ bool registerLibraryNodes(ext::Context& ctx)
     return scene::types::registerType(ctx, std::move(t)) != nullptr;
 }
 
+/** Reloads the masters whose model files changed (all with force), then redraws the slots drawing them. Returns their ids. */
+json refreshMasters(Graph& g, bool force)
+{
+    LILA_ZONE();
+    json out = json::array();
+    Node* group = g.find(kMasters);
+    if (!group)
+        return out;
+    const std::vector<NodeId> masters = g.children(group->id());
+    for (NodeId m : masters)
+    {
+        Node* tag = assetTag(g, m);
+        if (!tag)
+            continue;
+        const std::optional<Asset> x = library::find(tagValue(*tag, "asset"));
+        if (!x || (!force && stamp(x->model) == tagValue(*tag, "stamp")))
+            continue;
+        // A fresh master, then each old mesh takes the new one's geometry so instances keep following it.
+        const NodeId fresh = loadMaster(g, *x);
+        const std::vector<NodeId> before = meshesUnder(g, m), after = meshesUnder(g, fresh);
+        for (size_t k = 0; k < before.size() && k < after.size(); ++k)
+        {
+            Node* from = g.node(after[k]);
+            const auto mesh = from->as<scene::MeshPtr>(from->type().attrIndex("outMesh"));
+            g.setValue({before[k], scene::MeshNode::kInMesh, -1}, mesh);
+        }
+        ops::execute("setAttr", {{"args", {tag->path() + ".stamp", stamp(x->model)}}});
+        ops::execute("delete", {{"args", {g.node(fresh)->path()}}});
+        out.push_back(x->id);
+    }
+    if (!out.empty())
+    {
+        slots::clearVisuals();
+        slots::touchPublishers(g);
+    }
+    return out;
+}
+
 void registerLibraryCommands(ext::Context& ctx)
 {
     // Slot payloads naming a library item draw its master; evaluation hooks only use masters already loaded.
@@ -1103,43 +1142,22 @@ void registerLibraryCommands(ext::Context& ctx)
         .examples = {"replaceWith(['box1', 'box2', 'box3'], asset='Props/Crate', fit=True)"},
     });
 
+    // A library asset changed on disk since the scene loaded it: the scene's master follows when the scene opens.
+    ctx.subscribe(events::Event::SceneOpened, [](const events::EventData&) {
+        Graph& g = Graph::current();
+        const json done = refreshMasters(g, false);
+        if (!done.empty())
+            log::info("Library: {} asset(s) changed on disk since this scene last loaded them, and were reloaded: {}", done.size(), done.dump());
+    });
+
     ctx.registerCommand({
         .name = "libraryRefresh",
-        .doc = "Reload the masters of library assets whose files changed on disk, so every instance placed from them updates.\n\n"
-               "Instances follow their master's meshes. Copies don't change. Returns the assets reloaded.",
+        .doc = "Reload the masters of library assets whose files changed on disk, so every instance placed from them updates, slots "
+               "that draw them included. Opening a scene does this by itself. Instances follow their master's meshes. Copies don't change. Returns the assets reloaded.",
         .flags = {{"force", "f", T::Bool, false, "Reload every master, changed or not."}},
         .run = [](const Args& a) -> json {
-            LILA_ZONE();
-
-            Graph& g = Graph::current();
             library::reload();
-            json out = json::array();
-            Node* group = g.find(kMasters);
-            if (!group)
-                return out;
-            const std::vector<NodeId> masters = g.children(group->id());
-            for (NodeId m : masters)
-            {
-                Node* tag = assetTag(g, m);
-                if (!tag)
-                    continue;
-                const std::optional<Asset> x = library::find(tagValue(*tag, "asset"));
-                if (!x || (!a.get<bool>("force", false) && stamp(x->model) == tagValue(*tag, "stamp")))
-                    continue;
-                // A fresh master, then each old mesh takes the new one's geometry so instances keep following it.
-                const NodeId fresh = loadMaster(g, *x);
-                const std::vector<NodeId> before = meshesUnder(g, m), after = meshesUnder(g, fresh);
-                for (size_t k = 0; k < before.size() && k < after.size(); ++k)
-                {
-                    Node* from = g.node(after[k]);
-                    const auto mesh = from->as<scene::MeshPtr>(from->type().attrIndex("outMesh"));
-                    g.setValue({before[k], scene::MeshNode::kInMesh, -1}, mesh);
-                }
-                ops::execute("setAttr", {{"args", {tag->path() + ".stamp", stamp(x->model)}}});
-                ops::execute("delete", {{"args", {g.node(fresh)->path()}}});
-                out.push_back(x->id);
-            }
-            return out;
+            return refreshMasters(Graph::current(), a.get<bool>("force", false));
         },
     });
 }

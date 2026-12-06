@@ -72,6 +72,18 @@ json merged(json base, const json& more)
     return base;
 }
 
+/** Level ground each side of a kerbless street, cm, where its furniture stands. */
+constexpr double kFurnitureVerge = 150.0;
+
+/**
+ * The steepest a graded street may climb: its class's grade, or as steep as the ground the plan lays streets on, up to 30%
+ * (a hill town's lanes). Holding a street on a 40% hillside to its class's 13% would raise it on an embankment metres high.
+ */
+double gradingLimit(const Profile& p, StreetClass c)
+{
+    return std::max(classMaxGrade(p, c), std::min(steepLimit(p, 1.5), 0.3));
+}
+
 /** A terrain contract command on the terrain; a missing command is a CommandError naming it. */
 json terrainCall(const char* name, const std::string& terrain, json flags, const std::string& cmd)
 {
@@ -474,7 +486,7 @@ std::map<int, double> junctionHeights(const std::vector<StreetLine>& lines, cons
         const bool shortBetween = pa == 0.0 && plateaus.contains(line.startNode) && plateaus.contains(line.endNode);
         const double climb = shortBetween ? 0.0 : std::max(0.0, lineLength(line) - pa - pb);
         // A margin under the limit: the road solver measures along its own stations and rounds its vertical curves.
-        const double rise = 0.7 * classMaxGrade(l.profile, line.cls) * climb;
+        const double rise = 0.7 * gradingLimit(l.profile, line.cls) * climb;
         for (int n : {line.startNode, line.endNode})
             if (!base.contains(n))
             {
@@ -514,8 +526,9 @@ std::map<int, double> junctionHeights(const std::vector<StreetLine>& lines, cons
     };
     const std::map<int, double> below = envelope(1.0), above = envelope(-1.0);
     std::map<int, double> out;
+    // Rounded, so heights kept from the last grade come back bit for bit and an unchanged street is not sent again.
     for (const auto& [n, v] : below)
-        out[n] = 0.5 * (v - above.at(n));
+        out[n] = std::round(0.5 * (v - above.at(n)) * 1000.0) / 1000.0;
     return out;
 }
 
@@ -602,7 +615,7 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
                       {"kind", line.cls == StreetClass::Path ? "path" : "road"},
                       {"profile", terrainProfileFor(line.cls)},
                       {"smooth", false},
-                      {"maxGrade", classMaxGrade(r.layout.profile, line.cls) * 100.0},
+                      {"maxGrade", gradingLimit(r.layout.profile, line.cls) * 100.0},
                       {"designSpeed", std::max(5.0, rp.speed)},
                       {"maxBank", maxBankFor(line.cls)},
                       {"bridgeHeight", bridge ? 150.0 : 0.0},
@@ -629,8 +642,14 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
                 c["lanes"] = rp.lanes;
                 c["laneWidth"] = std::max(100.0, (line.width - sides - rp.median) / rp.lanes);
                 c["sidewalk"] = rp.sidewalk;
-                c["verge"] = rp.verge;
+                // Signs, poles and vending machines stand just past the kerb: that strip stays level, not on the cut.
+                c["verge"] = rp.sidewalk > 0.0 ? rp.verge : std::max(rp.verge, kFurnitureVerge);
                 c["kerbHeight"] = rp.sidewalk > 0.0 ? 15.0 : 0.0;
+            }
+            else if (line.cls != StreetClass::Path)
+            {
+                c["width"] = std::max(100.0, line.width);
+                c["verge"] = kFurnitureVerge;
             }
             else
                 c["width"] = std::max(100.0, line.width);
@@ -690,8 +709,30 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
             const std::string id = key + "/lot/" + (lot.key ? linkHex(lot.key) : std::to_string(lot.id));
             json c = {{"footprint", xzLine(shape.pts)}, {"id", id}, {"layer", layer}, {"mode", padMode}, {"masks", json::array({"cityFootprint"})}};
             stamps.push_back({id, "terrainStampPad", c, linkHex(linkHash(c.dump()))});
+            // The rest of a built lot (its yard) is town too, so scatter that keeps out of towns keeps out of it.
+            if (it != byLot.end() && lot.outline.size() >= 3)
+            {
+                const std::string yid = key + "/yard/" + (lot.key ? linkHex(lot.key) : std::to_string(lot.id));
+                json y = {{"footprint", xzLine(lot.outline.pts)}, {"id", yid}, {"layer", layer}, {"mode", "mask"}, {"falloff", 0.0}, {"masks", json::array({"cityFootprint"})}};
+                stamps.push_back({yid, "terrainStampPad", y, linkHex(linkHash(y.dump()))});
+            }
         }
     }
+    // A junction is paved between the street roads that meet in it: masked as town, so scatter keeps off it as off them.
+    if (a.get<bool>("streets", true))
+        for (const Junction& j : roadNetwork(r.layout, r.ground).junctions)
+        {
+            json ring = json::array();
+            const double rad = j.radius + 150.0;
+            for (int k = 0; k < 16; ++k)
+            {
+                const double t = 2.0 * std::numbers::pi * k / 16.0;
+                ring.push_back(json::array({j.p.x + std::cos(t) * rad, j.p.z + std::sin(t) * rad}));
+            }
+            const std::string id = key + "/junction/" + linkHex(linkHash(std::to_string(std::llround(j.p.x)) + "," + std::to_string(std::llround(j.p.z))));
+            json c = {{"footprint", ring}, {"id", id}, {"layer", layer}, {"mode", "mask"}, {"falloff", 0.0}, {"masks", json::array({"paved", "cityFootprint"})}};
+            stamps.push_back({id, "terrainStampPad", c, linkHex(linkHash(c.dump()))});
+        }
     if (a.get<bool>("plazas", true))
         for (const Lot& lot : r.layout.lots)
             if (lot.use == Use::Plaza)
@@ -907,8 +948,13 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
     const std::string rev = revisionOf(terrain, cmd);
     edits["terrain"] = {{"terrain", terrain}, {"revision", rev}, {"graded", made}, {"rivers", riverIds}, {"keys", keys}, {"roadLayer", roadLayer},
                         {"streets", a.get<bool>("streets", true)}};
-    // The plan is pinned at the graded terrain, so the grading itself never counts as a change to re-plan for.
-    if (edits.contains("plan") && !edits["plan"].is_null() && r.layout.plan == "pinned")
+    // The plan is pinned at the graded terrain, so the grading itself never counts as a change to re-plan for. Grading
+    // that only marks masks leaves the ground as it was, so a plan that follows the ground keeps following it.
+    const bool masksOnly = !a.get<bool>("streets", true) && !a.get<bool>("plazas", true) && !a.get<bool>("water", true) &&
+                           a.get<std::string>("padMode", "flatten") == "mask";
+    if (masksOnly)
+        out["plan"] = r.layout.plan;
+    else if (edits.contains("plan") && !edits["plan"].is_null() && r.layout.plan == "pinned")
     {
         edits["plan"]["revision"] = rev;
         out["plan"] = "pinned";
@@ -932,14 +978,19 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
     out["tunnelStreets"] = tunnels;
     out["roundabouts"] = rings.size();
     out["roundaboutsSent"] = sentRings;
-    int pads = 0, regions = 0, water = 0;
+    int pads = 0, yards = 0, regions = 0, water = 0, junctionMasks = 0;
     for (const Send& s : stamps)
     {
-        pads += s.command == "terrainStampPad";
+        const bool yard = s.id.find("/yard/") != std::string::npos, junction = s.id.find("/junction/") != std::string::npos;
+        pads += s.command == "terrainStampPad" && !yard && !junction;
+        yards += yard;
+        junctionMasks += junction;
         regions += s.command == "terrainStampRegion";
         water += s.command == "terrainAddFeature" || s.command == "terrainStampQuay";
     }
     out["pads"] = pads;
+    out["yards"] = yards;
+    out["junctionMasks"] = junctionMasks;
     out["regions"] = regions;
     out["waterFeatures"] = water + int(rivers.size());
     out["stampsSent"] = sentStamps;
@@ -1318,12 +1369,12 @@ void registerTerrainCommands(ext::Context& ctx)
                "in roadLayer). They get their cross-section from their road profile (lanes, lane width, sidewalk, kerb), the class's "
                "steepest grade, banking from the design speed, and cut and fill. They span bridges or tunnels where their edges are "
                "flagged (or an arterial crosses water). Junctions where three or more main roads meet become roundabouts "
-               "(terrainAddRoundabout). Lots become building pads (padMode) and squares become flat paved region stamps. Water the "
+               "(terrainAddRoundabout). Lots become building pads (padMode), with each built lot's whole outline in the cityFootprint mask that scatter keeps out of. Squares become flat paved region stamps. Water the "
                "settlement builds goes in too, with canals and moats as carved channels, quays down both banks (terrainStampQuay) "
                "and rivers as terrain rivers (terrainAddRiver). Parts are keyed by the settlement and their stable id, so "
                "grading again sends only what changed and removes what is gone. With replan, a pinned plan first catches up "
                "with terrain changes (settlementReplan). Grading pins the plan at the graded terrain, so the settlement no "
-               "longer moves when the ground under it changes until it is re-planned. Needs the Terrain extension. Returns "
+               "longer moves when the ground under it changes until it is re-planned; grading with only padMode=mask (streets, plazas and water off) leaves it unpinned. Needs the Terrain extension. Returns "
                "counts per kind (made and sent), what was unchanged and removed, the plan state, the revision and any errors.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"terrain", "tr", LinkT::String, nullptr, "The terrain to shape (default the settlement's ground)."},
@@ -1335,7 +1386,8 @@ void registerTerrainCommands(ext::Context& ctx)
                    {"arterial", "none"}},
                   {"roadLayer", "rl", LinkT::String, "CityRoads", "Terrain roads layer the streets go in."},
                   {"replan", "rp", LinkT::Bool, true, "Re-plan the regions the terrain changed in first."},
-                  {"padMode", "pm", LinkT::String, "flatten", "How pads meet the slope.", {"flatten", "carve", "raise", "blend", "plinth", "terraced", "stilts"}}},
+                  {"padMode", "pm", LinkT::String, "flatten", "How pads meet the slope; mask leaves the ground and only marks the lots.",
+                   {"flatten", "carve", "raise", "blend", "plinth", "terraced", "stilts", "mask"}}},
         .run = [](const Args& a) -> json {
             const std::vector<std::string> names = a.objects();
             if (names.size() != 1)

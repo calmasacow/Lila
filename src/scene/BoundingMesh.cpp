@@ -4,6 +4,7 @@
 #include "geo/BoundingShapes.h"
 #include "geo/MultiBox.h"
 #include "geo/Primitives.h"
+#include "scene/ComponentPick.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/MeshEditInternal.h"
@@ -29,14 +30,6 @@ struct Job
     NodeId owner = kNoNode;
     std::vector<glm::dvec3> points;
 };
-
-bool isCollisionName(const std::string& name)
-{
-    for (const char* prefix : {"UCX_", "UBX_", "USP_", "UCP_"})
-        if (name.starts_with(prefix))
-            return true;
-    return false;
-}
 
 void addWorldPoints(const Node& n, const geo::Mesh& mesh, std::vector<glm::dvec3>& out)
 {
@@ -113,7 +106,7 @@ std::vector<Job> gather(Graph& g, const std::vector<std::string>& names, const s
         for (NodeId id : ids)
         {
             Node* n = g.node(id);
-            if (!n->type().isA("mesh") || isCollisionName(n->name()) || !seen.insert(id).second)
+            if (!n->type().isA("mesh") || selectionMask::isCollisionName(n->name()) || !seen.insert(id).second)
                 continue;
             if (MeshPtr mesh = n->as<MeshPtr>(MeshNode::kOutMesh))
             {
@@ -301,7 +294,7 @@ std::vector<NodeId> meshesUnder(Graph& g, const std::vector<std::string>& names)
         for (NodeId d : g.descendants(top->id()))
             ids.push_back(d);
         for (NodeId id : ids)
-            if (Node* n = g.node(id); n->type().isA("mesh") && !isCollisionName(n->name()) && seen.insert(id).second)
+            if (Node* n = g.node(id); n->type().isA("mesh") && !selectionMask::isCollisionName(n->name()) && seen.insert(id).second)
                 out.push_back(id);
     }
     return out;

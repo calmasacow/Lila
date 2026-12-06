@@ -6,6 +6,7 @@
 
 #include <lila/Actions.h>
 #include <lila/Command.h>
+#include <lila/Controls.h>
 #include <lila/Components.h>
 #include <lila/Deformer.h>
 #include <lila/Diagnostics.h>
@@ -19,6 +20,7 @@
 #include <lila/MeshOps.h>
 #include <lila/Node.h>
 #include <lila/OptionBox.h>
+#include <lila/Panels.h>
 #include <lila/Paths.h>
 #include <lila/PreferencePages.h>
 #include <lila/Prefs.h>
@@ -27,7 +29,12 @@
 #include <lila/Transform.h>
 #include <lila/Viewport.h>
 
+#include <QComboBox>
+#include <QFormLayout>
+#include <QScrollArea>
 #include <QString>
+#include <QToolButton>
+#include <QVBoxLayout>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -39,6 +46,8 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <tuple>
+#include <vector>
 
 using namespace lila;
 using namespace lila::scene;
@@ -1077,6 +1086,82 @@ bool placeHole(QPointF px, const ui::ViewInfo& view)
     return true;
 }
 
+constexpr const char* kToolkitSections = "/printToolkit/collapsed";
+
+QWidget* rowSection(const char* title, const std::vector<std::tuple<const char*, const char*, const char*>>& rows, const std::vector<std::string>& more,
+                    QWidget* parent)
+{
+    auto* box = new QWidget(parent);
+    auto* layout = new QVBoxLayout(box);
+    layout->setContentsMargins(0, 0, 0, 4);
+    std::vector<QWidget*> items;
+    for (auto [action, icon, label] : rows)
+        if (ui::actions::find(action))
+            items.push_back(ui::controls::row(action, icon, box, label));
+    if (!more.empty())
+        items.push_back(ui::controls::overflow(more, box));
+    layout->addWidget(ui::controls::grid(items, 2, box));
+    return ui::controls::section(title, box, parent, kToolkitSections);
+}
+
+QWidget* printerPicker(QWidget* parent)
+{
+    auto* box = new QWidget(parent);
+    auto* form = new QFormLayout(box);
+    form->setContentsMargins(0, 0, 0, 4);
+    auto* combo = new QComboBox(box);
+    combo->setToolTip("The printer Info, Scale to Fit and the checks measure against. Custom sizes are in Preferences > Print.");
+    const std::string current = PrefStore::get().value<std::string>(kPrefs, "/printer", "prusaMk4");
+    for (const Printer& p : printers())
+    {
+        combo->addItem(QString::fromStdString(p.label), QString::fromStdString(p.id));
+        if (p.id == current)
+            combo->setCurrentIndex(combo->count() - 1);
+    }
+    QObject::connect(combo, &QComboBox::currentIndexChanged, combo,
+                     [combo](int) { PrefStore::get().set(kPrefs, "/printer", combo->currentData().toString().toStdString()); });
+    form->addRow("Printer", combo);
+    return ui::controls::section("Printer", box, parent, kToolkitSections);
+}
+
+QWidget* makeToolkit(QWidget* parent)
+{
+    auto* scroll = new QScrollArea(parent);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* body = new QWidget(scroll);
+    auto* v = new QVBoxLayout(body);
+    v->setContentsMargins(10, 4, 10, 8);
+    v->setSpacing(4);
+    v->addWidget(printerPicker(body));
+    v->addWidget(rowSection("Check",
+                            {{"print.check", "checklist", "Check"},
+                             {"print.info", "info-circle", "Info"},
+                             {"print.thickness", "ruler-measure", "Wall Thickness"},
+                             {"print.overhang", "angle", "Overhangs"}},
+                            {"print.analysisOff"}, body));
+    v->addWidget(rowSection("Prepare",
+                            {{"print.scaleToFit", "dimensions", "Scale to Fit"},
+                             {"print.layFlat", "layout-bottombar", "Lay Flat"},
+                             {"print.hollow", "circle-dashed", "Hollow"},
+                             {"print.drainHole", "circle-dot", "Drain Hole"},
+                             {"print.split", "slice", "Split"}},
+                            {}, body));
+    // A plain row: a panel restored at startup is built before the main window registers its File actions.
+    auto* exportBox = new QWidget(body);
+    auto* exportLayout = new QVBoxLayout(exportBox);
+    exportLayout->setContentsMargins(0, 0, 0, 4);
+    QToolButton* exportRow = ui::controls::plainRow("Export", "file-export", "Exports the selection as STL or 3MF (File > Export Selection).", exportBox);
+    QObject::connect(exportRow, &QToolButton::clicked, exportRow, [] { ui::actions::run(json("file.exportSelection")); });
+    exportLayout->addWidget(ui::controls::grid({exportRow}, 2, exportBox));
+    v->addWidget(ui::controls::section("Export", exportBox, body, kToolkitSections));
+    v->addStretch(1);
+    scroll->setWidget(body);
+    ui::controls::fitScrollWidth(scroll);
+    return scroll;
+}
+
 void registerUi(ext::Context& ctx)
 {
     using ops::options::Override;
@@ -1194,6 +1279,9 @@ void registerUi(ext::Context& ctx)
     item("print.hollow");
     item("print.drainHole");
     item("print.split");
+    ui::menus::addItem(ctx, {.menu = "Print", .kind = ui::menus::Kind::Separator});
+    item("window.printToolkit");
+    item("layout.apply.Print");
 
     json shelf = json::array();
     for (auto [label, icon, target] : {std::tuple{"Check", "checklist", "print.check"},
@@ -1206,6 +1294,14 @@ void registerUi(ext::Context& ctx)
                                        {"Split", "slice", "print.split"}})
         shelf.push_back({{"label", label}, {"icon", icon}, {"target", target}});
     ui::shelves::add(ctx, {"Print", std::move(shelf)});
+    ui::panels::add(ctx, {.id = "printToolkit",
+                          .title = "Print",
+                          .create = makeToolkit,
+                          .area = Qt::LeftDockWidgetArea,
+                          .icon = "printer",
+                          .open = false,
+                          .keywords = {"3d print", "printing", "printer", "stl", "3mf", "slicer", "resin", "fdm"},
+                          .docs = "3d-printing"});
 }
 } // namespace
 } // namespace print

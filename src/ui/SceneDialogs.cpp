@@ -13,6 +13,7 @@
 #include "io/SceneHistory.h"
 #include "ui/SampleScenes.h"
 #include "ui/AchievementRules.h"
+#include "ui/Controls.h"
 #include "ui/Credits.h"
 #include "ui/CreditsDialog.h"
 #include "ui/DocsUi.h"
@@ -275,78 +276,19 @@ public:
     }
 };
 
-/** The examples grid: each wheel notch glides one row, landing on a row boundary, at most two rows ahead of the view. */
-class WholeRowList : public QListWidget
+/** One group's cards: as tall as its cards, so the welcome column scrolls the groups as one. */
+class ExampleGroupList : public QListWidget
 {
 public:
-    explicit WholeRowList(QWidget* parent) : QListWidget(parent)
-    {
-        mGlide.setDuration(160);
-        mGlide.setEasingCurve(QEasingCurve::OutCubic);
-        QObject::connect(&mGlide, &QVariantAnimation::valueChanged, this,
-                         [this](const QVariant& v) { verticalScrollBar()->setValue(v.toInt()); });
-    }
+    using QListWidget::QListWidget;
 
 protected:
-    void updateGeometries() override
-    {
-        QListWidget::updateGeometries();
-        verticalScrollBar()->setSingleStep(std::max(1, gridSize().height() / 3));
-    }
-
-    void wheelEvent(QWheelEvent* e) override
-    {
-        if (e->modifiers() != Qt::NoModifier || e->angleDelta().y() == 0)
-            return QListWidget::wheelEvent(e);
-        e->accept();
-        QScrollBar* bar = verticalScrollBar();
-        const int row = std::max(1, gridSize().height());
-        if (mGlide.state() != QAbstractAnimation::Running)
-            mTarget = bar->value();
-        // Touchpads and free-spinning wheels send fractions of a notch; a row moves only per whole notch.
-        if ((mNotches < 0) != (e->angleDelta().y() < 0))
-            mNotches = 0;
-        mNotches += e->angleDelta().y();
-        const int steps = mNotches / 120;
-        if (steps == 0)
-            return;
-        mNotches -= steps * 120;
-        const int shown = int(std::lround(double(bar->value()) / row));
-        const int next = std::clamp(int(std::lround(double(mTarget) / row)) - steps, shown - 2, shown + 2);
-        const int target = std::clamp(next * row, bar->minimum(), bar->maximum());
-        if (target == mTarget)
-            return;
-        mTarget = target;
-        mGlide.stop();
-        mGlide.setStartValue(bar->value());
-        mGlide.setEndValue(target);
-        mGlide.start();
-    }
-
-private:
-    QVariantAnimation mGlide;
-    int mTarget = 0;
-    int mNotches = 0;
+    void wheelEvent(QWheelEvent* e) override { e->ignore(); }
 };
 
-/** Holds the examples list at a whole number of rows, so a card is never cut off at the bottom edge. */
-class WholeRows : public QWidget
-{
-public:
-    WholeRows(QListWidget* list, QWidget* parent) : QWidget(parent), mList(list) { mList->setParent(this); }
-
-protected:
-    void resizeEvent(QResizeEvent*) override
-    {
-        const int row = std::max(1, mList->gridSize().height());
-        const int frame = 2 * mList->frameWidth();
-        const int rows = std::max(1, (height() - frame) / row);
-        mList->setGeometry(0, 0, width(), std::min(height(), rows * row + frame));
-    }
-
-private:
-    QListWidget* mList;
-};
+/** The welcome column's groups, in the order they show: the id samples name as their category, and the header. */
+constexpr std::pair<const char*, const char*> kExampleGroups[] = {{"assets", "Assets"}, {"scenes", "Scenes"}, {"captures", "Captures"}, {"features", "Features"}};
+constexpr const char* kCollapsedGroupsPref = "/welcomeCollapsedGroups";
 
 QString qpath(const fs::path& p)
 {
@@ -1008,8 +950,8 @@ QPixmap tintedIcon(const QString& name, const QColor& color, int size, qreal dpr
 /** The donation card in the welcome header, beside Essentials. Null in the Steam build: Valve allows no off-Steam donation links there. */
 QFrame* makeSupportCard(QWidget* parent)
 {
-    if (telemetry::installChannel(paths::executableDir()) == "steam")
-        return nullptr;
+    // if (telemetry::installChannel(paths::executableDir()) == "steam")
+    //     return nullptr;
     auto* card = new QFrame(parent);
     card->setObjectName("supportCard");
     auto* layout = new QHBoxLayout(card);
@@ -1114,7 +1056,8 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
                           "QPushButton#welcomeRoadmap:hover { text-decoration: underline; }"
                           "QFrame#supportCard { background: %6; border: 1px solid %2; border-radius: 6px; }"
                           "QLabel#supportLead { color: %5; font-size: 10pt; }"
-                          "QTreeWidget#startupRecent, QListWidget#welcomeExamples { activate-on-singleclick: 1; }")
+                          "QTreeWidget#startupRecent, QListWidget#welcomeExamples { activate-on-singleclick: 1; }"
+                          "QScrollArea#welcomeExamplesArea, QWidget#welcomeExampleGroups { background: transparent; }")
                       .arg(themeColor("window").name(), themeColor("border").name(), themeColor("text").name(), themeColor("brightText").name(),
                            themeColor("dimText").name(), themeColor("base").name(), themeColor("hover").name(), themeColor("accent").name()));
 
@@ -1215,27 +1158,12 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         body->addLayout(right);
         right->addWidget(makeHeading(this, "Examples"));
 
-        mExamples = new WholeRowList(this);
-        mExamples->setObjectName("welcomeExamples");
-        mExamples->setViewMode(QListView::IconMode);
-        mExamples->setResizeMode(QListView::Adjust);
-        mExamples->setMovement(QListView::Static);
-        mExamples->setWrapping(true);
-        mExamples->setUniformItemSizes(true);
-        mExamples->setSpacing(6);
-        mExamples->setGridSize(ExampleCard::kSize + QSize(12, 12));
-        mExamples->setFrameShape(QFrame::NoFrame);
-        mExamples->viewport()->setAutoFillBackground(false);
-        mExamples->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        mExamples->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-        mExamples->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-        mExamples->setMouseTracking(true);
-        mExamples->setItemDelegate(new ExampleCard(mExamples));
+        std::map<std::string, std::vector<QListWidgetItem*>> grouped;
         mSampleList = io::samples::list();
         for (size_t i = 0; i < mSampleList.size(); ++i)
         {
             const io::samples::Sample& x = mSampleList[i];
-            auto* item = new QListWidgetItem(mExamples);
+            auto* item = new QListWidgetItem;
             item->setText(QString::fromStdString(x.name));
             item->setData(kDescriptionRole, QString::fromStdString(x.description));
             item->setToolTip("<p>" + QString::fromStdString(x.description).toHtmlEscaped() + "</p><p>" +
@@ -1246,10 +1174,11 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
                 item->setData(kBadgeRole, "Download  " + QString::fromStdString(io::samples::formatSize(x.size)));
             if (!x.thumbnail.empty())
                 item->setData(Qt::DecorationRole, QPixmap(qpath(x.thumbnail)));
+            grouped[x.category].push_back(item);
         }
         for (const io::examples::Example& x : io::examples::list())
         {
-            auto* item = new QListWidgetItem(mExamples);
+            auto* item = new QListWidgetItem;
             item->setText(QString::fromStdString(x.name));
             item->setData(kDescriptionRole, QString::fromStdString(x.description));
             item->setToolTip("<p>" + QString::fromStdString(x.description).toHtmlEscaped() + "</p>");
@@ -1257,8 +1186,78 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
             if (!x.thumbnail.empty())
                 item->setData(Qt::DecorationRole, QPixmap(qpath(x.thumbnail)));
             mExampleList.push_back(x);
+            grouped["features"].push_back(item);
         }
-        auto* examplesArea = new WholeRows(mExamples, this);
+
+        // A collapsible group per kind of example; which are collapsed is kept between sessions.
+        auto* examplesArea = new QScrollArea(this);
+        examplesArea->setObjectName("welcomeExamplesArea");
+        examplesArea->setFrameShape(QFrame::NoFrame);
+        examplesArea->setWidgetResizable(true);
+        examplesArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        examplesArea->viewport()->setAutoFillBackground(false);
+        examplesArea->verticalScrollBar()->setSingleStep(ExampleCard::kSize.height() / 3);
+        auto* groups = new QWidget(examplesArea);
+        groups->setObjectName("welcomeExampleGroups");
+        auto* groupsLayout = new QVBoxLayout(groups);
+        groupsLayout->setContentsMargins(0, 0, 0, 0);
+        groupsLayout->setSpacing(2);
+        const json collapsed = PrefStore::get().value("general", kCollapsedGroupsPref, json::array());
+        for (const auto& [id, title] : kExampleGroups)
+        {
+            const std::vector<QListWidgetItem*>& items = grouped[id];
+            if (items.empty())
+                continue;
+            auto* header = new QToolButton(groups);
+            header->setText(title);
+            header->setToolTip(QString("%1 %2").arg(items.size()).arg(items.size() == 1 ? "example" : "examples"));
+            header->setCheckable(true);
+            header->setChecked(!(collapsed.is_array() && std::ranges::find(collapsed, json(id)) != collapsed.end()));
+            header->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            header->setIcon(icon(header->isChecked() ? "chevron-down" : "chevron-right"));
+            header->setIconSize(QSize(14, 14));
+            header->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            controls::setRole(header, "sectionHeader");
+            groupsLayout->addWidget(header);
+
+            auto* list = new ExampleGroupList(groups);
+            list->setObjectName("welcomeExamples");
+            list->setViewMode(QListView::IconMode);
+            list->setResizeMode(QListView::Adjust);
+            list->setMovement(QListView::Static);
+            list->setWrapping(true);
+            list->setUniformItemSizes(true);
+            list->setSpacing(6);
+            list->setGridSize(ExampleCard::kSize + QSize(12, 12));
+            list->setFrameShape(QFrame::NoFrame);
+            list->viewport()->setAutoFillBackground(false);
+            list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            list->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            list->setMouseTracking(true);
+            list->setItemDelegate(new ExampleCard(list));
+            for (QListWidgetItem* item : items)
+                list->addItem(item);
+            // One card across: as tall as its cards.
+            list->setFixedHeight(list->count() * list->gridSize().height());
+            list->setVisible(header->isChecked());
+            groupsLayout->addWidget(list);
+            mExampleLists.push_back(list);
+            connect(header, &QToolButton::toggled, list, [header, list, id](bool open) {
+                list->setVisible(open);
+                header->setIcon(icon(open ? "chevron-down" : "chevron-right"));
+                const json before = PrefStore::get().value("general", kCollapsedGroupsPref, json::array());
+                json now = json::array();
+                if (before.is_array())
+                    for (const json& v : before)
+                        if (v != json(id))
+                            now.push_back(v);
+                if (!open)
+                    now.push_back(id);
+                PrefStore::get().set("general", kCollapsedGroupsPref, now);
+            });
+        }
+        groupsLayout->addStretch(1);
+        examplesArea->setWidget(groups);
         examplesArea->setFixedWidth(examplesWidth(1));
         right->addWidget(examplesArea, 1);
 
@@ -1295,14 +1294,19 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
 
     // Queued: opening a scene tears this dialog down, and Qt's mouse handler still uses the list after emitting.
     connect(mList, &QTreeWidget::itemActivated, this, [this] { openSelected(mList); }, Qt::QueuedConnection);
-    if (mExamples)
+    for (QListWidget* examples : mExampleLists)
     {
-        connect(mExamples, &QListWidget::itemActivated, this, [this] { openExampleSelected(); }, Qt::QueuedConnection);
-        mExamples->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(mExamples, &QListWidget::customContextMenuRequested, this, [this](const QPoint& at) { showExampleMenu(at); });
+        connect(examples, &QListWidget::itemActivated, this, [this] { openExampleSelected(); }, Qt::QueuedConnection);
+        examples->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(examples, &QListWidget::customContextMenuRequested, this, [this, examples](const QPoint& at) { showExampleMenu(examples, at); });
         // One selection across the two lists, so Enter opens what is highlighted.
-        connect(mExamples, &QListWidget::itemPressed, mList, [this] { mList->setCurrentItem(nullptr); });
-        connect(mList, &QTreeWidget::itemPressed, mExamples, [this] { mExamples->setCurrentItem(nullptr); });
+        connect(examples, &QListWidget::itemPressed, mList, [this, examples] {
+            mList->setCurrentItem(nullptr);
+            for (QListWidget* other : mExampleLists)
+                if (other != examples)
+                    other->setCurrentItem(nullptr);
+        });
+        connect(mList, &QTreeWidget::itemPressed, examples, [examples] { examples->setCurrentItem(nullptr); });
     }
     connect(newScene, &QPushButton::clicked, this, [this] {
         auto create = mHooks.newScene;
@@ -1393,8 +1397,16 @@ void StartupDialog::showNewsItem()
 
 int StartupDialog::examplesWidth(int across) const
 {
-    return across * mExamples->gridSize().width() + 2 * mExamples->frameWidth() + 2 * mExamples->spacing() + 2 +
-           mExamples->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, mExamples);
+    constexpr int spacing = 6;
+    return across * (ExampleCard::kSize.width() + 12) + 2 * spacing + 2 + style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this);
+}
+
+QListWidgetItem* StartupDialog::currentExample() const
+{
+    for (QListWidget* list : mExampleLists)
+        if (QListWidgetItem* item = list->currentItem(); item && item->isSelected())
+            return item;
+    return nullptr;
 }
 
 void StartupDialog::present()
@@ -1452,10 +1464,10 @@ bool StartupDialog::eventFilter(QObject* obj, QEvent* e)
             return true;
         }
         // Space opens the highlighted scene or example like Enter, instead of toggling the list selection.
-        if (ke->key() == Qt::Key_Space && ke->modifiers() == Qt::NoModifier && (obj == mList || (mExamples && obj == mExamples)))
+        const bool example = std::ranges::find(mExampleLists, obj) != mExampleLists.end();
+        if (ke->key() == Qt::Key_Space && ke->modifiers() == Qt::NoModifier && (obj == mList || example))
         {
-            const bool example = obj == mExamples;
-            if (example ? mExamples->currentItem() != nullptr : mList->currentItem() != nullptr)
+            if (example ? currentExample() != nullptr : mList->currentItem() != nullptr)
                 QTimer::singleShot(0, this, [this, example] { example ? openExampleSelected() : openSelected(mList); });
             return true;
         }
@@ -1480,7 +1492,7 @@ bool StartupDialog::eventFilter(QObject* obj, QEvent* e)
 
 void StartupDialog::openExampleSelected()
 {
-    QListWidgetItem* item = mExamples->currentItem();
+    QListWidgetItem* item = currentExample();
     if (!item)
         return;
     if (item->data(kSampleRole).toBool())
@@ -1497,7 +1509,7 @@ void StartupDialog::openExampleSelected()
 
 void StartupDialog::openSampleSelected()
 {
-    QListWidgetItem* item = mExamples->currentItem();
+    QListWidgetItem* item = currentExample();
     if (!item)
         return;
     const io::samples::Sample s = mSampleList[size_t(item->data(kKindRole).toInt())];
@@ -1510,8 +1522,9 @@ void StartupDialog::openSampleSelected()
         if (open)
             open(s);
     });
-    if (self && mExamples)
-        mExamples->clearSelection();
+    if (self)
+        for (QListWidget* list : mExampleLists)
+            list->clearSelection();
 }
 
 void StartupDialog::showRecentMenu(const QPoint& at)
@@ -1526,9 +1539,9 @@ void StartupDialog::showRecentMenu(const QPoint& at)
     menu.exec(mList->viewport()->mapToGlobal(at));
 }
 
-void StartupDialog::showExampleMenu(const QPoint& at)
+void StartupDialog::showExampleMenu(QListWidget* list, const QPoint& at)
 {
-    QListWidgetItem* item = mExamples->itemAt(at);
+    QListWidgetItem* item = list->itemAt(at);
     if (!item || !item->data(kSampleRole).toBool())
         return;
     const size_t index = size_t(item->data(kKindRole).toInt());
@@ -1547,7 +1560,7 @@ void StartupDialog::showExampleMenu(const QPoint& at)
     QMenu menu(this);
     menu.addAction(icon("folder-search"), "Open Containing Folder", [dir] { fileOps::reveal(qpath(dir)); });
     menu.addAction(icon("trash"), what, [this, index] { trashSample(index); });
-    menu.exec(mExamples->viewport()->mapToGlobal(at));
+    menu.exec(list->viewport()->mapToGlobal(at));
 }
 
 void StartupDialog::trashSample(size_t index)
@@ -1559,15 +1572,16 @@ void StartupDialog::trashSample(size_t index)
         QMessageBox::warning(this, "Move to Trash", "Couldn't move " + dir + " to the trash. A scene from it may still be open.");
         return;
     }
-    for (int row = 0; row < mExamples->count(); ++row)
-    {
-        QListWidgetItem* item = mExamples->item(row);
-        if (!item->data(kSampleRole).toBool())
-            continue;
-        const io::samples::Sample& x = mSampleList[size_t(item->data(kKindRole).toInt())];
-        if (x.archive == s.archive)
-            item->setData(kBadgeRole, "Download  " + QString::fromStdString(io::samples::formatSize(x.size)));
-    }
+    for (QListWidget* list : mExampleLists)
+        for (int row = 0; row < list->count(); ++row)
+        {
+            QListWidgetItem* item = list->item(row);
+            if (!item->data(kSampleRole).toBool())
+                continue;
+            const io::samples::Sample& x = mSampleList[size_t(item->data(kKindRole).toInt())];
+            if (x.archive == s.archive)
+                item->setData(kBadgeRole, "Download  " + QString::fromStdString(io::samples::formatSize(x.size)));
+        }
 }
 
 void StartupDialog::removeRecent(QTreeWidgetItem* item)

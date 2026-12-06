@@ -8,6 +8,8 @@
 #include "core/Profile.h"
 #include "geo/ColorSets.h"
 #include "geo/Mesh.h"
+#include "gn/Gn.h"
+#include "slots/Slots.h"
 #include "mcp/McpServer.h"
 #include "render/Renderer.h"
 #include "scene/Components.h"
@@ -23,6 +25,7 @@
 #include "ui/Environments.h"
 #include "ui/ImagePlaneUi.h"
 #include "ui/PointCloudDisplay.h"
+#include "ui/SplatDisplay.h"
 #include "ui/ViewInfo.h"
 #include "scene/Georef.h"
 #include "ui/ViewportHud.h"
@@ -382,6 +385,16 @@ void waitForMaterialMaps(scene::Graph& g, const std::vector<scene::NodeId>& node
     for (scene::NodeId id : nodes)
         if (scene::MeshPtr m = g.node(id)->as<scene::MeshPtr>(scene::MeshNode::kOutMesh))
             drawMaterials(*m);
+    // The pieces generators draw instanced (slot items, scattered props) carry their own materials.
+    for (const auto& [modifier, geometry] : gn::modifierGeometries())
+        if (geometry && geometry->instances)
+            for (const gn::GeometryPtr& ref : geometry->instances->references)
+                if (ref && ref->mesh)
+                    drawMaterials(*ref->mesh);
+    for (scene::NodeId id : g.nodes())
+        if (const scene::Node* n = g.node(id); n && n->type().isA(slots::kSetType) && scene::effectivelyVisible(g, id))
+            for (const slots::DrawBatch& b : slots::drawBatches(g, id))
+                drawMaterials(*b.mesh);
     if (!texLive::waitIdle(30000.0))
         log::warn("capture: texture sets still evaluating after 30 s, so captured as they stand");
     if (!textures::waitForLoads(30.0))
@@ -530,6 +543,8 @@ QImage render(const Options& o, Timing* timing, int repeat)
         // Point clouds at the detail this view needs, waiting for it to load.
         pointCloudDisplay::draw(
             s, view, double(h), g, [&](scene::NodeId id) { return scene::effectivelyVisible(g, id); }, [](scene::NodeId) { return glm::vec3(0.0f); }, true);
+        splatDisplay::draw(
+            s, view, g, [&](scene::NodeId id) { return scene::effectivelyVisible(g, id); }, [](scene::NodeId) { return glm::vec3(0.0f); }, true);
         // The first pass asks for the planes' pictures; the second draws them once they have loaded.
         imagePlanes::drawInto(s, view);
         textures::waitForLoads(30.0);

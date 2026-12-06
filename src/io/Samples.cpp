@@ -37,6 +37,7 @@ std::vector<Sample> list(const fs::path& dir)
         s.name = j.value("name", s.id);
         s.archive = j.value("archive", s.id);
         s.description = j.value("description", "");
+        s.category = j.value("category", "scenes");
         s.url = j.value("url", "");
         for (const json& f : j.value("files", json::array()))
             if (f.is_object() && f.contains("url") && f.contains("path"))

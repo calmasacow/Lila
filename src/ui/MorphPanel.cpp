@@ -1,6 +1,7 @@
 #include "ui/MorphPanel.h"
 
 #include "ops/Command.h"
+#include "ops/CommandOptions.h"
 #include "ops/Undo.h"
 #include "core/Log.h"
 #include "core/PrefStore.h"
@@ -419,7 +420,7 @@ MorphTargetsPanel::MorphTargetsPanel(QWidget* parent) : QWidget(parent)
     });
     bar->addWidget(controls::push("deform.editMorphTarget", this, "Edit"));
     bar->addWidget(controls::overflow({"deform.addInBetween", "deform.flipMorphTarget", "deform.symmetrizeMorphTarget", "deform.extractMorphTarget",
-                                       "deform.setMorphTarget", "deform.sculptCorrective", "deform.addCorrective"},
+                                       "deform.setMorphTarget", "deform.transferMorphTargets", "deform.sculptCorrective", "deform.addCorrective"},
                                       this));
     bar->addStretch(1);
     QToolButton* paths = toolButton(this, "route", QString::fromStdString(actions::tooltip(kShowPathsAction)));
@@ -1007,6 +1008,18 @@ void registerMorphUi()
               "Mirrors the current morph target to the other side as a new target, left and right swapped in its name.");
     onCurrent("deform.symmetrizeMorphTarget", "Symmetrize Morph Target", "mirrorMorphTarget", {{"mode", "symmetrize"}},
               "Copies one side of the current morph target onto the other.");
+    cmd("deform.transferMorphTargets", "Transfer Morph Targets", "transferMorphTargets", json::object(), "transferMorphTargets()",
+        "Select the mesh with the morph targets, then the retopologized meshes: each gets the same targets, with in-betweens and drivers.");
+    {
+        ops::options::Override o;
+        o.order = {"space", "normalAngle", "matchShells", "uvSet", "smooth", "drivers"};
+        o.labels = {{"normalAngle", "Facing Limit"}, {"matchShells", "Match Shells"}, {"smooth", "Smooth Passes"}, {"drivers", "Copy Drivers"}};
+        o.choices["space"] = {{"surface", "Surface"}, {"uv", "UV Layout"}};
+        o.ranges["normalAngle"] = {0.0, 180.0, 5.0, " deg"};
+        o.enabledWhen["normalAngle"] = {"space", {"surface"}};
+        o.enabledWhen["uvSet"] = {"space", {"uv"}};
+        ops::options::setOverride("transferMorphTargets", std::move(o));
+    }
     actions::add({.id = "deform.removeMorphTarget",
                   .label = "Remove Morph Target",
                   .category = "Deform",
@@ -1061,5 +1074,7 @@ void registerMorphUi()
     for (const char* id : {"deform.morph", "deform.addMorphTarget", "deform.editMorphTarget", "deform.extractMorphTarget", "deform.removeMorphTarget", "window.morphTargets"})
         if (Action* a = actions::registry().find(id))
             a->keywords = {"blendshape", "blend shape"};
+    if (Action* a = actions::registry().find("deform.transferMorphTargets"))
+        a->keywords = {"blendshape", "blend shape", "copy blendshapes", "transfer blendshapes", "shape transfer", "retopology morphs", "wrap"};
 }
 } // namespace lila::ui

@@ -8,7 +8,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 
 namespace lila::gltf
 {
@@ -65,6 +68,23 @@ bool nearMat3(const glm::dmat3& a, const glm::dmat3& b)
         if (glm::length(a[c] - b[c]) > 1e-6)
             return false;
     return true;
+}
+
+/** The same image: the same file, or two files with the same bytes (one texture extracted from two assets). */
+bool pathsMatch(const std::string& a, const std::string& b)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (a == b || fs::equivalent(a, b, ec))
+        return true;
+    const auto sa = fs::file_size(a, ec);
+    if (ec)
+        return false;
+    const auto sb = fs::file_size(b, ec);
+    if (ec || sa != sb || sa > (64u << 20))
+        return false;
+    std::ifstream fa(a, std::ios::binary), fb(b, std::ios::binary);
+    return std::equal(std::istreambuf_iterator<char>(fa), std::istreambuf_iterator<char>(), std::istreambuf_iterator<char>(fb));
 }
 
 bool isWhite(const float* f, int n)
@@ -313,10 +333,18 @@ std::vector<MaterialSlot> importMaterials(scene::Graph& graph, const cgltf_data&
             slot.name = wanted;
             continue;
         }
-        if (!created.count(wanted) && materials::find(graph, wanted))
+        // A material of that name already in the scene is reused, unless it shows a different base color image: two assets
+        // whose sign faces share a material name keep their own text.
+        if (Node* existing = created.count(wanted) ? nullptr : materials::find(graph, wanted))
         {
-            slot.name = wanted;
-            continue;
+            const cgltf_texture_view& view = specGloss ? gm.pbr_specular_glossiness.diffuse_texture : pbr.base_color_texture;
+            const std::string incoming = imageOf(view) ? images.path(imageOf(view)) : std::string();
+            const std::string have = existing->as<std::string>(kBaseColorMap);
+            if (incoming.empty() == have.empty() && (incoming.empty() || pathsMatch(incoming, have)))
+            {
+                slot.name = wanted;
+                continue;
+            }
         }
         Node* n = materials::create(graph, wanted);
         slot.name = n->name();
@@ -538,6 +566,7 @@ MaterialSnapshot snapshotMaterial(scene::Graph& graph, const std::string& slot)
     };
     m.baseColor = n->as<glm::dvec3>(kBaseColor);
     m.baseColorMap = path(kBaseColorMap);
+    m.tintBaseColorMap = n->as<bool>(kTintBaseColorMap);
     m.metallic = n->as<double>(kMetallic);
     m.metallicMap = path(kMetallicMap);
     m.specular = n->as<double>(kSpecular);
@@ -613,7 +642,10 @@ json materialJson(const MaterialSnapshot& m, TextureSink& textures, const Export
     if (baseTex >= 0)
     {
         pbr["baseColorTexture"] = info(baseTex);
-        if (alpha != 1.0)
+        // glTF multiplies the texture by the factor, as a tinted map does.
+        if (m.tintBaseColorMap)
+            pbr["baseColorFactor"] = {m.baseColor.r, m.baseColor.g, m.baseColor.b, alpha};
+        else if (alpha != 1.0)
             pbr["baseColorFactor"] = {1.0, 1.0, 1.0, alpha};
     }
     else

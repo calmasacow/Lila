@@ -1101,7 +1101,16 @@ bool waitForLoads(double timeoutSeconds)
         if (!loading())
             return true;
         if (Clock::now() > deadline)
+        {
+            std::string still;
+            int n = 0;
+            for (const auto& [key, slot] : cache().entries)
+                if (slot.loading && n++ < 4)
+                    still += (still.empty() ? "" : ", ") + key.substr(key.find('|') + 1);
+            log::warn("textures: {} map(s) still loading after {:.0f} s ({} of {} loader threads busy): {}", n, timeoutSeconds,
+                      QThreadPool::globalInstance()->activeThreadCount(), QThreadPool::globalInstance()->maxThreadCount(), still);
             return false;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 }

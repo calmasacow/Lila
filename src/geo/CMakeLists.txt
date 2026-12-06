@@ -41,6 +41,7 @@ lila_module(lila_geo Scene
     Symmetry.cpp
     SymmetryRadial.cpp
     Topology.cpp
+    Coplanar.cpp
     Triangulate.cpp
     third_party/mikktspace/mikktspace.c)
 target_include_directories(lila_geo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

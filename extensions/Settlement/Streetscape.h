@@ -161,6 +161,7 @@ struct FurniturePlacement
     int junction = -1;
     int block = -1;       // plaza block
     std::string profile;  // road profile the rule came from; "junction" or "plaza" otherwise
+    glm::dvec3 scale{1.0}; // stretch of the item on its own axes: retaining walls run a lot side's length and the rise
 };
 
 /**

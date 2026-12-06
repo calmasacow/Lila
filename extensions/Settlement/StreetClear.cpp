@@ -2,6 +2,8 @@
 
 #include "SettlementCore.h"
 
+#include <tbb/parallel_for.h>
+
 #include <lila/Profile.h>
 
 #include <algorithm>
@@ -243,22 +245,23 @@ void keepOffStreets(Layout& l)
         return true;
     };
 
-    std::vector<Envelope> kept;
-    kept.reserve(l.envelopes.size());
-    for (Envelope& env : l.envelopes)
-    {
+    // Each envelope against the streets on its own, in parallel; the kept ones stay in order.
+    std::vector<char> stands(l.envelopes.size(), 1);
+    tbb::parallel_for(size_t(0), l.envelopes.size(), [&](size_t k) {
+        Envelope& env = l.envelopes[k];
         const std::vector<uint32_t> near = env.footprint.size() >= 3 ? c.near(env.footprint) : std::vector<uint32_t>{};
         if (near.empty() || overlapArea(env.footprint, c, near) <= kTouch * area(env.footprint))
-        {
-            kept.push_back(std::move(env));
-            continue;
-        }
+            return;
         std::vector<std::vector<Vec2>> rings;
         for (uint32_t i : near)
             rings.push_back(c.rings[i]);
-        if (cutEnvelope(env, rings))
-            kept.push_back(std::move(env));
-    }
+        stands[k] = cutEnvelope(env, rings) ? 1 : 0;
+    });
+    std::vector<Envelope> kept;
+    kept.reserve(l.envelopes.size());
+    for (size_t k = 0; k < l.envelopes.size(); ++k)
+        if (stands[k])
+            kept.push_back(std::move(l.envelopes[k]));
 
     // Envelopes the data draws over each other: the larger stands, the smaller is cut back to clear it.
     std::sort(kept.begin(), kept.end(), [](const Envelope& a, const Envelope& b) { return area(a.footprint) > area(b.footprint); });

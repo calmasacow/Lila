@@ -1,5 +1,6 @@
 #pragma once
 
+#include <lila/Heightfield.h>
 #include <lila/Mesh.h>
 
 #include <nlohmann/json.hpp>
@@ -108,6 +109,10 @@ public:
      * 10 km terrain keeps cells near 2.5 m); past that the cells widen.
      */
     static Ground fromMesh(const geo::Mesh& mesh, double cell = 100.0, int maxSide = 4096);
+    /** Every sample of a heightfield, bilinear between them: the ground a terrain's engine landscape is made from. */
+    static Ground fromHeightfield(const geo::Heightfield& h);
+    /** fromMesh without its cache of recent grounds. */
+    static Ground fromMeshUncached(const geo::Mesh& mesh, double cell = 100.0, int maxSide = 4096);
 
     double height(Vec2 p) const;
     /** The mesh's own top surface at p (a raycast), else the grid height. For draping ribbons and outlines. */
@@ -950,6 +955,7 @@ struct StreetRegionInput
     double cell = 100.0;     // cm: every triangle lies inside one cell of this grid from origin
     int diagonal = 0;        // 1 or 2: each cell also cut on the ground's diagonal (Ground::Lattice::mainDiagonal or not)
     Vec2 origin{0.0};
+    double tile = 20000.0;   // cm: a bigger town is cut in tiles this size (whole cells), in parallel; 0 cuts it in one piece
 };
 
 /** Street tops as counter-clockwise triangles in plan: the carriageway per surface, and sidewalks and islands. */
@@ -964,6 +970,8 @@ StreetRegions streetRegions(const StreetRegionInput& in);
 
 /** The largest piece of a that lies inside within (counter-clockwise, no tags); empty when none does. */
 Polygon largestInside(const Polygon& a, const Polygon& within);
+/** Every piece of a inside within (no holes): pieces of neighbouring areas clipped this way only meet, never overlap. */
+std::vector<Polygon> piecesInside(const Polygon& a, const Polygon& within);
 /** The largest piece of a left once every ring in cut is taken away (counter-clockwise, no tags); empty when none is. */
 Polygon largestOutside(const Polygon& a, const std::vector<std::vector<Vec2>>& cut);
 

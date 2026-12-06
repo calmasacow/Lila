@@ -1115,7 +1115,7 @@ void registerCommands(ext::Context& ctx)
                         const json in = link::materialInputs(g, slot);
                         // A slot with no Lila material gets a plant colour; one with a material sends its colour and map.
                         glm::dvec3 tint = slot == ivy::kStemSlot ? glm::dvec3(0.22, 0.15, 0.09)
-                                                                 : (slot == ivy::kFlowerSlot ? glm::dvec3(0.9, 0.85, 0.6) : glm::dvec3(0.12, 0.26, 0.05));
+                                                                 : (slot == ivy::kFlowerSlot ? glm::dvec3(0.9, 0.85, 0.6) : glm::dvec3(0.1, 0.15, 0.06));
                         if (in.contains("baseColor") && in["baseColor"].is_array() && in["baseColor"].size() >= 3)
                             tint = {in["baseColor"][0].get<double>(), in["baseColor"][1].get<double>(), in["baseColor"][2].get<double>()};
                         json inst = {{"name", "MI_" + mesh->name() + "_" + slot},

@@ -5,6 +5,8 @@
 #include <lila/Profile.h>
 
 #include <clipper2/clipper.h>
+#include <tbb/parallel_for.h>
+#include <tbb/parallel_invoke.h>
 
 #include <algorithm>
 #include <array>
@@ -371,6 +373,17 @@ void cellTriangles(const C::Paths64& region, int64_t step, int64_t ox, int64_t o
         halves[0] = C::Rect64(b.left - 1, b.top - 1, b.right + 1, y);
         halves[1] = C::Rect64(b.left - 1, y, b.right + 1, b.bottom + 1);
     }
+    // The top levels split across threads, each half into its own list, joined in order so the triangles come out the same
+    // as on one thread.
+    if (depth < 10)
+    {
+        std::vector<std::array<Vec2, 3>> parts[2];
+        tbb::parallel_invoke([&] { cellTriangles(C::Intersect(region, C::Paths64{halves[0].AsPath()}, C::FillRule::NonZero), step, ox, oy, diagonal, depth + 1, parts[0]); },
+                             [&] { cellTriangles(C::Intersect(region, C::Paths64{halves[1].AsPath()}, C::FillRule::NonZero), step, ox, oy, diagonal, depth + 1, parts[1]); });
+        for (auto& part : parts)
+            out.insert(out.end(), part.begin(), part.end());
+        return;
+    }
     for (const C::Rect64& h : halves)
         cellTriangles(C::Intersect(region, C::Paths64{h.AsPath()}, C::FillRule::NonZero), step, ox, oy, diagonal, depth + 1, out);
 }
@@ -381,6 +394,7 @@ constexpr double kCrumb = 100.0;
 /** The paths less every piece and hole under minArea (cm2): a dropped hole is filled. */
 C::Paths64 withoutCrumbs(const C::Paths64& p, double minArea)
 {
+    LILA_ZONE();
     C::Paths64 out;
     for (const C::Path64& q : p)
         if (std::abs(C::Area(q)) >= minArea * kScale * kScale)
@@ -390,11 +404,15 @@ C::Paths64 withoutCrumbs(const C::Paths64& p, double minArea)
 
 C::Paths64 inflate(const C::Paths64& p, double cm)
 {
+    LILA_ZONE();
     return C::InflatePaths(p, cm * kScale, C::JoinType::Round, C::EndType::Polygon, 2.0, 0.5 * kScale);
 }
 } // namespace
 
-StreetRegions streetRegions(const StreetRegionInput& in)
+namespace
+{
+/** The street tops of in, only the parts inside clip (cell-aligned) when it is given. */
+StreetRegions streetRegionsIn(const StreetRegionInput& in, const C::Rect64* clip)
 {
     LILA_ZONE();
 
@@ -457,8 +475,15 @@ StreetRegions streetRegions(const StreetRegionInput& in)
             if (C::Area(core) > in.plantArea * kScale * kScale)
                 grass.push_back(core);
     grass = C::Intersect(walkway, grass, nz);
-    const C::Paths64 paved = grass.empty() ? walkway : C::Difference(walkway, grass, nz);
+    C::Paths64 paved = grass.empty() ? walkway : C::Difference(walkway, grass, nz);
 
+    if (clip)
+    {
+        const C::Paths64 box{clip->AsPath()};
+        carriage = C::Intersect(carriage, box, nz);
+        paved = C::Intersect(paved, box, nz);
+        grass = C::Intersect(grass, box, nz);
+    }
     StreetRegions out;
     const int64_t step = std::max<int64_t>(1, int64_t(in.cell * kScale));
     const int64_t ox = std::llround(in.origin.x * kScale), oy = std::llround(in.origin.y * kScale);
@@ -482,6 +507,104 @@ StreetRegions streetRegions(const StreetRegionInput& in)
     out.walkGrass.resize(out.walk.size(), 1);
     return out;
 }
+
+/**
+ * The rings whose bounds reach into box, cut to it. Every ring is solid (toPaths turns them all counter-clockwise), so a
+ * ring that runs far past the box, such as a long street, comes in as only its part in the box.
+ */
+std::vector<std::vector<Vec2>> ringsNear(const std::vector<std::vector<Vec2>>& rings, const std::vector<std::pair<Vec2, Vec2>>& bounds, Vec2 lo, Vec2 hi)
+{
+    std::vector<std::vector<Vec2>> out, cut;
+    for (size_t i = 0; i < rings.size(); ++i)
+    {
+        const auto& [a, b] = bounds[i];
+        if (b.x < lo.x || a.x > hi.x || b.y < lo.y || a.y > hi.y)
+            continue;
+        (a.x >= lo.x && a.y >= lo.y && b.x <= hi.x && b.y <= hi.y ? out : cut).push_back(rings[i]);
+    }
+    if (cut.empty())
+        return out;
+    const C::Rect64 box(std::llround(lo.x * kScale), std::llround(lo.y * kScale), std::llround(hi.x * kScale), std::llround(hi.y * kScale));
+    for (const C::Path64& p : C::RectClip(box, toPaths(cut)))
+    {
+        std::vector<Vec2> ring;
+        ring.reserve(p.size());
+        for (const C::Point64& q : p)
+            ring.push_back({double(q.x) / kScale, double(q.y) / kScale});
+        out.push_back(std::move(ring));
+    }
+    return out;
+}
+
+std::vector<std::pair<Vec2, Vec2>> boundsOf(const std::vector<std::vector<Vec2>>& rings)
+{
+    std::vector<std::pair<Vec2, Vec2>> out(rings.size(), {Vec2(1e300), Vec2(-1e300)});
+    for (size_t i = 0; i < rings.size(); ++i)
+        for (const Vec2& p : rings[i])
+        {
+            out[i].first = glm::min(out[i].first, p);
+            out[i].second = glm::max(out[i].second, p);
+        }
+    return out;
+}
+} // namespace
+
+StreetRegions streetRegions(const StreetRegionInput& in)
+{
+    LILA_ZONE();
+
+    // A town is cut in tiles on the cell grid, in parallel: each tile sees the streets within a margin past it (wider than any
+    // curb return, sliver or island) and keeps only its own tops, so the tiles meet on cell lines.
+    constexpr double kMargin = 5000.0;
+    const std::vector<std::pair<Vec2, Vec2>> footBounds = boundsOf(in.footprint);
+    Vec2 lo(1e300), hi(-1e300);
+    for (const auto& [a, b] : footBounds)
+    {
+        lo = glm::min(lo, a);
+        hi = glm::max(hi, b);
+    }
+    const double cell = std::max(1.0, in.cell);
+    const double tile = std::max(cell, std::round(in.tile / cell) * cell);
+    if (in.tile <= 0.0 || footBounds.empty() || (hi.x - lo.x <= 1.5 * tile && hi.y - lo.y <= 1.5 * tile))
+        return streetRegionsIn(in, nullptr);
+    const int64_t tx0 = int64_t(std::floor((lo.x - in.origin.x) / tile)), tx1 = int64_t(std::floor((hi.x - in.origin.x) / tile));
+    const int64_t ty0 = int64_t(std::floor((lo.y - in.origin.y) / tile)), ty1 = int64_t(std::floor((hi.y - in.origin.y) / tile));
+    const std::vector<std::pair<Vec2, Vec2>> carriageBounds = boundsOf(in.carriage), filletBounds = boundsOf(in.filletZones);
+    std::vector<std::vector<std::pair<Vec2, Vec2>>> surfaceBounds;
+    for (const auto& [surface, zone] : in.surfaces)
+        surfaceBounds.push_back(boundsOf(zone));
+    const size_t nx = size_t(tx1 - tx0 + 1), ny = size_t(ty1 - ty0 + 1);
+    std::vector<StreetRegions> tiles(nx * ny);
+    // The settings without the rings, which each tile picks for itself.
+    StreetRegionInput shell = in;
+    shell.carriage.clear(), shell.footprint.clear(), shell.filletZones.clear();
+    for (auto& [surface, zone] : shell.surfaces)
+        zone.clear();
+    tbb::parallel_for(size_t(0), tiles.size(), [&](size_t k) {
+        const double x0 = in.origin.x + double(tx0 + int64_t(k % nx)) * tile, y0 = in.origin.y + double(ty0 + int64_t(k / nx)) * tile;
+        const Vec2 near0(x0 - kMargin, y0 - kMargin), near1(x0 + tile + kMargin, y0 + tile + kMargin);
+        StreetRegionInput t = shell;
+        t.footprint = ringsNear(in.footprint, footBounds, near0, near1);
+        if (t.footprint.empty())
+            return;
+        t.carriage = ringsNear(in.carriage, carriageBounds, near0, near1);
+        t.filletZones = ringsNear(in.filletZones, filletBounds, near0, near1);
+        for (size_t z = 0; z < t.surfaces.size(); ++z)
+            t.surfaces[z].second = ringsNear(in.surfaces[z].second, surfaceBounds[z], near0, near1);
+        const C::Rect64 clip(std::llround(x0 * kScale), std::llround(y0 * kScale), std::llround((x0 + tile) * kScale), std::llround((y0 + tile) * kScale));
+        tiles[k] = streetRegionsIn(t, &clip);
+    });
+    StreetRegions out;
+    for (StreetRegions& t : tiles)
+    {
+        out.road.insert(out.road.end(), t.road.begin(), t.road.end());
+        out.roadSurface.insert(out.roadSurface.end(), t.roadSurface.begin(), t.roadSurface.end());
+        out.walk.insert(out.walk.end(), t.walk.begin(), t.walk.end());
+        out.walkGrass.insert(out.walkGrass.end(), t.walkGrass.begin(), t.walkGrass.end());
+    }
+    return out;
+}
+
 namespace
 {
 Polygon largestOf(const C::Paths64& pieces)
@@ -506,6 +629,22 @@ Polygon largestOf(const C::Paths64& pieces)
 Polygon largestOutside(const Polygon& a, const std::vector<std::vector<Vec2>>& cut)
 {
     return largestOf(C::Difference(toPaths({a.pts}), C::Union(toPaths(cut), C::FillRule::NonZero), C::FillRule::NonZero));
+}
+
+std::vector<Polygon> piecesInside(const Polygon& a, const Polygon& within)
+{
+    std::vector<Polygon> out;
+    for (const C::Path64& p : C::Intersect(toPaths({a.pts}), toPaths({within.pts}), C::FillRule::NonZero))
+    {
+        if (C::Area(p) <= 0.0)
+            continue;
+        Polygon q;
+        for (const C::Point64& v : C::TrimCollinear(p))
+            q.pts.push_back({double(v.x) / kScale, double(v.y) / kScale});
+        if (q.size() >= 3)
+            out.push_back(std::move(q));
+    }
+    return out;
 }
 
 Polygon largestInside(const Polygon& a, const Polygon& within)

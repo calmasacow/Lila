@@ -11,6 +11,7 @@
 #include "ui/DrawOverrides.h"
 #include "ui/Hotkeys.h"
 #include "ui/LevelToolkit.h"
+#include "ui/MaterialDraw.h"
 #include "ui/Menus.h"
 #include "ui/MeshCache.h"
 #include "ui/Panels.h"
@@ -491,6 +492,7 @@ struct CachedDraw
     struct Batch
     {
         std::shared_ptr<const render::RenderMesh> mesh;
+        std::shared_ptr<const geo::Mesh> source;
         std::shared_ptr<const std::vector<glm::mat4>> instances;
         std::shared_ptr<const std::vector<glm::vec4>> colors; // null when no slot of it carries a colour
     };
@@ -517,7 +519,7 @@ const CachedDraw& cachedDraw(scene::NodeId id)
     {
         for (const glm::mat4& m : b.transforms)
             c.points.push_back(glm::dvec3(m[3]));
-        c.batches.push_back({renderMeshFor(b.mesh), std::make_shared<const std::vector<glm::mat4>>(std::move(b.transforms)),
+        c.batches.push_back({renderMeshFor(b.mesh), b.mesh, std::make_shared<const std::vector<glm::mat4>>(std::move(b.transforms)),
                              b.colors.empty() ? nullptr : std::make_shared<const std::vector<glm::vec4>>(std::move(b.colors))});
     }
     return c;
@@ -539,6 +541,8 @@ void drawSlotSet(drawOverrides::DrawContext& c)
         m.instances = b.instances;
         m.instanceColors = b.colors;
         m.baseColor = glm::vec3(0.55f);
+        if (b.source)
+            m.materials = drawMaterials(*b.source);
         m.flags = render::DrawShaded | (c.highlight != drawOverrides::Highlight::None ? render::DrawWire : 0u);
         m.wireColor = selected || c.highlight == drawOverrides::Highlight::Preselected ? c.color : glm::vec4(0.0f);
         m.node = c.node.id();

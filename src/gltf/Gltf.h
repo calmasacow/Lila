@@ -122,6 +122,7 @@ struct MaterialSnapshot
     bool found = false; // a material node of that name exists
     glm::dvec3 baseColor{0.5};
     std::string baseColorMap;
+    bool tintBaseColorMap = false; // the map is multiplied by baseColor
     double metallic = 0.0;
     std::string metallicMap;
     double specular = 0.5;

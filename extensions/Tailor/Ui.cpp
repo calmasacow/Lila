@@ -249,6 +249,7 @@ void registerUi(ext::Context& ctx)
                     {"columns", nlohmann::json::array({{"tailorPatternEditor"}, {"outliner", "channelBox"}})}}},
                   {"viewport", {{"quad", false}, {"camera", "persp"}}},
                   {"menuSet", "Cloth"},
-                  {"shelf", {{"current", "Tailor"}}}});
+                  {"shelf", {{"current", "Tailor"}}},
+                  {"keywords", {"cloth", "clothing", "garment"}}});
 }
 } // namespace tailor

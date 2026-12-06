@@ -85,7 +85,8 @@ private:
     void fillSymmetryMenu(QMenu* m);
     void fillSoftSelectMenu(QMenu* m, bool withToggle);
     void fillSnapMenu(QMenu* m);
-    void fillOverlaysMenu(QMenu* m);
+    void fillShowMenu(QMenu* m);
+    void addObjectTypeRows(QMenu* m);
     void fillLightingMenu(QMenu* m);
     /** A menu row running action id in this view, checkable when the action has a state. */
     QAction* actionRow(QMenu* m, const std::string& id, bool enabled = true);

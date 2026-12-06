@@ -23,6 +23,7 @@
 #include <cctype>
 #include <map>
 #include <set>
+#include <unordered_map>
 
 using namespace lila;
 
@@ -44,20 +45,23 @@ std::string furnitureSlotType(const std::string& kind)
         {"streetSign", "sign.street"},   {"namePlaque", "sign.street.plaque"}, {"bench", "furniture.bench"},
         {"bin", "furniture.bin"},        {"bollard", "furniture.bollard"},   {"hydrant", "furniture.hydrant"},
         {"well", "furniture.well"},      {"stall", "furniture.stall"},       {"cart", "furniture.cart"},
-        {"utilityPole", "utility.pole"}, {"vendingMachine", "furniture.vending"}, {"phoneBox", "furniture.phoneBox"},
+        {"utilityPole", "utility.pole"}, {"guardrail", "road.guardrail"}, {"parkedCar", "vehicle.car"}, {"retainingWall", "lot.retainingWall"}, {"stopMarking", "road.marking.stop"}, {"vendingMachine", "furniture.vending"}, {"phoneBox", "furniture.phoneBox"},
         {"busStop", "furniture.busStop"}, {"manhole", "furniture.manhole"}, {"garbageNet", "furniture.garbageNet"},
         {"coinLocker", "furniture.coinLocker"}, {"koban", "police.koban"}};
     auto it = types.find(kind);
     return it != types.end() ? it->second : "furniture." + kind;
 }
 
-/** cm above the ground the overhead wires leave a utility pole. */
-constexpr double kWireHeight = 850.0;
+/**
+ * cm above the ground the overhead wires leave a utility pole: the tops of a pole's lower crossarm insulators. A
+ * utility.wire item is laid from there, its cables across it on its local z, which the pole's crossarm (its local x) lines
+ * up with.
+ */
+constexpr double kWireHeight = 1026.0;
 
-/** A utility.wire slot from pole a's top to pole b's: +X along the span, scaled so a 100 cm piece reaches. */
-slots::Slot wireSlot(const glm::dmat4& world, const std::string& owner, const std::string& root, const FurniturePlacement& a, const FurniturePlacement& b)
+/** A utility.wire slot from p0 to p1: +X along the span, scaled so a 100 cm piece reaches. */
+slots::Slot wireBetween(const glm::dmat4& world, const std::string& owner, const std::string& root, const std::string& path, glm::dvec3 p0, glm::dvec3 p1)
 {
-    const glm::dvec3 p0 = a.p + glm::dvec3(0.0, kWireHeight, 0.0), p1 = b.p + glm::dvec3(0.0, kWireHeight, 0.0);
     const glm::dvec3 span = p1 - p0;
     const double len = glm::length(span);
     const glm::dvec3 x = span / len, z = glm::normalize(glm::cross(x, glm::dvec3(0.0, 1.0, 0.0))), y = glm::cross(z, x);
@@ -67,13 +71,84 @@ slots::Slot wireSlot(const glm::dmat4& world, const std::string& owner, const st
     m[2] = glm::dvec4(z, 0.0);
     m[3] = glm::dvec4(p0 + span * 0.5, 1.0);
     slots::Slot s;
-    s.id = slots::makeId(owner, "wire/" + slots::hex(a.id) + "-" + slots::hex(b.id));
+    s.id = slots::makeId(owner, path);
     s.type = "utility.wire";
     s.owner = owner;
     s.regions = {root};
     s.tags = {"furniture", "utilityWire"};
     s.transform = world * m;
     return s;
+}
+
+/** A utility.wire slot from pole a's top to pole b's. */
+slots::Slot wireSlot(const glm::dmat4& world, const std::string& owner, const std::string& root, const FurniturePlacement& a, const FurniturePlacement& b)
+{
+    return wireBetween(world, owner, root, "wire/" + slots::hex(a.id) + "-" + slots::hex(b.id), a.p + glm::dvec3(0.0, kWireHeight, 0.0),
+                       b.p + glm::dvec3(0.0, kWireHeight, 0.0));
+}
+
+/**
+ * Service drops: a utility.wire.drop from the nearest utility pole within kReach to each building, ending
+ * on the side of its footprint nearest the pole, under its eaves.
+ */
+void addServiceDrops(const glm::dmat4& world, const std::string& root, const Layout& l, const Ground& ground,
+                     const std::vector<FurniturePlacement>& placed, std::vector<slots::Slot>& out)
+{
+    constexpr double kReach = 2500.0, kDropBelow = 80.0;
+    // Poles binned on a grid of the reach, so each building looks at the few round it.
+    std::unordered_map<int64_t, std::vector<const FurniturePlacement*>> poles;
+    auto cellOf = [](double v) { return int64_t(std::floor(v / kReach)); };
+    auto binKey = [](int64_t x, int64_t z) { return (x << 32) ^ (z & 0xFFFFFFFFll); };
+    for (const FurniturePlacement& p : placed)
+        if (p.kind == "utilityPole")
+            poles[binKey(cellOf(p.p.x), cellOf(p.p.z))].push_back(&p);
+    if (poles.empty())
+        return;
+    auto closest = [](Vec2 q, Vec2 a, Vec2 b) {
+        const Vec2 d = b - a;
+        const double len2 = glm::dot(d, d);
+        return len2 > 1e-9 ? a + d * std::clamp(glm::dot(q - a, d) / len2, 0.0, 1.0) : a;
+    };
+    // The point of the footprint nearest q.
+    auto wallNear = [&](const std::vector<Vec2>& pts, Vec2 q) {
+        Vec2 best = pts[0];
+        for (size_t k = 0; k < pts.size(); ++k)
+            if (const Vec2 c = closest(q, pts[k], pts[(k + 1) % pts.size()]); glm::length(c - q) < glm::length(best - q))
+                best = c;
+        return best;
+    };
+    for (const Envelope& env : l.envelopes)
+    {
+        const std::vector<Vec2>& pts = env.footprint.pts;
+        if (pts.size() < 3 || env.height <= 0.0)
+            continue;
+        const FurniturePlacement* pole = nullptr;
+        Vec2 wall(0.0);
+        double best = kReach;
+        Vec2 lo(1e300), hi(-1e300);
+        for (const Vec2& q : pts)
+            lo = glm::min(lo, q), hi = glm::max(hi, q);
+        for (int64_t x = cellOf(lo.x) - 1; x <= cellOf(hi.x) + 1; ++x)
+            for (int64_t z = cellOf(lo.y) - 1; z <= cellOf(hi.y) + 1; ++z)
+                if (const auto it = poles.find(binKey(x, z)); it != poles.end())
+                    for (const FurniturePlacement* p : it->second)
+                    {
+                        const Vec2 at(p->p.x, p->p.z);
+                        if (const Vec2 w = wallNear(pts, at); glm::length(w - at) < best)
+                            best = glm::length(w - at), pole = p, wall = w;
+                    }
+        if (!pole)
+            continue;
+        const Vec2 at(pole->p.x, pole->p.z);
+        const Vec2 out2 = glm::length(at - wall) > 1.0 ? glm::normalize(at - wall) : env.front;
+        // 5 m over the ground at that wall, not over the building's lowest corner: on a slope that side can stand metres higher.
+        const double y = std::min(env.top - 40.0, std::max(env.ground, ground.surfaceHeight(wall)) + 500.0);
+        const glm::dvec3 p0 = pole->p + glm::dvec3(0.0, kWireHeight - kDropBelow, 0.0), p1(wall.x + out2.x * 8.0, y, wall.y + out2.y * 8.0);
+        slots::Slot s = wireBetween(world, root + "/drops", root, "drop/" + slots::hex(pole->id) + "-" + slots::hex(env.key), p0, p1);
+        s.type = "utility.wire.drop";
+        s.tags.push_back("serviceDrop");
+        out.push_back(std::move(s));
+    }
 }
 
 /**
@@ -129,6 +204,50 @@ void addWireSpans(const glm::dmat4& world, const std::string& root, const std::v
 }
 
 /**
+ * Turns each utility pole so its crossarms (local x) run across the wires it carries: x along the wire's own z, so every
+ * cable meets its insulator. A pole between two spans takes their mean direction; one with no wires keeps its heading.
+ */
+void turnPolesAcrossWires(std::vector<slots::Slot>& out)
+{
+    std::unordered_map<std::string, glm::dvec3> along;
+    std::vector<size_t> poles;
+    for (size_t k = 0; k < out.size(); ++k)
+        if (out[k].type == "utility.pole")
+            poles.push_back(k);
+    auto poleNear = [&](const glm::dvec3& q) -> slots::Slot* {
+        for (size_t k : poles)
+            if (const glm::dvec3 p(out[k].transform[3]); glm::length(glm::dvec2(p.x - q.x, p.z - q.z)) < 1.0)
+                return &out[k];
+        return nullptr;
+    };
+    for (const slots::Slot& w : out)
+    {
+        if (w.type != "utility.wire")
+            continue;
+        const glm::dvec3 span = glm::dvec3(w.transform[0]) * 100.0, mid(w.transform[3]);
+        const glm::dvec3 d = glm::normalize(glm::dvec3(span.x, 0.0, span.z));
+        for (const glm::dvec3& end : {mid - span * 0.5, mid + span * 0.5})
+            if (slots::Slot* p = poleNear(end))
+            {
+                glm::dvec3& sum = along.try_emplace(p->id, glm::dvec3(0.0)).first->second;
+                sum += glm::dot(sum, d) < 0.0 ? -d : d;
+            }
+    }
+    for (size_t k : poles)
+    {
+        slots::Slot& p = out[k];
+        const auto it = along.find(p.id);
+        if (it == along.end() || glm::length(it->second) < 1e-9)
+            continue;
+        const glm::dvec3 d = glm::normalize(it->second), across = glm::normalize(glm::cross(d, glm::dvec3(0.0, 1.0, 0.0)));
+        const glm::dvec3 up = glm::normalize(glm::dvec3(p.transform[1]));
+        const double sx = glm::length(glm::dvec3(p.transform[0])), sz = glm::length(glm::dvec3(p.transform[2]));
+        p.transform[0] = glm::dvec4(across * sx, 0.0);
+        p.transform[2] = glm::dvec4(glm::normalize(glm::cross(across, up)) * sz, 0.0);
+    }
+}
+
+/**
  * Writes the placements as slots into <mesh>_FurnitureSlots under the settlement mesh: ids are the owner (the street, or
  * the settlement's junctions or squares) plus kind and the placement's stable id, so slot rules and overrides outlive
  * regenerating. Returns writeSet's stats.
@@ -156,13 +275,16 @@ json writeFurnitureSlots(Graph& g, const Rebuilt& r, const std::vector<Furniture
             s.tags.push_back("payphone");
         if (p.kind == "phoneBox" || p.kind == "koban" || p.kind == "coinLocker")
             s.tags.push_back("gameplay");
-        s.transform = world * glm::translate(glm::dmat4(1.0), p.p) * glm::rotate(glm::dmat4(1.0), glm::radians(p.heading), glm::dvec3(0, 1, 0));
+        s.transform = world * glm::translate(glm::dmat4(1.0), p.p) * glm::rotate(glm::dmat4(1.0), glm::radians(p.heading), glm::dvec3(0, 1, 0)) *
+                      glm::scale(glm::dmat4(1.0), p.scale);
         s.payload.unrealMesh = furnitureAsset(edits, p.kind);
         if (assets.is_object() && assets.contains(p.kind) && assets[p.kind].is_string())
             s.payload.item = assets[p.kind].get<std::string>();
         out.push_back(std::move(s));
     }
     addWireSpans(world, root, placed, out);
+    addServiceDrops(world, root, r.layout, r.ground, placed, out);
+    turnPolesAcrossWires(out);
     return slots::writeSet(g, mesh->name() + "_FurnitureSlots", mesh->id(), out, "settlementFurniture");
 }
 
@@ -196,6 +318,21 @@ std::string meshObject(Graph& g, geo::Mesh m, const std::string& name)
 }
 
 /** Terrain roads laid for this settlement's streets ("<settlement>/street/<street id>"), by street id. */
+/**
+ * Deletes the meshes terrainRoadBuild made for this settlement's streets: built street by street they overlap at every
+ * junction, with guardrails across each other, so the settlement's own street meshes replace them.
+ */
+void removeTerrainBuiltStreets(Graph& g, const std::string& prefix)
+{
+    json paths = json::array();
+    for (scene::NodeId n : g.nodes())
+        if (const Node* node = g.node(n))
+            if (const int i = node->type().attrIndex("terrainRoad"); i >= 0 && node->as<std::string>(i).rfind(prefix, 0) == 0)
+                paths.push_back(g.fullPath(n));
+    if (!paths.empty())
+        ops::execute("delete", {{"args", paths}});
+}
+
 std::map<uint64_t, std::string> terrainStreetRoads(const Rebuilt& r, std::string* why)
 {
     std::map<uint64_t, std::string> out;
@@ -293,15 +430,16 @@ void registerStreetscapeCommands(ext::Context& ctx)
                "Faces are coloured by surface with the Settlement_ materials. Crosswalk stripes at signalised and stop junctions "
                "go in <name>_Markings. Medieval styles get cobble and packed earth with no kerbs or markings. Face attributes "
                "street, class, path and material.\n\n"
-               "On a Terrain, streets already laid as terrain roads with ids <settlement>/street/<street id> are built by "
-               "terrainRoadBuild instead (builder says which was used, and why). Returns the meshes, areas in m2 (roads, "
+               "On a Terrain, builder='auto' builds streets already laid as terrain roads (ids <settlement>/street/<street id>) "
+               "with terrainRoadBuild instead (builder says which was used, and why); the default, own, builds every street here and "
+               "removes meshes terrainRoadBuild made for them before. Returns the meshes, areas in m2 (roads, "
                "junctions, sidewalks, curb returns, markings), counts, and crosswalk decal placements.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"segment", "sg", StreetT::Float, 500.0, "Longest step between cross-sections, cm.", {}, {}, 10.0},
                   {"markings", "mk", StreetT::String, "both", "Crosswalks as mesh stripes, decal placements (returned), both or none.",
                    {"both", "mesh", "decals", "none"}},
                   {"surface", "sf", StreetT::String, "auto", "Paving for every road. auto picks it from the style and class.", {"auto", "asphalt", "cobble", "earth", "paving"}},
-                  {"builder", "bd", StreetT::String, "auto", "auto uses terrainRoadBuild for streets laid as terrain roads and builds the rest here. own builds all here.",
+                  {"builder", "bd", StreetT::String, "own", "own builds every street here, with its junctions, sidewalks and markings. auto uses terrainRoadBuild for streets laid as terrain roads and builds the rest here.",
                    {"auto", "own"}},
                   {"name", "n", StreetT::String, nullptr, "Base name of the meshes (default the settlement's)."}},
         .run = [](const Args& a) -> json {
@@ -326,10 +464,13 @@ void registerStreetscapeCommands(ext::Context& ctx)
             json out = json::object();
             std::string why;
             std::map<uint64_t, std::string> terrainRoads;
-            if (a.get<std::string>("builder", "auto") == "auto")
+            if (a.get<std::string>("builder", "own") == "auto")
                 terrainRoads = terrainStreetRoads(r, &why);
             else
+            {
                 why = "builder='own'";
+                removeTerrainBuiltStreets(g, (r.mesh.empty() ? r.modifier : r.mesh) + "/street/");
+            }
             if (!terrainRoads.empty())
             {
                 json ids = json::array();
@@ -417,7 +558,14 @@ void registerStreetscapeCommands(ext::Context& ctx)
                "signs by junction control, and a street-name sign at each junction. Medieval squares get a well, market "
                "stalls and carts. Modern squares get benches and trees, with bollards along the main streets. Trees go in parks (the "
                "park set, parkTree on a grid of its spacing) and behind houses (the yard set, yardTree, more often the wider the "
-               "house is against its spacing). Every placement has a stable id that unrelated edits don't change.\n\n"
+               "house is against its spacing). A vacant set fills lots with no building: each lot takes one of its rules (gravel "
+               "parking, a vegetable plot, weeds) on a grid square to its street side, spacing across and minWidth deep; a rule with where back goes only on open "
+               "lots, which are bare ground. A junction set with a curveMirror "
+               "rule puts a curve mirror across each unsignalled T-junction from the street ending there, and a stopMarking rule paints "
+               "the stop word before each stop line. A guardrail rule in a "
+               "road profile's set rails its edges where the ground falls away, one segment per spacing. A retaining set's rule puts "
+               "retaining walls on lot street sides that stand above the street (minWidth cm, 80 by default). Every "
+               "placement has a stable id that unrelated edits don't change.\n\n"
                "Use sets= to replace a profile's rules, as {profile: [{kind, spacing, where, sides, minWidth}]}. In it, "
                "where is kerb, back, verge, median or edge and sides is both, alternate, right or left. With realize=True it places "
                "a Set Dressing library asset for each kind in assets= (lamp defaults to Road/StreetLight) through its place "

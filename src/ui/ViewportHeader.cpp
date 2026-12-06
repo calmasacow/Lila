@@ -80,7 +80,7 @@ constexpr int kRowLabelWidth = 72;
 constexpr const char* kStateProp = "lilaHeaderState";
 /** Which layout entry an item came from (left from 0, right from 1000), for the header's right-click Remove. */
 constexpr const char* kEntryIndexProp = "lilaHeaderEntry";
-constexpr const char* kMaskActions[] = {"select.mask.mesh", "select.mask.curve", "select.mask.joint", "select.mask.light", "select.mask.locator", "select.mask.other"};
+constexpr const char* kMaskActions[] = {"select.mask.mesh", "select.mask.collision", "select.mask.curve", "select.mask.joint", "select.mask.light", "select.mask.locator", "select.mask.other"};
 
 QString hdrLabel(const std::string& id)
 {
@@ -697,9 +697,9 @@ void ViewportHeader::buildEntry(const json& e)
         }
         else if (id == "overlays")
         {
-            QToolButton* overlays = popover("eye", "Overlays", [this](QMenu* m) { fillOverlaysMenu(m); });
-            optionBox::decorateMenu(overlays->menu());
-            add(overlays, true, 7, [this](QMenu* m) { hdrSubmenu(m, "Overlays", [this](QMenu* s) { fillOverlaysMenu(s); }); }, {overlays});
+            QToolButton* show = popover("eye", "Show", [this](QMenu* m) { fillShowMenu(m); });
+            optionBox::decorateMenu(show->menu());
+            add(show, true, 7, [this](QMenu* m) { hdrSubmenu(m, "Show", [this](QMenu* s) { fillShowMenu(s); }); }, {show});
         }
         else if (id == "lighting")
         {
@@ -1341,49 +1341,17 @@ void ViewportHeader::fillSnapMenu(QMenu* m)
     }
 }
 
-void ViewportHeader::fillOverlaysMenu(QMenu* m)
+void ViewportHeader::fillShowMenu(QMenu* m)
 {
     namespace vc = viewportContext;
     m->setToolTipsVisible(true);
-    const bool lilaDraws = viewportRenderers::selected(mView->hudPanel()) == viewportRenderers::kLila;
     auto row = [this, m](const std::string& id, bool enabled = true) { return actionRow(m, id, enabled); };
 
-    m->addSection("Shading");
-    row("viewport.wireOnShaded");
-    row("viewport.modifierEdges");
-    for (const char* id : {"viewport.defaultMaterial", "viewport.greyBaseColor"})
-        if (hdrRelevant(vc::Materials, id, mView))
-            row(id);
-    row("viewport.randomColors");
-    hdrSubmenu(m, "Vertex Colors", [this](QMenu* s) {
-        hdrRadioRows(s, {"viewport.vertexColors.off", "viewport.vertexColors.shaded", "viewport.vertexColors.unlit"}, mView, {});
-        s->addSeparator();
-        hdrRadioRows(s, {"viewport.colorChannel.rgb", "viewport.colorChannel.r", "viewport.colorChannel.g", "viewport.colorChannel.b",
-                         "viewport.colorChannel.a"},
-                     mView, {});
-        s->addSeparator();
-        QAction* gray = s->addAction(hdrLabel("viewport.grayscaleWeights"));
-        gray->setCheckable(true);
-        gray->setChecked(viewportActionState("viewport.grayscaleWeights", mView).value_or(false));
-        connect(gray, &QAction::triggered, this, [] { actions::run("viewport.grayscaleWeights"); });
-    });
-    row("viewport.monotone");
-    row("viewport.toggleBackfaceCulling");
-    row("viewport.toggleOutline");
-    row("viewport.toggleKuwahara");
+    m->addSection("Objects");
+    addObjectTypeRows(m);
 
-    m->addSection("Renderer");
-    hdrSubmenu(m, "Renderer", [this](QMenu* s) { fillRendererMenu(s); });
-    row("viewport.pathTraced", lilaDraws);
-    row("viewport.toggleAA", lilaDraws);
-    QMenu* samples = hdrSubmenu(m, "Antialiasing Samples", [this](QMenu* s) {
-        hdrRadioRows(s, {"viewport.aaSamples2", "viewport.aaSamples4", "viewport.aaSamples8", "viewport.aaTemporal"}, mView, {});
-    });
-    samples->setEnabled(lilaDraws && generalPref(vd::kAaEnabled, true));
-
-    m->addSection("Show");
-    for (const char* id : {"viewport.show.mesh", "viewport.show.curve", "viewport.show.joint", "viewport.show.light", "viewport.toggleGrid",
-                           "viewport.toggleFilmGate", "viewport.toggleResolutionGate", "viewport.toggleImagePlanes"})
+    m->addSection("View");
+    for (const char* id : {"viewport.toggleGrid", "viewport.toggleFilmGate", "viewport.toggleResolutionGate", "viewport.toggleImagePlanes"})
         row(id);
     hdrSubmenu(m, "Image Planes", [this](QMenu* s) { imagePlanes::fillCameraMenu(s, mView->viewName()); });
     for (const viewOverlays::Overlay& o : viewOverlays::all())
@@ -1401,17 +1369,82 @@ void ViewportHeader::fillOverlaysMenu(QMenu* m)
     m->addSection("Aids");
     hdrSubmenu(m, "Mesh Display", [this](QMenu* s) { displayAids::fillMenu(s, mView); });
 
-    m->addSection("Selectable");
-    namespace sm = scene::selectionMask;
-    for (sm::Kind k : {sm::Kind::Mesh, sm::Kind::Curve, sm::Kind::Joint, sm::Kind::Light, sm::Kind::Locator, sm::Kind::Other})
-        row(std::string("select.mask.") + sm::name(k));
-
     m->addSection("HUD");
     row("viewport.toggleKeys");
     row("viewport.hud.originAxis");
     QMenu* hudMenu = hdrSubmenu(m, "Heads Up Display", [this](QMenu* s) { hud::fillMenu(s, mView); });
     // Decorated after the fill above is connected, so the option box marks go onto the rows it just made.
     optionBox::decorateMenu(hudMenu);
+}
+
+/**
+ * One row per kind of object with two toggles: whether it draws (eye) and whether clicks can pick it (pointer). Hidden kinds
+ * can't be picked either, so the pointer greys out while the eye is off.
+ */
+void ViewportHeader::addObjectTypeRows(QMenu* m)
+{
+    namespace sm = scene::selectionMask;
+    static constexpr std::pair<sm::Kind, const char*> kTypes[] = {{sm::Kind::Mesh, "Geometry"}, {sm::Kind::Collision, "Collision"},
+                                                                  {sm::Kind::Curve, "Curves"},  {sm::Kind::Joint, "Joints"},
+                                                                  {sm::Kind::Light, "Lights"},  {sm::Kind::Locator, "Locators"},
+                                                                  {sm::Kind::Other, "Other"}};
+    auto* holder = new QWidget(m);
+    auto* grid = new QGridLayout(holder);
+    // Labels start where the menu's own item text does, past the check column.
+    grid->setContentsMargins(28, 0, 8, 0);
+    grid->setHorizontalSpacing(2);
+    grid->setVerticalSpacing(0);
+    grid->setColumnStretch(0, 1);
+    int r = 0;
+    for (auto [kind, label] : kTypes)
+    {
+        const std::string showId = std::string("viewport.show.") + sm::name(kind);
+        const std::string pickId = std::string("select.mask.") + sm::name(kind);
+        auto* name = new QLabel(label, holder);
+        grid->addWidget(name, r, 0);
+        auto toggle = [&](const std::string& id, const char* on, const char* off, int column) -> QToolButton* {
+            if (!actions::find(id))
+                return nullptr;
+            auto* b = new QToolButton(holder);
+            // Not checkable: the eye or eye-off glyph is the state, which reads without a filled box or colour.
+            b->setAutoRaise(true);
+            b->setFixedSize(24, 22);
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setIconSize(QSize(kHeaderIcon, kHeaderIcon));
+            b->setToolTip(hdrTip(id));
+            b->setProperty("lilaOnIcon", on);
+            b->setProperty("lilaOffIcon", off);
+            grid->addWidget(b, r, column);
+            return b;
+        };
+        QToolButton* eye = toggle(showId, "eye", "eye-off", 1);
+        QToolButton* pick = toggle(pickId, "pointer", "pointer-off", 2);
+        auto sync = [this, eye, pick, name, showId, pickId] {
+            const bool shown = !eye || viewportActionState(showId, mView).value_or(true);
+            for (auto [b, id] : {std::pair{eye, showId}, {pick, pickId}})
+                if (b)
+                {
+                    const bool on = viewportActionState(id, mView).value_or(true);
+                    b->setIcon(icon(b->property(on ? "lilaOnIcon" : "lilaOffIcon").toString()));
+                }
+            if (pick)
+                pick->setEnabled(shown);
+            name->setEnabled(shown);
+        };
+        for (auto [b, id] : {std::pair{eye, showId}, {pick, pickId}})
+            if (b)
+                connect(b, &QToolButton::clicked, this, [this, id, sync] {
+                    activateView();
+                    actions::run(id);
+                    sync();
+                    refresh();
+                });
+        sync();
+        ++r;
+    }
+    auto* a = new QWidgetAction(m);
+    a->setDefaultWidget(holder);
+    m->addAction(a);
 }
 
 QAction* ViewportHeader::actionRow(QMenu* m, const std::string& id, bool enabled)
