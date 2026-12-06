@@ -1914,21 +1914,29 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         c.addModule(groundModule(at, c.spec.front, "roof.clutter.antenna", "antenna", rpath + "/antenna", {30.0, 300.0, 30.0}));
     }
     // A gutter along each eave, at its lip: the eaves of a hip roof run past the walls by the overhang at both ends.
+    auto edgeLength = [&](size_t e) { return glm::length(ring[(e + 1) % ring.size()] - ring[e]); };
+    auto guttered = [&](size_t e) {
+        const size_t n = ring.size();
+        // gableEnds gables an edge shorter than both its neighbours.
+        const bool gableEnd = ro.gableEnds && edgeLength(e) < edgeLength((e + n - 1) % n) && edgeLength(e) < edgeLength((e + 1) % n);
+        return !gableEnd && std::find(ro.gables.begin(), ro.gables.end(), int(e)) == ro.gables.end() && !(e < tier.sides.size() && tier.sides[e] == 1) &&
+               edgeLength(e) >= 150.0;
+    };
     if (c.rnd(rpath + "/gutters") < c.st.gutters)
         for (size_t e = 0; e < ring.size(); ++e)
         {
-            if (std::find(ro.gables.begin(), ro.gables.end(), int(e)) != ro.gables.end() || (e < tier.sides.size() && tier.sides[e] == 1))
+            if (!guttered(e))
                 continue;
             const Vec2 a = ring[e], b = ring[(e + 1) % ring.size()];
             const double L = glm::length(b - a);
-            if (L < 150.0)
-                continue;
             // Hung on the fascia's face, its top just under the roof's edge. Where two meet at a corner, the even edge's runs on
             // past the corner and the odd edge's stops against it, so they never cut through each other.
-            const Vec2 n = outward(a, b), mid = 0.5 * (a + b) + n * (ro.overhang + 6.5);
+            // Each end reaches the roof's corner; past it only where it meets the next eave's gutter and is the one that runs on.
+            const size_t prev = (e + ring.size() - 1) % ring.size(), next = (e + 1) % ring.size();
+            const double e0 = ro.overhang + (e % 2 == 0 && guttered(prev) ? 13.0 : 0.0), e1 = ro.overhang + (e % 2 == 0 && guttered(next) ? 13.0 : 0.0);
+            const Vec2 u = (b - a) / L, n = outward(a, b), mid = 0.5 * (a + b) + u * (0.5 * (e1 - e0)) + n * (ro.overhang + 6.5);
             const double lip = y - ro.overhang * std::tan(pitch * kPi / 180.0) + (curve ? lift : 0.0) - 2.0;
-            const double run = e % 2 == 0 ? L + 2.0 * (ro.overhang + 13.0) : L + 2.0 * ro.overhang;
-            c.addModule(groundModule({mid.x, lip - 12.0, mid.y}, n, "roof.gutter", "gutter", rpath + "/gutter" + std::to_string(e), {run, 12.0, 12.0}));
+            c.addModule(groundModule({mid.x, lip - 12.0, mid.y}, n, "roof.gutter", "gutter", rpath + "/gutter" + std::to_string(e), {L + e0 + e1, 12.0, 12.0}));
         }
 }
 

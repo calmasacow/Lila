@@ -644,6 +644,23 @@ TEST_CASE("buildings: a facade edge too short for openings is still walled")
     CHECK(walled);
 }
 
+TEST_CASE("buildings: a gable roof's gutters stop at its verges")
+{
+    Style st = styles().at("residential");
+    st.roof = "gable";
+    st.overhang = 50.0;
+    st.gutters = 1.0;
+    const auto r = generate(rect(0, 0, 1200, 800, 2, {0, 2, 2, 2}, 0x74), st, {});
+    int gutters = 0;
+    for (const Module& m : r->modules)
+        if (m.type == "roof.gutter")
+        {
+            ++gutters;
+            CHECK(m.size.x <= 1200.0 + 2.0 * 50.0 + 0.1);
+        }
+    CHECK(gutters == 2);
+}
+
 TEST_CASE("buildings: bay rhythm: blank piers on street fronts, sparser side walls, none facing a neighbour close by")
 {
     const Style& st = styles().at("residential");
