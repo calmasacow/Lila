@@ -15,6 +15,7 @@
 #include "scene/Rig.h"
 #include "scene/RigUtil.h"
 #include "scene/Skin.h"
+#include "deform/Deform.h"
 #include "rigmath/Easing.h"
 
 #include <Eigen/Dense>
@@ -1857,6 +1858,154 @@ void registerCommands()
                 setShape(graph, out, w, sparse(reflectOffsets(off, map, axis, keep)));
             }
             return graph.node(out)->name();
+        },
+    });
+
+    ops::registerCommand({
+        .name = "transferMorphTargets",
+        .doc = "Copy morph targets onto meshes of different topology, such as a retopologized copy. Each point of a destination "
+               "follows the spot nearest to it on the source surface, skipping surfaces that face away so lips and lids stay apart, "
+               "or with space=uv the spot at the same place in the UV layout. Meshes match at rest, as placed in the world. "
+               "In-betweens, paths, sliders, point weights and weight drivers are copied too. Same-named targets on a destination are "
+               "replaced. Returns, per destination, the targets written with any torn edges (points that follow the wrong "
+               "surface), and the points that found no surface facing them.",
+        .positionalDoc = "source, destinations...",
+        .flags = {{"targets", "", T::List, nullptr, "Morph target names to copy. Default: all."},
+                  {"space", "", T::String, "surface", "surface | uv", {"surface", "uv"}},
+                  {"uvSet", "", T::String, "uv0", "space=uv: the UV set both meshes share."},
+                  {"normalAngle", "", T::Float, 80.0, "Surface: skip source triangles facing more than this many degrees away.", {}, {}, 0.0, 180.0},
+                  {"matchShells", "", T::Bool, true, "Keep each destination shell on the source shells it mostly lands on, so touching shells such as teeth stay apart."},
+                  {"smooth", "", T::Int, 0, "Relax passes over the copied offsets.", {}, {}, 0.0, 100.0},
+                  {"drivers", "", T::Bool, true, "Connect each target's weight to what drives the source's: animation, pose drivers, expressions."}},
+        .run = [](const Args& a) -> json {
+            constexpr const char* kCmd = "transferMorphTargets";
+            Graph& graph = Graph::current();
+            auto objs = a.objects();
+            if (objs.size() < 2)
+                throw CommandError("transferMorphTargets: give the source, then the meshes to copy onto");
+            const NodeId sm = resolveMorph(graph, objs[0], kCmd);
+            const NodeId sourceMesh = modifiers::meshOf(graph, sm);
+            MeshPtr sbase = morphInput(graph, sm);
+            if (!sbase)
+                throw CommandError("transferMorphTargets: the source has no geometry");
+
+            std::vector<NodeId> chosen;
+            std::vector<std::string> wanted;
+            if (a.has("targets"))
+                wanted = a.flags["targets"].get<std::vector<std::string>>();
+            for (NodeId t : targetNodes(graph, sm))
+            {
+                const std::string name = graph.node(t)->as<std::string>(kMorphName);
+                if (wanted.empty() || std::find(wanted.begin(), wanted.end(), name) != wanted.end())
+                    chosen.push_back(t);
+            }
+            if (chosen.empty())
+                throw CommandError("transferMorphTargets: no morph targets to copy");
+
+            TransferOptions o;
+            o.uv = a.get<std::string>("space") == "uv";
+            o.uvSet = a.get<std::string>("uvSet");
+            o.normalAngle = a.get<double>("normalAngle");
+            o.matchShells = a.get<bool>("matchShells");
+            const int smoothPasses = a.get<int>("smooth");
+            const bool drivers = a.get<bool>("drivers");
+            const glm::dmat4 sourceWorld = worldOf(*graph.node(sourceMesh));
+
+            json out = json::array();
+            for (size_t i = 1; i < objs.size(); ++i)
+            {
+                const NodeId dmesh = meshNamed(objs[i], kCmd).id();
+                if (dmesh == sourceMesh)
+                    throw CommandError("transferMorphTargets: " + objs[i] + " is the source");
+                NodeId dm = find(graph, dmesh);
+                if (dm == kNoNode)
+                    dm = create(graph, dmesh, "Morph");
+                MeshPtr dbase = morphInput(graph, dm);
+                if (!dbase)
+                    throw CommandError("transferMorphTargets: " + objs[i] + " has no geometry");
+                const glm::dmat4 destWorld = worldOf(*graph.node(dmesh));
+                const Transfer tr = guarded([&] { return bindTransfer(*sbase, sourceWorld, *dbase, destWorld, o); });
+                deform::Adjacency adj;
+                if (smoothPasses > 0)
+                    adj = deform::pointAdjacency(*dbase);
+
+                json written = json::array();
+                for (NodeId st : chosen)
+                {
+                    const Node& s = *graph.node(st);
+                    const std::string name = s.as<std::string>(kMorphName);
+                    NodeId dt = kNoNode;
+                    for (NodeId t : targetNodes(graph, dm))
+                        if (graph.node(t)->as<std::string>(kMorphName) == name)
+                            dt = t;
+                    if (dt == kNoNode)
+                        dt = newTarget(graph, dm, name);
+                    else
+                        graph.setValue({dt, kInBetweens, -1}, DataPtr());
+
+                    size_t torn = 0;
+                    json worst = nullptr;
+                    for (double w : knotWeightsOf(s))
+                    {
+                        const std::vector<glm::dvec3> so = shapeOffsets(graph, st, w, *sbase);
+                        std::vector<glm::dvec3> off = transferOffsets(tr, so);
+                        if (smoothPasses > 0)
+                            deform::smooth(off, adj, smoothPasses, 0.5, false);
+                        const auto te = tornEdges(tr, *dbase, off);
+                        if (te.size() > torn)
+                        {
+                            torn = te.size();
+                            worst = {te[0].first, te[0].second};
+                        }
+                        setShape(graph, dt, w, sparse(off));
+                    }
+
+                    for (TargetAttr attr : {kSliderMin, kSliderMax, kInterpolation, kResponse, kFitShapes, kFitTolerance})
+                        graph.setValue({dt, attr, -1}, graph.value({st, attr, -1}));
+                    const glm::dvec3 pivot = s.as<glm::dvec3>(kPivot);
+                    graph.setValue({dt, kPivot, -1}, glm::dvec3(glm::inverse(destWorld) * sourceWorld * glm::dvec4(pivot, 1.0)));
+                    DataPtr pw;
+                    if (const auto* w = dynamic_cast<const PointWeights*>(s.as<DataPtr>(kPointWeights).get()))
+                    {
+                        auto moved = std::make_shared<PointWeights>();
+                        moved->values = transferValues(tr, w->values, 1.0f);
+                        pw = std::move(moved);
+                    }
+                    setPointWeights(graph, dt, std::move(pw));
+
+                    const auto driver = drivers ? graph.source({st, kWeight, -1}) : std::nullopt;
+                    if (graph.source({dt, kWeight, -1}))
+                        graph.disconnect({dt, kWeight, -1});
+                    if (driver)
+                        graph.connect(*driver, {dt, kWeight, -1});
+                    else
+                        graph.setValue({dt, kWeight, -1}, graph.value({st, kWeight, -1}));
+
+                    if (torn > 0)
+                        log::warn("transferMorphTargets: {} on {}: {} edges tear, worst between points {} and {}", name, objs[i], torn,
+                                  worst[0].get<uint32_t>(), worst[1].get<uint32_t>());
+                    written.push_back({{"name", name}, {"node", graph.node(dt)->name()}, {"tornEdges", torn}, {"worstEdge", worst}});
+                }
+
+                double maxDistance = 0.0;
+                for (double d : tr.distance)
+                    maxDistance = std::max(maxDistance, d);
+                if (!tr.fallbacks.empty())
+                    log::warn("transferMorphTargets: {} points of {} found no source surface facing them{} and follow the closest point",
+                              tr.fallbacks.size(), objs[i], o.uv ? " or no UV match" : "");
+                json fallbacks = json::array();
+                for (size_t k = 0; k < tr.fallbacks.size() && k < 100; ++k)
+                    fallbacks.push_back(tr.fallbacks[k]);
+                out.push_back({{"mesh", graph.node(dmesh)->name()},
+                               {"morph", graph.node(dm)->name()},
+                               {"targets", written},
+                               {"fallbackCount", tr.fallbacks.size()},
+                               {"fallbacks", fallbacks},
+                               {"rebound", tr.rebound},
+                               {"gapEdges", tr.gaps.size()},
+                               {"maxDistance", maxDistance}});
+            }
+            return out;
         },
     });
 

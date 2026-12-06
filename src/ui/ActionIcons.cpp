@@ -990,6 +990,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"window.morphTargets", "mood-smile"},
     {"deform.editMorphTarget", "edit"},
     {"deform.extractMorphTarget", "copy"},
+    {"deform.transferMorphTargets", "transfer"},
     {"deform.setMorphTarget", "target"},
     {"deform.addInBetween", "arrows-horizontal"},
     {"deform.flipMorphTarget", "flip-vertical"},

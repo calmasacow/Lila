@@ -83,6 +83,7 @@ lila_module(lila_scene Scene
     MeshNodes.cpp
     ModifierCommands.cpp
     Morphs.cpp
+    MorphTransfer.cpp
     Modifiers.cpp
     Naming.cpp
     NodeBounds.cpp NodeBounds.h
