@@ -1139,6 +1139,7 @@ void registerBuiltins()
         namespace sm = scene::selectionMask;
         for (auto [kind, label, doc] : {std::tuple{sm::Kind::Curve, "Select Curves", "Curves can be picked in object mode."},
                                         {sm::Kind::Mesh, "Select Polygon Objects", "Meshes can be picked in object mode."},
+                                        {sm::Kind::Collision, "Select Collision", "Collision meshes (UCX_, UBX_, USP_, UCP_) can be picked in object mode."},
                                         {sm::Kind::Joint, "Select Joints", "Joints can be picked in object mode."},
                                         {sm::Kind::Light, "Select Lights", "Lights can be picked in object mode."},
                                         {sm::Kind::Locator, "Select Locators", "Locators can be picked in object mode."},
@@ -1156,6 +1157,7 @@ void registerBuiltins()
         namespace sm = scene::selectionMask;
         for (auto [kind, label, doc] : {std::tuple{sm::Kind::Curve, "Show Curves", "Curves draw in the viewport."},
                                         {sm::Kind::Mesh, "Show Geometry", "Meshes draw in the viewport."},
+                                        {sm::Kind::Collision, "Show Collision", "Collision meshes (UCX_, UBX_, USP_, UCP_) draw in the viewport."},
                                         {sm::Kind::Joint, "Show Joints", "Joints draw in the viewport."},
                                         {sm::Kind::Light, "Show Lights", "Light icons draw in the viewport."},
                                         {sm::Kind::Locator, "Show Locators", "Locators draw in the viewport."}})

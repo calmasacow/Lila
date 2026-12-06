@@ -22,7 +22,7 @@ struct MeshSettings
 {
     bool render = false; // a render view: shaded, no wire, highlight, isolation or preselection
     heightfieldDisplay::Settings terrain; // terrains drawn from their heights, and how
-    bool wireframe = false, wireOnShaded = false, showMaterials = false, smoothSubdivisions = false, inherit = false, maskShown = true;
+    bool wireframe = false, wireOnShaded = false, showMaterials = false, smoothSubdivisions = false, inherit = false, maskShown = true, collisionShown = true;
     bool modifierEdges = false; // component editing draws the modifiers' added edges, faintly
     bool randomColors = false;
     viewportDisplay::RandomPalette randomPalette = viewportDisplay::RandomPalette::Contrast;
@@ -117,7 +117,7 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
     e.wireDeferred = false;
     e.shown.reset();
     e.heightfield.reset();
-    if (!hierarchy.visible(id) || (iso && !iso->shows(id)) || !set.maskShown)
+    if (!hierarchy.visible(id) || (iso && !iso->shows(id)) || !(scene::selectionMask::isCollisionName(n.name()) ? set.collisionShown : set.maskShown))
         return;
     using scene::objectDisplay::State;
     const auto applies = [&](State s) { return scene::objectDisplay::source(g, id, s) != scene::kNoNode; };
@@ -292,6 +292,7 @@ MeshSettings meshSettings(scene::Graph& g, const ViewportWidget::RenderView* rv,
     set.modifierEdges = p.value<bool>("general", viewportDisplay::kModifierEdges, false);
     set.inherit = scene::inheritVisibility();
     set.maskShown = scene::selectionMask::shown(scene::selectionMask::Kind::Mesh);
+    set.collisionShown = scene::selectionMask::shown(scene::selectionMask::Kind::Collision);
     set.vertexColors = viewportDisplay::vertexColorMode();
     set.colorChannel = viewportDisplay::colorChannel();
     set.componentWire = componentPalette().wire;
@@ -488,7 +489,9 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
         auto [over, added] = cache.overridden.try_emplace(&n.type());
         if (added)
             over->second = overridden(n);
-        if (over->second || lodHidden.contains(id) || viewportHooks::hiddenInView(id))
+        // Checked every frame as well as on rebuild: a rename does not rebuild the entry.
+        if (over->second || lodHidden.contains(id) || viewportHooks::hiddenInView(id) ||
+            (!set.collisionShown && scene::selectionMask::isCollisionName(n.name())))
             continue;
         const bool hot = hilite.contains(id);
         if (e.pass != n.evaluatedPass() || e.settings != cache.settingsId || e.hilite != hot || rv ||
