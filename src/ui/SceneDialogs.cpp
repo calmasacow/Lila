@@ -985,24 +985,29 @@ QPixmap tintedIcon(const QString& name, const QColor& color, int size, qreal dpr
     return pm;
 }
 
-/** The donation links in the welcome footer. Null in the Steam build: Valve allows no off-Steam donation links there. */
-QWidget* makeSupportLinks(QWidget* parent)
+/**
+ * The donation card at the foot of the Recent column, where the list leaves room. Null in the Steam build: Valve allows no
+ * off-Steam donation links there.
+ */
+QFrame* makeSupportCard(QWidget* parent)
 {
     // if (telemetry::installChannel(paths::executableDir()) == "steam")
     //     return nullptr;
-    auto* box = new QWidget(parent);
-    auto* layout = new QHBoxLayout(box);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(2);
+    auto* card = new QFrame(parent);
+    card->setObjectName("supportCard");
+    auto* column = new QVBoxLayout(card);
+    column->setContentsMargins(14, 12, 14, 14);
+    column->setSpacing(10);
 
-    auto* heart = new QLabel(box);
-    heart->setPixmap(tintedIcon("heart", themeColor("accent"), 14, box->devicePixelRatioF()));
-    layout->addWidget(heart, 0, Qt::AlignVCenter);
-    layout->addSpacing(4);
-    auto* pitch = new QLabel("Lila is free. Chip in:", box);
+    auto* lead = new QHBoxLayout;
+    lead->setSpacing(8);
+    auto* heart = new QLabel(card);
+    heart->setPixmap(tintedIcon("heart", themeColor("accent"), 16, card->devicePixelRatioF()));
+    lead->addWidget(heart, 0, Qt::AlignVCenter);
+    auto* pitch = new QLabel(QString("Lila is free. <span style=\"color: %1; font-weight: 600;\">Chip in?</span>").arg(themeColor("brightText").name()), card);
     pitch->setObjectName("newsMeta");
-    layout->addWidget(pitch, 0, Qt::AlignVCenter);
-    layout->addSpacing(4);
+    lead->addWidget(pitch, 1, Qt::AlignVCenter);
+    column->addLayout(lead);
 
     struct Link
     {
@@ -1016,21 +1021,21 @@ QWidget* makeSupportLinks(QWidget* parent)
         {"brand-github", "Sponsors", "https://github.com/sponsors/Vaei/", "One-off or monthly sponsorship on GitHub Sponsors"},
         {"brand-steam", "Steam", "https://store.steampowered.com/app/5520720/", "Buy Lila on Steam: adds achievements that teach you what's new"},
     };
+    auto* buttons = new QHBoxLayout;
+    buttons->setSpacing(6);
     for (const Link& l : links)
     {
-        auto* b = new QToolButton(box);
-        b->setObjectName("welcomeLink");
-        b->setIcon(icon(l.icon));
-        b->setText(l.label);
-        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        b->setAutoRaise(true);
+        auto* b = new QPushButton(icon(l.icon), l.label, card);
+        b->setObjectName("supportLink");
+        b->setFixedHeight(30);
         b->setToolTip(QString("%1\n%2").arg(l.tip, l.url));
         b->setCursor(Qt::PointingHandCursor);
         const QUrl url(l.url);
-        QObject::connect(b, &QToolButton::clicked, b, [url] { QDesktopServices::openUrl(url); });
-        layout->addWidget(b);
+        QObject::connect(b, &QPushButton::clicked, b, [url] { QDesktopServices::openUrl(url); });
+        buttons->addWidget(b, 1);
     }
-    return box;
+    column->addLayout(buttons);
+    return card;
 }
 
 /**
@@ -1096,8 +1101,9 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
                           "QPushButton#welcomePrimary { background: %8; color: %9; font-weight: 600; border-radius: 6px; }"
                           "QPushButton#welcomePrimary:hover { background: %10; }"
                           "QPushButton#welcomePrimary:pressed { background: %11; }"
-                          "QToolButton#welcomeLink { color: %5; padding: 3px 6px; border-radius: 4px; }"
-                          "QToolButton#welcomeLink:hover { color: %4; background: %6; }"
+                          "QFrame#supportCard { background: %6; border-radius: 8px; }"
+                          "QPushButton#supportLink { background: %7; }"
+                          "QPushButton#supportLink:hover { background: %2; }"
                           "QTreeWidget#startupRecent, QListWidget#welcomeExamples { activate-on-singleclick: 1; }"
                           "QScrollArea#welcomeExamplesArea, QWidget#welcomeExampleGroups { background: transparent; }")
                       .arg(themeColor("window").name(), themeColor("border").name(), themeColor("text").name(), themeColor("brightText").name(),
@@ -1171,6 +1177,11 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         leftLayout->setSpacing(8);
         leftLayout->addWidget(makeHeading(left, "Recent"));
         leftLayout->addWidget(mList, 1);
+        if (QFrame* support = makeSupportCard(left))
+        {
+            leftLayout->addSpacing(4);
+            leftLayout->addWidget(support);
+        }
         body->addWidget(left);
 
         // What's happening with Lila in the middle, examples down the right: opened in the first sessions, rarely after.
@@ -1324,8 +1335,6 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         bottom->addStretch(1);
         if (QLabel* thanks = makeMadePossibleBy(this))
             bottom->addWidget(thanks);
-        if (QWidget* support = makeSupportLinks(this))
-            bottom->addWidget(support);
         layout->addLayout(bottom);
     }
     else
@@ -1498,10 +1507,16 @@ void StartupDialog::present()
     show();
     if (mWelcome)
     {
-        // Draws a new user's eye to the Essentials card on opening.
+        // Draws the eye on opening: round the support card, then round Essentials while a new user sees it.
+        int delay = 350;
+        if (auto* support = findChild<QFrame*>("supportCard"))
+        {
+            new BorderSweep(support, delay, 1100, kCardRadius);
+            delay += 850;
+        }
         for (auto* card : findChildren<QFrame*>("newsCard"))
             if (dynamic_cast<EssentialsCard*>(card))
-                new BorderSweep(card, 350, 1100, kCardRadius);
+                new BorderSweep(card, delay, 1100, kCardRadius);
     }
     raise();
     activateWindow();
