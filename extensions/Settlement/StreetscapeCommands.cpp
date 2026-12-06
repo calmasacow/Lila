@@ -318,6 +318,21 @@ std::string meshObject(Graph& g, geo::Mesh m, const std::string& name)
 }
 
 /** Terrain roads laid for this settlement's streets ("<settlement>/street/<street id>"), by street id. */
+/**
+ * Deletes the meshes terrainRoadBuild made for this settlement's streets: built street by street they overlap at every
+ * junction, with guardrails across each other, so the settlement's own street meshes replace them.
+ */
+void removeTerrainBuiltStreets(Graph& g, const std::string& prefix)
+{
+    json paths = json::array();
+    for (scene::NodeId n : g.nodes())
+        if (const Node* node = g.node(n))
+            if (const int i = node->type().attrIndex("terrainRoad"); i >= 0 && node->as<std::string>(i).rfind(prefix, 0) == 0)
+                paths.push_back(g.fullPath(n));
+    if (!paths.empty())
+        ops::execute("delete", {{"args", paths}});
+}
+
 std::map<uint64_t, std::string> terrainStreetRoads(const Rebuilt& r, std::string* why)
 {
     std::map<uint64_t, std::string> out;
@@ -415,15 +430,16 @@ void registerStreetscapeCommands(ext::Context& ctx)
                "Faces are coloured by surface with the Settlement_ materials. Crosswalk stripes at signalised and stop junctions "
                "go in <name>_Markings. Medieval styles get cobble and packed earth with no kerbs or markings. Face attributes "
                "street, class, path and material.\n\n"
-               "On a Terrain, streets already laid as terrain roads with ids <settlement>/street/<street id> are built by "
-               "terrainRoadBuild instead (builder says which was used, and why). Returns the meshes, areas in m2 (roads, "
+               "On a Terrain, builder='auto' builds streets already laid as terrain roads (ids <settlement>/street/<street id>) "
+               "with terrainRoadBuild instead (builder says which was used, and why); the default, own, builds every street here and "
+               "removes meshes terrainRoadBuild made for them before. Returns the meshes, areas in m2 (roads, "
                "junctions, sidewalks, curb returns, markings), counts, and crosswalk decal placements.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"segment", "sg", StreetT::Float, 500.0, "Longest step between cross-sections, cm.", {}, {}, 10.0},
                   {"markings", "mk", StreetT::String, "both", "Crosswalks as mesh stripes, decal placements (returned), both or none.",
                    {"both", "mesh", "decals", "none"}},
                   {"surface", "sf", StreetT::String, "auto", "Paving for every road. auto picks it from the style and class.", {"auto", "asphalt", "cobble", "earth", "paving"}},
-                  {"builder", "bd", StreetT::String, "auto", "auto uses terrainRoadBuild for streets laid as terrain roads and builds the rest here. own builds all here.",
+                  {"builder", "bd", StreetT::String, "own", "own builds every street here, with its junctions, sidewalks and markings. auto uses terrainRoadBuild for streets laid as terrain roads and builds the rest here.",
                    {"auto", "own"}},
                   {"name", "n", StreetT::String, nullptr, "Base name of the meshes (default the settlement's)."}},
         .run = [](const Args& a) -> json {
@@ -448,10 +464,13 @@ void registerStreetscapeCommands(ext::Context& ctx)
             json out = json::object();
             std::string why;
             std::map<uint64_t, std::string> terrainRoads;
-            if (a.get<std::string>("builder", "auto") == "auto")
+            if (a.get<std::string>("builder", "own") == "auto")
                 terrainRoads = terrainStreetRoads(r, &why);
             else
+            {
                 why = "builder='own'";
+                removeTerrainBuiltStreets(g, (r.mesh.empty() ? r.modifier : r.mesh) + "/street/");
+            }
             if (!terrainRoads.empty())
             {
                 json ids = json::array();
