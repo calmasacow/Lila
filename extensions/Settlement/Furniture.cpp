@@ -472,7 +472,10 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             FurniturePlacement x;
             x.id = furnitureMix(pointKey(planXZ(j.p)), textKey("koban")) & kStreetscapeIdMask;
             x.kind = "koban";
+            // It stands on the highest ground under its walls, so it never floats over a slope; its plinth reaches the low side.
             x.p = groundAt(q, kRoadTop);
+            for (const Vec2 off : {Vec2(-200.0, -200.0), Vec2(200.0, -200.0), Vec2(-200.0, 200.0), Vec2(200.0, 200.0)})
+                x.p.y = std::max(x.p.y, groundAt(q + off, kRoadTop).y);
             x.heading = headingOf(-corner);
             x.junction = best;
             x.profile = "junction";
