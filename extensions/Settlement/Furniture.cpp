@@ -745,7 +745,7 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                     {
                         const uint64_t key = furnitureMix(base, (uint64_t(iy) << 20) ^ uint64_t(ix));
                         const Vec2 q = lo + Vec2((ix + 0.2 + 0.6 * unitRandom(key)) * step, (iy + 0.2 + 0.6 * unitRandom(key ^ 0x9Eull)) * step);
-                        if (contains(lot.outline.pts, q) && boundaryDistance(lot.outline.pts, q) >= 250.0)
+                        if (contains(lot.outline.pts, q) && boundaryDistance(lot.outline.pts, q) >= 250.0 && !nearStreet(q, 150.0))
                             addAt(rule.kind, key, q, 360.0 * unitRandom(key ^ 0x7Full), lot.block, "park");
                     }
             }
