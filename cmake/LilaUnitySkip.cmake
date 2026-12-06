@@ -1,5 +1,6 @@
 set(LILA_UNITY_SKIP
     extensions/OpenUSD/UsdHydraInterop.cpp
+    extensions/Settlement/Settlement.cpp
     extensions/Terrain/Brushes.cpp
     extensions/Terrain/ErosionFilter.cpp
     extensions/Terrain/Landform.cpp
