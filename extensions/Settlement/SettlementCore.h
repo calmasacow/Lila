@@ -1,5 +1,6 @@
 #pragma once
 
+#include <lila/Heightfield.h>
 #include <lila/Mesh.h>
 
 #include <nlohmann/json.hpp>
@@ -108,6 +109,8 @@ public:
      * 10 km terrain keeps cells near 2.5 m); past that the cells widen.
      */
     static Ground fromMesh(const geo::Mesh& mesh, double cell = 100.0, int maxSide = 4096);
+    /** Every sample of a heightfield, bilinear between them: the ground a terrain's engine landscape is made from. */
+    static Ground fromHeightfield(const geo::Heightfield& h);
     /** fromMesh without its cache of recent grounds. */
     static Ground fromMeshUncached(const geo::Mesh& mesh, double cell = 100.0, int maxSide = 4096);
 

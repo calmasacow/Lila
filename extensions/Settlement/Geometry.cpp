@@ -2,6 +2,7 @@
 
 #include "SettlementCore.h"
 
+#include <lila/GeometryNodes.h>
 #include <lila/Profile.h>
 
 #include <algorithm>
@@ -317,6 +318,31 @@ static bool findLattice(const geo::Mesh& mesh, Vec2 origin, Ground::Lattice& out
 namespace
 {
 /** The mesh's identity for the ground cache: its counts, bounds and a sample of its points. */
+/**
+ * The terrain heightfield a mesh was drawn from, when it is one: a large terrain's mesh keeps every few samples, so on rough
+ * ground it can sit metres off the heights the engine's landscape gets. Matched by extent and by the sample grid's size.
+ */
+std::shared_ptr<const geo::Heightfield> drawnFrom(const geo::Mesh& mesh)
+{
+    const geo::Bounds b = mesh.bounds();
+    if (!b.valid())
+        return nullptr;
+    for (const auto& [id, geometry] : lila::gn::modifierGeometries())
+    {
+        if (!geometry || !geometry->heightfield || geometry->heightfield->empty() || geometry->mesh)
+            continue;
+        const std::shared_ptr<const geo::Heightfield> h = geometry->heightfield;
+        const glm::dvec2 lo = h->origin, hi = h->origin + h->extent();
+        const double tol = 0.5 * h->cell;
+        if (std::abs(lo.x - b.min.x) > tol || std::abs(lo.y - b.min.z) > tol || std::abs(hi.x - b.max.x) > tol || std::abs(hi.y - b.max.z) > tol)
+            continue;
+        for (int step = 1; step <= 8; ++step)
+            if (size_t((h->nx + step - 1) / step) * size_t((h->nz + step - 1) / step) == mesh.numPoints())
+                return h;
+    }
+    return nullptr;
+}
+
 uint64_t groundKey(const geo::Mesh& mesh, double cell, int maxSide)
 {
     uint64_t h = 1469598103934665603ull ^ uint64_t(mesh.numFaces()) ^ (uint64_t(mesh.numPoints()) << 32) ^ uint64_t(maxSide);
@@ -343,19 +369,39 @@ Ground Ground::fromMesh(const geo::Mesh& mesh, double cell, int maxSide)
 {
     LILA_ZONE();
 
-    const uint64_t key = groundKey(mesh, cell, maxSide);
+    const std::shared_ptr<const geo::Heightfield> field = drawnFrom(mesh);
+    const uint64_t key = groundKey(mesh, cell, maxSide) ^ hash64(uint64_t(reinterpret_cast<uintptr_t>(field.get())));
     {
         std::lock_guard lock(gGroundMutex);
         for (const auto& [k, made] : gGrounds)
             if (k == key)
                 return *made;
     }
-    const Ground made = fromMeshUncached(mesh, cell, maxSide);
+    const Ground made = field ? fromHeightfield(*field) : fromMeshUncached(mesh, cell, maxSide);
     std::lock_guard lock(gGroundMutex);
     gGrounds.push_back({key, std::make_shared<const Ground>(made)});
     if (gGrounds.size() > 4)
         gGrounds.erase(gGrounds.begin());
     return made;
+}
+
+Ground Ground::fromHeightfield(const geo::Heightfield& h)
+{
+    LILA_ZONE();
+
+    Ground g;
+    if (h.empty())
+        return g;
+    g.mCell = h.cell;
+    g.mOrigin = h.origin;
+    g.mW = h.nx;
+    g.mH = h.nz;
+    g.mHeights = h.heights;
+    const glm::dvec2 range = h.range();
+    g.mTop = range.y + 100.0;
+    g.mDepth = (range.y - range.x) + 200.0;
+    g.mPlane = range.x;
+    return g;
 }
 
 Ground Ground::fromMeshUncached(const geo::Mesh& mesh, double cell, int maxSide)
