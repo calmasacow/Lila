@@ -52,8 +52,12 @@ std::string furnitureSlotType(const std::string& kind)
     return it != types.end() ? it->second : "furniture." + kind;
 }
 
-/** cm above the ground the overhead wires leave a utility pole. */
-constexpr double kWireHeight = 850.0;
+/**
+ * cm above the ground the overhead wires leave a utility pole: the tops of a pole's lower crossarm insulators. A
+ * utility.wire item is laid from there, its cables across it on its local z, which the pole's crossarm (its local x) lines
+ * up with.
+ */
+constexpr double kWireHeight = 1026.0;
 
 /** A utility.wire slot from p0 to p1: +X along the span, scaled so a 100 cm piece reaches. */
 slots::Slot wireBetween(const glm::dmat4& world, const std::string& owner, const std::string& root, const std::string& path, glm::dvec3 p0, glm::dvec3 p1)
@@ -199,6 +203,50 @@ void addWireSpans(const glm::dmat4& world, const std::string& root, const std::v
 }
 
 /**
+ * Turns each utility pole so its crossarms (local x) run across the wires it carries: x along the wire's own z, so every
+ * cable meets its insulator. A pole between two spans takes their mean direction; one with no wires keeps its heading.
+ */
+void turnPolesAcrossWires(std::vector<slots::Slot>& out)
+{
+    std::unordered_map<std::string, glm::dvec3> along;
+    std::vector<size_t> poles;
+    for (size_t k = 0; k < out.size(); ++k)
+        if (out[k].type == "utility.pole")
+            poles.push_back(k);
+    auto poleNear = [&](const glm::dvec3& q) -> slots::Slot* {
+        for (size_t k : poles)
+            if (const glm::dvec3 p(out[k].transform[3]); glm::length(glm::dvec2(p.x - q.x, p.z - q.z)) < 1.0)
+                return &out[k];
+        return nullptr;
+    };
+    for (const slots::Slot& w : out)
+    {
+        if (w.type != "utility.wire")
+            continue;
+        const glm::dvec3 span = glm::dvec3(w.transform[0]) * 100.0, mid(w.transform[3]);
+        const glm::dvec3 d = glm::normalize(glm::dvec3(span.x, 0.0, span.z));
+        for (const glm::dvec3& end : {mid - span * 0.5, mid + span * 0.5})
+            if (slots::Slot* p = poleNear(end))
+            {
+                glm::dvec3& sum = along.try_emplace(p->id, glm::dvec3(0.0)).first->second;
+                sum += glm::dot(sum, d) < 0.0 ? -d : d;
+            }
+    }
+    for (size_t k : poles)
+    {
+        slots::Slot& p = out[k];
+        const auto it = along.find(p.id);
+        if (it == along.end() || glm::length(it->second) < 1e-9)
+            continue;
+        const glm::dvec3 d = glm::normalize(it->second), across = glm::normalize(glm::cross(d, glm::dvec3(0.0, 1.0, 0.0)));
+        const glm::dvec3 up = glm::normalize(glm::dvec3(p.transform[1]));
+        const double sx = glm::length(glm::dvec3(p.transform[0])), sz = glm::length(glm::dvec3(p.transform[2]));
+        p.transform[0] = glm::dvec4(across * sx, 0.0);
+        p.transform[2] = glm::dvec4(glm::normalize(glm::cross(across, up)) * sz, 0.0);
+    }
+}
+
+/**
  * Writes the placements as slots into <mesh>_FurnitureSlots under the settlement mesh: ids are the owner (the street, or
  * the settlement's junctions or squares) plus kind and the placement's stable id, so slot rules and overrides outlive
  * regenerating. Returns writeSet's stats.
@@ -235,6 +283,7 @@ json writeFurnitureSlots(Graph& g, const Rebuilt& r, const std::vector<Furniture
     }
     addWireSpans(world, root, placed, out);
     addServiceDrops(world, root, r.layout, placed, out);
+    turnPolesAcrossWires(out);
     return slots::writeSet(g, mesh->name() + "_FurnitureSlots", mesh->id(), out, "settlementFurniture");
 }
 

@@ -321,6 +321,8 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             *p = planXZ(pts[i]) + *d * (s - at[i]);
         };
         const uint64_t lineKey = furnitureMix(line.street, pointKey(planXZ(pts.front())));
+        // What this line's rules have put down, so two rules of the same spacing don't stack their items on one spot.
+        std::vector<std::pair<Vec2, std::string>> here;
         for (size_t r = 0; r < set->rules.size(); ++r)
         {
             const FurnitureRule& rule = set->rules[r];
@@ -395,7 +397,8 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             for (int slot = 0; slot < n; ++slot)
             {
                 Vec2 p, d;
-                sample((slot + 0.5) * length / n, &p, &d);
+                const double along = (slot + 0.5) * length / n;
+                sample(along, &p, &d);
                 std::vector<int> sides;
                 if (rule.where == "median" || offset <= 0.0)
                     sides = {0};
@@ -407,12 +410,30 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                     sides = {rule.sides == "right" ? 1 : -1};
                 for (int side : sides)
                 {
+                    // Stepped along the line, up to 3 m either way, when another kind's item stands within 1.6 m.
+                    Vec2 q = p + kerbSide(d) * (offset * side), dq = d;
+                    bool clear = false;
+                    for (const double shift : {0.0, 180.0, -180.0, 300.0, -300.0})
+                    {
+                        Vec2 ps = p;
+                        if (shift != 0.0)
+                            sample(std::clamp(along + shift, 0.0, length), &ps, &dq);
+                        const Vec2 qs = ps + kerbSide(dq) * (offset * side);
+                        if (std::ranges::none_of(here, [&](const auto& h) { return h.second != rule.kind && glm::length(h.first - qs) < 160.0; }))
+                        {
+                            q = qs;
+                            clear = true;
+                            break;
+                        }
+                    }
+                    if (!clear)
+                        continue;
+                    here.push_back({q, rule.kind});
                     FurniturePlacement x;
                     x.id = furnitureMix(furnitureMix(ruleKey, uint64_t(slot)), uint64_t(side + 2)) & kStreetscapeIdMask;
                     x.kind = rule.kind;
-                    const Vec2 q = p + kerbSide(d) * (offset * side);
                     x.p = groundAt(q, up);
-                    x.heading = headingOf(side == 0 ? d : kerbSide(d) * double(-side));
+                    x.heading = headingOf(side == 0 ? dq : kerbSide(dq) * double(-side));
                     x.street = line.street;
                     x.profile = prof.name;
                     out.push_back(std::move(x));
