@@ -171,6 +171,16 @@ void addFurniturePlacements(Layout& l, const Ground& ground, const json& edits)
     }
 }
 
+/** How far an item of a kind reaches from where it stands, cm: two items closer than their reaches' sum overlap. */
+double furnitureReach(const std::string& kind)
+{
+    static const std::map<std::string, double> r = {{"vendingMachine", 70.0}, {"garbageNet", 95.0}, {"phoneBox", 70.0}, {"manhole", 45.0},
+                                                     {"busStop", 160.0}, {"coinLocker", 90.0}, {"bin", 50.0}, {"bench", 110.0},
+                                                     {"utilityPole", 30.0}, {"lamp", 25.0}, {"hydrant", 30.0}, {"tree", 60.0}};
+    const auto it = r.find(kind);
+    return it == r.end() ? 60.0 : it->second;
+}
+
 /**
  * Slides street furniture off the way into each lot: the strip in front of the middle of a building's street side, where its
  * gate, drive or path meets the street. A pole or machine standing there blocks the entrance.
@@ -223,9 +233,10 @@ void keepGatewaysClear(const Layout& l, std::vector<FurniturePlacement>& out, Gr
         if (glm::length(along) > 1e-9 && glm::length(facing) > 1e-9)
             ways.push_back({Vec2(o.x, o.z) - glm::normalize(facing) * 100.0, glm::normalize(facing), glm::normalize(along)});
     }
-    for (FurniturePlacement& x : out)
+    for (size_t i = 0; i < out.size(); ++i)
     {
-        Vec2 q(x.p.x, x.p.z);
+        FurniturePlacement& x = out[i];
+        Vec2 q(x.p.x, x.p.z), push(0.0);
         bool moved = false;
         for (const Gateway& w : ways)
         {
@@ -233,11 +244,23 @@ void keepGatewaysClear(const Layout& l, std::vector<FurniturePlacement>& out, Gr
             const double ahead = glm::dot(rel, w.out), side = glm::dot(rel, w.along);
             if (ahead < -100.0 || ahead > kReach || std::abs(side) >= kHalfWidth)
                 continue;
+            push = w.along * (side >= 0.0 ? 1.0 : -1.0);
             q += w.along * ((side >= 0.0 ? kHalfWidth : -kHalfWidth) - side);
             moved = true;
         }
-        if (moved)
-            x.p = groundAt(q, x.p.y - groundAt(Vec2(x.p.x, x.p.z), 0.0).y);
+        if (!moved)
+            continue;
+        // Slid out of a gateway it lands at the gateway's edge, where others may have landed: on past them, the same way.
+        for (int step = 0; step < 12; ++step)
+        {
+            const bool hit = std::ranges::any_of(out, [&](const FurniturePlacement& o) {
+                return &o != &x && glm::length(Vec2(o.p.x, o.p.z) - q) < furnitureReach(o.kind) + furnitureReach(x.kind);
+            });
+            if (!hit)
+                break;
+            q += push * 40.0;
+        }
+        x.p = groundAt(q, x.p.y - groundAt(Vec2(x.p.x, x.p.z), 0.0).y);
     }
 }
 
@@ -297,13 +320,6 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
     // keep their ids whichever way the road was walked.
     // What the street rules have put down so far, on every line: items of two kinds never share a spot, at a junction either.
     std::vector<std::pair<Vec2, std::string>> here;
-    auto footRadius = [](const std::string& kind) {
-        static const std::map<std::string, double> r = {{"vendingMachine", 70.0}, {"garbageNet", 95.0}, {"phoneBox", 70.0}, {"manhole", 45.0},
-                                                         {"busStop", 160.0}, {"coinLocker", 90.0}, {"bin", 50.0}, {"bench", 110.0},
-                                                         {"utilityPole", 30.0}, {"lamp", 25.0}, {"hydrant", 30.0}, {"tree", 60.0}};
-        const auto it = r.find(kind);
-        return it == r.end() ? 60.0 : it->second;
-    };
     for (size_t k = 0; k < net.lines.size(); ++k)
     {
         const StreetLine& line = net.lines[k];
@@ -434,7 +450,7 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                         if (shift != 0.0)
                             sample(std::clamp(along + shift, 0.0, length), &ps, &dq);
                         const Vec2 qs = ps + kerbSide(dq) * (offset * side);
-                        if (std::ranges::none_of(here, [&](const auto& h) { return glm::length(h.first - qs) < footRadius(h.second) + footRadius(rule.kind); }))
+                        if (std::ranges::none_of(here, [&](const auto& h) { return glm::length(h.first - qs) < furnitureReach(h.second) + furnitureReach(rule.kind); }))
                         {
                             q = qs;
                             clear = true;
