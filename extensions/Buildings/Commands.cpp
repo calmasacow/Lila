@@ -1386,12 +1386,13 @@ void registerCommands(ext::Context& ctx)
                 for (Spec& s : specs)
                     sampleCorners(s, gs);
             }
-            // A settlement lot too narrow for a house, or too steep for one to stand on, stays unbuilt.
+            // A detached house too narrow to stand on its own, or a lot too steep for one, stays unbuilt. Terraced units (party walls)
+            // are narrow by design and stay.
             int skippedThin = 0, skippedSteep = 0;
             if (a.has("settlement"))
                 std::erase_if(specs, [&](const Spec& s) {
                     const double w = ringWidth(s.footprint);
-                    if (w < 350.0)
+                    if (w < 350.0 && std::ranges::none_of(s.sides, [](int side) { return side == 1; }))
                         return ++skippedThin, true;
                     if (s.highGround - s.ground > std::max(300.0, 0.35 * w))
                         return ++skippedSteep, true;
