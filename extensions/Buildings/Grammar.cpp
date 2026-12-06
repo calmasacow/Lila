@@ -828,8 +828,14 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
     const size_t n = ring.size();
     const Vec2 a = ring[edge], b = ring[(edge + 1) % n];
     const double L = glm::length(b - a);
+    // Too short for openings or modules, but still walled: a gap here is a slot to see through.
     if (L < 20.0)
+    {
+        if (L > 0.1)
+            wallRect(r.shell, frameOf(a, b, 0.0), 0.0, L, tier.bottom, tier.top, side == 1 ? kPartyGap : 0.0, tier.bottom, MatRender, TrimRender, -1,
+                     PartWall, -1, c.cRender);
         return;
+    }
     const std::string fpath = "t" + std::to_string(tierIndex) + "/" + (courtyard ? "h" + std::to_string(holeIndex) : std::string()) + edgeId;
     // U runs on round the ring, so the render's texture continues past each corner.
     double around = 0.0;
@@ -1450,7 +1456,7 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
 
     // A drainpipe at one end of street facades.
     if (st.drainpipes && street && baseTier && L > 400.0 && !arcade)
-        c.addModule(wallModule(f, L - std::max(cw * 0.5, 8.0), c.groundLo, -7.5, "drainpipe", "drainpipe", fpath + "/drainpipe", {12.0, stripTop - 3.0 - c.groundLo, 12.0}));
+        c.addModule(wallModule(f, L - (st.corner == "board" ? std::min(cw, 14.0) + 10.0 : std::max(cw * 0.5, 8.0)), c.groundLo, -7.5, "drainpipe", "drainpipe", fpath + "/drainpipe", {12.0, stripTop - 3.0 - c.groundLo, 12.0}));
 
     // A gas meter and cylinders at the near end of one side or back facade.
     if (st.gasMeters > 0.0 && !c.gasPlaced && !street && !courtyard && baseTier && L >= 250.0 && c.rnd(std::string_view("gas")) < st.gasMeters)
@@ -1917,10 +1923,12 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
             const double L = glm::length(b - a);
             if (L < 150.0)
                 continue;
-            const Vec2 n = outward(a, b), mid = 0.5 * (a + b) + n * std::max(0.0, ro.overhang - 6.0);
-            const double lip = y - ro.overhang * std::tan(pitch * kPi / 180.0) - 4.0;
-            c.addModule(groundModule({mid.x, lip - 12.0, mid.y}, n, "roof.gutter", "gutter", rpath + "/gutter" + std::to_string(e),
-                                     {L + 2.0 * ro.overhang - 12.0, 12.0, 12.0}));
+            // Hung on the fascia's face, its top just under the roof's edge. Where two meet at a corner, the even edge's runs on
+            // past the corner and the odd edge's stops against it, so they never cut through each other.
+            const Vec2 n = outward(a, b), mid = 0.5 * (a + b) + n * (ro.overhang + 6.5);
+            const double lip = y - ro.overhang * std::tan(pitch * kPi / 180.0) + (curve ? lift : 0.0) - 2.0;
+            const double run = e % 2 == 0 ? L + 2.0 * (ro.overhang + 13.0) : L + 2.0 * ro.overhang;
+            c.addModule(groundModule({mid.x, lip - 12.0, mid.y}, n, "roof.gutter", "gutter", rpath + "/gutter" + std::to_string(e), {run, 12.0, 12.0}));
         }
 }
 
@@ -2104,6 +2112,11 @@ void roofs(Ctx& c, std::vector<TierPlan>& tiers)
         if (!c.ed.roof && kind != "flat" && kind != "dome" && ringWidth(tier.ring) > kWidestPitched)
             kind = "flat";
         const bool flat = kind == "flat" || kind == "dome";
+        // Under eaves a drainpipe stops below the roof's underside instead of running up through it.
+        if (!flat)
+            for (Module& d : c.r.modules)
+                if (d.type == "drainpipe" && d.path.starts_with(tp + "/"))
+                    d.size.y = std::min(d.size.y, tier.top - c.st.roofThickness - 6.0 - d.origin.y);
         Module m;
         m.type = flat ? "roof.flat" : kind == "sheet" ? "roof.sheet" : (c.st.roofMaterial == "tile" ? "roof.tiled" : "roof." + kind);
         if (kind == "hip" || kind == "gable")
@@ -2255,11 +2268,24 @@ void extras(Ctx& c, const TierPlan& base)
             else if (clear < 1e8)
                 in[e] = -std::max(0.0, std::min(off, clear * 0.5 - 20.0));
         }
+        // A side whose wall would stand within 2 m of the neighbour's shares one wall with it, on the line halfway between: only
+        // the lot facing the positive way builds it, so two walls never run side by side.
+        std::vector<char> shared(ring.size(), 0);
+        for (size_t e = 0; e < ring.size(); ++e)
+        {
+            const double clear = e < base.clear.size() ? base.clear[e] : 1e9;
+            if (base.sides[e] != 1 && clear < 1e8 && clear - 2.0 * std::min(off, clear * 0.5 - 20.0) < 200.0)
+            {
+                in[e] = -clear * 0.5;
+                const Vec2 nn = outward(ring[e], ring[(e + 1) % ring.size()]);
+                shared[e] = nn.x > 1e-6 || (std::abs(nn.x) <= 1e-6 && nn.y > 0.0) ? 1 : 2;
+            }
+        }
         const Ring wall = edgesMovedIn(ring, in);
         const size_t n = wall.size();
         std::vector<char> drawn(n, 0);
         for (size_t e = 0; e < n; ++e)
-            drawn[e] = base.sides[e] != 1 && in[e] <= -30.0 && glm::length(wall[(e + 1) % n] - wall[e]) >= 50.0;
+            drawn[e] = base.sides[e] != 1 && in[e] <= -30.0 && shared[e] != 2 && glm::length(wall[(e + 1) % n] - wall[e]) >= 50.0;
         // One mitred band round the lot, cut for the gate; each side a shell module rules can swap.
         auto band = [&](size_t e, BandEnd s0, BandEnd s1, const std::string& id) {
             const Vec2 p = wall[e], q = wall[(e + 1) % n];

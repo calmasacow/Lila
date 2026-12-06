@@ -599,6 +599,51 @@ TEST_CASE("buildings: a home's nameplates carry its household's name")
     CHECK(plates > 0);
 }
 
+TEST_CASE("buildings: neighbours close by share one lot wall on the line between them")
+{
+    Style st = styles().at("residential");
+    st.perimeterWall = 140.0;
+    st.walledShare = 1.0;
+    st.gate = false;
+    std::vector<Spec> specs = {rect(0, 0, 1000, 1000, 2, {0, 2, 2, 2}, 0x81), rect(1600, 0, 1000, 1000, 2, {0, 2, 2, 2}, 0x82)};
+    measureClearance(specs);
+    int fromA = 0, fromB = 0;
+    for (int k = 0; k < 2; ++k)
+    {
+        const auto r = generate(specs[size_t(k)], st, {});
+        for (const Module& m : r->modules)
+            if (m.type.starts_with("wall.perimeter") && std::abs(m.origin.x - 1300.0) < 5.0)
+                ++(k == 0 ? fromA : fromB);
+    }
+    CHECK(fromA + fromB > 0);
+    CHECK((fromA == 0 || fromB == 0));
+}
+
+TEST_CASE("buildings: a facade edge too short for openings is still walled")
+{
+    const Style& st = styles().at("residential");
+    Spec s = rect(0, 0, 1000, 800, 2);
+    // A 10 cm chamfer at one corner.
+    s.footprint = {{0, 0}, {990, 0}, {1000, 10}, {1000, 800}, {0, 800}};
+    s.sides = {0, 2, 2, 2, 2};
+    const auto r = generate(s, st, {});
+    // A wall face on the chamfer: every corner on the cut, facing out along it.
+    bool walled = false;
+    for (size_t f = 0, off = 0; f < r->shell.sizes.size(); off += r->shell.sizes[f], ++f)
+    {
+        bool on = true;
+        Vec3 n{0.0};
+        for (uint32_t k = 0; k < r->shell.sizes[f]; ++k)
+        {
+            const Vec3 p = r->shell.pts[off + k], q = r->shell.pts[off + (k + 1) % r->shell.sizes[f]];
+            on = on && p.x > 989.9 && p.z < 10.1 && std::abs((p.x - 990.0) - p.z) < 0.1;
+            n += glm::cross(p, q);
+        }
+        walled = walled || (on && std::abs(n.y) < 1e-3 * glm::length(n));
+    }
+    CHECK(walled);
+}
+
 TEST_CASE("buildings: bay rhythm: blank piers on street fronts, sparser side walls, none facing a neighbour close by")
 {
     const Style& st = styles().at("residential");
