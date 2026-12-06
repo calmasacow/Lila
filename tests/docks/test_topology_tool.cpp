@@ -811,6 +811,17 @@ TEST_CASE("retopo draw: an inserted loop's points can be grabbed close up")
     ui::viewportTools::set(nullptr);
 }
 
+TEST_CASE("retopo draw: Ctrl Shift click deletes a large face whose middle sinks under a curved reference")
+{
+    setup();
+    drawOnSphere();
+    REQUIRE(retopoMesh().numFaces() == 1);
+    drawDrag(Qt::LeftButton, QPointF(100, 100), QPointF(100, 100), zoomedFrontView(0.0, 0.0, 0.5),
+             Qt::ControlModifier | Qt::ShiftModifier);
+    CHECK(retopoMesh().numFaces() == 0);
+    ui::viewportTools::set(nullptr);
+}
+
 TEST_CASE("retopo draw: X-Ray Reference lets a point under the reference be grabbed")
 {
     setup();
