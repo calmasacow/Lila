@@ -91,8 +91,8 @@ slots::Slot wireSlot(const glm::dmat4& world, const std::string& owner, const st
  * Service drops: a utility.wire.drop from the nearest utility pole within kReach to each building, ending
  * on the side of its footprint nearest the pole, under its eaves.
  */
-void addServiceDrops(const glm::dmat4& world, const std::string& root, const Layout& l, const std::vector<FurniturePlacement>& placed,
-                     std::vector<slots::Slot>& out)
+void addServiceDrops(const glm::dmat4& world, const std::string& root, const Layout& l, const Ground& ground,
+                     const std::vector<FurniturePlacement>& placed, std::vector<slots::Slot>& out)
 {
     constexpr double kReach = 2500.0, kDropBelow = 80.0;
     // Poles binned on a grid of the reach, so each building looks at the few round it.
@@ -141,7 +141,8 @@ void addServiceDrops(const glm::dmat4& world, const std::string& root, const Lay
             continue;
         const Vec2 at(pole->p.x, pole->p.z);
         const Vec2 out2 = glm::length(at - wall) > 1.0 ? glm::normalize(at - wall) : env.front;
-        const double y = std::min(env.top - 40.0, env.ground + 500.0);
+        // 5 m over the ground at that wall, not over the building's lowest corner: on a slope that side can stand metres higher.
+        const double y = std::min(env.top - 40.0, std::max(env.ground, ground.surfaceHeight(wall)) + 500.0);
         const glm::dvec3 p0 = pole->p + glm::dvec3(0.0, kWireHeight - kDropBelow, 0.0), p1(wall.x + out2.x * 8.0, y, wall.y + out2.y * 8.0);
         slots::Slot s = wireBetween(world, root + "/drops", root, "drop/" + slots::hex(pole->id) + "-" + slots::hex(env.key), p0, p1);
         s.type = "utility.wire.drop";
@@ -282,7 +283,7 @@ json writeFurnitureSlots(Graph& g, const Rebuilt& r, const std::vector<Furniture
         out.push_back(std::move(s));
     }
     addWireSpans(world, root, placed, out);
-    addServiceDrops(world, root, r.layout, placed, out);
+    addServiceDrops(world, root, r.layout, r.ground, placed, out);
     turnPolesAcrossWires(out);
     return slots::writeSet(g, mesh->name() + "_FurnitureSlots", mesh->id(), out, "settlementFurniture");
 }
