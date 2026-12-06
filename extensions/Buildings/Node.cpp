@@ -167,11 +167,12 @@ void fitToModule(glm::dmat4& frame, const Module& m)
     const bool opening = kind == "window" || kind == "door" || kind == "shutter" || kind == "grille" || m.type == "shopfront";
     if (opening || m.type.starts_with("wall.perimeter") || m.type == "roof.railing" || m.type == "roof.gutter" || m.type == "balcony.laundry" || m.type == "door.canopy")
         frame[0] *= m.size.x / t->footprint.x;
-    if (opening || m.type == "facade.ivy")
+    if (opening)
         frame[1] *= m.size.y / t->footprint.y;
     else if (const double nominal = m.data.is_object() ? m.data.value("nominalHeight", 0.0) : 0.0; nominal > 1.0)
         frame[1] *= m.size.y / nominal;
-    if (m.type == "roof.ridgeEnd")
+    // Ivy keeps its leaves' shape: a shorter patch is a smaller one, not a squashed one.
+    if (m.type == "roof.ridgeEnd" || m.type == "facade.ivy")
     {
         const double k = m.size.y / t->footprint.y;
         frame[0] *= k, frame[1] *= k, frame[2] *= k;
