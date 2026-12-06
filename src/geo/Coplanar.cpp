@@ -14,7 +14,7 @@ namespace lila::geo
 {
 namespace
 {
-using V2 = glm::dvec2;
+using Flat2 = glm::dvec2;
 
 /** Connected parts by shared points. */
 std::vector<int> shellOfFaces(const Mesh& m, int& count)
@@ -46,7 +46,7 @@ std::vector<int> shellOfFaces(const Mesh& m, int& count)
     return shell;
 }
 
-double area2(const std::vector<V2>& p)
+double area2(const std::vector<Flat2>& p)
 {
     double a = 0.0;
     for (size_t i = 0; i < p.size(); ++i)
@@ -55,7 +55,7 @@ double area2(const std::vector<V2>& p)
 }
 
 /** The area two convex polygons share (Sutherland-Hodgman). */
-double overlapArea(std::vector<V2> subject, std::vector<V2> clipper)
+double overlapArea(std::vector<Flat2> subject, std::vector<Flat2> clipper)
 {
     if (area2(subject) < 0.0)
         std::reverse(subject.begin(), subject.end());
@@ -63,14 +63,14 @@ double overlapArea(std::vector<V2> subject, std::vector<V2> clipper)
         std::reverse(clipper.begin(), clipper.end());
     for (size_t i = 0; i < clipper.size() && !subject.empty(); ++i)
     {
-        const V2 a = clipper[i], b = clipper[(i + 1) % clipper.size()];
-        auto inside = [&](V2 p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= -1e-9; };
-        std::vector<V2> out;
+        const Flat2 a = clipper[i], b = clipper[(i + 1) % clipper.size()];
+        auto inside = [&](Flat2 p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= -1e-9; };
+        std::vector<Flat2> out;
         for (size_t k = 0; k < subject.size(); ++k)
         {
-            const V2 p = subject[k], q = subject[(k + 1) % subject.size()];
+            const Flat2 p = subject[k], q = subject[(k + 1) % subject.size()];
             auto cut = [&] {
-                const V2 r = q - p, s = b - a;
+                const Flat2 r = q - p, s = b - a;
                 const double den = r.x * s.y - r.y * s.x;
                 if (std::abs(den) < 1e-15)
                     return q;
@@ -91,7 +91,7 @@ double overlapArea(std::vector<V2> subject, std::vector<V2> clipper)
     return subject.size() < 3 ? 0.0 : std::abs(area2(subject));
 }
 
-struct Tri
+struct PlaneTri
 {
     Index face;
     std::array<glm::dvec3, 3> p;
@@ -106,7 +106,7 @@ std::vector<CoplanarOverlap> coplanarOverlaps(const Mesh& m, double tolerance, d
 
     int shellCount = 0;
     const std::vector<int> shell = shellOfFaces(m, shellCount);
-    std::vector<Tri> tris;
+    std::vector<PlaneTri> tris;
     for (Index f = 0; f < m.faceCapacity(); ++f)
     {
         if (!m.faceValid(f))
@@ -146,15 +146,15 @@ std::vector<CoplanarOverlap> coplanarOverlaps(const Mesh& m, double tolerance, d
         glm::dvec3 u = glm::cross(n, std::abs(n.y) < 0.9 ? glm::dvec3(0, 1, 0) : glm::dvec3(1, 0, 0));
         u = glm::normalize(u);
         const glm::dvec3 v = glm::cross(n, u);
-        std::vector<std::vector<V2>> flat(group.size());
+        std::vector<std::vector<Flat2>> flat(group.size());
         std::vector<std::array<double, 4>> box(group.size());
         for (size_t i = 0; i < group.size(); ++i)
         {
-            const Tri& t = tris[group[i]];
-            V2 lo(1e300), hi(-1e300);
+            const PlaneTri& t = tris[group[i]];
+            Flat2 lo(1e300), hi(-1e300);
             for (const glm::dvec3& p : t.p)
             {
-                const V2 q(glm::dot(p, u), glm::dot(p, v));
+                const Flat2 q(glm::dot(p, u), glm::dot(p, v));
                 flat[i].push_back(q);
                 lo = glm::min(lo, q), hi = glm::max(hi, q);
             }
@@ -169,7 +169,7 @@ std::vector<CoplanarOverlap> coplanarOverlaps(const Mesh& m, double tolerance, d
                 const size_t a = order[ia], b = order[ib];
                 if (box[b][0] >= box[a][2])
                     break;
-                const Tri &ta = tris[group[a]], &tb = tris[group[b]];
+                const PlaneTri &ta = tris[group[a]], &tb = tris[group[b]];
                 if (box[b][1] >= box[a][3] || box[a][1] >= box[b][3] || shell[ta.face] == shell[tb.face] || ta.face == tb.face)
                     continue;
                 if (glm::dot(ta.n, tb.n) < 0.999 || std::abs(ta.d - tb.d) > tolerance)
