@@ -574,7 +574,7 @@ const json& slotTypeRows()
  ["facade.mailbox", "Mailbox", [35, 40, 20], "wall", "box", ["facade", "residential", "building"], "A mailbox beside a house door."],
  ["facade.nameplate", "Nameplate", [25, 30, 4], "wall", "panel", ["facade", "residential", "building", "japan"], "A family nameplate (hyosatsu) and intercom by a door."],
  ["plant.potted", "Potted plant", [60, 80, 60], "ground", "bush", ["vegetation", "building"], "Plants in pots at a doorstep."],
- ["prop.bicycle", "Bicycle", [180, 100, 60], "ground", "box", ["building", "street"], "A parked bicycle; +Z along it."],
+ ["vehicle.bicycle", "Bicycle", [180, 100, 60], "ground", "box", ["vehicle"], "Where a bicycle is parked: the game's own ridable bicycle goes here; +Z along it."],
  ["prop.clutter.new", "Clutter, new", [80, 80, 60], "ground", "box", ["building", "clutter", "condition"], "Tidy things at the foot of a well kept building's wall: a planter, a delivery box."],
  ["prop.clutter.lived", "Clutter, lived-in", [80, 80, 60], "ground", "box", ["building", "clutter", "condition"], "Everyday things at the foot of a lived-in building's wall: crates, buckets, gas cylinders."],
  ["prop.clutter.rundown", "Clutter, run-down", [80, 80, 60], "ground", "box", ["building", "clutter", "condition"], "Junk at the foot of a run-down building's wall: broken pots, planks, scrap."],

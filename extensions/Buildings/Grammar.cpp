@@ -24,24 +24,6 @@ const Vec3 kUp{0.0, 1.0, 0.0};
 /** cm: the widest footprint a pitched roof spans. */
 constexpr double kWidestPitched = 4000.0;
 
-/** The ring's narrowest width: over each side's direction, the farthest any corner stands from that side. */
-double ringWidth(const Ring& r)
-{
-    double best = std::numeric_limits<double>::max();
-    for (size_t e = 0; e < r.size(); ++e)
-    {
-        const Vec2 a = r[e], d = r[(e + 1) % r.size()] - a;
-        const double len = glm::length(d);
-        if (len < 1.0)
-            continue;
-        const Vec2 n(-d.y / len, d.x / len);
-        double far = 0.0;
-        for (const Vec2& q : r)
-            far = std::max(far, std::abs(glm::dot(q - a, n)));
-        best = std::min(best, far);
-    }
-    return best == std::numeric_limits<double>::max() ? 0.0 : best;
-}
 
 struct TierPlan
 {
@@ -220,7 +202,7 @@ Module wallModule(const Frame& f, double s, double t, double d, const std::strin
 
 Module groundModule(Vec3 at, Vec2 facing, const std::string& type, const std::string& kind, const std::string& path, Vec3 size, int variant = 0);
 
-/** What gathers round a house door: a lamp, a mailbox and nameplate on the wall, a potted plant and sometimes a bicycle. */
+/** What gathers round a house door: a lamp, a mailbox and nameplate on the wall, a potted plant and sometimes where a bicycle stands (a vehicle slot the game fills). */
 void doorClutter(Ctx& c, const Frame& f, double oc, double ow, double t0, double t1, const std::string& bpath)
 {
     const Style& st = c.st;
@@ -240,7 +222,7 @@ void doorClutter(Ctx& c, const Frame& f, double oc, double ow, double t0, double
     if (c.rnd(bpath + "/plant") < st.doorClutter)
         c.addModule(groundModule(f.at(oc + ow * 0.5 + 55.0, c.groundLo, -45.0), out, "plant.potted", "planter", bpath + "/planter", {60.0, 80.0, 60.0}));
     if (c.rnd(bpath + "/bike") < st.doorClutter * 0.3)
-        c.addModule(groundModule(f.at(oc - ow * 0.5 - 130.0, c.groundLo, -45.0), along, "prop.bicycle", "bicycle", bpath + "/bicycle", {180.0, 100.0, 60.0}));
+        c.addModule(groundModule(f.at(oc - ow * 0.5 - 130.0, c.groundLo, -45.0), along, "vehicle.bicycle", "bicycle", bpath + "/bicycle", {180.0, 100.0, 60.0}));
 }
 
 /** A shop door's noren, the payphone on the pier beside it and, once per building, a cash machine. */
@@ -1237,18 +1219,33 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
             auto stoop = [&](double oc, double ow) {
                 if (!ground)
                     return;
-                // The lowest ground over the first metre out, where a step down from the sill would land.
-                double local = 1e30;
-                for (const double out : {-40.0, -60.0, -80.0, -100.0})
-                {
-                    const Vec3 front = f.at(oc, 0.0, out);
-                    local = std::min(local, c.spec.groundAt({front.x, front.z}));
-                }
-                if (o.t0 - local <= 35.0)
+                // The ground over the stoop's footprint: its treads clear the highest of it, its base runs into the lowest.
+                const double w = ow + 40.0;
+                double lo = 1e30, hi = -1e30;
+                for (const double out : {-5.0, -40.0, -80.0, -120.0})
+                    for (const double across : {-0.5, 0.0, 0.5})
+                    {
+                        const Vec3 q = f.at(oc + across * w, 0.0, out);
+                        const double h = c.spec.groundAt({q.x, q.z});
+                        lo = std::min(lo, h), hi = std::max(hi, h);
+                    }
+                const double rise = o.t0 - hi;
+                if (o.t0 - lo <= 8.0)
                     return;
-                Module s = wallModule(f, oc, local, -1.0, "steps", "steps", bpath + "/steps", {ow + 40.0, o.t0 - local, std::min(140.0, (o.t0 - local) * 1.6)});
-                s.data = {{"rise", o.t0 - local}};
-                c.addModule(std::move(s));
+                const int n = rise > 12.0 ? std::max(1, int(std::lround(rise / 18.0))) : 0;
+                const double riser = n > 0 ? rise / n : 0.0, tread = 28.0, depth = std::max(n, 1) * tread;
+                Module s = wallModule(f, oc, lo, -1.0, "steps", "steps", bpath + "/steps", {w, o.t0 - lo, depth});
+                s.shell = true;
+                s.data = {{"rise", rise}, {"risers", n}};
+                const int owner = c.addModule(std::move(s));
+                // Step j's block runs from the tread below it (the bottom one from under the lowest ground) up to its own tread,
+                // reaching out over the treads still to come, so no two faces lie in one plane.
+                for (int j = 1; j <= std::max(n, 1); ++j)
+                {
+                    const double b = j == 1 ? lo - 30.0 : hi + riser * (j - 1), top = n > 0 ? hi + riser * j : o.t0;
+                    facadeBox(c.r.shell, f, oc - w * 0.5, oc + w * 0.5, b, top, (std::max(n, 1) - j + 1) * tread, MatConcrete, TrimNone, owner, PartPlinth,
+                              c.cBase, true, false);
+                }
             };
             if (o.any())
             {
