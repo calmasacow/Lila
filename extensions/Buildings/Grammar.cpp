@@ -1940,7 +1940,7 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
 
     // A tiled roof's ridge carries a rounded cap of ridge tiles along it, running a little past each end: what the end tiles
     // stand on.
-    constexpr double kCapR = 13.0, kCapRun = 14.0;
+    constexpr double kCapR = 13.0, kCapRun = 14.0, kHipCapShort = 35.0;
     std::vector<std::tuple<Vec3, Vec3, bool>> capLines;
     for (const auto& [ra, rb] : ridgeLines)
         capLines.push_back({ra, rb, true});
@@ -1951,7 +1951,8 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         for (const auto& [ra, rb, level] : capLines)
         {
             const Vec3 u = glm::normalize(rb - ra), side = glm::normalize(glm::cross(kUp, u)), up = glm::normalize(glm::cross(u, side));
-            const Vec3 p0 = level ? ra - u * kCapRun : ra, p1 = level ? rb + u * kCapRun : rb;
+            // A hip's cap stops short of the eaves, clear of the gutter along them.
+            const Vec3 p0 = level ? ra - u * kCapRun : ra, p1 = level ? rb + u * kCapRun : rb - u * std::min(kHipCapShort, 0.3 * glm::length(rb - ra));
             constexpr int kSeg = 6;
             std::vector<Vec3> ring0, ring1;
             for (int k = 0; k <= kSeg; ++k)
