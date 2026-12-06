@@ -122,7 +122,10 @@ VSOut splatVS(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     if (pc.shDegree > 0)
         col += shColor(base + 8, normalize(centre - pc.eyeLocal.xyz));
     const float opacity = float(rgba >> 24) / 255.0;
-    o.color = float4(lerp(max(col, 0.0), pc.tint.rgb, pc.tint.w), opacity);
+    // Trainers fit colours to the photos' sRGB values: decode them to the display-linear values fromDisplay takes.
+    col = saturate(col);
+    col = select(col <= 0.04045, col / 12.92, pow((col + 0.055) / 1.055, 2.4));
+    o.color = float4(lerp(col, pc.tint.rgb, pc.tint.w), opacity);
     return o;
 }
 

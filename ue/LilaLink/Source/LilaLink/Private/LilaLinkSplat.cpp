@@ -38,7 +38,7 @@
 namespace
 {
 /** Raised when the graph changes; an older function is rebuilt on the next send. */
-constexpr int32 Version = 1;
+constexpr int32 Version = 5;
 const TCHAR* VersionTag = TEXT("Lila Gaussian Splat v");
 const TCHAR* FunctionName = TEXT("MF_LilaGaussianSplat");
 const TCHAR* MaterialName = TEXT("M_LilaGaussianSplat");
@@ -116,6 +116,33 @@ float3 corner = centre + (Corner.x * ax1 * sqrt(l1) + Corner.y * ax2 * sqrt(l2))
 return corner - Local;
 )");
 
+/**
+ * The scene colour that Unreal's film tonemapper turns into this display colour: FilmToneMapInverse from TonemapCommon.ush
+ * for the default film settings, so a splat shows the colour it was trained to show. Rgb is the vertex colour.
+ */
+const TCHAR* UntonemapHlsl = TEXT(R"(
+const float3x3 SrgbToAp1 = float3x3(0.61319, 0.33951, 0.04737, 0.07021, 0.91634, 0.01345, 0.02062, 0.10957, 0.86961);
+const float3x3 Ap1ToSrgb = float3x3(1.70505, -0.62179, -0.08326, -0.13026, 1.14080, -0.01055, -0.02400, -0.12897, 1.15297);
+const float3 Ap1Luma = float3(0.2722287168, 0.6740817658, 0.0536895174);
+// The rest of Unreal's post chain darkens shadows past what the film curve's inverse undoes. This lifts them back by a
+// grey ramp measured through it (Unreal 5.8, default post process).
+const float Lift[17] = {0.0, 0.2128, 0.2569, 0.2911, 0.3224, 0.3596, 0.4016, 0.4483, 0.5020, 0.5637, 0.6322, 0.6971, 0.7668, 0.8355, 0.9017, 0.9572, 1.0};
+float3 c = saturate(Rgb.rgb) * 16.0;
+int3 i = min(int3(c), 15);
+c = lerp(float3(Lift[i.x], Lift[i.y], Lift[i.z]), float3(Lift[i.x + 1], Lift[i.y + 1], Lift[i.z + 1]), c - float3(i));
+// Vertex colours reach the shader as the mesh stores them, sRGB encoded: decode to the linear value the tonemapper ends on.
+c = lerp(pow((c + 0.055) / 1.055, 2.4), c / 12.92, step(c, 0.04045));
+float3 w = max(0.0, mul(SrgbToAp1, c));
+w = clamp(lerp(dot(w, Ap1Luma), w, 1.0 / 0.93), 1e-4, 1.0);
+float3 toe = 0.374816 * pow(0.9 / min(w, 0.8) - 1.0, -0.588729);
+float3 shoulder = 0.227986 * pow(1.56 / (1.04 - w) - 1.0, 1.02046);
+float3 t = saturate((w - 0.35) / (0.45 - 0.35));
+t = (3.0 - 2.0 * t) * t * t;
+float3 linearColor = lerp(toe, shoulder, t);
+linearColor = lerp(dot(linearColor, Ap1Luma), linearColor, 1.0 / 0.96);
+return max(0.0, mul(Ap1ToSrgb, linearColor));
+)");
+
 /** Opacity of the Gaussian at the pixel: UV0 runs -1 to 1 across three standard deviations. */
 const TCHAR* FalloffHlsl = TEXT(R"(
 return saturate(Alpha * OpacityScale * exp(-4.5 * dot(Corner, Corner)));
@@ -158,16 +185,31 @@ void BuildFunction(UMaterialFunction* Function)
 	Offset->Input.Connect(0, Footprint);
 	G.Output(Offset, TEXT("WorldPositionOffset"), TEXT("Connect to World Position Offset."));
 
+	UMaterialExpression* Match = G.ScalarInput(TEXT("MatchCapture"), 1.0f, Group,
+		TEXT("1 shows the capture's colours as it was trained to look, whatever the exposure and tonemapper do. 0 lets the scene's "
+			 "exposure and tonemapper act on them like any emissive."));
 	auto* Vertex = G.New<UMaterialExpressionVertexColor>(-1500);
-	auto* Color = G.New<UMaterialExpressionCustom>(-900);
-	Color->Description = TEXT("Lila splat colour");
-	Color->OutputType = CMOT_Float3;
-	Color->Code = TEXT("return Rgb * Brightness;");
-	Color->Inputs.Reset();
-	Color->Inputs.AddDefaulted_GetRef().InputName = TEXT("Rgb");
-	Color->Inputs.Last().Input.Connect(0, Vertex);
-	Color->Inputs.AddDefaulted_GetRef().InputName = TEXT("Brightness");
-	Color->Inputs.Last().Input.Connect(0, Brightness);
+	const TPair<const TCHAR*, UMaterialExpression*> UntoneInputs[] = {{TEXT("Rgb"), Vertex}};
+	UMaterialExpressionCustom* Untone = Custom(G, TEXT("Lila splat untonemap"), CMOT_Float3, UntonemapHlsl, UntoneInputs);
+	// Eye Adaptation Inverse undoes the exposure. Its class isn't exported from Engine, so it is found and wired by name.
+	UMaterialExpression* Unexpose = Untone;
+	if (UClass* Inverse = FindObject<UClass>(nullptr, TEXT("/Script/Engine.MaterialExpressionEyeAdaptationInverse")))
+	{
+		UMaterialExpression* E = G.Make(Inverse, -700);
+		if (FStructProperty* In = FindFProperty<FStructProperty>(Inverse, TEXT("LightValueInput")))
+		{
+			In->ContainerPtrToValuePtr<FExpressionInput>(E)->Connect(0, Untone);
+			Unexpose = E;
+		}
+	}
+	const TPair<const TCHAR*, UMaterialExpression*> ColorInputs[] = {
+		{TEXT("Raw"), Vertex}, {TEXT("Matched"), Unexpose}, {TEXT("Match"), Match}, {TEXT("Brightness"), Brightness}};
+	UMaterialExpressionCustom* Color =
+		Custom(G, TEXT("Lila splat colour"), CMOT_Float3,
+			TEXT(R"(float3 c = saturate(Raw.rgb);
+float3 raw = lerp(pow((c + 0.055) / 1.055, 2.4), c / 12.92, step(c, 0.04045));
+return lerp(raw, Matched, saturate(Match)) * Brightness;)"),
+			ColorInputs);
 	G.Output(Color, TEXT("EmissiveColor"), TEXT("Connect to Emissive Color on an unlit material."));
 
 	const TPair<const TCHAR*, UMaterialExpression*> FalloffInputs[] = {{TEXT("Corner"), Corner}, {TEXT("OpacityScale"), OpacityScale}};
