@@ -72,6 +72,25 @@ Vec2 centroid(const Ring& r)
     return c / (3.0 * a);
 }
 
+/** The ring's narrowest width: over each side's direction, the farthest any corner stands from that side. */
+double ringWidth(const Ring& r)
+{
+    double best = std::numeric_limits<double>::max();
+    for (size_t e = 0; e < r.size(); ++e)
+    {
+        const Vec2 a = r[e], d = r[(e + 1) % r.size()] - a;
+        const double len = glm::length(d);
+        if (len < 1.0)
+            continue;
+        const Vec2 n(-d.y / len, d.x / len);
+        double far = 0.0;
+        for (const Vec2& q : r)
+            far = std::max(far, std::abs(glm::dot(q - a, n)));
+        best = std::min(best, far);
+    }
+    return best == std::numeric_limits<double>::max() ? 0.0 : best;
+}
+
 bool inside(const Ring& r, Vec2 p)
 {
     bool in = false;

@@ -42,6 +42,8 @@ double signedArea(const Ring& r);
 Ring cleanRing(Ring r, bool ccw = true);
 Vec2 centroid(const Ring& r);
 bool inside(const Ring& r, Vec2 p);
+/** The ring's narrowest width: over each side's direction, the farthest any corner stands from that side. */
+double ringWidth(const Ring& r);
 /** Each edge moved out (d > 0) or in along its normal, corners mitred (clamped). */
 Ring offsetRing(const Ring& r, double d);
 /** Outward normal of edge a -> b of a counter-clockwise ring. */

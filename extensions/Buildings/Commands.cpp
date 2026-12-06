@@ -1338,6 +1338,17 @@ void registerCommands(ext::Context& ctx)
                 for (Spec& s : specs)
                     sampleCorners(s, gs);
             }
+            // A settlement lot too narrow for a house, or too steep for one to stand on, stays unbuilt.
+            int skippedThin = 0, skippedSteep = 0;
+            if (a.has("settlement"))
+                std::erase_if(specs, [&](const Spec& s) {
+                    const double w = ringWidth(s.footprint);
+                    if (w < 350.0)
+                        return ++skippedThin, true;
+                    if (s.highGround - s.ground > std::max(300.0, 0.35 * w))
+                        return ++skippedSteep, true;
+                    return false;
+                });
             for (Spec& s : specs)
                 assignStyle(s, forced);
             // Shops nobody named get a fictional name for their sign, in the settlement's naming culture.
@@ -1399,6 +1410,8 @@ void registerCommands(ext::Context& ctx)
             }
             if (named > 0)
                 out["names"] = {{"generated", named}, {"culture", culture}, {"cultureFrom", cultureFrom}};
+                if (skippedThin + skippedSteep > 0)
+                    out["skipped"] = {{"tooNarrow", skippedThin}, {"tooSteep", skippedSteep}};
             if (!groundNode.empty())
                 out["ground"] = groundNode;
             else if (a.has("settlement"))
