@@ -83,6 +83,21 @@ QString originLabel(const layouts::Entry& e)
     }
     return {};
 }
+
+/** The layout's "keywords" for menu search; a saved copy of a built-in keeps the built-in's. */
+std::vector<std::string> layoutKeywords(const std::string& name)
+{
+    std::optional<json> layout = layouts::builtIn(name);
+    if (!layout)
+        layout = layouts::read(name);
+    std::vector<std::string> out;
+    if (layout && layout->is_object())
+        if (auto it = layout->find("keywords"); it != layout->end() && it->is_array())
+            for (const json& k : *it)
+                if (k.is_string())
+                    out.push_back(k.get<std::string>());
+    return out;
+}
 } // namespace
 
 void addLazyDock(const std::string& name, std::function<QDockWidget*()> create)
@@ -302,9 +317,10 @@ void LayoutController::refreshLayoutActions()
         if (mLayoutActions.contains(id) && actions::find(id))
             continue;
         std::string name = e.name;
-        actions::add({id, name + " Layout", "Layouts", [this, name] { run("applyLayout", {{"name", name}}); }, nullptr,
-                      "Arranges the panels, viewports and shelf as the " + name + " layout.",
-                      "lila.ops.applyLayout(\"" + name + "\")"});
+        Action a{id, name + " Layout", "Layouts", [this, name] { run("applyLayout", {{"name", name}}); }, nullptr,
+                 "Arranges the panels, viewports and shelf as the " + name + " layout.", "lila.ops.applyLayout(\"" + name + "\")"};
+        a.keywords = layoutKeywords(name);
+        actions::add(std::move(a));
         mLayoutActions.insert(id);
     }
     for (auto it = mLayoutActions.begin(); it != mLayoutActions.end();)
