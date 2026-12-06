@@ -273,6 +273,10 @@ struct GroundSampler
         for (const std::string& name : names)
         {
             scene::Node* n = name.empty() ? nullptr : g.find(name);
+            // The workspace's naming policy may have stored it under another spelling (LakeTown_Roads as LakeTownRoads).
+            if (!n && !name.empty())
+                if (const scene::NodeType* transform = scene::types::find("transform"))
+                    n = g.find(g.namingPolicy().conform(*transform, name));
             if (!n)
                 continue;
             std::shared_ptr<const geo::Mesh> local = lila::slots::combinedMesh(g, n->id());
