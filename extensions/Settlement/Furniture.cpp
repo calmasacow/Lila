@@ -410,8 +410,9 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             }
             else
             {
-                // At the road's edge: kerbless streets, footpaths, and kerb rules on roads without a sidewalk.
-                fits = rule.minWidth <= 0.0 || rule.where == "edge";
+                // At the road's edge: kerbless streets, footpaths, and kerb rules on roads without a sidewalk. A street tree
+                // stands in a grate in paving, so without a sidewalk there is none.
+                fits = (rule.minWidth <= 0.0 || rule.where == "edge") && rule.kind != "tree";
                 offset = std::max(0.0, sec.half() - 40.0);
             }
             if (!fits || length < 0.5 * rule.spacing)
