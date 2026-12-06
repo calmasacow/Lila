@@ -287,7 +287,7 @@ protected:
 };
 
 /** The welcome column's groups, in the order they show: the id samples name as their category, and the header. */
-constexpr std::pair<const char*, const char*> kExampleGroups[] = {{"features", "Features"}, {"scenes", "Scenes"}, {"captures", "Captures"}, {"assets", "Assets"}};
+constexpr std::pair<const char*, const char*> kExampleGroups[] = {{"assets", "Assets"}, {"scenes", "Scenes"}, {"captures", "Captures"}, {"features", "Features"}};
 constexpr const char* kCollapsedGroupsPref = "/welcomeCollapsedGroups";
 
 QString qpath(const fs::path& p)
