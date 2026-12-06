@@ -72,6 +72,9 @@ json merged(json base, const json& more)
     return base;
 }
 
+/** Level ground each side of a kerbless street, cm, where its furniture stands. */
+constexpr double kFurnitureVerge = 150.0;
+
 /** A terrain contract command on the terrain; a missing command is a CommandError naming it. */
 json terrainCall(const char* name, const std::string& terrain, json flags, const std::string& cmd)
 {
@@ -514,8 +517,9 @@ std::map<int, double> junctionHeights(const std::vector<StreetLine>& lines, cons
     };
     const std::map<int, double> below = envelope(1.0), above = envelope(-1.0);
     std::map<int, double> out;
+    // Rounded, so heights kept from the last grade come back bit for bit and an unchanged street is not sent again.
     for (const auto& [n, v] : below)
-        out[n] = 0.5 * (v - above.at(n));
+        out[n] = std::round(0.5 * (v - above.at(n)) * 1000.0) / 1000.0;
     return out;
 }
 
@@ -629,8 +633,14 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
                 c["lanes"] = rp.lanes;
                 c["laneWidth"] = std::max(100.0, (line.width - sides - rp.median) / rp.lanes);
                 c["sidewalk"] = rp.sidewalk;
-                c["verge"] = rp.verge;
+                // Signs, poles and vending machines stand just past the kerb: that strip stays level, not on the cut.
+                c["verge"] = rp.sidewalk > 0.0 ? rp.verge : std::max(rp.verge, kFurnitureVerge);
                 c["kerbHeight"] = rp.sidewalk > 0.0 ? 15.0 : 0.0;
+            }
+            else if (line.cls != StreetClass::Path)
+            {
+                c["width"] = std::max(100.0, line.width);
+                c["verge"] = kFurnitureVerge;
             }
             else
                 c["width"] = std::max(100.0, line.width);
