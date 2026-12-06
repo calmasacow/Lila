@@ -56,6 +56,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QTextBrowser>
 #include <QResizeEvent>
 #include <QScreen>
 #include <QScrollArea>
@@ -559,7 +560,7 @@ constexpr QSize kShowcaseSize{kMiddleWidth, 190};
 /** News items shown at once; the arrows step a page at a time. */
 constexpr size_t kNewsPage = 2;
 
-/** The Essentials link for someone new: a card at the top of the middle column for their first few showings. */
+/** The Essentials link: a card at the top of the middle column, beside the support card. */
 class EssentialsCard : public QFrame
 {
 public:
@@ -569,8 +570,8 @@ public:
         setCursor(Qt::PointingHandCursor);
         setToolTip("Open the Essentials: the first things to learn in Lila");
         auto* row = new QHBoxLayout(this);
-        row->setContentsMargins(16, 10, 16, 10);
-        row->setSpacing(14);
+        row->setContentsMargins(14, 12, 14, 12);
+        row->setSpacing(12);
         auto* book = new QLabel(this);
         book->setPixmap(icon("book").pixmap(QSize(22, 22), devicePixelRatioF()));
         row->addWidget(book);
@@ -599,9 +600,6 @@ private:
     std::function<void()> mOpen;
 };
 
-/** How many times the welcome page has opened; the Essentials card shows for the first kEssentialsShowings. */
-constexpr const char* kWelcomeShowingsPref = "/startup/welcomeShowings";
-constexpr int kEssentialsShowings = 5;
 
 /** A light that runs once round the target's rounded border after delayMs, then removes itself. */
 class BorderSweep : public QWidget
@@ -969,6 +967,42 @@ std::vector<news::Release> latestChangelogReleases()
     return news::latestReleases(f.readAll().toStdString(), 3);
 }
 
+/** The docs' changelog page in a window over the welcome page, which stays open under it. */
+void showChangelog(QWidget* over)
+{
+    const std::optional<docs::Root> root = docs::currentRoot();
+    if (!root)
+        return docs::open("changelog");
+    QFile f(QString::fromStdWString((root->dir / "docs" / "changelog.md").wstring()));
+    if (!f.open(QIODevice::ReadOnly))
+        return docs::open("changelog");
+
+    auto* dialog = new QDialog(over);
+    dialog->setWindowTitle("Changelog");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    // Modal, so Esc closes this window rather than the welcome page under it.
+    dialog->setWindowModality(Qt::WindowModal);
+    auto* layout = new QVBoxLayout(dialog);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* text = new QTextBrowser(dialog);
+    text->setFrameShape(QFrame::NoFrame);
+    text->setOpenLinks(false);
+    text->document()->setDocumentMargin(24);
+    text->setMarkdown(QString::fromUtf8(f.readAll()));
+    // Pages of the docs open in the browser, so the welcome page and this window stay as they are.
+    QObject::connect(text, &QTextBrowser::anchorClicked, dialog, [](const QUrl& url) {
+        if (url.scheme().startsWith("http"))
+            QDesktopServices::openUrl(url);
+        else
+            docs::openInBrowser(QString(url.path()).remove(QRegularExpression(R"(\.md$)")).toStdString() +
+                                (url.hasFragment() ? "?id=" + url.fragment().toStdString() : std::string()));
+    });
+    layout->addWidget(text);
+    dialog->resize(640, std::min(760, over->height() - 80));
+    dialog->move(over->geometry().center() - QPoint(dialog->width() / 2, dialog->height() / 2));
+    dialog->show();
+}
+
 /** A tabler icon drawn in a theme colour other than the icon tint, at size logical pixels. */
 QPixmap tintedIcon(const QString& name, const QColor& color, int size, qreal dpr)
 {
@@ -986,8 +1020,8 @@ QPixmap tintedIcon(const QString& name, const QColor& color, int size, qreal dpr
 }
 
 /**
- * The donation card at the foot of the Recent column, where the list leaves room. Null in the Steam build: Valve allows no
- * off-Steam donation links there.
+ * The donation card at the top of the middle column, beside Essentials. Null in the Steam build: Valve allows no off-Steam
+ * donation links there.
  */
 QFrame* makeSupportCard(QWidget* parent)
 {
@@ -1102,7 +1136,7 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
                           "QPushButton#welcomePrimary:hover { background: %10; }"
                           "QPushButton#welcomePrimary:pressed { background: %11; }"
                           "QFrame#supportCard { background: %6; border-radius: 8px; }"
-                          "QPushButton#supportLink { background: %7; }"
+                          "QPushButton#supportLink { background: %7; padding: 4px 6px; }"
                           "QPushButton#supportLink:hover { background: %2; }"
                           "QTreeWidget#startupRecent, QListWidget#welcomeExamples { activate-on-singleclick: 1; }"
                           "QScrollArea#welcomeExamplesArea, QWidget#welcomeExampleGroups { background: transparent; }")
@@ -1113,6 +1147,9 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(welcome ? 20 : 16, welcome ? 16 : 14, welcome ? 20 : 16, 12);
+    // The page keeps the size it is given; fitNews drops a news card rather than letting the cards grow the window.
+    if (welcome)
+        layout->setSizeConstraint(QLayout::SetNoConstraint);
 
     mList = makeRecentList(this);
     json recent = PrefStore::get().value("general", "/recentFiles", json::array());
@@ -1177,11 +1214,6 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         leftLayout->setSpacing(8);
         leftLayout->addWidget(makeHeading(left, "Recent"));
         leftLayout->addWidget(mList, 1);
-        if (QFrame* support = makeSupportCard(left))
-        {
-            leftLayout->addSpacing(4);
-            leftLayout->addWidget(support);
-        }
         body->addWidget(left);
 
         // What's happening with Lila in the middle, examples down the right: opened in the first sessions, rarely after.
@@ -1190,17 +1222,19 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         body->addLayout(middle);
         mMiddle = middle;
         middle->addWidget(makeHeading(this, "News"));
-        const int showings = PrefStore::get().value<int>("general", kWelcomeShowingsPref, 0) + 1;
-        PrefStore::get().set("general", kWelcomeShowingsPref, showings);
-        if (showings <= kEssentialsShowings)
-        {
-            auto* essentials = new EssentialsCard([this] {
-                reject();
-                docs::open("essentials");
-            }, this);
-            essentials->setFixedWidth(kMiddleWidth);
-            middle->addWidget(essentials);
-        }
+        // The two links we most want clicked, side by side above the news.
+        auto* asks = new QWidget(this);
+        asks->setFixedWidth(kMiddleWidth);
+        auto* asksRow = new QHBoxLayout(asks);
+        asksRow->setContentsMargins(0, 0, 0, 0);
+        asksRow->setSpacing(12);
+        asksRow->addWidget(new EssentialsCard([this] {
+            reject();
+            docs::open("essentials");
+        }, asks), 1);
+        if (QFrame* support = makeSupportCard(asks))
+            asksRow->addWidget(support, 1);
+        middle->addWidget(asks);
         mNews = new QWidget(this);
         mNews->setFixedWidth(kMiddleWidth);
         mNewsBand = new QVBoxLayout(mNews);
@@ -1208,10 +1242,7 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         mNewsBand->setSpacing(12);
         middle->addWidget(mNews);
         if (const std::vector<news::Release> releases = latestChangelogReleases(); !releases.empty())
-            middle->addWidget(new ChangelogCard(releases, [this] {
-                reject();
-                docs::open("changelog");
-            }, this));
+            middle->addWidget(new ChangelogCard(releases, [this] { showChangelog(this); }, this));
         middle->addStretch(1);
 
         auto* right = new QVBoxLayout;
@@ -1507,16 +1538,12 @@ void StartupDialog::present()
     show();
     if (mWelcome)
     {
-        // Draws the eye on opening: round the support card, then round Essentials while a new user sees it.
-        int delay = 350;
-        if (auto* support = findChild<QFrame*>("supportCard"))
-        {
-            new BorderSweep(support, delay, 1100, kCardRadius);
-            delay += 850;
-        }
+        // Draws the eye on opening: round Essentials, then round the support card beside it.
         for (auto* card : findChildren<QFrame*>("newsCard"))
             if (dynamic_cast<EssentialsCard*>(card))
-                new BorderSweep(card, delay, 1100, kCardRadius);
+                new BorderSweep(card, 350, 1100, kCardRadius);
+        if (auto* support = findChild<QFrame*>("supportCard"))
+            new BorderSweep(support, 1200, 1100, kCardRadius);
     }
     raise();
     activateWindow();
