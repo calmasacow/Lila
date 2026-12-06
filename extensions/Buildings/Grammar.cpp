@@ -2405,6 +2405,9 @@ void extras(Ctx& c, const TierPlan& base)
                 in[e] = kPartyGap;
             else if (clear < 1e8)
                 in[e] = -std::max(0.0, std::min(off, clear * 0.5 - 20.0));
+            // On the street side the lot ends at the building's front setback: the wall stands inside it, never in the street.
+            if (base.sides[e] == 0 && c.spec.setbackFront > 0.0)
+                in[e] = std::max(in[e], -std::max(0.0, c.spec.setbackFront - 25.0));
         }
         // A side whose wall would stand within 2 m of the neighbour's shares one wall with it, on the line halfway between: only
         // the lot facing the positive way builds it, so two walls never run side by side.
