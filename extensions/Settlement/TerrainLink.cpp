@@ -718,6 +718,21 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
             }
         }
     }
+    // A junction is paved between the street roads that meet in it: masked as town, so scatter keeps off it as off them.
+    if (a.get<bool>("streets", true))
+        for (const Junction& j : roadNetwork(r.layout, r.ground).junctions)
+        {
+            json ring = json::array();
+            const double rad = j.radius + 150.0;
+            for (int k = 0; k < 16; ++k)
+            {
+                const double t = 2.0 * std::numbers::pi * k / 16.0;
+                ring.push_back(json::array({j.p.x + std::cos(t) * rad, j.p.z + std::sin(t) * rad}));
+            }
+            const std::string id = key + "/junction/" + linkHex(linkHash(std::to_string(std::llround(j.p.x)) + "," + std::to_string(std::llround(j.p.z))));
+            json c = {{"footprint", ring}, {"id", id}, {"layer", layer}, {"mode", "mask"}, {"falloff", 0.0}, {"masks", json::array({"paved", "cityFootprint"})}};
+            stamps.push_back({id, "terrainStampPad", c, linkHex(linkHash(c.dump()))});
+        }
     if (a.get<bool>("plazas", true))
         for (const Lot& lot : r.layout.lots)
             if (lot.use == Use::Plaza)
@@ -963,17 +978,19 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
     out["tunnelStreets"] = tunnels;
     out["roundabouts"] = rings.size();
     out["roundaboutsSent"] = sentRings;
-    int pads = 0, yards = 0, regions = 0, water = 0;
+    int pads = 0, yards = 0, regions = 0, water = 0, junctionMasks = 0;
     for (const Send& s : stamps)
     {
-        const bool yard = s.id.find("/yard/") != std::string::npos;
-        pads += s.command == "terrainStampPad" && !yard;
+        const bool yard = s.id.find("/yard/") != std::string::npos, junction = s.id.find("/junction/") != std::string::npos;
+        pads += s.command == "terrainStampPad" && !yard && !junction;
         yards += yard;
+        junctionMasks += junction;
         regions += s.command == "terrainStampRegion";
         water += s.command == "terrainAddFeature" || s.command == "terrainStampQuay";
     }
     out["pads"] = pads;
     out["yards"] = yards;
+    out["junctionMasks"] = junctionMasks;
     out["regions"] = regions;
     out["waterFeatures"] = water + int(rivers.size());
     out["stampsSent"] = sentStamps;
