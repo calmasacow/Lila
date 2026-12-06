@@ -836,6 +836,19 @@ TEST_CASE("buildings: a sampled ground patch round the lot puts what stands on t
             CHECK(m.origin.y <= s.groundAt({m.origin.x, m.origin.z}) + 0.01);
         }
     CHECK(posts >= 2);
+    // No prop on the ground stands inside a lot wall, post or gate.
+    auto across = [](const Module& m, const Vec3& p) {
+        const Vec3 d = p - m.origin;
+        return std::abs(glm::dot(d, m.x)) < m.size.x * 0.5 && std::abs(glm::dot(d, m.z)) < m.size.z * 0.5;
+    };
+    for (const Module& w : made->modules)
+        if (w.type.starts_with("wall.perimeter") || w.type == "wall.post" || w.type == "gate")
+            for (const Module& m : made->modules)
+                if (m.type.starts_with("prop.") || m.type == "plant.potted")
+                {
+                    CAPTURE(m.type);
+                    CHECK(!across(w, m.origin));
+                }
 }
 
 TEST_CASE("buildings: run-down buildings board over some windows when the style allows it, new ones none")

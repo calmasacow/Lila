@@ -2534,6 +2534,46 @@ void extras(Ctx& c, const TierPlan& base)
 // Foot clutter ----------------------------------------------------------------------------------------------------------
 
 /** Whether a slot of this type keeps the ground in front of it clear (doors, steps, gates) or already stands there. */
+/**
+ * Props on the ground (clutter, yard junk, potted plants) whose footprint runs into a lot wall, post, gate or hedge are
+ * dropped: whatever placed them, nothing stands inside a wall. Hedges count as deep as their leaves reach.
+ */
+void dropPropsInWalls(Ctx& c)
+{
+    struct Rect
+    {
+        Vec2 c, ax[2];
+        double e[2];
+    };
+    auto rectOf = [](const Module& m, double depth) {
+        const Vec2 x = glm::normalize(Vec2(m.x.x, m.x.z) + Vec2(1e-12, 0.0)), z = glm::normalize(Vec2(m.z.x, m.z.z) + Vec2(0.0, 1e-12));
+        return Rect{{m.origin.x, m.origin.z}, {x, z}, {m.size.x * 0.5, depth * 0.5}};
+    };
+    auto meet = [](const Rect& a, const Rect& b) {
+        for (const Rect* r : {&a, &b})
+            for (const Vec2& L : r->ax)
+            {
+                const double ra = a.e[0] * std::abs(glm::dot(a.ax[0], L)) + a.e[1] * std::abs(glm::dot(a.ax[1], L));
+                const double rb = b.e[0] * std::abs(glm::dot(b.ax[0], L)) + b.e[1] * std::abs(glm::dot(b.ax[1], L));
+                if (std::abs(glm::dot(b.c - a.c, L)) >= ra + rb)
+                    return false;
+            }
+        return true;
+    };
+    std::vector<Rect> walls;
+    for (const Module& m : c.r.modules)
+        if (m.type.starts_with("wall.perimeter") || m.type == "wall.post" || m.type == "gate")
+            walls.push_back(rectOf(m, m.type == "wall.perimeter.hedge" ? std::max(m.size.z, 75.0) : m.size.z));
+    if (walls.empty())
+        return;
+    std::erase_if(c.r.modules, [&](const Module& m) {
+        if (!m.type.starts_with("prop.") && m.type != "plant.potted")
+            return false;
+        const Rect r = rectOf(m, m.size.z);
+        return std::ranges::any_of(walls, [&](const Rect& w) { return meet(r, w); });
+    });
+}
+
 bool keepsGroundClear(const std::string& type)
 {
     for (const char* p : {"door", "shopfront", "steps", "gate", "stairs", "shutter.rollup", "atm", "phone", "plant.", "prop.", "utility.", "portico", "column", "pool"})
@@ -2899,6 +2939,7 @@ std::shared_ptr<const Result> generate(const Spec& spec, const Style& style, con
         LILA_ZONE_N("buildings.extras");
         extras(c, tiers.front());
         footClutter(c, tiers.front());
+        dropPropsInWalls(c);
     }
 
     // Floor plates and the core (W4).
