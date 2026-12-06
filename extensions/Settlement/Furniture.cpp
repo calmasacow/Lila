@@ -272,10 +272,7 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
     const bool medieval = medievalStyle(l);
     auto groundAt = [&](Vec2 q, double up) { return glm::dvec3(q.x, ground.surfaceHeight(q) + up, q.y); };
 
-    // Every street's centre segments and half width, binned, so a guardrail can tell it would stand on a street.
-    const bool anyRails = std::ranges::any_of(sets, [](const FurnitureSet& s) {
-        return std::ranges::any_of(s.rules, [](const FurnitureRule& r) { return r.kind == "guardrail"; });
-    });
+    // Every street's centre segments and half width, binned, so guardrails and park trees can tell they would stand on a street.
     struct Seg
     {
         Vec2 a, b;
@@ -286,8 +283,7 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
     std::unordered_map<int64_t, std::vector<uint32_t>> segBins;
     constexpr double kSegCell = 2000.0;
     auto segKey = [](int64_t x, int64_t z) { return (x << 32) ^ (z & 0xFFFFFFFFll); };
-    if (anyRails)
-        for (size_t k = 0; k < net.lines.size(); ++k)
+    for (size_t k = 0; k < net.lines.size(); ++k)
         {
             const StreetLine& line = net.lines[k];
             const double half = roadSection(l, line).half();
@@ -311,6 +307,19 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                 const Vec2 d = sg.b - sg.a;
                 const double t = std::clamp(glm::dot(q - sg.a, d) / std::max(glm::dot(d, d), 1e-9), 0.0, 1.0);
                 if (glm::length(sg.a + d * t - q) < (sg.line == own ? sg.half - 30.0 : sg.half + 50.0))
+                    return true;
+            }
+        return false;
+    };
+    // Within margin of a street's paving, any street.
+    auto nearStreet = [&](Vec2 q, double margin) {
+        if (const auto it = segBins.find(segKey(int64_t(std::floor(q.x / kSegCell)), int64_t(std::floor(q.y / kSegCell)))); it != segBins.end())
+            for (uint32_t i : it->second)
+            {
+                const Seg& sg = segs[i];
+                const Vec2 d = sg.b - sg.a;
+                const double t = std::clamp(glm::dot(q - sg.a, d) / std::max(glm::dot(d, d), 1e-9), 0.0, 1.0);
+                if (glm::length(sg.a + d * t - q) < sg.half + margin)
                     return true;
             }
         return false;
@@ -682,7 +691,8 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             for (double x = lo[0] + 600.0; x <= hi[0] - 600.0; x += 1200.0)
             {
                 const Vec2 q = c + u * x + v * y;
-                if (contains(b.outline.pts, q) && boundaryDistance(b.outline.pts, q) >= 500.0 && glm::length(q - c) > 300.0)
+                // A street through the park keeps its trees off its paving.
+                if (contains(b.outline.pts, q) && boundaryDistance(b.outline.pts, q) >= 500.0 && glm::length(q - c) > 300.0 && !nearStreet(q, 150.0))
                     add("tree", q, u);
             }
         const size_t n = b.outline.size();
