@@ -2336,6 +2336,18 @@ void extras(Ctx& c, const TierPlan& base)
                     runs.push_back({b0, b1});
             };
             split(s0.gap, L - s1.gap);
+            // A hedge is laid as pieces of about 150 cm, so none is stretched or squashed far from its model's length.
+            if (wallType.ends_with(".hedge"))
+            {
+                std::vector<std::pair<double, double>> pieces;
+                for (const auto [b0, b1] : runs)
+                {
+                    const int k = std::max(1, int(std::lround((b1 - b0) / 150.0)));
+                    for (int i = 0; i < k; ++i)
+                        pieces.push_back({b0 + (b1 - b0) * i / k, b0 + (b1 - b0) * (i + 1) / k});
+                }
+                runs = std::move(pieces);
+            }
             int owner = -1;
             for (size_t k = 0; k < runs.size(); ++k)
             {
@@ -2390,9 +2402,9 @@ void extras(Ctx& c, const TierPlan& base)
                             drive = true;
                             break;
                         }
-                // The walls run into the gate's posts.
-                band(e, start, {false, L - gc + gw * 0.5 + 15.0}, id + "a");
-                band(e, {false, gc + gw * 0.5 + 15.0}, end, id + "b");
+                // The walls run up to the gate's posts, a centimetre short so their ends never lie in the posts' faces.
+                band(e, start, {false, L - gc + gw * 0.5 + 1.0}, id + "a");
+                band(e, {false, gc + gw * 0.5 + 1.0}, end, id + "b");
                 const Vec2 gq = p + (q - p) * (gc / L);
                 if (drive)
                 {

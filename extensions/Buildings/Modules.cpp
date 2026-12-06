@@ -536,7 +536,7 @@ const json& slotTypeRows()
  ["wall.bay", "Wall bay", [300, 320, 30], "wall", "panel", ["facade", "shell", "building"], "One bay of a facade on one floor, round its opening; drawn in the shell until replaced."],
  ["wall.party", "Party wall", [600, 600, 30], "wall", "panel", ["facade", "shell", "building"], "A blank wall where a neighbour touches."],
  ["wall.perimeter", "Perimeter wall", [600, 250, 30], "ground", "box", ["site", "building"], "A wall round a lot: mansions, police stations, compounds. Stretches along its side."],
- ["wall.perimeter.hedge", "Lot hedge", [600, 250, 30], "ground", "bush", ["site", "building", "vegetation"], "A clipped hedge round a lot. Stretches along its side."],
+ ["wall.perimeter.hedge", "Lot hedge", [150, 250, 30], "ground", "bush", ["site", "building", "vegetation"], "A clipped hedge round a lot, laid in pieces of about 150 cm end to end."],
  ["wall.perimeter.breeze", "Breeze block wall", [600, 250, 30], "ground", "box", ["site", "building"], "A lot wall of open breeze blocks. Stretches along its side."],
  ["wall.perimeter.fence", "Lot fence", [600, 250, 30], "ground", "panel", ["site", "building"], "A metal or timber fence round a lot. Stretches along its side."],
  ["wall.post", "Lot wall post", [30, 150, 30], "ground", "box", ["site", "building"], "A post or pier where a lot wall turns or ends."],

@@ -369,6 +369,8 @@ void exec(ExecContext& c)
             total += pub->results[i]->modules.size();
         slotList.reserve(total);
         shell.reserve(4096);
+        // Neighbouring lots whose walls meet both put a post where they meet: one stands there, not two inside each other.
+        std::vector<glm::dvec3> posts;
         for (size_t i = 0; i < n; ++i)
         {
             const Result& r = *pub->results[i];
@@ -387,6 +389,12 @@ void exec(ExecContext& c)
             for (size_t k = 0; k < r.modules.size(); ++k)
             {
                 const Module& m = r.modules[k];
+                if (m.type == "wall.post")
+                {
+                    if (std::ranges::any_of(posts, [&](const glm::dvec3& q) { return glm::length(glm::dvec2(q.x - m.origin.x, q.z - m.origin.z)) < 40.0; }))
+                        continue;
+                    posts.push_back(m.origin);
+                }
                 slots::Slot s;
                 s.id = slots::makeId(r.id, m.path);
                 s.type = m.type;
