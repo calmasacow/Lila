@@ -12,6 +12,7 @@
 #include "io/SceneFile.h"
 #include "io/SceneHistory.h"
 #include "ui/SampleScenes.h"
+#include "ui/SceneThumbs.h"
 #include "ui/Telemetry.h"
 #include "ui/AchievementRules.h"
 #include "ui/Controls.h"
@@ -90,8 +91,9 @@ constexpr int kBadgeRole = Qt::UserRole + 6;
 constexpr int kFolderRole = Qt::UserRole + 7;
 constexpr int kFormatRole = Qt::UserRole + 8;
 constexpr int kAgeRole = Qt::UserRole + 9;
+constexpr int kThumbRole = Qt::UserRole + 10;
 /** Every card on the welcome page: examples, samples and news. */
-constexpr qreal kCardRadius = 6;
+constexpr qreal kCardRadius = 8;
 
 /** pix cropped to fill size with rounded corners; a flat tile when pix is null. */
 QPixmap roundedThumb(const QPixmap& pix, QSize size, qreal radius, qreal dpr)
@@ -136,7 +138,7 @@ public:
         const bool selected = opt.state & QStyle::State_Selected, hover = opt.state & QStyle::State_MouseOver;
         QPainterPath shape;
         shape.addRoundedRect(card, kCardRadius, kCardRadius);
-        p->fillPath(shape, themeColor("base"));
+        p->fillPath(shape, themeColor(hover && !selected ? "hover" : "base"));
 
         const QRect thumb(opt.rect.left(), opt.rect.top(), opt.rect.width(), kThumbHeight);
         p->save();
@@ -198,18 +200,22 @@ public:
             rest = rest.mid(line.size()).trimmed();
         }
 
-        p->setPen(QPen(themeColor(selected ? "highlight" : hover ? "hover" : "border"), selected ? 2.0 : 1.0));
-        p->setBrush(Qt::NoBrush);
-        p->drawPath(shape);
+        if (selected)
+        {
+            p->setPen(QPen(themeColor("accent"), 2.0));
+            p->setBrush(Qt::NoBrush);
+            p->drawPath(shape);
+        }
         p->restore();
     }
 };
 
-/** A recent scene in two lines: name and format on top, folder and age under it. */
+/** A recent scene: its thumbnail, then the name and format over the folder and age. */
 class RecentRow : public QStyledItemDelegate
 {
 public:
-    static constexpr int kHeight = 46;
+    static constexpr int kHeight = 56;
+    static constexpr QSize kThumb{64, 36};
 
     using QStyledItemDelegate::QStyledItemDelegate;
 
@@ -220,29 +226,37 @@ public:
         p->save();
         p->setRenderHint(QPainter::Antialiasing);
         const QRect r = opt.rect.adjusted(0, 1, 0, -1);
-        const QRect text = r.adjusted(10, 5, -10, -5);
         if (index.data(kPathRole).toString().isEmpty())
         {
             p->setPen(themeColor("dimText"));
-            p->drawText(text, Qt::AlignLeft | Qt::AlignVCenter, index.data(Qt::DisplayRole).toString());
+            p->drawText(r.adjusted(10, 0, -10, 0), Qt::AlignLeft | Qt::AlignVCenter, index.data(Qt::DisplayRole).toString());
             p->restore();
             return;
         }
         const bool selected = opt.state & QStyle::State_Selected, hover = opt.state & QStyle::State_MouseOver;
         if (selected || hover)
         {
-            QColor fill = themeColor(selected ? "highlight" : "hover");
-            if (!selected)
-                fill.setAlphaF(0.3f);
             p->setPen(Qt::NoPen);
-            p->setBrush(fill);
-            p->drawRoundedRect(QRectF(r), 4, 4);
+            p->setBrush(themeColor(selected ? "hover" : "base"));
+            p->drawRoundedRect(QRectF(r), kCardRadius, kCardRadius);
         }
-        const QColor main = themeColor(selected ? "highlightText" : "text");
-        QColor dim = themeColor(selected ? "highlightText" : "dimText");
-        if (selected)
-            dim.setAlphaF(0.75f);
 
+        const QRect thumb(r.left() + 6, r.center().y() - kThumb.height() / 2 + 1, kThumb.width(), kThumb.height());
+        const QPixmap pix = index.data(kThumbRole).value<QPixmap>();
+        if (pix.isNull())
+        {
+            p->setPen(Qt::NoPen);
+            p->setBrush(themeColor("altBase"));
+            p->drawRoundedRect(QRectF(thumb), 4, 4);
+            const int s = 16;
+            icon("cube").paint(p, QRect(thumb.center().x() - s / 2 + 1, thumb.center().y() - s / 2 + 1, s, s), Qt::AlignCenter, QIcon::Disabled);
+        }
+        else
+            p->drawPixmap(thumb.topLeft(), roundedThumb(pix, kThumb, 4, p->device()->devicePixelRatioF()));
+
+        const QRect text = r.adjusted(thumb.right() - r.left() + 12, 9, -10, -9);
+        const QColor main = themeColor(selected ? "brightText" : "text");
+        const QColor dim = themeColor("dimText");
         const int half = text.height() / 2;
         const QRect top(text.left(), text.top(), text.width(), half);
         const QRect bottom(text.left(), text.top() + half, text.width(), text.height() - half);
@@ -256,9 +270,10 @@ public:
             const QFontMetrics sm(smallFont);
             badgeWidth = sm.horizontalAdvance(format) + 10;
             const QRectF pill(top.right() - badgeWidth, top.center().y() - (sm.height() + 2) / 2.0, badgeWidth, sm.height() + 2);
-            p->setPen(QPen(dim, 1.0));
-            p->setBrush(Qt::NoBrush);
-            p->drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+            p->setPen(Qt::NoPen);
+            p->setBrush(themeColor("altBase"));
+            p->drawRoundedRect(pill, 3, 3);
+            p->setPen(dim);
             p->setFont(smallFont);
             p->drawText(pill, Qt::AlignCenter, format);
             badgeWidth += 8;
@@ -273,7 +288,7 @@ public:
         p->setPen(dim);
         p->drawText(bottom, Qt::AlignRight | Qt::AlignVCenter, age);
         p->drawText(bottom.adjusted(0, 0, -ageWidth, 0), Qt::AlignLeft | Qt::AlignVCenter,
-                    fm.elidedText(index.data(kFolderRole).toString(), Qt::ElideMiddle, bottom.width() - ageWidth));
+                    fm.elidedText(index.data(kFolderRole).toString(), Qt::ElideLeft, bottom.width() - ageWidth));
         p->restore();
     }
 };
@@ -295,6 +310,15 @@ constexpr const char* kCollapsedGroupsPref = "/welcomeCollapsedGroups";
 QString qpath(const fs::path& p)
 {
     return QString::fromStdWString(p.wstring());
+}
+
+/** The last two folders of a path, enough to tell scenes apart; the full path is in the row's tooltip. */
+QString shortFolder(const fs::path& dir)
+{
+    const fs::path parent = dir.parent_path();
+    if (dir.filename().empty() || parent.filename().empty())
+        return qpath(dir);
+    return qpath(parent.filename()) + "/" + qpath(dir.filename());
 }
 
 QString when(int64_t unixSeconds)
@@ -535,63 +559,49 @@ constexpr QSize kShowcaseSize{kMiddleWidth, 190};
 /** News items shown at once; the arrows step a page at a time. */
 constexpr size_t kNewsPage = 2;
 
-/** The Essentials link: a solid accent button, the one coloured control on the welcome page. */
-class EssentialsButton : public QPushButton
+/** The Essentials link for someone new: a card at the top of the middle column for their first few showings. */
+class EssentialsCard : public QFrame
 {
 public:
-    explicit EssentialsButton(QWidget* parent) : QPushButton(parent)
+    EssentialsCard(std::function<void()> open, QWidget* parent) : QFrame(parent), mOpen(std::move(open))
     {
-        setObjectName("startupEssentials");
+        setObjectName("newsCard");
         setCursor(Qt::PointingHandCursor);
-        setFocusPolicy(Qt::NoFocus);
-        QColor lead = themeColor("highlightText");
-        lead.setAlphaF(0.75f);
-        setStyleSheet(QString("QLabel { background: transparent; color: %1; }"
-                              "QLabel#essentialsLead { font-size: 9pt; color: %2; }"
-                              "QLabel#essentialsAction { font-size: 12pt; font-weight: 600; }")
-                          .arg(themeColor("highlightText").name(), lead.name(QColor::HexArgb)));
-        auto* text = new QVBoxLayout(this);
-        text->setContentsMargins(20, 9, 20, 10);
-        text->setSpacing(0);
-        for (auto [label, name] : {std::pair{"New to Lila?", "essentialsLead"}, std::pair{"Read the Essentials  →", "essentialsAction"}})
-        {
-            auto* l = new QLabel(QString::fromUtf8(label), this);
-            l->setObjectName(name);
-            l->setAttribute(Qt::WA_TransparentForMouseEvents);
-            text->addWidget(l);
-        }
-        setMinimumSize(text->sizeHint().expandedTo(QSize(240, 0)));
+        setToolTip("Open the Essentials: the first things to learn in Lila");
+        auto* row = new QHBoxLayout(this);
+        row->setContentsMargins(16, 10, 16, 10);
+        row->setSpacing(14);
+        auto* book = new QLabel(this);
+        book->setPixmap(icon("book").pixmap(QSize(22, 22), devicePixelRatioF()));
+        row->addWidget(book);
+        auto* text = new QVBoxLayout;
+        text->setSpacing(1);
+        auto* lead = new QLabel("New to Lila?", this);
+        lead->setObjectName("newsMeta");
+        auto* action = new QLabel("Read the Essentials", this);
+        action->setObjectName("newsTitle");
+        text->addWidget(lead);
+        text->addWidget(action);
+        row->addLayout(text, 1);
+        auto* arrow = new QLabel(this);
+        arrow->setPixmap(icon("arrow-right").pixmap(QSize(16, 16), devicePixelRatioF()));
+        row->addWidget(arrow);
     }
 
 protected:
-    void enterEvent(QEnterEvent* e) override
+    void mousePressEvent(QMouseEvent* e) override
     {
-        QPushButton::enterEvent(e);
-        update();
+        if (e->button() == Qt::LeftButton && mOpen)
+            mOpen();
     }
 
-    void leaveEvent(QEvent* e) override
-    {
-        QPushButton::leaveEvent(e);
-        update();
-    }
-
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        QColor fill = themeColor("highlight");
-        if (isDown())
-            fill = fill.darker(115);
-        else if (underMouse())
-            fill = fill.lighter(115);
-        QPainterPath shape;
-        shape.addRoundedRect(QRectF(rect()), 6, 6);
-        p.fillPath(shape, fill);
-    }
+private:
+    std::function<void()> mOpen;
 };
 
-QFrame* makeSupportCard(QWidget* parent);
+/** How many times the welcome page has opened; the Essentials card shows for the first kEssentialsShowings. */
+constexpr const char* kWelcomeShowingsPref = "/startup/welcomeShowings";
+constexpr int kEssentialsShowings = 5;
 
 /** A light that runs once round the target's rounded border after delayMs, then removes itself. */
 class BorderSweep : public QWidget
@@ -653,17 +663,17 @@ private:
 };
 
 /**
- * The welcome page's title row: the app icon and name on the left, the support card, Essentials button and close button
- * on the right.
+ * The welcome page's title row: the app icon, name, stage and roadmap link on the left; New Scene, Open and close on the
+ * right, so starting work is the first thing on the page.
  */
-QWidget* makeWelcomeHeader(QWidget* parent, QPushButton*& essentials, QToolButton*& close)
+QWidget* makeWelcomeHeader(QWidget* parent, QPushButton* newScene, QPushButton* browse, QToolButton*& close)
 {
     auto* header = new QWidget(parent);
     auto* row = new QHBoxLayout(header);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(12);
     auto* icon = new QLabel(header);
-    icon->setPixmap(qApp->windowIcon().pixmap(QSize(40, 40), header->devicePixelRatioF()));
+    icon->setPixmap(qApp->windowIcon().pixmap(QSize(32, 32), header->devicePixelRatioF()));
     row->addWidget(icon);
     auto* title = new QLabel("Welcome to Lila", header);
     title->setObjectName("startupWelcome");
@@ -678,19 +688,21 @@ QWidget* makeWelcomeHeader(QWidget* parent, QPushButton*& essentials, QToolButto
     QObject::connect(ready, &QPushButton::clicked, ready, [] { featureStatus::openRoadmap(); });
     row->addWidget(ready, 0, Qt::AlignVCenter);
     row->addStretch(1);
-    essentials = new EssentialsButton(header);
-    if (QFrame* support = makeSupportCard(header))
+    newScene->setObjectName("welcomePrimary");
+    for (QPushButton* b : {newScene, browse})
     {
-        support->setFixedHeight(essentials->minimumHeight());
-        row->addWidget(support);
+        b->setMinimumSize(120, 34);
+        b->setCursor(Qt::PointingHandCursor);
     }
-    row->addWidget(essentials);
+    row->addWidget(browse);
+    row->addWidget(newScene);
+    row->addSpacing(4);
     close = new QToolButton(header);
     close->setObjectName("welcomeClose");
     close->setIcon(ui::icon("x"));
     close->setAutoRaise(true);
     close->setToolTip("Close (Esc)");
-    row->addWidget(close, 0, Qt::AlignTop);
+    row->addWidget(close, 0, Qt::AlignVCenter);
     return header;
 }
 
@@ -863,9 +875,8 @@ protected:
         p.drawText(text.adjusted(0, 0, 0, -sm.height() - 1), Qt::AlignLeft | Qt::AlignBottom,
                    p.fontMetrics().elidedText(mTitle, Qt::ElideRight, text.width()));
 
-        p.setPen(QPen(themeColor(underMouse() ? "hover" : "border"), 1.0));
-        p.setBrush(Qt::NoBrush);
-        p.drawPath(shape);
+        if (underMouse())
+            p.fillPath(shape, QColor(255, 255, 255, 14));
     }
 
 private:
@@ -974,24 +985,24 @@ QPixmap tintedIcon(const QString& name, const QColor& color, int size, qreal dpr
     return pm;
 }
 
-/** The donation card in the welcome header, beside Essentials. Null in the Steam build: Valve allows no off-Steam donation links there. */
-QFrame* makeSupportCard(QWidget* parent)
+/** The donation links in the welcome footer. Null in the Steam build: Valve allows no off-Steam donation links there. */
+QWidget* makeSupportLinks(QWidget* parent)
 {
     // if (telemetry::installChannel(paths::executableDir()) == "steam")
     //     return nullptr;
-    auto* card = new QFrame(parent);
-    card->setObjectName("supportCard");
-    auto* layout = new QHBoxLayout(card);
-    layout->setContentsMargins(14, 0, 14, 0);
-    layout->setSpacing(8);
+    auto* box = new QWidget(parent);
+    auto* layout = new QHBoxLayout(box);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(2);
 
-    auto* heart = new QLabel(card);
-    heart->setPixmap(tintedIcon("heart", themeColor("accent"), 16, card->devicePixelRatioF()));
+    auto* heart = new QLabel(box);
+    heart->setPixmap(tintedIcon("heart", themeColor("accent"), 14, box->devicePixelRatioF()));
     layout->addWidget(heart, 0, Qt::AlignVCenter);
-    auto* pitch = new QLabel(QString("Lila is free. <span style=\"color: %1; font-weight: 600;\">Chip in?</span>").arg(themeColor("brightText").name()), card);
-    pitch->setObjectName("supportLead");
+    layout->addSpacing(4);
+    auto* pitch = new QLabel("Lila is free. Chip in:", box);
+    pitch->setObjectName("newsMeta");
     layout->addWidget(pitch, 0, Qt::AlignVCenter);
-    layout->addSpacing(8);
+    layout->addSpacing(4);
 
     struct Link
     {
@@ -1000,27 +1011,26 @@ QFrame* makeSupportCard(QWidget* parent)
         const char* url;
         const char* tip;
     };
-    std::vector<Link> links = {
+    const Link links[] = {
         {"coffee", "Ko-fi", "https://ko-fi.com/jaredtaylor", "One-off or monthly donation on Ko-fi"},
         {"brand-github", "Sponsors", "https://github.com/sponsors/Vaei/", "One-off or monthly sponsorship on GitHub Sponsors"},
         {"brand-steam", "Steam", "https://store.steampowered.com/app/5520720/", "Buy Lila on Steam: adds achievements that teach you what's new"},
     };
-
-    auto* buttons = new QHBoxLayout;
-    buttons->setSpacing(6);
-    buttons->setAlignment(Qt::AlignVCenter);
     for (const Link& l : links)
     {
-        auto* b = new QPushButton(icon(l.icon), l.label, card);
-        b->setFixedHeight(30);
+        auto* b = new QToolButton(box);
+        b->setObjectName("welcomeLink");
+        b->setIcon(icon(l.icon));
+        b->setText(l.label);
+        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        b->setAutoRaise(true);
         b->setToolTip(QString("%1\n%2").arg(l.tip, l.url));
         b->setCursor(Qt::PointingHandCursor);
         const QUrl url(l.url);
-        QObject::connect(b, &QPushButton::clicked, b, [url] { QDesktopServices::openUrl(url); });
-        buttons->addWidget(b, 1);
+        QObject::connect(b, &QToolButton::clicked, b, [url] { QDesktopServices::openUrl(url); });
+        layout->addWidget(b);
     }
-    layout->addLayout(buttons);
-    return card;
+    return box;
 }
 
 /**
@@ -1066,25 +1076,34 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
     // A tool window rather than a popup: popups close whenever the app loses focus.
     setWindowFlags(Qt::Tool | Qt::FramelessWindowHint);
     setAttribute(Qt::WA_DeleteOnClose);
+    // The sheet is built from the current theme's colours, so the grey remapping must not theme it again.
+    setProperty("lilaRawColors", true);
+    QColor primary = themeColor("accent");
+    const QColor primaryText = primary.lightnessF() > 0.6 ? themeColor("window") : QColor(Qt::white);
     setStyleSheet(QString("QDialog#startupDialog { background: %1; border: 1px solid %2; }"
                           "QLabel#startupTitle { color: %3; font-size: 13pt; }"
-                          "QLabel#startupWelcome { color: %4; font-size: 18pt; font-weight: 600; }"
-                          "QLabel#startupHeading { color: %5; font-size: 10pt; font-weight: 600; }"
-                          "QFrame#newsCard { background: %6; border: 1px solid %2; border-radius: 6px; }"
-                          "QFrame#newsCard:hover { border-color: %7; }"
+                          "QLabel#startupWelcome { color: %4; font-size: 16pt; font-weight: 600; }"
+                          "QLabel#startupHeading { color: %5; font-weight: 600; }"
+                          "QFrame#newsCard { background: %6; border: none; border-radius: 8px; }"
+                          "QFrame#newsCard:hover { background: %7; }"
                           "QLabel#newsMeta, QLabel#newsBody { color: %5; }"
                           "QLabel#newsTitle { color: %4; font-size: 11pt; font-weight: 600; }"
                           "QLabel#newsFresh { color: %8; font-weight: 600; }"
                           "QLabel#changelogLink { color: %4; font-weight: 600; }"
-                          "QLabel#welcomeStage { color: %5; border: 1px solid %2; border-radius: 3px; padding: 1px 6px; font-weight: 600; }"
-                          "QPushButton#welcomeRoadmap { color: %4; font-weight: 600; border: none; background: transparent; padding: 2px 4px; }"
-                          "QPushButton#welcomeRoadmap:hover { text-decoration: underline; }"
-                          "QFrame#supportCard { background: %6; border: 1px solid %2; border-radius: 6px; }"
-                          "QLabel#supportLead { color: %5; font-size: 10pt; }"
+                          "QLabel#welcomeStage { color: %5; background: %6; border-radius: 4px; padding: 2px 7px; font-weight: 600; }"
+                          "QPushButton#welcomeRoadmap { color: %5; font-weight: 600; border: none; background: transparent; padding: 2px 4px; }"
+                          "QPushButton#welcomeRoadmap:hover { color: %4; }"
+                          "QPushButton#welcomePrimary { background: %8; color: %9; font-weight: 600; border-radius: 6px; }"
+                          "QPushButton#welcomePrimary:hover { background: %10; }"
+                          "QPushButton#welcomePrimary:pressed { background: %11; }"
+                          "QToolButton#welcomeLink { color: %5; padding: 3px 6px; border-radius: 4px; }"
+                          "QToolButton#welcomeLink:hover { color: %4; background: %6; }"
                           "QTreeWidget#startupRecent, QListWidget#welcomeExamples { activate-on-singleclick: 1; }"
                           "QScrollArea#welcomeExamplesArea, QWidget#welcomeExampleGroups { background: transparent; }")
                       .arg(themeColor("window").name(), themeColor("border").name(), themeColor("text").name(), themeColor("brightText").name(),
-                           themeColor("dimText").name(), themeColor("base").name(), themeColor("hover").name(), themeColor("accent").name()));
+                           themeColor("dimText").name(), themeColor("base").name(), themeColor("hover").name(), primary.name(),
+                           primaryText.name())
+                      .arg(primary.lighter(112).name(), primary.darker(112).name()));
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(welcome ? 20 : 16, welcome ? 16 : 14, welcome ? 20 : 16, 12);
@@ -1103,7 +1122,9 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         const int64_t modified = history::unixTime(p);
         auto* item = new QTreeWidgetItem(mList);
         item->setText(0, qpath(p.stem()));
-        item->setData(0, kFolderRole, qpath(p.parent_path()));
+        item->setData(0, kFolderRole, shortFolder(p.parent_path()));
+        if (const QString thumb = sceneThumbs::existing(p); !thumb.isEmpty())
+            item->setData(0, kThumbRole, QPixmap(thumb));
         // Only other formats get a badge; a .lila is the usual case.
         if (const QString format = qpath(p.extension()).mid(1).toUpper(); format != "LILA")
             item->setData(0, kFormatRole, format);
@@ -1132,35 +1153,22 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
 
     if (welcome)
     {
-        QPushButton* essentials = nullptr;
         QToolButton* close = nullptr;
-        layout->addWidget(makeWelcomeHeader(this, essentials, close));
+        layout->addWidget(makeWelcomeHeader(this, newScene, browse, close));
+        newScene->setIcon(QIcon(tintedIcon("file-plus", primaryText, 16, devicePixelRatioF())));
         connect(close, &QToolButton::clicked, this, &QDialog::reject);
-        connect(essentials, &QPushButton::clicked, this, [this] {
-            reject();
-            docs::open("essentials");
-        });
-        layout->addSpacing(18);
+        layout->addSpacing(24);
 
         auto* body = new QHBoxLayout;
         body->setSpacing(24);
         layout->addLayout(body, 1);
 
-        // Starting or reopening a scene, the things done most, down the left.
+        // Reopening a scene, the thing done most, down the left.
         auto* left = new QWidget(this);
         left->setFixedWidth(kRecentWidth);
         auto* leftLayout = new QVBoxLayout(left);
         leftLayout->setContentsMargins(0, 0, 0, 0);
         leftLayout->setSpacing(8);
-        auto* actions = new QHBoxLayout;
-        actions->setSpacing(8);
-        for (QPushButton* b : {newScene, browse})
-        {
-            b->setMinimumHeight(34);
-            actions->addWidget(b, 1);
-        }
-        leftLayout->addLayout(actions);
-        leftLayout->addSpacing(14);
         leftLayout->addWidget(makeHeading(left, "Recent"));
         leftLayout->addWidget(mList, 1);
         body->addWidget(left);
@@ -1170,6 +1178,18 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         middle->setSpacing(12);
         body->addLayout(middle);
         mMiddle = middle;
+        middle->addWidget(makeHeading(this, "News"));
+        const int showings = PrefStore::get().value<int>("general", kWelcomeShowingsPref, 0) + 1;
+        PrefStore::get().set("general", kWelcomeShowingsPref, showings);
+        if (showings <= kEssentialsShowings)
+        {
+            auto* essentials = new EssentialsCard([this] {
+                reject();
+                docs::open("essentials");
+            }, this);
+            essentials->setFixedWidth(kMiddleWidth);
+            middle->addWidget(essentials);
+        }
         mNews = new QWidget(this);
         mNews->setFixedWidth(kMiddleWidth);
         mNewsBand = new QVBoxLayout(mNews);
@@ -1297,12 +1317,15 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
             if (self)
                 self->showNews(items);
         });
-        layout->addSpacing(10);
+        layout->addSpacing(12);
         auto* bottom = new QHBoxLayout;
+        bottom->setSpacing(16);
         bottom->addWidget(show);
         bottom->addStretch(1);
         if (QLabel* thanks = makeMadePossibleBy(this))
             bottom->addWidget(thanks);
+        if (QWidget* support = makeSupportLinks(this))
+            bottom->addWidget(support);
         layout->addLayout(bottom);
     }
     else
@@ -1475,15 +1498,10 @@ void StartupDialog::present()
     show();
     if (mWelcome)
     {
-        // Draws the eye along the header on opening: round the support card, then round Essentials.
-        int delay = 350;
-        if (auto* support = findChild<QFrame*>("supportCard"))
-        {
-            new BorderSweep(support, delay, 1100, 6);
-            delay += 850;
-        }
-        if (auto* essentials = findChild<QPushButton*>("startupEssentials"))
-            new BorderSweep(essentials, delay, 1100, 6);
+        // Draws a new user's eye to the Essentials card on opening.
+        for (auto* card : findChildren<QFrame*>("newsCard"))
+            if (dynamic_cast<EssentialsCard*>(card))
+                new BorderSweep(card, 350, 1100, kCardRadius);
     }
     raise();
     activateWindow();
