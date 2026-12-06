@@ -1815,8 +1815,8 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
             Vec3 c1(0.0);
             for (lila::geo::Index q : f1)
                 c1 += rr.mesh.position(q) / double(f1.size());
-            // A crest: the other face's centre lies under this face's plane.
-            if (glm::dot(c1 - a, normalOf(f0)) > -1.0)
+            // A crest: the other face's centre lies under this face's plane, and the faces fold by more than a crease does.
+            if (glm::dot(c1 - a, normalOf(f0)) > -1.0 || glm::dot(normalOf(f0), normalOf(f1)) > 0.966)
                 continue;
             if (a.y < b.y)
                 std::swap(a, b);
