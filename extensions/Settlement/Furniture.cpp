@@ -547,8 +547,9 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             const RoadSection sec = roadSection(l, line);
             Vec2 d = planXZ(end.out);
             d = glm::length(d) > 1e-9 ? d / glm::length(d) : Vec2(1.0, 0.0);
-            // The incoming traffic's right-hand kerb, just back from the stop line.
-            const double off = (sec.carriage > 0.0 ? sec.carriage : sec.half()) + 60.0;
+            // The incoming traffic's right-hand kerb, just back from the stop line: on the sidewalk past the kerb, or on a street
+            // with no sidewalk at its edge, never out on the lot beside it.
+            const double off = sec.carriage > 0.0 && sec.sidewalk > 0.0 && !sec.kerbless ? sec.carriage + 60.0 : std::max(0.0, sec.half() - 40.0);
             const Vec2 right = planXZ(end.p) - kerbSide(d) * off;
             auto add = [&](const char* kind, Vec2 q, Vec2 facing) {
                 FurniturePlacement x;
