@@ -8,6 +8,7 @@
 #include <lila/Slots.h>
 
 #include <algorithm>
+#include <map>
 #include <cctype>
 #include <cmath>
 #include <stdexcept>
@@ -294,6 +295,15 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
 
     // Along roads: each rule's slots spread evenly over the road, counted from its lower-coordinate end so the slots
     // keep their ids whichever way the road was walked.
+    // What the street rules have put down so far, on every line: items of two kinds never share a spot, at a junction either.
+    std::vector<std::pair<Vec2, std::string>> here;
+    auto footRadius = [](const std::string& kind) {
+        static const std::map<std::string, double> r = {{"vendingMachine", 70.0}, {"garbageNet", 95.0}, {"phoneBox", 70.0}, {"manhole", 45.0},
+                                                         {"busStop", 160.0}, {"coinLocker", 90.0}, {"bin", 50.0}, {"bench", 110.0},
+                                                         {"utilityPole", 30.0}, {"lamp", 25.0}, {"hydrant", 30.0}, {"tree", 60.0}};
+        const auto it = r.find(kind);
+        return it == r.end() ? 60.0 : it->second;
+    };
     for (size_t k = 0; k < net.lines.size(); ++k)
     {
         const StreetLine& line = net.lines[k];
@@ -321,8 +331,6 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             *p = planXZ(pts[i]) + *d * (s - at[i]);
         };
         const uint64_t lineKey = furnitureMix(line.street, pointKey(planXZ(pts.front())));
-        // What this line's rules have put down, so two rules of the same spacing don't stack their items on one spot.
-        std::vector<std::pair<Vec2, std::string>> here;
         for (size_t r = 0; r < set->rules.size(); ++r)
         {
             const FurnitureRule& rule = set->rules[r];
@@ -417,7 +425,7 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                     sides = {rule.sides == "right" ? 1 : -1};
                 for (int side : sides)
                 {
-                    // Stepped along the line, up to 3 m either way, when another kind's item stands within 1.6 m.
+                    // Stepped along the line, up to 3 m either way, when it would stand on anything already put down.
                     Vec2 q = p + kerbSide(d) * (offset * side), dq = d;
                     bool clear = false;
                     for (const double shift : {0.0, 180.0, -180.0, 300.0, -300.0})
@@ -426,7 +434,7 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                         if (shift != 0.0)
                             sample(std::clamp(along + shift, 0.0, length), &ps, &dq);
                         const Vec2 qs = ps + kerbSide(dq) * (offset * side);
-                        if (std::ranges::none_of(here, [&](const auto& h) { return h.second != rule.kind && glm::length(h.first - qs) < 160.0; }))
+                        if (std::ranges::none_of(here, [&](const auto& h) { return glm::length(h.first - qs) < footRadius(h.second) + footRadius(rule.kind); }))
                         {
                             q = qs;
                             clear = true;
