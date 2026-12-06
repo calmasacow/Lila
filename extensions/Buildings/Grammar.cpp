@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <set>
+#include <map>
 #include <tuple>
 #include <cmath>
 #include <numbers>
@@ -1767,6 +1768,44 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
             }
         }
     }
+    // The hips: sloping folds where two upward faces of the slab meet in a crest (a valley folds the other way), top end first.
+    std::vector<std::pair<Vec3, Vec3>> hipLines;
+    {
+        auto normalOf = [&](const std::vector<lila::geo::Index>& fp) {
+            Vec3 n(0.0);
+            for (size_t k = 0; k < fp.size(); ++k)
+                n += glm::cross(rr.mesh.position(fp[k]), rr.mesh.position(fp[(k + 1) % fp.size()]));
+            return glm::length(n) > 1e-9 ? glm::normalize(n) : Vec3(0.0);
+        };
+        std::map<std::pair<lila::geo::Index, lila::geo::Index>, std::vector<lila::geo::Index>> byEdge;
+        for (lila::geo::Index fi = 0; fi < rr.mesh.faceCapacity(); ++fi)
+            if (rr.mesh.faceValid(fi))
+            {
+                const std::vector<lila::geo::Index> fp = rr.mesh.facePoints(fi);
+                if (normalOf(fp).y < 0.2)
+                    continue;
+                for (size_t k = 0; k < fp.size(); ++k)
+                    byEdge[std::minmax(fp[k], fp[(k + 1) % fp.size()])].push_back(fi);
+            }
+        for (const auto& [edge, faces] : byEdge)
+        {
+            if (faces.size() != 2)
+                continue;
+            Vec3 a = rr.mesh.position(edge.first), b = rr.mesh.position(edge.second);
+            if (std::abs(a.y - b.y) < 5.0 || glm::length(b - a) < 60.0)
+                continue;
+            const std::vector<lila::geo::Index> f0 = rr.mesh.facePoints(faces[0]), f1 = rr.mesh.facePoints(faces[1]);
+            Vec3 c1(0.0);
+            for (lila::geo::Index q : f1)
+                c1 += rr.mesh.position(q) / double(f1.size());
+            // A crest: the other face's centre lies under this face's plane.
+            if (glm::dot(c1 - a, normalOf(f0)) > -1.0)
+                continue;
+            if (a.y < b.y)
+                std::swap(a, b);
+            hipLines.push_back({a, b});
+        }
+    }
     // Every fold of the slab (eaves, verges, the fascia's bottom, hips and the ridge) gets a small two-step bevel, so they catch
     // the light.
     if (rr.mesh.numFaces() > 0 && ro.thickness >= 4.0)
@@ -1902,17 +1941,23 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
     // A tiled roof's ridge carries a rounded cap of ridge tiles along it, running a little past each end: what the end tiles
     // stand on.
     constexpr double kCapR = 13.0, kCapRun = 14.0;
+    std::vector<std::tuple<Vec3, Vec3, bool>> capLines;
+    for (const auto& [ra, rb] : ridgeLines)
+        capLines.push_back({ra, rb, true});
+    // The hips carry the same cap down to the eaves, from under the ridge's.
+    for (const auto& [ha, hb] : hipLines)
+        capLines.push_back({ha, hb, false});
     if (roofMat == MatKawara)
-        for (const auto& [ra, rb] : ridgeLines)
+        for (const auto& [ra, rb, level] : capLines)
         {
-            const Vec3 u = glm::normalize(rb - ra), side = glm::normalize(glm::cross(kUp, u));
-            const Vec3 p0 = ra - u * kCapRun, p1 = rb + u * kCapRun;
+            const Vec3 u = glm::normalize(rb - ra), side = glm::normalize(glm::cross(kUp, u)), up = glm::normalize(glm::cross(u, side));
+            const Vec3 p0 = level ? ra - u * kCapRun : ra, p1 = level ? rb + u * kCapRun : rb;
             constexpr int kSeg = 6;
             std::vector<Vec3> ring0, ring1;
             for (int k = 0; k <= kSeg; ++k)
             {
                 const double t = kPi * k / kSeg;
-                const Vec3 off = side * (std::cos(t) * kCapR) + kUp * (std::sin(t) * kCapR * 0.8 - 2.0);
+                const Vec3 off = side * (std::cos(t) * kCapR) + up * (std::sin(t) * kCapR * 0.8 - 2.0);
                 ring0.push_back(p0 + off), ring1.push_back(p1 + off);
             }
             const double len = glm::length(p1 - p0);
@@ -1978,10 +2023,8 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
             const Vec3& other = ridge[k == 0 ? 1 : (k == 1 ? 0 : (k ^ 1))];
             const Vec2 along = Vec2(ridge[k].x - other.x, ridge[k].z - other.z);
             const Vec2 out = glm::length(along) > 1.0 ? along : Vec2(ridge[k].x, ridge[k].z) - centre;
-            // Stood on the ridge cap's end, half its height up.
+            // Stood on the ridge cap over the ridge's end, where the cap (and on a hip roof the hips' caps) carry it.
             Vec3 at = ridge[k];
-            if (glm::length(out) > 1e-9)
-                at += Vec3(glm::normalize(out).x, 0.0, glm::normalize(out).y) * kCapRun * 0.5;
             at.y += kCapR * 0.4;
             c.addModule(groundModule(at, out, "roof.ridgeEnd", "ridgeEnd", rpath + "/ridgeEnd" + std::to_string(k),
                                      {endTile, endTile, endTile * 0.5}));
