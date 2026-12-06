@@ -204,6 +204,13 @@ Module wallModule(const Frame& f, double s, double t, double d, const std::strin
 
 Module groundModule(Vec3 at, Vec2 facing, const std::string& type, const std::string& kind, const std::string& path, Vec3 size, int variant = 0);
 
+/** A point on the lot's ground: p with its height from the sampled ground under it. */
+Vec3 onGround(const Ctx& c, Vec3 p)
+{
+    p.y = c.spec.groundAt({p.x, p.z});
+    return p;
+}
+
 /** What gathers round a house door: a lamp, a mailbox and nameplate on the wall, a potted plant and sometimes where a bicycle stands (a vehicle slot the game fills). */
 void doorClutter(Ctx& c, const Frame& f, double oc, double ow, double t0, double t1, const std::string& bpath)
 {
@@ -222,9 +229,9 @@ void doorClutter(Ctx& c, const Frame& f, double oc, double ow, double t0, double
         c.addModule(std::move(plate));
     }
     if (c.rnd(bpath + "/plant") < st.doorClutter)
-        c.addModule(groundModule(f.at(oc + ow * 0.5 + 55.0, c.groundLo, -45.0), out, "plant.potted", "planter", bpath + "/planter", {60.0, 80.0, 60.0}));
+        c.addModule(groundModule(onGround(c, f.at(oc + ow * 0.5 + 55.0, 0.0, -45.0)), out, "plant.potted", "planter", bpath + "/planter", {60.0, 80.0, 60.0}));
     if (c.rnd(bpath + "/bike") < st.doorClutter * 0.3)
-        c.addModule(groundModule(f.at(oc - ow * 0.5 - 130.0, c.groundLo, -45.0), along, "vehicle.bicycle", "bicycle", bpath + "/bicycle", {180.0, 100.0, 60.0}));
+        c.addModule(groundModule(onGround(c, f.at(oc - ow * 0.5 - 130.0, 0.0, -45.0)), along, "vehicle.bicycle", "bicycle", bpath + "/bicycle", {180.0, 100.0, 60.0}));
 }
 
 /** A shop door's noren, the payphone on the pier beside it and, once per building, a cash machine. */
@@ -1460,7 +1467,7 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
     // A gas meter and cylinders at the near end of one side or back facade.
     if (st.gasMeters > 0.0 && !c.gasPlaced && !street && !courtyard && baseTier && L >= 250.0 && c.rnd(std::string_view("gas")) < st.gasMeters)
     {
-        c.addModule(wallModule(f, cw + 60.0, c.groundLo, -1.0, "utility.gas", "gasMeter", fpath + "/gas", {60.0, 130.0, 40.0}));
+        c.addModule(wallModule(f, cw + 60.0, onGround(c, f.at(cw + 60.0, 0.0, -20.0)).y, -1.0, "utility.gas", "gasMeter", fpath + "/gas", {60.0, 130.0, 40.0}));
         c.gasPlaced = true;
     }
 
@@ -2427,6 +2434,9 @@ void extras(Ctx& c, const TierPlan& base)
             {
                 const bool before = drawn[(v + n - 1) % n] != 0, after = drawn[v] != 0;
                 if (!before && !after)
+                    continue;
+                // Where this wall meets a side the neighbour walls, the neighbour's wall and post stand there already.
+                if (shared[(v + n - 1) % n] == 2 || shared[v] == 2)
                     continue;
                 const Vec2 at = wall[v], prev = wall[(v + n - 1) % n], next = wall[(v + 1) % n];
                 const Vec2 d0 = glm::normalize(at - prev), d1 = glm::normalize(next - at);
