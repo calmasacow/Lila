@@ -9,6 +9,8 @@
 #include <lila/Profile.h>
 
 #include "curve/Roof.h"
+#include "geo/FoldEdges.h"
+#include "geo/Ops.h"
 
 #include <algorithm>
 #include <tuple>
@@ -1735,6 +1737,18 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         c.r.warnings.push_back(std::string("roof: ") + e.what());
     }
     c.r.warnings.insert(c.r.warnings.end(), rr.warnings.begin(), rr.warnings.end());
+    // The slab's outside folds (eaves, verges, the fascia's bottom) get a small two-step bevel, so they catch the light.
+    if (rr.mesh.numFaces() > 0 && ro.thickness >= 4.0)
+    {
+        lila::geo::FoldEdgeOptions fo;
+        fo.minAngle = 50.0;
+        const std::vector<lila::geo::Index> folds = lila::geo::foldEdges(rr.mesh, fo);
+        lila::geo::BevelOptions bo;
+        bo.offset = std::clamp(ro.thickness * 0.15, 1.0, 2.5);
+        bo.segments = 2;
+        if (!folds.empty())
+            lila::geo::bevelEdges(rr.mesh, folds, bo);
+    }
     if (rr.mesh.numFaces() == 0)
     {
         c.r.warnings.push_back("the " + kind + " roof could not be built on this footprint, so a flat roof was used");
@@ -1902,13 +1916,19 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
             c.addModule(groundModule(ridge[k], out, "roof.ridgeEnd", "ridgeEnd", rpath + "/ridgeEnd" + std::to_string(k),
                                      {endTile, endTile, endTile * 0.5}));
         }
-    // The antenna stands a little in from the ridge's end, clear of its end tile.
-    if (!ridge.empty() && c.rnd(rpath + "/antenna") < c.st.antennas)
+    // The antenna's tripod straddles a real ridge, 1.2 m in from an end that is open to the sky: never on a hip's point or
+    // against a wall. It sits down by its feet's drop down the slopes so they rest on the roof.
+    if (ridge.size() >= 2 && glm::length(ridge[1] - ridge[0]) >= 240.0 && c.rnd(rpath + "/antenna") < c.st.antennas)
     {
-        Vec3 at = ridge.front();
-        if (ridge.size() >= 2 && glm::length(ridge[1] - ridge[0]) > 1.0)
-            at += glm::normalize(ridge[1] - ridge[0]) * std::min(120.0, glm::length(ridge[1] - ridge[0]) / 3.0);
-        c.addModule(groundModule(at, c.spec.front, "roof.clutter.antenna", "antenna", rpath + "/antenna", {30.0, 300.0, 30.0}));
+        const int end = !againstWall(ridge[0]) ? 0 : !againstWall(ridge[1]) ? 1 : -1;
+        if (end >= 0)
+        {
+            const Vec3 a = ridge[size_t(end)], b = ridge[size_t(1 - end)];
+            Vec3 at = a + glm::normalize(b - a) * 120.0;
+            at.y -= 12.0 * std::tan(pitch * kPi / 180.0);
+            const Vec2 along = glm::normalize(Vec2(b.x - a.x, b.z - a.z));
+            c.addModule(groundModule(at, Vec2(-along.y, along.x), "roof.clutter.antenna", "antenna", rpath + "/antenna", {30.0, 300.0, 30.0}));
+        }
     }
     // A gutter along each eave, at its lip: the eaves of a hip roof run past the walls by the overhang at both ends.
     auto edgeLength = [&](size_t e) { return glm::length(ring[(e + 1) % ring.size()] - ring[e]); };

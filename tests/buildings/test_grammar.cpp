@@ -571,6 +571,17 @@ TEST_CASE("buildings: a gable roof's fascias and verges carry the band across th
     {
         if (r->shell.trim[f] != TrimBand || r->shell.part[f] != PartCornice)
             continue;
+        // The fascia's faces, not the thin bevel strips along their edges: area over the longest side is the width across.
+        Vec3 n{0.0};
+        double longest = 0.0;
+        for (uint32_t k = 0; k < r->shell.sizes[f]; ++k)
+        {
+            const Vec3 p = r->shell.pts[off + k], q = r->shell.pts[off + (k + 1) % r->shell.sizes[f]];
+            n += glm::cross(p, q);
+            longest = std::max(longest, glm::length(q - p));
+        }
+        if (0.5 * glm::length(n) / std::max(longest, 1e-6) < 6.0)
+            continue;
         float lo = 1e9f, hi = -1e9f;
         for (uint32_t k = 0; k < r->shell.sizes[f]; ++k)
             lo = std::min(lo, r->shell.uvs[off + k].y), hi = std::max(hi, r->shell.uvs[off + k].y);
