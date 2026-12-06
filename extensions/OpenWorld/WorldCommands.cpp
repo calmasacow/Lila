@@ -30,6 +30,7 @@
 #include <chrono>
 #include <format>
 #include <fstream>
+#include <numbers>
 #include <set>
 
 using namespace lila;
@@ -1572,9 +1573,25 @@ json buildWorld(json spec, const BuildOptions& o)
                     y = p["height"].get<double>();
                 else
                 {
-                    const json r = run("terrainSample", {{"args", {terrain}}, {"points", json::array({json::array({x, 0.0, z})})}});
+                    // A structure garage-sized and up stands on the highest ground under its corners, so its floor never sinks
+                    // into a slope.
+                    json pts = json::array({json::array({x, 0.0, z})});
+                    if (const slots::SlotType* t = slots::resolveType(p.at("type").get<std::string>());
+                        t && std::max(t->footprint.x, t->footprint.z) >= 250.0)
+                    {
+                        const double hd = p.value("heading", 0.0) * std::numbers::pi / 180.0, cs = std::cos(hd), sn = std::sin(hd);
+                        for (const double fx : {-0.5, 0.5})
+                            for (const double fz : {-0.5, 0.5})
+                            {
+                                const double lx = fx * t->footprint.x, lz = fz * t->footprint.z;
+                                pts.push_back(json::array({x + lx * cs + lz * sn, 0.0, z - lx * sn + lz * cs}));
+                            }
+                    }
+                    const json r = run("terrainSample", {{"args", {terrain}}, {"points", pts}});
                     const json& s = r.is_object() ? r["samples"] : r;
-                    y = s.at(0).value("height", 0.0);
+                    y = -1e30;
+                    for (const json& q : s)
+                        y = std::max(y, q.value("height", 0.0));
                 }
                 json slot = {{"id", p.at("id")}, {"type", p.at("type")}, {"position", {x, y + p.value("offset", 0.0), z}}, {"rotateY", p.value("heading", 0.0)}};
                 for (const char* k : {"tags", "payload", "regions"})
