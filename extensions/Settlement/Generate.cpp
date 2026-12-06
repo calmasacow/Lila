@@ -382,6 +382,28 @@ std::vector<Vec2> addPlaza(Layout& l, const Profile& p, double angle)
     l.graph.addPolyline(sq, StreetClass::Collector, 0, true);
     return sq;
 }
+/** True where the ground from a to b rises or falls faster than limit over any few cells of it: a cliff on the way. */
+bool crossesCliff(const Ground& g, Vec2 a, Vec2 b, double limit)
+{
+    if (g.isPlane())
+        return false;
+    const double len = glm::length(b - a);
+    const int n = std::max(1, int(std::ceil(len / g.cellSize())));
+    // The rise is measured over a few cells, so a single noisy cell of terrain does not count as a cliff.
+    const int span = std::max(1, int(std::lround(3.0 * g.cellSize() / std::max(len / n, 1e-6))));
+    std::vector<double> h(size_t(n) + 1);
+    for (int k = 0; k <= n; ++k)
+        h[size_t(k)] = g.height(a + (b - a) * (double(k) / n));
+    for (int k = 0; k < n; ++k)
+    {
+        const int j = std::min(n, k + span);
+        const double run = len * double(j - k) / n;
+        if (run > 1e-6 && std::abs(h[size_t(j)] - h[size_t(k)]) / run > limit)
+            return true;
+    }
+    return false;
+}
+
 bool onWater(const StreetGraph& g, int node)
 {
     for (int e : g.incident(node))
@@ -453,7 +475,8 @@ void joinComponents(Layout& l, const Ground& g)
         const Vec2 pa = graph.nodes[size_t(from)].p, pb = graph.nodes[size_t(to)].p;
         const Vec2 ends[] = {pa, pb};
         const bool dry = l.water.empty() || cutAtWater(std::vector<Vec2>(ends, ends + 2), l.water).size() == 1;
-        if (gap < 3.0 * p.segment && dry && g.gradeAlong(pa, pb) <= steepLimit(p, 1.5) && !crossesExclusion(l, pa, pb))
+        if (gap < 3.0 * p.segment && dry && g.gradeAlong(pa, pb) <= steepLimit(p, 1.5) && !crossesCliff(g, pa, pb, steepLimit(p, 2.5)) &&
+            !crossesExclusion(l, pa, pb))
             graph.addStreet(pa, pb, StreetClass::Local);
         else if (length >= p.segment)
         {
@@ -512,6 +535,39 @@ void dropStreetsInWater(Layout& l)
  * Generated street fragments the wall and water cuts left with no way to the town's network are removed, and the count
  * reported; fragments holding a street you drew stay.
  */
+/**
+ * Generated streets over ground steeper than a route may climb are removed: a straight link, a grid line or a smoothed
+ * route that crosses a cliff would drape road down the rock face. Bridges and drawn streets stay.
+ */
+void dropStreetsOnCliffs(Layout& l, const Ground& g)
+{
+    if (g.isPlane())
+        return;
+    StreetGraph& graph = l.graph;
+    const double limit = steepLimit(l.profile, 2.5);
+    int removed = 0;
+    double length = 0.0;
+    for (size_t e = 0; e < graph.edges.size(); ++e)
+    {
+        const StreetEdge& x = graph.edges[e];
+        if (!graph.isStreet(int(e)) || x.tunnel || x.path >= 0 || x.layer != 0)
+            continue;
+        const Vec2 a = graph.nodes[size_t(x.a)].p, b = graph.nodes[size_t(x.b)].p;
+        // A bridge spans whatever is under it, so only its deck's own climb counts.
+        const double len = std::max(glm::length(b - a), 1e-6);
+        if (x.bridge ? std::abs(g.height(b) - g.height(a)) / len <= limit : !crossesCliff(g, a, b, limit))
+            continue;
+        length += glm::length(b - a);
+        graph.removeEdge(int(e));
+        ++removed;
+    }
+    if (removed)
+        l.streetWarnings.push_back(std::format("{} street pieces ({:.0f} m) over ground too steep to climb were removed", removed, length / 100.0));
+}
+
+/** Street length (cm) of a network cut off from the town's that is kept as a quarter of its own. */
+constexpr double kStandaloneNetwork = 20000.0;
+
 void dropStranded(Layout& l)
 {
     StreetGraph& graph = l.graph;
@@ -538,9 +594,18 @@ void dropStranded(Layout& l)
         return;
     const int main = root(centre);
     std::set<int> drawn;
+    std::map<int, double> networkLength;
     for (size_t e = 0; e < graph.edges.size(); ++e)
-        if (graph.isStreet(int(e)) && graph.edges[e].path >= 0)
-            drawn.insert(root(graph.edges[e].a));
+        if (graph.isStreet(int(e)))
+        {
+            if (graph.edges[e].path >= 0)
+                drawn.insert(root(graph.edges[e].a));
+            networkLength[root(graph.edges[e].a)] += graph.length(int(e));
+        }
+    // A quarter on its own shelf of a hillside, which no climbable street reaches, still stands as a town of its own.
+    for (const auto& [r, len] : networkLength)
+        if (len >= kStandaloneNetwork)
+            drawn.insert(r);
     int removed = 0;
     double length = 0.0;
     for (size_t e = 0; e < graph.edges.size(); ++e)
@@ -642,7 +707,13 @@ std::vector<Vec2> route(const Layout& l, const Ground& g, const Profile& p, Vec2
         clearance = 0.5 * p.widthArterial;
     if (l.routeBook)
         if (const std::vector<Vec2>* booked = l.routeBook->use(a, b, p.maxGrade))
-            return *booked;
+        {
+            bool climbs = true;
+            for (size_t k = 0; k + 1 < booked->size() && climbs; ++k)
+                climbs = !crossesCliff(g, (*booked)[k], (*booked)[k + 1], steepLimit(p, 2.5));
+            if (climbs)
+                return *booked;
+        }
     auto clearOf = [&](Vec2 x, Vec2 y) {
         for (const Polygon& h : l.exclusions)
             if (segmentDistance(h.pts, x, y) < clearance)
@@ -793,6 +864,17 @@ std::vector<Vec2> route(const Layout& l, const Ground& g, const Profile& p, Vec2
     std::vector<char> keepPt(path.size(), 0);
     keepPt.front() = keepPt.back() = 1;
     simplify(path, 0, path.size() - 1, cell * 0.7, keepPt);
+    // A straight run between kept points can cut across the cliff the search went round: those runs keep their points.
+    const double climb = steepLimit(p, 2.5);
+    for (size_t i = 0; i + 1 < path.size();)
+    {
+        size_t j = i + 1;
+        while (!keepPt[j])
+            ++j;
+        if (j > i + 1 && crossesCliff(g, path[i], path[j], climb))
+            std::fill(keepPt.begin() + std::ptrdiff_t(i), keepPt.begin() + std::ptrdiff_t(j), char(1));
+        i = j;
+    }
     std::vector<Vec2> simple;
     for (size_t k = 0; k < path.size(); ++k)
         if (keepPt[k])
@@ -1855,11 +1937,13 @@ Layout build(const Site& site, const Ground& g, const Options& in, const WalkSur
     if (o.blocks)
         cutLargeBlocks(l, g, o);
     pullBackFromWater(l);
+    dropStreetsOnCliffs(l, g);
     if (p.pattern != Pattern::None)
         joinComponents(l, g);
     assignStreetIds(l);
     applyOverrides(l, site);
     afterStreets(l, g, o);
+    dropStreetsOnCliffs(l, g);
     dropStreetsInWater(l);
     dropStranded(l);
     nameStreets(l, site);
