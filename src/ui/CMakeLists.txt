@@ -196,6 +196,7 @@ lila_module(lila_ui UI
     StatusOutput.cpp StatusOutput.h OutputTail.h
     SampleScenes.cpp SampleScenes.h
     SceneDialogs.cpp SceneDialogs.h
+    SceneThumbs.cpp SceneThumbs.h
     SourceControlPanel.cpp SourceControlPanel.h
     TearOff.cpp TearOff.h TearOffLogic.h
     MenuColumns.cpp MenuColumns.h

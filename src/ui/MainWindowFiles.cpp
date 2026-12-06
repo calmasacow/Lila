@@ -1,6 +1,7 @@
 #include "ui/MainWindowDetail.h"
 #include "ui/AchievementRules.h"
 #include "ui/BasicRenderer.h"
+#include "ui/SceneThumbs.h"
 #include "ui/FileDialog.h"
 #include "ui/FileDrop.h"
 #include "ui/Shelf.h"
@@ -105,6 +106,7 @@ bool MainWindow::saveScene(bool saveAs, const std::filesystem::path& target)
     {
         ops::execute("saveScene", {{"args", {path.generic_string()}}}, CallSource::UI);
         addRecentFile(path);
+        ui::sceneThumbs::capture(path);
         vcs::markForAddIfNew(path);
         refreshSourceStatus();
         viewportToast::showActive("Saved " + QString::fromStdWString(path.filename().wstring()));
@@ -139,6 +141,7 @@ bool MainWindow::openScene(const std::filesystem::path& given)
     {
         io::translators::run(io::translators::Op::Open, path, json::object(), CallSource::UI);
         addRecentFile(path);
+        ui::sceneThumbs::captureIfStale(path);
         refreshSourceStatus();
         mViewports->frameUnlessRestored();
         problems.toast("Opened", QString::fromStdWString(path.filename().wstring()));
