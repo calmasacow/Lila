@@ -1477,10 +1477,27 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
     if (st.externalStairs > 0.0 && !c.stairsPlaced && !street && !courtyard && baseTier && tier.floors.size() >= 2 && L >= 450.0 &&
         c.rnd(std::string_view("stairs")) < st.externalStairs)
     {
-        const double h = tier.floors.back().y0 - c.groundLo;
-        c.addModule(wallModule(f, L - 210.0 - cw, c.groundLo, -1.0, "stairs.external", "stairs", fpath + "/stairs", {420.0, h, 120.0},
-                               int(tier.floors.size()) - 1));
-        c.stairsPlaced = true;
+        const double s0 = L - 210.0 - cw;
+        // Never round a door or its stoop, and on the ground under the stairs: a slope across them would bury or lift them.
+        bool clear = true;
+        for (const Module& m : c.r.modules)
+            if ((m.type.starts_with("door") || m.type == "steps" || m.type == "shopfront") && m.path.rfind(fpath + "/", 0) == 0 &&
+                std::abs(glm::dot(m.origin - f.a, f.u) - s0) < 210.0 + 0.5 * m.size.x + 20.0)
+                clear = false;
+        double lo = 1e30, hi = -1e30;
+        for (const double ds : {-200.0, 0.0, 200.0})
+            for (const double out : {-10.0, -110.0})
+            {
+                const Vec3 q = f.at(s0 + ds, 0.0, out);
+                const double g = c.spec.groundAt({q.x, q.z});
+                lo = std::min(lo, g), hi = std::max(hi, g);
+            }
+        const double h = tier.floors.back().y0 - hi;
+        if (clear && hi - lo < 60.0 && h > 150.0)
+        {
+            c.addModule(wallModule(f, s0, hi, -1.0, "stairs.external", "stairs", fpath + "/stairs", {420.0, h, 120.0}, int(tier.floors.size()) - 1));
+            c.stairsPlaced = true;
+        }
     }
 
     r.facades.push_back(fac);
