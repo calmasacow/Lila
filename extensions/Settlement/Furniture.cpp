@@ -414,6 +414,9 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
                 // stands in a grate in paving, so without a sidewalk there is none.
                 fits = (rule.minWidth <= 0.0 || rule.where == "edge") && rule.kind != "tree";
                 offset = std::max(0.0, sec.half() - 40.0);
+                // A park's trees stand in its grass beside the path, their trunks clear of the paving.
+                if (rule.kind == "parkTree")
+                    offset = sec.half() + 150.0;
             }
             if (!fits || length < 0.5 * rule.spacing)
                 continue;
