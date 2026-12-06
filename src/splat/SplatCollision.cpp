@@ -267,6 +267,141 @@ std::vector<std::pair<glm::ivec3, glm::ivec3>> boxCells(std::unordered_set<uint6
     return out;
 }
 
+/** Boxes hashed into 100 cm cells, for testing many points against them. */
+class BoxGrid
+{
+public:
+    explicit BoxGrid(const std::vector<CollisionBox>& boxes) : mBoxes(boxes)
+    {
+        for (size_t i = 0; i < boxes.size(); ++i)
+        {
+            const glm::ivec3 lo = cellOf(boxes[i].center - boxes[i].half), hi = cellOf(boxes[i].center + boxes[i].half);
+            for (int z = lo.z; z <= hi.z; ++z)
+                for (int y = lo.y; y <= hi.y; ++y)
+                    for (int x = lo.x; x <= hi.x; ++x)
+                        mCells[keyOf({x, y, z})].push_back(uint32_t(i));
+        }
+    }
+
+    /** Whether p is inside a box grown by margin, other than boxes of kind skip. */
+    bool inside(const glm::dvec3& p, double margin, const char* skip = nullptr) const
+    {
+        auto it = mCells.find(keyOf(cellOf(p)));
+        if (it == mCells.end())
+            return false;
+        for (uint32_t i : it->second)
+        {
+            const CollisionBox& b = mBoxes[i];
+            if (skip && b.kind == skip)
+                continue;
+            const glm::dvec3 d = glm::abs(p - b.center) - b.half;
+            if (d.x <= margin && d.y <= margin && d.z <= margin)
+                return true;
+        }
+        return false;
+    }
+
+private:
+    static glm::ivec3 cellOf(const glm::dvec3& p) { return glm::ivec3(glm::floor(p / 100.0)); }
+    const std::vector<CollisionBox>& mBoxes;
+    std::unordered_map<uint64_t, std::vector<uint32_t>> mCells;
+};
+
+bool overlaps(const CollisionBox& a, const CollisionBox& b, double grow)
+{
+    const glm::dvec3 d = glm::abs(a.center - b.center) - (a.half + b.half + grow);
+    return d.x <= 0.0 && d.y <= 0.0 && d.z <= 0.0;
+}
+
+/**
+ * Walls reach down to the floor and up to the ceiling they stop short of (within 60 cm), and pieces of one wall with a gap
+ * narrower than fillHoles between them meet, so there are no slots to slip through. Doorways are wider and stay open.
+ */
+void joinSlabs(std::vector<CollisionBox>& boxes, const CollisionOptions& o, int U)
+{
+    LILA_ZONE();
+    const int ua = (U + 1) % 3, va = (U + 2) % 3;
+    for (CollisionBox& w : boxes)
+    {
+        if (w.kind != "wall")
+            continue;
+        double bottom = w.center[U] - w.half[U], top = w.center[U] + w.half[U];
+        double newBottom = bottom, newTop = top;
+        for (const CollisionBox& f : boxes)
+        {
+            if (f.kind == "wall" || f.kind == "object")
+                continue;
+            // Footprints overlap, grown by a wall's thickness.
+            if (std::abs(f.center[ua] - w.center[ua]) > f.half[ua] + w.half[ua] + o.thickness ||
+                std::abs(f.center[va] - w.center[va]) > f.half[va] + w.half[va] + o.thickness)
+                continue;
+            if (f.kind == "floor")
+            {
+                const double floorTop = f.center[U] + f.half[U];
+                if (floorTop <= bottom + 5.0 && bottom - floorTop < 60.0)
+                    newBottom = std::min(newBottom, floorTop);
+            }
+            else
+            {
+                const double ceilingBottom = f.center[U] - f.half[U];
+                if (ceilingBottom >= top - 5.0 && ceilingBottom - top < 60.0)
+                    newTop = std::max(newTop, ceilingBottom);
+            }
+        }
+        w.center[U] = (newBottom + newTop) * 0.5;
+        w.half[U] = (newTop - newBottom) * 0.5;
+    }
+    for (size_t i = 0; i < boxes.size(); ++i)
+    {
+        CollisionBox& a = boxes[i];
+        if (a.kind != "wall")
+            continue;
+        // The wall's thin axis, and the horizontal one it runs along.
+        const int thin = a.half[ua] <= a.half[va] ? ua : va, along = thin == ua ? va : ua;
+        for (size_t j = 0; j < boxes.size(); ++j)
+        {
+            const CollisionBox& b = boxes[j];
+            if (i == j || b.kind != "wall" || std::abs(a.center[thin] - b.center[thin]) > 10.0 || b.half[thin] > b.half[along])
+                continue;
+            const double vertical = std::min(a.center[U] + a.half[U], b.center[U] + b.half[U]) - std::max(a.center[U] - a.half[U], b.center[U] - b.half[U]);
+            if (vertical < 0.5 * std::min(a.half[U], b.half[U]) * 2.0)
+                continue;
+            const double aEnd = a.center[along] + a.half[along], bStart = b.center[along] - b.half[along];
+            const double gap = bStart - aEnd;
+            if (gap > 0.0 && gap < o.fillHoles)
+            {
+                const double start = a.center[along] - a.half[along];
+                a.center[along] = (start + bStart) * 0.5;
+                a.half[along] = (bStart - start) * 0.5;
+            }
+        }
+    }
+}
+
+/** Merges an object's boxes while the merged box is barely bigger than the two it replaces. */
+void mergeBoxes(std::vector<CollisionBox>& boxes)
+{
+    auto volume = [](const CollisionBox& b) { return 8.0 * b.half.x * b.half.y * b.half.z; };
+    for (bool merged = true; merged;)
+    {
+        merged = false;
+        for (size_t i = 0; i < boxes.size() && !merged; ++i)
+            for (size_t j = i + 1; j < boxes.size() && !merged; ++j)
+            {
+                const glm::dvec3 lo = glm::min(boxes[i].center - boxes[i].half, boxes[j].center - boxes[j].half);
+                const glm::dvec3 hi = glm::max(boxes[i].center + boxes[i].half, boxes[j].center + boxes[j].half);
+                const double together = (hi.x - lo.x) * (hi.y - lo.y) * (hi.z - lo.z);
+                if (together <= 1.2 * (volume(boxes[i]) + volume(boxes[j])))
+                {
+                    boxes[i].center = (lo + hi) * 0.5;
+                    boxes[i].half = (hi - lo) * 0.5;
+                    boxes.erase(boxes.begin() + std::ptrdiff_t(j));
+                    merged = true;
+                }
+            }
+    }
+}
+
 /**
  * Boxes for one object's cells: solid from each column's highest cell down to the object's lowest, so a shell becomes the
  * object it wraps even where the floor it stands on took its underside.
@@ -499,16 +634,34 @@ std::vector<CollisionBox> collisionBoxes(const WorldSplats& w, const CollisionOp
         }
     }
 
+    joinSlabs(out, o, U);
+    const size_t slabs = out.size();
+
     if (o.objects)
     {
         const int f = std::max(1, int(std::lround(o.objectCell / cell)));
         std::unordered_map<uint64_t, glm::ivec3> coarse;
+        std::unordered_map<uint64_t, double> coarseWeight;
+        std::unordered_map<uint64_t, size_t> coarseCount;
         for (const auto& [k, v] : vox)
             if (!v.explained)
             {
                 const glm::ivec3 c = glm::ivec3(glm::floor(glm::dvec3(coordOf(k)) / double(f)));
                 coarse.emplace(keyOf(c), c);
+                coarseWeight[keyOf(c)] += v.weight;
+                ++coarseCount[keyOf(c)];
             }
+        // How dense a wall's or floor's voxels typically are: a cluster far fainter than that is blur at a capture's edge.
+        std::vector<float> surfaceWeights;
+        for (const auto& [k, v] : vox)
+            if (v.explained)
+                surfaceWeights.push_back(v.weight);
+        float typical = 0.0f;
+        if (!surfaceWeights.empty())
+        {
+            std::nth_element(surfaceWeights.begin(), surfaceWeights.begin() + std::ptrdiff_t(surfaceWeights.size() / 2), surfaceWeights.end());
+            typical = surfaceWeights[surfaceWeights.size() / 2];
+        }
         std::unordered_set<uint64_t> seen;
         for (const auto& [k0, c0] : coarse)
         {
@@ -539,6 +692,36 @@ std::vector<CollisionBox> collisionBoxes(const WorldSplats& w, const CollisionOp
             for (const glm::ivec3& c : comp)
                 lo3 = glm::min(lo3, c), hi3 = glm::max(hi3, c);
             const glm::dvec3 extent = glm::dvec3(hi3 - lo3 + 1) * double(f) * cell;
+            // Furniture stands on a floor or leans on a wall; noise floats. A small cluster touching neither is dropped.
+            CollisionBox bounds;
+            bounds.center = (glm::dvec3(lo3) + glm::dvec3(hi3 + 1)) * 0.5 * double(f) * cell;
+            bounds.half = extent * 0.5;
+            bool supported = false, buried = false;
+            for (size_t k = 0; k < slabs && !supported; ++k)
+                supported = out[k].kind != "ceiling" && overlaps(bounds, out[k], 30.0);
+            // Fuzz under a floor: below its top, inside its footprint.
+            for (size_t k = 0; k < slabs && !buried; ++k)
+            {
+                const CollisionBox& fl = out[k];
+                const int a1 = (U + 1) % 3, a2 = (U + 2) % 3;
+                buried = fl.kind == "floor" && bounds.center[U] + bounds.half[U] <= fl.center[U] + fl.half[U] + 10.0 &&
+                         std::abs(bounds.center[a1] - fl.center[a1]) + bounds.half[a1] <= fl.half[a1] + 20.0 &&
+                         std::abs(bounds.center[a2] - fl.center[a2]) + bounds.half[a2] <= fl.half[a2] + 20.0;
+            }
+            double weight = 0.0;
+            size_t occupied = 0;
+            for (const glm::ivec3& c : comp)
+            {
+                weight += coarseWeight[keyOf(c)];
+                occupied += coarseCount[keyOf(c)];
+            }
+            const double perVoxel = weight / double(std::max<size_t>(occupied, 1));
+            const bool faint = typical > 0.0f && perVoxel < 0.35 * typical;
+            if ((!supported && extent.x * extent.y * extent.z < 2.0e6) || buried || faint)
+            {
+                ++st.dropped;
+                continue;
+            }
             const int ua = (U + 1) % 3, va = (U + 2) % 3;
             const bool compact = extent[ua] <= 600.0 && extent[va] <= 600.0 && extent[U] <= 300.0;
             // An object that needs too many boxes at this size is boxed again at twice the size: up to eight times for a
@@ -561,6 +744,7 @@ std::vector<CollisionBox> collisionBoxes(const WorldSplats& w, const CollisionOp
                 cells.swap(coarser);
             }
             const double size = double(f * scale) * cell;
+            std::vector<CollisionBox> parts;
             for (const auto& [lo, hi] : boxes)
             {
                 CollisionBox b;
@@ -568,14 +752,55 @@ std::vector<CollisionBox> collisionBoxes(const WorldSplats& w, const CollisionOp
                 const glm::dvec3 l = glm::dvec3(lo) * size, h = glm::dvec3(hi + 1) * size;
                 b.center = (l + h) * 0.5;
                 b.half = (h - l) * 0.5;
-                out.push_back(b);
-                ++st.objects;
+                parts.push_back(b);
             }
+            mergeBoxes(parts);
+            st.objects += parts.size();
+            out.insert(out.end(), parts.begin(), parts.end());
         }
     }
     if (stats)
         *stats = st;
     return out;
+}
+
+CollisionReport collisionReport(const WorldSplats& w, const std::vector<CollisionBox>& boxes, bool zUp)
+{
+    LILA_ZONE();
+    CollisionReport r;
+    r.boxes = boxes.size();
+    const BoxGrid grid(boxes);
+    // Surface: small, flat, opaque splats, the ones a wall, floor or piece of furniture is made of.
+    size_t surface = 0, covered = 0;
+    const size_t step = std::max<size_t>(1, w.position.size() / 300'000);
+    for (size_t i = 0; i < w.position.size(); i += step)
+    {
+        if (w.flatness[i] > 0.35f || w.opacity[i] < 0.5f || w.size[i] > 20.0f)
+            continue;
+        ++surface;
+        covered += grid.inside(w.position[i], 10.0) ? 1 : 0;
+    }
+    r.coverage = surface ? double(covered) / double(surface) : 0.0;
+    // Room to stand: points over the floors, 50 cm apart, at 50, 100 and 150 cm, and how many no box other than a floor holds.
+    const int U = zUp ? 2 : 1, ua = (U + 1) % 3, va = (U + 2) % 3;
+    size_t samples = 0, free = 0;
+    for (const CollisionBox& f : boxes)
+    {
+        // Floors under a square metre are table tops, shelves and steps, not somewhere to stand.
+        if (f.kind != "floor" || 4.0 * f.half[ua] * f.half[va] < 10000.0)
+            continue;
+        for (double a = f.center[ua] - f.half[ua] + 25.0; a < f.center[ua] + f.half[ua]; a += 50.0)
+            for (double b = f.center[va] - f.half[va] + 25.0; b < f.center[va] + f.half[va]; b += 50.0)
+                for (double h : {50.0, 100.0, 150.0})
+                {
+                    glm::dvec3 p;
+                    p[ua] = a, p[va] = b, p[U] = f.center[U] + f.half[U] + h;
+                    ++samples;
+                    free += grid.inside(p, 0.0, "floor") ? 0 : 1;
+                }
+    }
+    r.freeSpace = samples ? double(free) / double(samples) : 0.0;
+    return r;
 }
 
 Node* collisionNode(Graph& g, const Node& splat)
@@ -676,7 +901,8 @@ void registerCollisionCommand()
                "windows and the ground under parked cars filled and doorways left open. What is left, such as furniture, cars, steps "
                "and kerbs, becomes solid boxes. The boxes go in one UCX_<splat> mesh under the splat, replacing any made before, so "
                "you can move, delete or add shapes before sending. It draws as a grey wireframe. Select it in the Outliner to edit it. Level the capture first with splatLevel, because the boxes "
-               "follow the scene's axes. Returns counts by kind.",
+               "follow the scene's axes. Returns counts by kind, coverage (the share of the capture's surface the boxes reach) and "
+               "freeSpace (the share of room to stand over the floors that no box blocks).",
         .positionalDoc = "gaussianSplat",
         .flags = {{"cell", "", T::Float, 10.0, "Voxel size surfaces are found at, cm.", {}, "", 2.0, 100.0},
                   {"thickness", "t", T::Float, 20.0, "Wall and ceiling thickness, cm. Floors go this far down.", {}, "", 1.0},
@@ -729,8 +955,12 @@ void registerCollisionCommand()
             g.setValue({m->id(), scene::MeshNode::kInMesh, -1}, scene::MeshPtr(std::make_shared<geo::Mesh>(std::move(mesh))));
             // A grey wireframe over the capture rather than solid boxes hiding it; the Outliner still selects it.
             ops::execute("objectDisplay", {{"args", {m->path()}}, {"template", true}, {"renderable", false}});
+            const CollisionReport report = collisionReport(splat::worldSplats(g, *splat), boxes, o.zUp);
             return {{"mesh", m->path()},
                     {"boxes", boxes.size()},
+                    {"coverage", report.coverage},
+                    {"freeSpace", report.freeSpace},
+                    {"dropped", st.dropped},
                     {"floors", st.floors},
                     {"ceilings", st.ceilings},
                     {"walls", st.walls},

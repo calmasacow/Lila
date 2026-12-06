@@ -58,7 +58,20 @@ struct CollisionStats
     size_t voxels = 0;
     size_t planes = 0;
     size_t floors = 0, ceilings = 0, walls = 0, objects = 0;
+    /** Clusters dropped as noise: small ones touching no floor or wall, ones under a floor, and faint ones. */
+    size_t dropped = 0;
 };
+
+/** How well a set of boxes fits a capture. */
+struct CollisionReport
+{
+    size_t boxes = 0;
+    /** Share of the capture's surface splats (small, flat, opaque) within 10 cm of a box. */
+    double coverage = 0.0;
+    /** Share of points 50 to 150 cm over floors of a square metre or more that no box other than a floor holds. */
+    double freeSpace = 0.0;
+};
+LILA_SCENE_API CollisionReport collisionReport(const WorldSplats& w, const std::vector<CollisionBox>& boxes, bool zUp);
 
 /** Collision for a capture: walls, floors and ceilings as thin boxes, the rest as solid object boxes. Axis-aligned in world. */
 LILA_SCENE_API std::vector<CollisionBox> collisionBoxes(const WorldSplats& w, const CollisionOptions& o, CollisionStats* stats = nullptr);

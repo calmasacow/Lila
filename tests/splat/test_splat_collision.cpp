@@ -1,7 +1,13 @@
 #include "SynthScene.h"
 #include "splat/SplatCollision.h"
 
+#include "ops/Command.h"
+#include "scene/Graph.h"
+
 #include <doctest/doctest.h>
+
+#include <cstdlib>
+#include <filesystem>
 
 using namespace lila::splat;
 
@@ -80,4 +86,40 @@ TEST_CASE("splat collision: noise and blur are left out")
     const std::vector<CollisionBox> boxes = collisionBoxes(splattest::world(s), CollisionOptions{});
     CHECK_FALSE(inside(boxes, {310, 180, 250}));
     CHECK_FALSE(inside(boxes, {200, 120, 300}));
+}
+
+TEST_CASE("splat collision: walls reach the floor and ceiling, and floating noise is dropped")
+{
+    SplatSet s = splattest::house();
+    // A noise blob in the middle of the room, touching nothing.
+    std::mt19937 rng(11);
+    splattest::addBall(s, {300, 130, 250}, 25, rng);
+    CollisionStats st;
+    const std::vector<CollisionBox> boxes = collisionBoxes(splattest::world(s), CollisionOptions{}, &st);
+    CHECK(st.dropped >= 1);
+    CHECK_FALSE(inside(boxes, {300, 130, 250}));
+    // No slot between the walls and the floor or ceiling.
+    CHECK(inside(boxes, {0, 2, 250}));
+    CHECK(inside(boxes, {0, 248, 250}));
+    const CollisionReport r = collisionReport(splattest::world(s), boxes, false);
+    MESSAGE("coverage ", r.coverage, " free ", r.freeSpace, " boxes ", r.boxes);
+    CHECK(r.coverage > 0.95);
+    CHECK(r.freeSpace > 0.85);
+}
+
+TEST_CASE("splat collision: real captures" * doctest::skip(std::getenv("LILA_SPLAT_SAMPLES") == nullptr))
+{
+    // Measured, not judged: how much of each capture's surface the boxes reach and how much room is left to stand.
+    const std::filesystem::path dir = std::getenv("LILA_SPLAT_SAMPLES");
+    for (const char* name : {"apartment.sog", "hotel-culpture.compressed.ply", "knock-community-hall.sog"})
+    {
+        lila::ops::execute("newScene", lila::json::object());
+        const lila::json r = lila::ops::execute("importGaussianSplat", {{"args", {(dir / name).generic_string()}}});
+        const lila::json c = lila::ops::execute("splatCollision", {{"args", {r["node"]}}});
+        MESSAGE(std::string(name), ": ", c.dump());
+        // Measured on 2026-12-06: coverage 0.95 to 1.0, room to stand 0.55 (a furnished hotel hall) to 0.89, 410 to 730 boxes.
+        CHECK(c["coverage"].get<double>() > 0.9);
+        CHECK(c["freeSpace"].get<double>() > 0.5);
+        CHECK(c["boxes"].get<int>() < 900);
+    }
 }
