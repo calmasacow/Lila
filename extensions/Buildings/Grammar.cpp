@@ -13,6 +13,7 @@
 #include "geo/Ops.h"
 
 #include <algorithm>
+#include <set>
 #include <tuple>
 #include <cmath>
 #include <numbers>
@@ -1744,11 +1745,34 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         c.r.warnings.push_back(std::string("roof: ") + e.what());
     }
     c.r.warnings.insert(c.r.warnings.end(), rr.warnings.begin(), rr.warnings.end());
-    // The slab's outside folds (eaves, verges, the fascia's bottom) get a small two-step bevel, so they catch the light.
+    // The ridge lines, before any bevel moves them: the top edges of the slab, level and at its highest.
+    std::vector<std::pair<Vec3, Vec3>> ridgeLines;
+    {
+        double top = -1e300;
+        for (lila::geo::Index pi = 0; pi < rr.mesh.pointCapacity(); ++pi)
+            if (rr.mesh.pointValid(pi))
+                top = std::max(top, rr.mesh.position(pi).y);
+        std::set<std::pair<lila::geo::Index, lila::geo::Index>> seen;
+        for (lila::geo::Index fi = 0; fi < rr.mesh.faceCapacity(); ++fi)
+        {
+            if (!rr.mesh.faceValid(fi))
+                continue;
+            const std::vector<lila::geo::Index> fp = rr.mesh.facePoints(fi);
+            for (size_t k = 0; k < fp.size(); ++k)
+            {
+                const lila::geo::Index i0 = fp[k], i1 = fp[(k + 1) % fp.size()];
+                const Vec3 a = rr.mesh.position(i0), b = rr.mesh.position(i1);
+                if (a.y > top - 1.0 && b.y > top - 1.0 && glm::length(b - a) > 40.0 && seen.insert(std::minmax(i0, i1)).second)
+                    ridgeLines.push_back({a, b});
+            }
+        }
+    }
+    // Every fold of the slab (eaves, verges, the fascia's bottom, hips and the ridge) gets a small two-step bevel, so they catch
+    // the light.
     if (rr.mesh.numFaces() > 0 && ro.thickness >= 4.0)
     {
         lila::geo::FoldEdgeOptions fo;
-        fo.minAngle = 50.0;
+        fo.minAngle = 10.0;
         const std::vector<lila::geo::Index> folds = lila::geo::foldEdges(rr.mesh, fo);
         lila::geo::BevelOptions bo;
         bo.offset = std::clamp(ro.thickness * 0.15, 1.0, 2.5);
@@ -1875,6 +1899,40 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
             c.r.shell.poly(r, fuv, 4, MatTrim, TrimNone, owner, PartCornice, -1, c.cTrim);
         }
 
+    // A tiled roof's ridge carries a rounded cap of ridge tiles along it, running a little past each end: what the end tiles
+    // stand on.
+    constexpr double kCapR = 13.0, kCapRun = 14.0;
+    if (roofMat == MatKawara)
+        for (const auto& [ra, rb] : ridgeLines)
+        {
+            const Vec3 u = glm::normalize(rb - ra), side = glm::normalize(glm::cross(kUp, u));
+            const Vec3 p0 = ra - u * kCapRun, p1 = rb + u * kCapRun;
+            constexpr int kSeg = 6;
+            std::vector<Vec3> ring0, ring1;
+            for (int k = 0; k <= kSeg; ++k)
+            {
+                const double t = kPi * k / kSeg;
+                const Vec3 off = side * (std::cos(t) * kCapR) + kUp * (std::sin(t) * kCapR * 0.8 - 2.0);
+                ring0.push_back(p0 + off), ring1.push_back(p1 + off);
+            }
+            const double len = glm::length(p1 - p0);
+            for (int k = 0; k < kSeg; ++k)
+            {
+                const Vec3 q[4] = {ring0[size_t(k)], ring1[size_t(k)], ring1[size_t(k + 1)], ring0[size_t(k + 1)]};
+                const glm::vec2 cuv4[4] = {{0.0f, float(k) / kSeg}, {float(len / 200.0), float(k) / kSeg}, {float(len / 200.0), float(k + 1) / kSeg},
+                                         {0.0f, float(k + 1) / kSeg}};
+                c.r.shell.poly(q, cuv4, 4, roofMat, TrimNone, owner, PartRoof, -1, c.cRoof);
+            }
+            for (const auto* capRing : {&ring0, &ring1})
+            {
+                std::vector<Vec3> cap(capRing->begin(), capRing->end());
+                if (capRing == &ring0)
+                    std::reverse(cap.begin(), cap.end());
+                std::vector<glm::vec2> cuv(cap.size(), glm::vec2(0.5f));
+                c.r.shell.poly(cap.data(), cuv.data(), cap.size(), roofMat, TrimNone, owner, PartRoof, -1, c.cRoof);
+            }
+        }
+
     // The ridge: its end points, for end tiles and a TV antenna.
     std::vector<Vec3> ridge;
     for (lila::geo::Index pi = 0; pi < rr.mesh.pointCapacity(); ++pi)
@@ -1920,7 +1978,12 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
             const Vec3& other = ridge[k == 0 ? 1 : (k == 1 ? 0 : (k ^ 1))];
             const Vec2 along = Vec2(ridge[k].x - other.x, ridge[k].z - other.z);
             const Vec2 out = glm::length(along) > 1.0 ? along : Vec2(ridge[k].x, ridge[k].z) - centre;
-            c.addModule(groundModule(ridge[k], out, "roof.ridgeEnd", "ridgeEnd", rpath + "/ridgeEnd" + std::to_string(k),
+            // Stood on the ridge cap's end, half its height up.
+            Vec3 at = ridge[k];
+            if (glm::length(out) > 1e-9)
+                at += Vec3(glm::normalize(out).x, 0.0, glm::normalize(out).y) * kCapRun * 0.5;
+            at.y += kCapR * 0.4;
+            c.addModule(groundModule(at, out, "roof.ridgeEnd", "ridgeEnd", rpath + "/ridgeEnd" + std::to_string(k),
                                      {endTile, endTile, endTile * 0.5}));
         }
     // The antenna's tripod straddles a real ridge, 1.2 m in from an end that is open to the sky: never on a hip's point or
@@ -2563,7 +2626,7 @@ void footClutter(Ctx& c, const TierPlan& base)
         };
         const int n = int(L / 100.0 * perM + c.rnd(ep + "/n"));
         for (int i = 0; i < n; ++i)
-            place(i, 30.0 + c.rnd(ep + "/d" + std::to_string(i)) * 20.0, "clutter", {80.0, 80.0, 60.0}, "prop.clutter." + band, 110.0);
+            place(i, 65.0 + c.rnd(ep + "/d" + std::to_string(i)) * 15.0, "clutter", {80.0, 80.0, 60.0}, "prop.clutter." + band, 110.0);
         if (clear >= 350.0 && yardPerM > 0.0)
         {
             const int ny = int(L / 100.0 * yardPerM + c.rnd(ep + "/ny"));
