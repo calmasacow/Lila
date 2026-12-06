@@ -171,6 +171,12 @@ void fitToModule(glm::dmat4& frame, const Module& m)
         frame[1] *= m.size.y / t->footprint.y;
     else if (const double nominal = m.data.is_object() ? m.data.value("nominalHeight", 0.0) : 0.0; nominal > 1.0)
         frame[1] *= m.size.y / nominal;
+    // A sign wider than its facade's span shrinks to fit, whole, so its text keeps its proportions.
+    if (m.type.starts_with("sign.") && m.type != "sign.blade" && m.size.x < t->footprint.x)
+    {
+        const double k = m.size.x / t->footprint.x;
+        frame[0] *= k, frame[1] *= k, frame[2] *= k;
+    }
     // Ivy keeps its leaves' shape: a shorter patch is a smaller one, not a squashed one.
     if (m.type == "roof.ridgeEnd" || m.type == "facade.ivy")
     {

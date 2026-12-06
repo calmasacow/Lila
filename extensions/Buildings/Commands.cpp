@@ -259,26 +259,68 @@ struct GroundSampler
             return std::nullopt;
         }
     }
-    explicit GroundSampler(const std::string& name) : node(name)
+    /** The settlement's own ground (lots, roads, sidewalks), which can lie over the terrain: props stand on whichever is on top. */
+    std::shared_ptr<const geo::Mesh> coverMesh;
+    geo::MeshBvh cover;
+    bool coverOk = false;
+
+    static std::shared_ptr<geo::Mesh> worldMesh(const std::vector<std::string>& names)
     {
         scene::Graph& g = G();
-        scene::Node* n = node.empty() ? nullptr : g.find(node);
-        if (!n)
-            return;
-        std::shared_ptr<const geo::Mesh> local = lila::slots::combinedMesh(g, n->id());
-        if (!local || local->numFaces() == 0)
-            return;
-        geo::Mesh world = *local;
-        if (n->type().isA("transform"))
+        auto out = std::make_shared<geo::Mesh>();
+        std::vector<glm::dvec3> pts;
+        std::vector<geo::Index> sizes, idx;
+        for (const std::string& name : names)
         {
-            const glm::dmat4 m = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
-            for (geo::Index p = 0; p < world.pointCapacity(); ++p)
-                if (world.pointValid(p))
-                    world.setPosition(p, glm::dvec3(m * glm::dvec4(world.position(p), 1.0)));
+            scene::Node* n = name.empty() ? nullptr : g.find(name);
+            if (!n)
+                continue;
+            std::shared_ptr<const geo::Mesh> local = lila::slots::combinedMesh(g, n->id());
+            if (!local || local->numFaces() == 0)
+                continue;
+            const glm::dmat4 m = n->type().isA("transform") ? n->as<glm::dmat4>(scene::Transform::kWorldMatrix) : glm::dmat4(1.0);
+            for (geo::Index f = 0; f < local->faceCapacity(); ++f)
+                if (local->faceValid(f))
+                {
+                    const std::vector<geo::Index> fp = local->facePoints(f);
+                    sizes.push_back(geo::Index(fp.size()));
+                    for (geo::Index p : fp)
+                    {
+                        idx.push_back(geo::Index(pts.size()));
+                        pts.push_back(glm::dvec3(m * glm::dvec4(local->position(p), 1.0)));
+                    }
+                }
         }
-        mesh = std::make_shared<geo::Mesh>(std::move(world));
-        bvh.build(*mesh);
-        ok = true;
+        if (sizes.empty())
+            return nullptr;
+        *out = geo::Mesh::fromPolygons(pts, sizes, idx);
+        return out;
+    }
+    explicit GroundSampler(const std::string& name) : node(name)
+    {
+        if (std::shared_ptr<geo::Mesh> world = worldMesh({node}))
+        {
+            mesh = world;
+            bvh.build(*mesh);
+            ok = true;
+        }
+    }
+    void addCover(const std::vector<std::string>& names)
+    {
+        if (std::shared_ptr<geo::Mesh> world = worldMesh(names))
+        {
+            coverMesh = world;
+            cover.build(*coverMesh);
+            coverOk = true;
+        }
+    }
+    /** base, or the settlement's ground over it where that lies higher. */
+    double top(Vec2 p, double base) const
+    {
+        geo::BvhHit hit;
+        if (coverOk && cover.raycast({p.x, 1e7, p.y}, {0.0, -1.0, 0.0}, hit))
+            return std::max(base, 1e7 - hit.t);
+        return base;
     }
     std::optional<double> at(Vec2 p) const
     {
@@ -286,7 +328,7 @@ struct GroundSampler
             return std::nullopt;
         geo::BvhHit hit;
         if (bvh.raycast({p.x, 1e7, p.y}, {0.0, -1.0, 0.0}, hit))
-            return 1e7 - hit.t;
+            return top(p, 1e7 - hit.t);
         return std::nullopt;
     }
 };
@@ -297,7 +339,11 @@ void sampleCorners(Spec& s, const GroundSampler& gs)
         return;
     std::vector<double> hs;
     if (std::optional<std::vector<double>> t = gs.terrain(s.footprint))
+    {
         hs = std::move(*t);
+        for (size_t k = 0; k < hs.size(); ++k)
+            hs[k] = gs.top(s.footprint[k], hs[k]);
+    }
     else
         for (const Vec2& p : s.footprint)
         {
@@ -325,7 +371,7 @@ void sampleCorners(Spec& s, const GroundSampler& gs)
     const std::optional<std::vector<double>> fromTerrain = gs.terrain(at);
     std::vector<int32_t> patch(at.size());
     for (size_t k = 0; k < at.size(); ++k)
-        patch[k] = int32_t(std::lround(fromTerrain ? (*fromTerrain)[k] : gs.at(at[k]).value_or(s.groundAt(at[k]))));
+        patch[k] = int32_t(std::lround(fromTerrain ? gs.top(at[k], (*fromTerrain)[k]) : gs.at(at[k]).value_or(s.groundAt(at[k]))));
     s.patchOrigin = lo;
     s.patchCell = cell;
     s.patchW = w;
@@ -1334,7 +1380,9 @@ void registerCommands(ext::Context& ctx)
             if (!groundNode.empty())
             {
                 LILA_ZONE_N("buildings.groundSamples");
-                const GroundSampler gs(groundNode);
+                GroundSampler gs(groundNode);
+                if (!settlement.empty())
+                    gs.addCover({settlement, settlement + "_Roads", settlement + "_Sidewalks"});
                 for (Spec& s : specs)
                     sampleCorners(s, gs);
             }
