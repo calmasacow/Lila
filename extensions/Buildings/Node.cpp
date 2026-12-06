@@ -371,6 +371,40 @@ void exec(ExecContext& c)
         shell.reserve(4096);
         // Neighbouring lots whose walls meet both put a post where they meet: one stands there, not two inside each other.
         std::vector<glm::dvec3> posts;
+        // A neighbour's lot wall or hedge can stand where one building's clutter reaches: what stands on the ground keeps out
+        // of every wall in the cell, not only its own building's.
+        struct Rect
+        {
+            glm::dvec2 c, ax[2];
+            double e[2];
+        };
+        auto rectOf = [](const Module& m, double depth) {
+            const glm::dvec2 x = glm::normalize(glm::dvec2(m.x.x, m.x.z) + glm::dvec2(1e-12, 0.0));
+            const glm::dvec2 z = glm::normalize(glm::dvec2(m.z.x, m.z.z) + glm::dvec2(0.0, 1e-12));
+            return Rect{{m.origin.x, m.origin.z}, {x, z}, {m.size.x * 0.5, depth * 0.5}};
+        };
+        auto meet = [](const Rect& a, const Rect& b) {
+            for (const Rect* r : {&a, &b})
+                for (const glm::dvec2& L : r->ax)
+                {
+                    const double ra = a.e[0] * std::abs(glm::dot(a.ax[0], L)) + a.e[1] * std::abs(glm::dot(a.ax[1], L));
+                    const double rb = b.e[0] * std::abs(glm::dot(b.ax[0], L)) + b.e[1] * std::abs(glm::dot(b.ax[1], L));
+                    if (std::abs(glm::dot(b.c - a.c, L)) >= ra + rb)
+                        return false;
+                }
+            return true;
+        };
+        std::vector<Rect> lotWalls;
+        for (size_t i = 0; i < n; ++i)
+            for (const Module& m : pub->results[i]->modules)
+                if (m.type.starts_with("wall.perimeter") || m.type == "wall.post" || m.type == "gate")
+                    lotWalls.push_back(rectOf(m, m.type == "wall.perimeter.hedge" ? std::max(m.size.z, 75.0) : m.size.z));
+        auto inLotWall = [&](const Module& m) {
+            if (!m.type.starts_with("prop.") && !(m.type.starts_with("plant.") && !m.type.starts_with("plant.garden.tree")))
+                return false;
+            const Rect r = rectOf(m, m.size.z);
+            return std::ranges::any_of(lotWalls, [&](const Rect& w) { return meet(r, w); });
+        };
         for (size_t i = 0; i < n; ++i)
         {
             const Result& r = *pub->results[i];
@@ -389,6 +423,8 @@ void exec(ExecContext& c)
             for (size_t k = 0; k < r.modules.size(); ++k)
             {
                 const Module& m = r.modules[k];
+                if (inLotWall(m))
+                    continue;
                 if (m.type == "wall.post")
                 {
                     if (std::ranges::any_of(posts, [&](const glm::dvec3& q) { return glm::length(glm::dvec2(q.x - m.origin.x, q.z - m.origin.z)) < 40.0; }))
