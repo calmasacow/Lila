@@ -570,6 +570,10 @@ TEST_CASE("roads: commands lay, list, route, build, export and protect roads on 
     json removed = run("terrainRoadRemove", {{"args", {mesh}}, {"ids", {"farm", "trail"}}});
     CHECK(removed.size() == 2);
     CHECK(run("terrainRoads", {{"args", {mesh}}})["layers"]["Roads"].size() == 1);
+    // A removed road's built meshes go with it.
+    CHECK(run("objExists", {{"args", {surface}}}).get<bool>());
+    run("terrainRoadRemove", {{"args", {mesh}}, {"ids", {"pass"}}});
+    CHECK(!run("objExists", {{"args", {surface}}}).get<bool>());
     fs::remove_all(dir);
 }
 

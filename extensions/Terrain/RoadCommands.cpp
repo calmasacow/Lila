@@ -1321,6 +1321,13 @@ bool registerRoads(ext::Context& ctx)
             node->values["roads"] = kept.dump();
             dropUnusedSources(t.group, kRoadSourcePrefix, "TerrainRoads", {"roads"});
             commitGroup(t, "terrainRoadRemove");
+            // The meshes terrainRoadBuild made for a road go with it.
+            json built = json::array();
+            for (const json& id : removed)
+                for (scene::NodeId n : roadGroups(g, id.get<std::string>()))
+                    built.push_back(g.fullPath(n));
+            if (!built.empty())
+                ops::execute("delete", {{"args", built}});
             return removed;
         },
         .examples = {"terrainRoadRemove('Terrain', ids=['passRoad'])"},
