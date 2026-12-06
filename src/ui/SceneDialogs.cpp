@@ -12,6 +12,7 @@
 #include "io/SceneFile.h"
 #include "io/SceneHistory.h"
 #include "ui/SampleScenes.h"
+#include "ui/Telemetry.h"
 #include "ui/AchievementRules.h"
 #include "ui/Controls.h"
 #include "ui/Credits.h"
@@ -1123,7 +1124,11 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
     const char* showPref = welcome ? kShowWelcomePref : kShowRecentPref;
     auto* show = new QCheckBox(welcome ? "Show welcome at startup" : "Show on startup", this);
     show->setChecked(PrefStore::get().value<bool>("general", showPref, true));
-    connect(show, &QCheckBox::toggled, this, [showPref](bool on) { PrefStore::get().set("general", showPref, on); });
+    connect(show, &QCheckBox::toggled, this, [showPref, welcome](bool on) {
+        PrefStore::get().set("general", showPref, on);
+        if (welcome && !on)
+            telemetry::welcomeTurnedOff();
+    });
 
     if (welcome)
     {
