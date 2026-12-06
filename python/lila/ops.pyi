@@ -3192,6 +3192,13 @@ def exportFile(*objects: Any, translator: str | None = None, options: Any | None
         options: {flag: value} passed on to the translator's command.
     """
 
+def exportGaussianSplat(*objects: Any) -> Any:
+    """Write a Gaussian splat as a standard 3DGS .ply, cleaned by its filters and cut by its clip boxes, in its file's units and axes so other splat tools read it as they read the original. Returns {path, splats}.
+
+    Args:
+        objects: path gaussianSplat.
+    """
+
 def exportGltf(*objects: Any, binary: bool | None = None, embedImages: bool | None = None, embedBuffers: bool | None = None, textures: bool | None = None, copyTextures: bool | None = None, kind: str | None = None, maxInfluences: int | None = None, animation: bool | None = None, bakeAnimation: bool | None = None, deformOnly: bool | None = None, start: float | None = None, end: float | None = None, take: str | None = None, takes: Any | None = None, tangents: bool | None = None, normals: bool | None = None, morphNormals: bool | None = None, draco: bool | None = None, dracoPositionBits: int | None = None, dracoNormalBits: int | None = None, dracoUvBits: int | None = None, dracoColorBits: int | None = None, dracoGenericBits: int | None = None, dracoLevel: int | None = None, worldSpace: bool | None = None, atOrigin: bool | None = None, children: bool | None = None, units: str | None = None, selectionOnly: bool | None = None, unrealCheck: bool | None = None, k: str | None = None, mi: int | None = None, anim: bool | None = None, bake: bool | None = None, do: bool | None = None, st: float | None = None, et: float | None = None, ws: bool | None = None, u: str | None = None, sl: bool | None = None, uc: bool | None = None) -> Any:
     """Export the evaluated meshes, skeletons and cameras to glTF 2.0 as binary .glb, or JSON .gltf with a .bin and image files next to it (or everything embedded as data URIs). Objects default to the selection (or the whole scene with selectionOnly=False). Axes become glTF's Y up with the model facing +Z, lengths metres (see units).
 
@@ -5015,6 +5022,21 @@ def importFootage(*objects: Any, camera: str | None = None, take: str | None = N
         importFootage('ref/shot010.mov', camera='shotCam', frame=1001)
     """
 
+def importGaussianSplat(*objects: Any, name: str | None = None, unitScale: float | None = None, frame: str | None = None, shDegree: int | None = None, level: bool | None = None, n: str | None = None) -> Any:
+    """Import a Gaussian splat capture: a .ply from a trainer or capture app (3DGS or SuperSplat's compressed .ply), a .sog (SuperSplat), a .spz or a .splat. It is turned from the file's axes into the scene's and, unless level is off, levelled: the floor flat at 0, walls square to the axes and the middle at the origin. Faint splats and detached floaters are dropped (the node's minOpacity and floaters). Returns the node, its counts and the levelling.
+
+    Args:
+        objects: path.
+        name: Node name. The file's by default. Short form n.
+        unitScale: cm per file unit. Capture apps write metres. Default 100.0.
+        frame: The file's axes: auto (by format), yDown (COLMAP, most .ply), yUp (.spz) or zUp. One of 'auto', 'yDown', 'yUp', 'zUp'. Default 'auto'.
+        shDegree: View-dependent colour detail to keep, 0 to 3. Default 3.
+        level: Level the capture (splatLevel) after import. Default True.
+
+    Examples:
+        importGaussianSplat("D:/captures/house.ply")
+    """
+
 def importGltf(*objects: Any, parent: str | None = None, skins: bool | None = None, animation: bool | None = None, take: str | None = None, setPlayback: bool | None = None, materials: bool | None = None, textureDir: str | None = None, report: bool | None = None, select: bool | None = None, p: str | None = None, anim: bool | None = None) -> Any:
     """Import a glTF 2.0 file (.gltf with its .bin and images, embedded data URIs, or binary .glb). The default scene's nodes come in as transforms, joints, meshes and cameras. Units and axes convert from glTF's Y-up metres to the scene's axes and cm.
 
@@ -5082,7 +5104,7 @@ def importPicker(*objects: Any, name: str | None = None, replace: bool | None = 
     """
 
 def importPly(*objects: Any, unit: str | None = None, upAxis: str | None = None, normals: bool | None = None, georeference: bool | None = None, report: bool | None = None) -> Any:
-    """Import a PLY file (ASCII or binary, either byte order) as one mesh: polygons with normals, UVs (per vertex or MeshLab's per-corner texcoord), vertex colors as colorSet and face colors as faceColor. Other numeric vertex and face properties (quality, intensity, confidence...) become float attributes of the same name. A file with only vertices comes in as a point cloud: a mesh of loose points. Returns the new mesh names, or with report=True a dict of nodes, pointCloud, textureFiles and skipped.
+    """Import a PLY file (ASCII or binary, either byte order) as one mesh: polygons with normals, UVs (per vertex or MeshLab's per-corner texcoord), vertex colors as colorSet and face colors as faceColor. Other numeric vertex and face properties (quality, intensity, confidence...) become float attributes of the same name. A file with only vertices comes in as a point cloud: a mesh of loose points. A Gaussian splat .ply goes to importGaussianSplat instead. Returns the new mesh names, or with report=True a dict of nodes, pointCloud, textureFiles and skipped.
 
     Args:
         objects: path.
@@ -5886,6 +5908,14 @@ def meshRepair(*objects: Any, mode: str | None = None, coincident: bool | None =
         flippedNormals: Faces wound against the rest of their shell, or closed shells facing inward (repair turns them). Default True.
         tolerance: Distance under which points coincide and edges and faces count as zero size, cm. Negative scales with the mesh. Default -1.0.
         removeLoose: Repair also removes points and edges left without faces. Default True.
+    """
+
+def meshSeparateCoplanar(*objects: Any, offset: float | None = None) -> Any:
+    """Move apart the parts of a mesh whose faces lie on top of each other, facing the same way (they flicker in a renderer): the smaller part of each such pair moves offset cm out along that face's normal, until none are left. Works on the editable mesh, under its modifiers. meshCheck counts them. Returns how many parts moved.
+
+    Args:
+        objects: [mesh...].
+        offset: How far a part moves, cm. Default 0.1.
     """
 
 def mirrorBendBoneCVs(*objects: Any) -> Any:
@@ -10323,6 +10353,45 @@ def spaceLocator(name: str | None = None, position: Sequence[float] | None = Non
         skipSelect: Don't select the new locator. Short form ss. Default False.
     """
 
+def splatClipBox(*objects: Any) -> Any:
+    """Add a clip box to a Gaussian splat, around all of it, parented under it and selected. Shrink and move it to keep only what you want, or set the splat's clipMode to outside to cut the inside away. The view, collision and every export use it. Returns the box's name.
+
+    Args:
+        objects: gaussianSplat.
+    """
+
+def splatCollision(*objects: Any, cell: float | None = None, thickness: float | None = None, fillHoles: float | None = None, minPlaneArea: float | None = None, objects: bool | None = None, objectCell: float | None = None, maxSplatSize: float | None = None, minDensity: float | None = None, t: float | None = None) -> Any:
+    """Make collision for a Gaussian splat capture. Its walls, floors and ceilings become thin boxes that follow them, with windows and the ground under parked cars filled and doorways left open. What is left, such as furniture, cars, steps and kerbs, becomes solid boxes. The boxes go in one UCX_<splat> mesh under the splat, replacing any made before, so you can move, delete or add shapes before sending. It draws as a grey wireframe. Select it in the Outliner to edit it. Level the capture first with splatLevel, because the boxes follow the scene's axes. Returns counts by kind, coverage (the share of the capture's surface the boxes reach) and freeSpace (the share of room to stand over the floors that no box blocks).
+
+    Args:
+        objects: gaussianSplat.
+        cell: Voxel size surfaces are found at, cm. Default 10.0.
+        thickness: Wall and ceiling thickness, cm. Floors go this far down. Short form t. Default 20.0.
+        fillHoles: Close gaps in a surface narrower than this, cm. Default 30.0.
+        minPlaneArea: Smallest wall, floor or ceiling, square metres. Default 0.5.
+        objects: Boxes for what isn't wall, floor or ceiling. Default True.
+        objectCell: Voxel size of the object boxes, cm. Default 30.0.
+        maxSplatSize: Splats larger than this (cm) are blur and ignored. Default 40.0.
+        minDensity: Summed opacity a voxel needs to be solid. Raise it for noisy captures. Default 0.5.
+    """
+
+def splatInfo(*objects: Any) -> Any:
+    """A Gaussian splat's counts and bounds: {format, splats, read, faint, oversized, floaters, shDegree, boundsMin, boundsMax} (bounds in the node's space, cm).
+
+    Args:
+        objects: gaussianSplat.
+    """
+
+def splatLevel(*objects: Any, square: bool | None = None, floor: bool | None = None, center: bool | None = None) -> Any:
+    """Level a Gaussian splat capture from its own surfaces: the floors, ceilings and road it holds become level, its walls turn square to the axes, the lowest floor goes to height 0 and its middle to the origin. Works when the capture is already within about 35 degrees of upright (importGaussianSplat turns the file's axes first). Returns the correction: {tilt, turn, floor} in degrees and cm.
+
+    Args:
+        objects: gaussianSplat.
+        square: Turn the walls square to the axes. Default True.
+        floor: Put the lowest floor at height 0. Default True.
+        center: Move the capture's middle to the origin. Default True.
+    """
+
 def splineChain(*objects: Any, curve: str | None = None, controls: int | None = None, lengthMode: str | None = None, minStretch: float | None = None, maxStretch: float | None = None, upMode: str | None = None, upVector: Sequence[float] | None = None, upStart: str | None = None, upEnd: str | None = None, name: str | None = None, c: str | None = None, ct: int | None = None, lm: str | None = None, mns: float | None = None, mxs: float | None = None, um: str | None = None, upv: Sequence[float] | None = None, ups: str | None = None, upe: str | None = None, n: str | None = None) -> Any:
     """Lay a run of joints along a curve. The joints from the first given to the last follow the curve by arc length. They keep their length, stretch, or stretch with a volume-keeping squash. Without a curve one is made through the joints with controls on it. Returns the splineChain.
 
@@ -11880,7 +11949,7 @@ def toggleVisibility(*objects: Any) -> Any:
         objects: objects.
     """
 
-def transferAttributes(*objects: Any, uvs: bool | None = None, normals: bool | None = None, colors: bool | None = None, positions: bool | None = None, attributes: Sequence[Any] | None = None, skinWeights: bool | None = None, sampleSpace: str | None = None, searchMethod: str | None = None, keepShape: bool | None = None, separateUnmatched: bool | None = None, maxDistance: float | None = None, flip: str | None = None, sourceUvSet: int | None = None, targetUvSet: int | None = None, sourceColorSet: str | None = None, targetColorSet: str | None = None, live: bool | None = None) -> Any:
+def transferAttributes(*objects: Any, uvs: bool | None = None, normals: bool | None = None, colors: bool | None = None, positions: bool | None = None, attributes: Sequence[Any] | None = None, skinWeights: bool | None = None, sampleSpace: str | None = None, searchMethod: str | None = None, keepShape: bool | None = None, separateUnmatched: bool | None = None, maxDistance: float | None = None, flip: str | None = None, sourceUvSet: int | None = None, targetUvSet: int | None = None, sourceColorSet: str | None = None, targetColorSet: str | None = None, live: bool | None = None, faces: Sequence[Any] | None = None) -> Any:
     """Copy UVs, normals, color sets, positions or named attributes from the first object to the others, sampling in world, object, component (same topology) or uv space, by closest point or along normals. Guided is for similar but different pieces anywhere in the scene. Each target is fitted onto the source and its UVs are rebuilt from the source's islands (seams copied over, each island unwrapped and fitted onto its source island). Use live=True to add a transferAttributes modifier to each target instead of baking, so the targets follow the source.
 
     Args:
@@ -11902,6 +11971,21 @@ def transferAttributes(*objects: Any, uvs: bool | None = None, normals: bool | N
         sourceColorSet: Transfer only this color set. Leave empty to transfer every set.
         targetColorSet: Write the source color set into this target set. Leave empty to keep its name.
         live: Add a live transfer modifier (follows the source) instead of baking. Returns the modifiers. Default False.
+        faces: Target face ids to transfer onto, leaving the rest as they are. Without it, a target's selected faces (or vertices or edges, as the faces they touch) are used, else every face.
+    """
+
+def transferMorphTargets(*objects: Any, targets: Sequence[Any] | None = None, space: str | None = None, uvSet: str | None = None, normalAngle: float | None = None, matchShells: bool | None = None, smooth: int | None = None, drivers: bool | None = None) -> Any:
+    """Copy morph targets onto meshes of different topology, such as a retopologized copy. Each point of a destination follows the spot nearest to it on the source surface, skipping surfaces that face away so lips and lids stay apart, or with space=uv the spot at the same place in the UV layout. Meshes match at rest, as placed in the world. In-betweens, paths, sliders, point weights and weight drivers are copied too. Same-named targets on a destination are replaced. Returns, per destination, the targets written with any torn edges (points that follow the wrong surface), and the points that found no surface facing them.
+
+    Args:
+        objects: source, destinations...
+        targets: Morph target names to copy. Default: all.
+        space: surface | uv. One of 'surface', 'uv'. Default 'surface'.
+        uvSet: space=uv: the UV set both meshes share. Default 'uv0'.
+        normalAngle: Surface: skip source triangles facing more than this many degrees away. Default 80.0.
+        matchShells: Keep each destination shell on the source shells it mostly lands on, so touching shells such as teeth stay apart. Default True.
+        smooth: Relax passes over the copied offsets. Default 0.
+        drivers: Connect each target's weight to what drives the source's: animation, pose drivers, expressions. Default True.
     """
 
 def transferShape(*objects: Any, method: str | None = None, levels: int | None = None, iterations: int | None = None, pinBoundary: bool | None = None) -> Any:
@@ -12384,6 +12468,21 @@ def unrealSendSky(sun: bool | None = None, fog: bool | None = None, *, s: bool |
     Args:
         sun: Place the sun light too, marked as the atmosphere's sun. Short form s. Default True.
         fog: Send the height fog too. Short form f. Default True.
+    """
+
+def unrealSendSplat(*objects: Any, folder: str | None = None, name: str | None = None, tileSize: float | None = None, lods: bool | None = None, maxSplats: int | None = None, collision: bool | None = None, force: bool | None = None, wait: bool | None = None, f: str | None = None, n: str | None = None, wt: bool | None = None) -> Any:
+    """Send a Gaussian splat to the open Unreal level. Its splats go in tiles, one static mesh each with three LODs, and M_LilaGaussianSplat draws them. That material is built on MF_LilaGaussianSplat, which you can use in your own materials. The collision under the splat (splatCollision, made now when there is none) goes on a hidden actor that blocks everything. The splat stays mapped, so saving the scene sends it again when it changed. Returns what was sent, or Unreal's reply with wait=True.
+
+    Args:
+        objects: gaussianSplat (default: the selected one).
+        folder: Content folder (default /Game/Lila/Splats, or the mapped one). Short form f.
+        name: Asset name base: SM_<name>_<tile> (default the splat's, or the mapped one). Short form n.
+        tileSize: Tile size, cm (default 1000, or the mapped one).
+        lods: Make LODs with fewer, larger splats for distance (default on).
+        maxSplats: Keep at most this many splats, the most visible ones; 0 keeps all (default).
+        collision: Send the collision (default on).
+        force: Send even when nothing changed since the last send. Default True.
+        wait: Block until Unreal answers and return its reply. Short form wt. Default False.
     """
 
 def unrealSendTextureSet(*objects: Any, folder: str | None = None, materialParent: str | None = None, materialFolder: str | None = None, exportFolder: str | None = None, preset: str | None = None, all: bool | None = None, remember: bool | None = None, save: bool | None = None, wait: bool | None = None, fo: str | None = None, mp: str | None = None, mf: str | None = None, ef: str | None = None, pr: str | None = None, a: bool | None = None, rm: bool | None = None, sv: bool | None = None, w: bool | None = None) -> Any:

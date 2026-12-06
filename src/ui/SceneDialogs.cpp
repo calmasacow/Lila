@@ -950,8 +950,8 @@ QPixmap tintedIcon(const QString& name, const QColor& color, int size, qreal dpr
 /** The donation card in the welcome header, beside Essentials. Null in the Steam build: Valve allows no off-Steam donation links there. */
 QFrame* makeSupportCard(QWidget* parent)
 {
-    if (telemetry::installChannel(paths::executableDir()) == "steam")
-        return nullptr;
+    // if (telemetry::installChannel(paths::executableDir()) == "steam")
+    //     return nullptr;
     auto* card = new QFrame(parent);
     card->setObjectName("supportCard");
     auto* layout = new QHBoxLayout(card);
