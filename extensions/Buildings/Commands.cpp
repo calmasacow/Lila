@@ -1386,15 +1386,16 @@ void registerCommands(ext::Context& ctx)
                 for (Spec& s : specs)
                     sampleCorners(s, gs);
             }
-            // A detached house too narrow to stand on its own, or a lot too steep for one, stays unbuilt. Terraced units (party walls)
-            // are narrow by design and stay.
+            // A narrow detached house on a slope, or any building on ground too steep for it, stays unbuilt: on such terrain it
+            // would stand as a tall thin slab. Terraced units (party walls) are narrow by design and stay.
             int skippedThin = 0, skippedSteep = 0;
             if (a.has("settlement"))
                 std::erase_if(specs, [&](const Spec& s) {
-                    const double w = ringWidth(s.footprint);
-                    if (w < 350.0 && std::ranges::none_of(s.sides, [](int side) { return side == 1; }))
+                    const double w = ringWidth(s.footprint), fall = s.highGround - s.ground;
+                    const bool detached = std::ranges::none_of(s.sides, [](int side) { return side == 1; });
+                    if (detached && w < 400.0 && fall > 200.0)
                         return ++skippedThin, true;
-                    if (s.highGround - s.ground > std::max(300.0, 0.35 * w))
+                    if (fall > std::max(450.0, 0.6 * w))
                         return ++skippedSteep, true;
                     return false;
                 });
