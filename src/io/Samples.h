@@ -22,6 +22,8 @@ struct Sample
     std::string archive; // the id whose download it shares and installs beside (its own id unless sample.json names another)
     std::string name;
     std::string description;
+    /** The welcome screen's group: scenes, captures or assets. */
+    std::string category;
     std::string url;          // the archive, a .zip; empty for a bundled sample or one made of files
     /** Plain files to fetch instead of an archive (a glTF and its textures, a .blend): url and path under source/. */
     struct File
