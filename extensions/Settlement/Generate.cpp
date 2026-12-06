@@ -840,7 +840,7 @@ std::vector<Vec2> route(const Layout& l, const Ground& g, const Profile& p, Vec2
                     continue;
                 const double run = cell * std::sqrt(double(dx * dx + dy * dy));
                 const double grade = std::abs(height[size_t(j)] - height[size_t(i)]) / run;
-                if (grade > steepLimit(p, 2.5))
+                if (grade > steepLimit(p, 2.5) || crossesCliff(g, at(x, y), at(nx, ny), steepLimit(p, 2.5)))
                     continue;
                 const double r = grade / std::max(p.maxGrade, 1e-3);
                 // Water costs a bridge: roads cross rivers rarely, and straight across.
@@ -880,9 +880,9 @@ std::vector<Vec2> route(const Layout& l, const Ground& g, const Profile& p, Vec2
         if (keepPt[k])
             simple.push_back(path[k]);
     std::vector<Vec2> smooth = chaikin(simple, 2);
-    // Smoothing must not pull a bend into an exclusion; where it would, the bend stays sharp.
+    // Smoothing must not pull a bend into an exclusion or over a cliff edge; where it would, the bend stays sharp.
     for (size_t k = 0; k + 1 < smooth.size(); ++k)
-        if (!l.exclusions.empty() && crossesExclusion(l, smooth[k], smooth[k + 1]))
+        if ((!l.exclusions.empty() && crossesExclusion(l, smooth[k], smooth[k + 1])) || crossesCliff(g, smooth[k], smooth[k + 1], climb))
             return simple;
     return smooth;
 }

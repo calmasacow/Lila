@@ -75,6 +75,15 @@ json merged(json base, const json& more)
 /** Level ground each side of a kerbless street, cm, where its furniture stands. */
 constexpr double kFurnitureVerge = 150.0;
 
+/**
+ * The steepest a graded street may climb: its class's grade, or as steep as the ground the plan lays streets on, up to 30%
+ * (a hill town's lanes). Holding a street on a 40% hillside to its class's 13% would raise it on an embankment metres high.
+ */
+double gradingLimit(const Profile& p, StreetClass c)
+{
+    return std::max(classMaxGrade(p, c), std::min(steepLimit(p, 1.5), 0.3));
+}
+
 /** A terrain contract command on the terrain; a missing command is a CommandError naming it. */
 json terrainCall(const char* name, const std::string& terrain, json flags, const std::string& cmd)
 {
@@ -477,7 +486,7 @@ std::map<int, double> junctionHeights(const std::vector<StreetLine>& lines, cons
         const bool shortBetween = pa == 0.0 && plateaus.contains(line.startNode) && plateaus.contains(line.endNode);
         const double climb = shortBetween ? 0.0 : std::max(0.0, lineLength(line) - pa - pb);
         // A margin under the limit: the road solver measures along its own stations and rounds its vertical curves.
-        const double rise = 0.7 * classMaxGrade(l.profile, line.cls) * climb;
+        const double rise = 0.7 * gradingLimit(l.profile, line.cls) * climb;
         for (int n : {line.startNode, line.endNode})
             if (!base.contains(n))
             {
@@ -606,7 +615,7 @@ json grade(Graph& g, const std::string& name, const Args& a, const std::string& 
                       {"kind", line.cls == StreetClass::Path ? "path" : "road"},
                       {"profile", terrainProfileFor(line.cls)},
                       {"smooth", false},
-                      {"maxGrade", classMaxGrade(r.layout.profile, line.cls) * 100.0},
+                      {"maxGrade", gradingLimit(r.layout.profile, line.cls) * 100.0},
                       {"designSpeed", std::max(5.0, rp.speed)},
                       {"maxBank", maxBankFor(line.cls)},
                       {"bridgeHeight", bridge ? 150.0 : 0.0},
