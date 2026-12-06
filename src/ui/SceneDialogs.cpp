@@ -53,6 +53,7 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QResizeEvent>
 #include <QScreen>
 #include <QScrollArea>
@@ -520,9 +521,18 @@ void RecoveryDialog::finish(Choice c)
 namespace
 {
 constexpr int kRecentWidth = 320;
+/** The locale's long date without the weekday, which the cards have no room for. */
+QString cardDate(const QDate& d)
+{
+    static const QRegularExpression weekday(R"(dddd[,.]?\s*)");
+    return QLocale().toString(d, QLocale().dateFormat(QLocale::LongFormat).remove(weekday));
+}
+
 /** News, the showcase and the changelog share this column width. */
 constexpr int kMiddleWidth = 520;
 constexpr QSize kShowcaseSize{kMiddleWidth, 190};
+/** News items shown at once; the arrows step a page at a time. */
+constexpr size_t kNewsPage = 2;
 
 /** The Essentials link: a solid accent button, the one coloured control on the welcome page. */
 class EssentialsButton : public QPushButton
@@ -719,7 +729,7 @@ public:
         if (auto it = kTags.find(item.type); it != kTags.end())
             meta << it->second;
         if (!item.date.empty())
-            meta << QLocale().toString(QDate::fromString(QString::fromStdString(item.date), Qt::ISODate), QLocale::LongFormat);
+            meta << cardDate(QDate::fromString(QString::fromStdString(item.date), Qt::ISODate));
         if (!item.author.empty())
             meta << QString::fromStdString(item.author);
         auto* top = new QHBoxLayout;
@@ -864,13 +874,17 @@ private:
     QString mUrl;
 };
 
-/** The newest changelog section: version, date and its first few changes; a click opens the full changelog. */
+/**
+ * The newest changelog sections under one heading: each release's version and date over its first changes, kShown
+ * changes in all so a hotfix with one line still fills the card. A click opens the full changelog.
+ */
 class ChangelogCard : public QFrame
 {
 public:
-    static constexpr int kShown = 4;
+    static constexpr int kShown = 5;
 
-    ChangelogCard(const news::Release& release, std::function<void()> open, QWidget* parent) : QFrame(parent), mOpen(std::move(open))
+    ChangelogCard(const std::vector<news::Release>& releases, std::function<void()> open, QWidget* parent)
+        : QFrame(parent), mOpen(std::move(open))
     {
         setObjectName("newsCard");
         setCursor(Qt::PointingHandCursor);
@@ -878,31 +892,43 @@ public:
         auto* column = new QVBoxLayout(this);
         column->setContentsMargins(16, 12, 16, 12);
         column->setSpacing(4);
-
-        auto* top = new QHBoxLayout;
         auto* title = new QLabel("What's New", this);
         title->setObjectName("newsTitle");
-        top->addWidget(title);
-        top->addStretch(1);
-        QStringList meta{QString::fromStdString(release.version)};
-        if (const QDate d = QDate::fromString(QString::fromStdString(release.date), Qt::ISODate); d.isValid())
-            meta << QLocale().toString(d, QLocale::LongFormat);
-        auto* metaLabel = new QLabel(meta.join("  ·  "), this);
-        metaLabel->setObjectName("newsMeta");
-        top->addWidget(metaLabel);
-        column->addLayout(top);
-        column->addSpacing(2);
+        column->addWidget(title);
 
-        const int shown = std::min(int(release.changes.size()), kShown);
-        for (int i = 0; i < shown; ++i)
+        // Changes are one line each, so the card's height is known before it is laid out.
+        const int lineWidth = kMiddleWidth - 32;
+        int left = kShown, more = 0;
+        for (const news::Release& release : releases)
         {
-            auto* line = new QLabel(QString::fromUtf8("•  ") + QString::fromStdString(release.changes[size_t(i)]), this);
-            line->setObjectName("newsBody");
-            line->setWordWrap(true);
-            column->addWidget(line);
+            const int shown = std::min(int(release.changes.size()), left);
+            if (shown == 0)
+            {
+                more += int(release.changes.size());
+                continue;
+            }
+            column->addSpacing(4);
+            QStringList meta{QString::fromStdString(release.version)};
+            if (const QDate d = QDate::fromString(QString::fromStdString(release.date), Qt::ISODate); d.isValid())
+                meta << cardDate(d);
+            auto* metaLabel = new QLabel(meta.join("  ·  "), this);
+            metaLabel->setObjectName("newsMeta");
+            column->addWidget(metaLabel);
+            for (int i = 0; i < shown; ++i)
+            {
+                const QString text = QString::fromUtf8("•  ") + QString::fromStdString(release.changes[size_t(i)]);
+                auto* line = new QLabel(this);
+                line->setObjectName("newsBody");
+                const QString elided = line->fontMetrics().elidedText(text, Qt::ElideRight, lineWidth);
+                line->setText(elided);
+                if (elided != text)
+                    line->setToolTip(QString::fromStdString(release.changes[size_t(i)]));
+                column->addWidget(line);
+            }
+            left -= shown;
+            more += int(release.changes.size()) - shown;
         }
         column->addSpacing(4);
-        const int more = int(release.changes.size()) - shown;
         auto* footer = new QLabel(more > 0 ? QString::fromUtf8("%1 more  ·  Full changelog  →").arg(more) : QString::fromUtf8("Full changelog  →"), this);
         footer->setObjectName("changelogLink");
         column->addWidget(footer);
@@ -919,8 +945,8 @@ private:
     std::function<void()> mOpen;
 };
 
-/** The newest release in the docs' changelog page, or an empty one when the docs have no changelog yet. */
-news::Release latestChangelogRelease()
+/** The newest releases in the docs' changelog page, or none when the docs have no changelog yet. */
+std::vector<news::Release> latestChangelogReleases()
 {
     const std::optional<docs::Root> root = docs::currentRoot();
     if (!root)
@@ -928,7 +954,7 @@ news::Release latestChangelogRelease()
     QFile f(QString::fromStdWString((root->dir / "docs" / "changelog.md").wstring()));
     if (!f.open(QIODevice::ReadOnly))
         return {};
-    return news::latestRelease(f.readAll().toStdString());
+    return news::latestReleases(f.readAll().toStdString(), 3);
 }
 
 /** A tabler icon drawn in a theme colour other than the icon tint, at size logical pixels. */
@@ -1138,14 +1164,15 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         auto* middle = new QVBoxLayout;
         middle->setSpacing(12);
         body->addLayout(middle);
+        mMiddle = middle;
         mNews = new QWidget(this);
         mNews->setFixedWidth(kMiddleWidth);
         mNewsBand = new QVBoxLayout(mNews);
         mNewsBand->setContentsMargins(0, 0, 0, 0);
         mNewsBand->setSpacing(12);
         middle->addWidget(mNews);
-        if (const news::Release release = latestChangelogRelease(); !release.version.empty())
-            middle->addWidget(new ChangelogCard(release, [this] {
+        if (const std::vector<news::Release> releases = latestChangelogReleases(); !releases.empty())
+            middle->addWidget(new ChangelogCard(releases, [this] {
                 reject();
                 docs::open("changelog");
             }, this));
@@ -1338,7 +1365,7 @@ void StartupDialog::showNews(const std::vector<news::Item>& items)
             mNewsItems.push_back(item);
         else if (news::running(item, today))
             showcase.push_back(item);
-    mNewsShown = news::firstUnseen(mNewsItems, mSeenBefore);
+    mNewsShown = news::firstUnseen(mNewsItems, mSeenBefore) / kNewsPage * kNewsPage;
 
     // The showcase entry stays put for the whole showing; the next one comes up next time.
     auto shown = std::ranges::find(showcase, mShowcaseId, &news::Item::id);
@@ -1376,21 +1403,46 @@ QWidget* StartupDialog::makeShowcasePlaceholder()
 void StartupDialog::showNewsItem()
 {
     delete mNewsCard;
-    mNewsCard = nullptr;
+    delete mNewsCard2;
     if (mNewsItems.empty())
         return;
+    const int pages = int((mNewsItems.size() + kNewsPage - 1) / kNewsPage);
     // Queued: the step comes from a button on the card being replaced.
-    auto step = [this](int by) {
-        QTimer::singleShot(0, this, [this, by] {
-            mNewsShown = size_t(std::clamp(int(mNewsShown) + by, 0, int(mNewsItems.size()) - 1));
+    auto step = [this, pages](int by) {
+        QTimer::singleShot(0, this, [this, by, pages] {
+            mNewsShown = size_t(std::clamp(int(mNewsShown / kNewsPage) + by, 0, pages - 1)) * kNewsPage;
             showNewsItem();
         });
     };
-    const news::Item& item = mNewsItems[mNewsShown];
-    const bool fresh = std::ranges::find(mSeenBefore, item.id) == mSeenBefore.end();
-    mNewsCard = new NewsCard(item, fresh, int(mNewsShown), int(mNewsItems.size()), step, mNews);
-    mNewsBand->insertWidget(0, mNewsCard, 1);
-    news::markSeen(item.id);
+    auto card = [&](size_t index, int page, int count) {
+        const news::Item& item = mNewsItems[index];
+        const bool fresh = std::ranges::find(mSeenBefore, item.id) == mSeenBefore.end();
+        news::markSeen(item.id);
+        return new NewsCard(item, fresh, page, count, step, mNews);
+    };
+    mNewsCard = card(mNewsShown, int(mNewsShown / kNewsPage), pages);
+    mNewsBand->insertWidget(0, mNewsCard);
+    if (mNewsShown + 1 < mNewsItems.size())
+    {
+        mNewsCard2 = card(mNewsShown + 1, 0, 1);
+        mNewsBand->insertWidget(1, mNewsCard2);
+    }
+    fitNews();
+}
+
+void StartupDialog::fitNews()
+{
+    if (!mNewsCard2 || !mMiddle)
+        return;
+    const int card = mNewsCard2->height() + mMiddle->spacing();
+    const int content = mMiddle->sizeHint().height() + (mNewsCard2->isHidden() ? card : 0);
+    mNewsCard2->setHidden(content > mMiddle->geometry().height());
+}
+
+void StartupDialog::resizeEvent(QResizeEvent* e)
+{
+    QDialog::resizeEvent(e);
+    fitNews();
 }
 
 int StartupDialog::examplesWidth(int across) const
