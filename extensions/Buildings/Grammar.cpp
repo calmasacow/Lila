@@ -6,11 +6,10 @@
 
 
 #include <lila/Curves.h>
+#include <lila/MeshOps.h>
 #include <lila/Profile.h>
 
 #include "curve/Roof.h"
-#include "geo/FoldEdges.h"
-#include "geo/Ops.h"
 
 #include <algorithm>
 #include <set>
