@@ -398,6 +398,13 @@ std::vector<FurniturePlacement> placeFurniture(const Layout& l, const RoadNetwor
             {
                 Vec2 p, d;
                 const double along = (slot + 0.5) * length / n;
+                // Street furniture with a footprint stays off the street's ends, where its sidewalk turns into the junction
+                // and would run under it.
+                const bool small = rule.kind == "utilityPole" || rule.kind == "lamp" || rule.kind == "lantern" || rule.kind == "manhole" ||
+                                   rule.kind == "tree" || rule.kind == "hydrant";
+                const double clearEnds = sec.half() + 150.0;
+                if (!small && (along < clearEnds || along > length - clearEnds))
+                    continue;
                 sample(along, &p, &d);
                 std::vector<int> sides;
                 if (rule.where == "median" || offset <= 0.0)
