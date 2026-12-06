@@ -4,6 +4,7 @@
 #include "core/Workspace.h"
 #include "link/Exporters.h"
 #include "link/GroomSend.h"
+#include "link/SplatSend.h"
 #include "link/SplineSend.h"
 #include "link/TextureSend.h"
 #include "link/TextureSetSend.h"
@@ -157,6 +158,7 @@ void registerCommands()
     registerTextureSetCommands();
     registerSplineCommands();
     registerGroomSendCommands();
+    registerSplatSendCommands();
     registerPlacementCommands();
     registerSkySendCommands();
     registerExpressionRigCommands();

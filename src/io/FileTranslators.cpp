@@ -344,6 +344,12 @@ void registerBuiltins()
          .doc = "LAS, LAZ and E57 scans as streamed point clouds. Their CRS places them.",
          .extensions = {".las", ".laz", ".e57"},
          .import = {.command = "importPointCloud"}});
+    add({.id = "gaussianSplat",
+         .label = "Gaussian Splat",
+         .doc = "Gaussian splat captures: .sog and .ply from SuperSplat, .spz from Scaniverse, .splat, and .ply from trainers and capture "
+                "apps (a .ply with splat properties imports as a splat through the PLY translator).",
+         .extensions = {".sog", ".spz", ".splat"},
+         .import = {.command = "importGaussianSplat"}});
     add({.id = "ply",
          .label = "PLY",
          .doc = "Stanford PLY, binary and ASCII: meshes and point clouds with normals, UVs and colors, as scanners and "

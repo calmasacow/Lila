@@ -47,6 +47,7 @@ lila_module(lila_ui UI
     AnimLayersPanel.cpp AnimLayersPanel.h
     SceneSettingsPanel.cpp SceneSettingsPanel.h
     PointCloudDisplay.cpp PointCloudDisplay.h
+    SplatDisplay.cpp SplatDisplay.h
     OffsetsPanel.cpp OffsetsPanel.h
     SlotsUi.cpp SlotsUi.h
     RenamePanel.cpp RenamePanel.h

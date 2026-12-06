@@ -46,6 +46,7 @@
 #include "scene/Relocate.h"
 #include "scene/Georef.h"
 #include "pointcloud/PointCloudNode.h"
+#include "splat/SplatNode.h"
 #include "ifc/IfcImport.h"
 #include "tiles/Tiles3d.h"
 #include "slots/Slots.h"
@@ -309,6 +310,7 @@ void registerCommands()
     relocate::registerCommands();
     georef::registerCommands();
     pointcloud::registerCommands();
+    splat::registerCommands();
     ifc::registerCommands();
     tiles::registerCommands();
     slots::registerAll();

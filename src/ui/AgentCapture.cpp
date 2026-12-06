@@ -25,6 +25,7 @@
 #include "ui/Environments.h"
 #include "ui/ImagePlaneUi.h"
 #include "ui/PointCloudDisplay.h"
+#include "ui/SplatDisplay.h"
 #include "ui/ViewInfo.h"
 #include "scene/Georef.h"
 #include "ui/ViewportHud.h"
@@ -542,6 +543,8 @@ QImage render(const Options& o, Timing* timing, int repeat)
         // Point clouds at the detail this view needs, waiting for it to load.
         pointCloudDisplay::draw(
             s, view, double(h), g, [&](scene::NodeId id) { return scene::effectivelyVisible(g, id); }, [](scene::NodeId) { return glm::vec3(0.0f); }, true);
+        splatDisplay::draw(
+            s, view, g, [&](scene::NodeId id) { return scene::effectivelyVisible(g, id); }, [](scene::NodeId) { return glm::vec3(0.0f); }, true);
         // The first pass asks for the planes' pictures; the second draws them once they have loaded.
         imagePlanes::drawInto(s, view);
         textures::waitForLoads(30.0);

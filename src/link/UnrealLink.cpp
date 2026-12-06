@@ -12,6 +12,7 @@
 #include "io/SceneFile.h"
 #include "link/Exporters.h"
 #include "link/SplineSend.h"
+#include "link/SplatSend.h"
 #include "link/TextureSetSend.h"
 #include "ops/Command.h"
 #include "ops/Undo.h"
@@ -1144,6 +1145,11 @@ int syncMappings(bool force, const std::vector<std::string>& only, bool unrealCh
         const std::string kind = m.value("kind", std::string("static"));
         if (!n || (kind != "spline" && m.value("contentPath", std::string()).empty()))
             continue;
+        if (kind == "gaussianSplat")
+        {
+            resendSplatIfChanged(m, force);
+            continue;
+        }
         if (kind == "spline")
         {
             try

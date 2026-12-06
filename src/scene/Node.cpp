@@ -1,4 +1,5 @@
 #include "pointcloud/PointCloudNode.h"
+#include "splat/SplatNode.h"
 #include "scene/Node.h"
 #include "scene/PostProcess.h"
 #include "scene/SkyAtmosphere.h"
@@ -244,6 +245,7 @@ void registerBuiltins()
     registerMeasureTypes();
     registerImagePlaneTypes();
     pointcloud::registerTypes();
+    splat::registerTypes();
     lod::registerTypes();
     proxy::registerTypes();
     arrays::registerTypes();

@@ -106,6 +106,38 @@ struct StrandDraw
 };
 
 /**
+ * Gaussian splats on the GPU, uploaded once by key. Each splat is `stride` words: centre (3 floats, node space), colour
+ * and opacity (RGBA8, sRGB), covariance (6 halves: xx xy xz yy yz zz), a pad word, then its SH coefficients past the base
+ * colour as halves, RGB per coefficient.
+ */
+struct SplatBuffer
+{
+    std::vector<uint32_t> words;
+    uint32_t count = 0;
+    uint32_t stride = 8;
+    int shDegree = 0;
+    uint64_t key = nextResourceKey();
+};
+
+/** The order a view draws a splat buffer in, back to front, with clipped splats left out. */
+struct SplatOrder
+{
+    std::vector<uint32_t> index;
+    uint64_t key = nextResourceKey();
+};
+
+/** A Gaussian splat node's draw: its buffer, the order for this view, and where it sits. */
+struct SplatDraw
+{
+    std::shared_ptr<const SplatBuffer> splats;
+    std::shared_ptr<const SplatOrder> order;
+    glm::dmat4 world{1.0};
+    float splatScale = 1.0f;
+    /** Highlight colour (linear) mixed in for a selected or preselected node; black for none. */
+    glm::vec3 tint{0.0f};
+};
+
+/**
  * One octree node of a streamed point cloud: its points packed as three words each (x | y << 16, z | r << 16 | g << 24,
  * b | class << 8 | intensity << 16), positions 0 to 65535 across the node's cube. Kept on the GPU by key.
  */
@@ -659,6 +691,7 @@ struct FrameState
     std::vector<PointDraw> points;      // component dots, drawn after tris3d
     std::vector<StrandDraw> strands;    // hair, drawn in the scene pass after the meshes
     std::vector<PointCloudDraw> pointClouds; // scans, drawn in the scene pass after the strands
+    std::vector<SplatDraw> splats;           // Gaussian splats, blended back to front after the clouds
     std::vector<LineVertex> linesXray;  // world-space lines with no depth test, over every surface (x-ray joints)
     /** Debug drawing (debug/DebugDraw.h), shared between frames while it doesn't change. Triangles are blended and depth tested. */
     std::shared_ptr<const std::vector<LineBatch>> debugLines;

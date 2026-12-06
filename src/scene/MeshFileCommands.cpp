@@ -1,8 +1,10 @@
 #include "scene/GeoSidecar.h"
 #include "scene/MeshFiles.h"
 #include "scene/MeshNodes.h"
+#include "splat/SplatData.h"
 #include "ops/Command.h"
 #include "core/FileBytes.h"
+#include "core/Log.h"
 #include "core/Paths.h"
 #include "core/Profile.h"
 #include "core/Progress.h"
@@ -249,8 +251,8 @@ void registerMeshFileCommands()
         .doc = "Import a PLY file (ASCII or binary, either byte order) as one mesh: polygons with normals, UVs (per vertex or "
                "MeshLab's per-corner texcoord), vertex colors as colorSet and face colors as faceColor. Other numeric vertex and "
                "face properties (quality, intensity, confidence...) become float attributes of the same name. A file with only "
-               "vertices comes in as a point cloud: a mesh of loose points. Returns the new mesh names, or with report=True a "
-               "dict of nodes, pointCloud, textureFiles and skipped.",
+               "vertices comes in as a point cloud: a mesh of loose points. A Gaussian splat .ply goes to importGaussianSplat instead. "
+               "Returns the new mesh names, or with report=True a dict of nodes, pointCloud, textureFiles and skipped.",
         .positionalDoc = "path",
         .flags = {unitFlag("m", "The file's length unit. Scanners and photogrammetry write metres."), upFlag(),
                   {"normals", "", T::Bool, true, "Keep the file's normals."},
@@ -260,6 +262,11 @@ void registerMeshFileCommands()
                   {"report", "", T::Bool, false, "Return the import report instead of just the names."}},
         .run = [](const Args& a) -> json {
             const std::string path = readPath(a, "importPly");
+            if (splat::isSplatPly(paths::fromUtf8(path)))
+            {
+                log::info("importPly: {} holds Gaussian splats, importing it as a splat", path);
+                return ops::execute("importGaussianSplat", {{"args", {path}}});
+            }
             const glm::dmat4 m = fileToScene(a, "importPly");
             const bool georeferenced = a.get<bool>("georeference", true) && geoSidecar::find(path);
             progress::Scope scope("Importing " + path + "...");

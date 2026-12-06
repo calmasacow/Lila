@@ -68,6 +68,8 @@ public class LilaLink : ModuleRules
 			"ControlRig",
 			"ControlRigDeveloper",
 			"HairStrandsCore",
+			"MeshDescription",
+			"StaticMeshDescription",
 		});
 
 		// Editor modules that register component exporters include LilaComponentExporter.h, which uses FJsonObject.

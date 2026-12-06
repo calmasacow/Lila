@@ -859,6 +859,22 @@ void registerBuiltins()
          .doc = "Sends meshes with a volume material (the selection, else all) as Sparse Volume Textures on Heterogeneous Volumes.",
          .python = ops::toPython("unrealSendVolumes", json::object()), .command = "unrealSendVolumes", .call = json::object(),
          .keywords = {"vdb", "openvdb", "sparse volume texture", "svt", "heterogeneous volume", "fog", "smoke", "cloud"}});
+    add({.id = "splat.level", .label = "Level Capture", .category = "Gaussian Splat",
+         .doc = "Makes the selected splat's floors level and its walls square to the axes, with the lowest floor at 0.",
+         .python = ops::toPython("splatLevel", json::object()), .command = "splatLevel", .call = json::object(),
+         .keywords = {"gaussian splat", "3dgs", "splatting", "supersplat", "postshot", "polycam", "scaniverse", "luma", "kiri", "reality capture", "scan", "level", "straighten", "upright", "align"}});
+    add({.id = "splat.collision", .label = "Make Collision", .category = "Gaussian Splat",
+         .doc = "Boxes for the selected splat's walls, floors, ceilings and furniture, in an editable UCX_ mesh under it.",
+         .python = ops::toPython("splatCollision", json::object()), .command = "splatCollision", .call = json::object(),
+         .keywords = {"gaussian splat", "3dgs", "splatting", "supersplat", "postshot", "polycam", "scaniverse", "luma", "kiri", "reality capture", "scan", "collision", "ucx", "colliders", "physics", "walls"}});
+    add({.id = "splat.clipBox", .label = "Add Clip Box", .category = "Gaussian Splat",
+         .doc = "A box that keeps only the part of the selected splat inside it. Shrink it around what you want.",
+         .python = ops::toPython("splatClipBox", json::object()), .command = "splatClipBox", .call = json::object(),
+         .keywords = {"gaussian splat", "3dgs", "splatting", "supersplat", "postshot", "polycam", "scaniverse", "luma", "kiri", "reality capture", "scan", "crop", "clip", "cut", "trim"}});
+    add({.id = "unreal.sendSplat", .label = "Send Splat to Unreal", .category = "Unreal",
+         .doc = "Sends the selected splat to the open level, tiled with LODs, with its collision. Send to Unreal on the top bar does the same.",
+         .python = ops::toPython("unrealSendSplat", json::object()), .command = "unrealSendSplat", .call = json::object(),
+         .keywords = {"gaussian splat", "3dgs", "splatting", "supersplat", "postshot", "polycam", "scaniverse", "luma", "kiri", "reality capture", "scan", "send", "unreal", "static mesh"}});
     cmd("unreal.sendBake", "Send Bake to Unreal", "Unreal", "unrealSendTextures", json::object(),
         "Sends the bake project's textures to the connected Unreal editor, updating them in place, and wires them into the "
         "materials (instances of the unreal pref materialParent when it is set).");
