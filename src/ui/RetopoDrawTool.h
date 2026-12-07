@@ -136,6 +136,8 @@ private:
     /** Whether p is drawn and can be picked: not behind the reference, or anywhere with X-Ray Reference on. */
     bool visible(const glm::dvec3& p, const ViewInfo& view) const;
     bool behindReference(const glm::dvec3& p, const ViewInfo& view) const;
+    /** Whether the reference hides face f where the ray through px meets it at distance t. */
+    bool faceHiddenAt(geo::Index f, QPointF px, double t, const ViewInfo& view) const;
     /** The dot, vertex, edge and face under px; edgesOnly skips dots and vertices, so an edge is found right up to its ends. */
     Hover pick(QPointF px, const ViewInfo& view, bool edgesOnly = false) const;
     glm::dvec3 pointWorld(geo::Index p) const;

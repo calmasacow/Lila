@@ -458,14 +458,34 @@ RetopoDrawTool::Hover RetopoDrawTool::pick(QPointF px, const ViewInfo& view, boo
             }
         }
     }
-    if (h.face != kInvalid)
-    {
-        glm::dvec3 hit;
-        // Faces behind the reference surface don't count, unless it is drawn see-through.
-        if (!xray && surfaceHit(px, view, hit) && glm::length(hit - o) + view.unitsPerPixel(hit) * 4.0 < bestT)
-            h.face = kInvalid;
-    }
+    // Faces behind the reference surface don't count, unless it is drawn see-through.
+    if (h.face != kInvalid && !xray && faceHiddenAt(h.face, px, bestT, view))
+        h.face = kInvalid;
     return h;
+}
+
+bool RetopoDrawTool::faceHiddenAt(Index f, QPointF px, double t, const ViewInfo& view) const
+{
+    glm::dvec3 hit;
+    if (!surfaceHit(px, view, hit))
+        return false;
+    glm::dvec3 o, d;
+    view.ray(px, o, d);
+    const double depth = t - glm::length(hit - o);
+    if (depth <= view.unitsPerPixel(hit) * 4.0 + mDrawOffset)
+        return false;
+    // A flat face spanning a curved surface sinks below it between its corners, so a face whose corners
+    // all show stays pickable unless the surface in front of it is deeper than half the face's width.
+    const std::vector<Index> pts = mRetopo->facePoints(f);
+    double size = 0.0;
+    bool cornersVisible = true;
+    for (size_t k = 0; k < pts.size(); ++k)
+    {
+        const glm::dvec3 a = pointWorld(pts[k]);
+        size = std::max(size, glm::length(pointWorld(pts[(k + 1) % pts.size()]) - a));
+        cornersVisible = cornersVisible && !behindReference(a, view);
+    }
+    return !cornersVisible || depth > size * 0.5;
 }
 
 bool RetopoDrawTool::run(const char* command, const json& call, json* result)
