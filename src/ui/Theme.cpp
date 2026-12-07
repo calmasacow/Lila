@@ -860,6 +860,23 @@ void setEmptyHint(QAbstractItemView* view, const QString& text)
     new EmptyHint(view, text);
 }
 
+void roundWindow(QWidget* window, const QColor& edge)
+{
+#ifdef _WIN32
+    const HWND hwnd = HWND(window->winId());
+    const int round = 2; // DWMWCP_ROUND
+    DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
+    const COLORREF border = RGB(edge.red(), edge.green(), edge.blue());
+    DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof(border));
+    // A frameless window gets DWM's shadow only once its frame reaches into the client area.
+    const MARGINS margins{0, 0, 0, 1};
+    DwmExtendFrameIntoClientArea(hwnd, &margins);
+#else
+    (void)window;
+    (void)edge;
+#endif
+}
+
 QColor themeColor(std::string_view token)
 {
     return qcolor(themes::current()->color(token));

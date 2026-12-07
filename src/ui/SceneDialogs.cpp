@@ -96,6 +96,30 @@ constexpr int kThumbRole = Qt::UserRole + 10;
 /** Every card on the welcome page: examples, samples and news. */
 constexpr qreal kCardRadius = 8;
 
+/** Lila's blue, from its icon: the welcome page's one hue, in every theme including Monotone. */
+const QColor kBrand(0x20, 0x7e, 0xf4);
+
+bool lightTheme()
+{
+    return themeColor("window").lightnessF() > 0.5;
+}
+
+/** The brand blue for text and marks, lightened on dark backgrounds so it reads. */
+QColor brandInk()
+{
+    return lightTheme() ? kBrand : QColor(0x6c, 0xa8, 0xff);
+}
+
+/** The faint edge that catches the light on a card. */
+QColor cardEdge()
+{
+    return lightTheme() ? QColor(0, 0, 0, 20) : QColor(255, 255, 255, 16);
+}
+
+/** How far a hovered card's image zooms in, and how long it takes. */
+constexpr qreal kHoverZoom = 0.05;
+constexpr int kHoverMs = 160;
+
 /** pix cropped to fill size with rounded corners; a flat tile when pix is null. */
 QPixmap roundedThumb(const QPixmap& pix, QSize size, qreal radius, qreal dpr)
 {
@@ -120,6 +144,87 @@ QPixmap roundedThumb(const QPixmap& pix, QSize size, qreal radius, qreal dpr)
     return out;
 }
 
+/** pix filling target with rounded corners, zoomed in about its centre by zoom. */
+void drawZoomed(QPainter& p, const QRectF& target, const QPixmap& pix, qreal radius, qreal zoom)
+{
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    QPainterPath clip;
+    clip.addRoundedRect(target, radius, radius);
+    p.setClipPath(clip);
+    if (pix.isNull())
+        p.fillRect(target, themeColor("altBase"));
+    else
+    {
+        const qreal f = std::max(target.width() / pix.width(), target.height() / pix.height()) * zoom;
+        const QSizeF crop(target.width() / f, target.height() / f);
+        p.drawPixmap(target, pix, QRectF(QPointF((pix.width() - crop.width()) / 2, (pix.height() - crop.height()) / 2), crop));
+    }
+    p.restore();
+}
+
+/** A value that eases to 1 while a widget is hovered and back to 0 after, repainting another widget as it moves. */
+class HoverEase : public QObject
+{
+public:
+    HoverEase(QWidget* watched, QWidget* repaint) : QObject(watched), mRepaint(repaint)
+    {
+        watched->setAttribute(Qt::WA_Hover);
+        watched->installEventFilter(this);
+        mAnim.setDuration(kHoverMs);
+        mAnim.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&mAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) {
+            mT = v.toReal();
+            mRepaint->update();
+        });
+    }
+
+    qreal value() const { return mT; }
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        if (e->type() == QEvent::Enter || e->type() == QEvent::Leave)
+        {
+            mAnim.stop();
+            mAnim.setStartValue(mT);
+            mAnim.setEndValue(e->type() == QEvent::Enter ? 1.0 : 0.0);
+            mAnim.start();
+        }
+        return false;
+    }
+
+private:
+    QWidget* mRepaint;
+    QVariantAnimation mAnim;
+    qreal mT = 0;
+};
+
+/** An image that zooms in a little while the card holding it is hovered. */
+class ZoomImage : public QWidget
+{
+public:
+    ZoomImage(const QPixmap& pix, QSize size, qreal radius, QWidget* card)
+        : QWidget(card), mPix(pix), mRadius(radius), mHover(new HoverEase(card, this))
+    {
+        setFixedSize(size);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        drawZoomed(p, QRectF(rect()), mPix, mRadius, 1 + kHoverZoom * mHover->value());
+    }
+
+private:
+    QPixmap mPix;
+    qreal mRadius;
+    HoverEase* mHover;
+};
+
 /** An example or sample as a card: thumbnail, title and the start of its description, with a badge on samples to download. */
 class ExampleCard : public QStyledItemDelegate
 {
@@ -127,7 +232,16 @@ public:
     static constexpr QSize kSize{240, 210};
     static constexpr int kThumbHeight = 135;
 
-    using QStyledItemDelegate::QStyledItemDelegate;
+    explicit ExampleCard(QAbstractItemView* view) : QStyledItemDelegate(view), mView(view)
+    {
+        view->viewport()->installEventFilter(this);
+        mAnim.setDuration(kHoverMs);
+        mAnim.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&mAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) {
+            mT = v.toReal();
+            mView->viewport()->update();
+        });
+    }
 
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override { return kSize; }
 
@@ -149,8 +263,11 @@ public:
             p->fillRect(thumb, themeColor("altBase"));
         else
         {
-            const QPixmap scaled = pix.scaled(thumb.size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-            p->drawPixmap(thumb, scaled, QRect((scaled.width() - thumb.width()) / 2, (scaled.height() - thumb.height()) / 2, thumb.width(), thumb.height()));
+            p->setRenderHint(QPainter::SmoothPixmapTransform);
+            const qreal zoom = 1 + kHoverZoom * (QPersistentModelIndex(index) == mHover ? mT : 0.0);
+            const qreal f = std::max(qreal(thumb.width()) / pix.width(), qreal(thumb.height()) / pix.height()) * zoom;
+            const QSizeF crop(thumb.width() / f, thumb.height() / f);
+            p->drawPixmap(QRectF(thumb), pix, QRectF(QPointF((pix.width() - crop.width()) / 2, (pix.height() - crop.height()) / 2), crop));
         }
         p->restore();
 
@@ -201,14 +318,41 @@ public:
             rest = rest.mid(line.size()).trimmed();
         }
 
-        if (selected)
-        {
-            p->setPen(QPen(themeColor("accent"), 2.0));
-            p->setBrush(Qt::NoBrush);
-            p->drawPath(shape);
-        }
+        p->setPen(selected ? QPen(brandInk(), 2.0) : QPen(cardEdge(), 1.0));
+        p->setBrush(Qt::NoBrush);
+        p->drawPath(shape);
         p->restore();
     }
+
+protected:
+    bool eventFilter(QObject* obj, QEvent* e) override
+    {
+        if (e->type() == QEvent::MouseMove || e->type() == QEvent::Leave)
+        {
+            const QModelIndex at = e->type() == QEvent::MouseMove ? mView->indexAt(static_cast<QMouseEvent*>(e)->position().toPoint()) : QModelIndex();
+            if (QPersistentModelIndex(at) != mHover)
+            {
+                mHover = at;
+                mAnim.stop();
+                mT = 0;
+                if (at.isValid())
+                {
+                    mAnim.setStartValue(0.0);
+                    mAnim.setEndValue(1.0);
+                    mAnim.start();
+                }
+                mView->viewport()->update();
+            }
+        }
+        (void)obj;
+        return false;
+    }
+
+private:
+    QAbstractItemView* mView;
+    QPersistentModelIndex mHover;
+    QVariantAnimation mAnim;
+    qreal mT = 0;
 };
 
 /** A recent scene: its thumbnail, then the name and format over the folder and age. */
@@ -561,19 +705,21 @@ constexpr QSize kShowcaseSize{kMiddleWidth, 190};
 constexpr size_t kNewsPage = 2;
 
 /** The Essentials link: a card at the top of the middle column, beside the support card. */
+QPixmap tintedIcon(const QString& name, const QColor& color, int size, qreal dpr);
+
 class EssentialsCard : public QFrame
 {
 public:
     EssentialsCard(std::function<void()> open, QWidget* parent) : QFrame(parent), mOpen(std::move(open))
     {
-        setObjectName("newsCard");
+        setObjectName("essentialsCard");
         setCursor(Qt::PointingHandCursor);
         setToolTip("Open the Essentials: the first things to learn in Lila");
         auto* row = new QHBoxLayout(this);
         row->setContentsMargins(14, 12, 14, 12);
         row->setSpacing(12);
         auto* book = new QLabel(this);
-        book->setPixmap(icon("book").pixmap(QSize(22, 22), devicePixelRatioF()));
+        book->setPixmap(tintedIcon("book", brandInk(), 22, devicePixelRatioF()));
         row->addWidget(book);
         auto* text = new QVBoxLayout;
         text->setSpacing(1);
@@ -585,7 +731,7 @@ public:
         text->addWidget(action);
         row->addLayout(text, 1);
         auto* arrow = new QLabel(this);
-        arrow->setPixmap(icon("arrow-right").pixmap(QSize(16, 16), devicePixelRatioF()));
+        arrow->setPixmap(tintedIcon("arrow-right", brandInk(), 16, devicePixelRatioF()));
         row->addWidget(arrow);
     }
 
@@ -673,7 +819,7 @@ QWidget* makeWelcomeHeader(QWidget* parent, QPushButton* newScene, QPushButton* 
     auto* icon = new QLabel(header);
     icon->setPixmap(qApp->windowIcon().pixmap(QSize(32, 32), header->devicePixelRatioF()));
     row->addWidget(icon);
-    auto* title = new QLabel("Welcome to Lila", header);
+    auto* title = new QLabel("Lila", header);
     title->setObjectName("startupWelcome");
     row->addWidget(title);
     auto* stage = new QLabel("Alpha", header);
@@ -692,6 +838,7 @@ QWidget* makeWelcomeHeader(QWidget* parent, QPushButton* newScene, QPushButton* 
         b->setMinimumSize(120, 34);
         b->setCursor(Qt::PointingHandCursor);
     }
+    browse->setObjectName("welcomeOpen");
     row->addWidget(browse);
     row->addWidget(newScene);
     row->addSpacing(4);
@@ -726,10 +873,7 @@ public:
         auto* row = new QHBoxLayout(this);
         row->setContentsMargins(1, 1, 16, 1);
         row->setSpacing(16);
-        auto* banner = new QLabel(this);
-        banner->setFixedSize(kBanner);
-        banner->setPixmap(roundedThumb(QPixmap(news::imageFile(item)), kBanner, kCardRadius - 1, devicePixelRatioF()));
-        row->addWidget(banner, 0, Qt::AlignTop);
+        row->addWidget(new ZoomImage(QPixmap(news::imageFile(item)), kBanner, kCardRadius - 1, this), 0, Qt::AlignTop);
         mText = new QVBoxLayout;
         mText->setContentsMargins(0, 12, 0, 12);
         mText->setSpacing(3);
@@ -824,6 +968,7 @@ public:
             setToolTip(QString::fromStdString(item.body));
         if (!mUrl.isEmpty())
             setCursor(Qt::PointingHandCursor);
+        mHover = new HoverEase(this, this);
     }
 
 protected:
@@ -837,7 +982,7 @@ protected:
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.drawPixmap(0, 0, roundedThumb(mArt, size(), kCardRadius, devicePixelRatioF()));
+        drawZoomed(p, QRectF(rect()), mArt, kCardRadius, 1 + kHoverZoom * mHover->value());
 
         // A dark fade under the caption so white text reads over any art.
         QPainterPath shape;
@@ -873,11 +1018,13 @@ protected:
         p.drawText(text.adjusted(0, 0, 0, -sm.height() - 1), Qt::AlignLeft | Qt::AlignBottom,
                    p.fontMetrics().elidedText(mTitle, Qt::ElideRight, text.width()));
 
-        if (underMouse())
-            p.fillPath(shape, QColor(255, 255, 255, 14));
+        p.setPen(QPen(cardEdge(), 1.0));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(shape);
     }
 
 private:
+    HoverEase* mHover = nullptr;
     QPixmap mArt;
     QString mTitle;
     QString mBy;
@@ -1036,7 +1183,7 @@ QFrame* makeSupportCard(QWidget* parent)
     auto* lead = new QHBoxLayout;
     lead->setSpacing(8);
     auto* heart = new QLabel(card);
-    heart->setPixmap(tintedIcon("heart", themeColor("accent"), 16, card->devicePixelRatioF()));
+    heart->setPixmap(tintedIcon("heart", QColor(0xf0, 0x5a, 0x7e), 16, card->devicePixelRatioF()));
     lead->addWidget(heart, 0, Qt::AlignVCenter);
     auto* pitch = new QLabel(QString("Lila is free. <span style=\"color: %1; font-weight: 600;\">Chip in?</span>").arg(themeColor("brightText").name()), card);
     pitch->setObjectName("newsMeta");
@@ -1102,8 +1249,11 @@ QLabel* makeMadePossibleBy(QWidget* dialog)
 
 QLabel* makeHeading(QWidget* parent, const QString& text)
 {
-    auto* heading = new QLabel(text, parent);
+    auto* heading = new QLabel(text.toUpper(), parent);
     heading->setObjectName("startupHeading");
+    QFont f = heading->font();
+    f.setLetterSpacing(QFont::AbsoluteSpacing, 0.8);
+    heading->setFont(f);
     return heading;
 }
 
@@ -1117,33 +1267,58 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
     setAttribute(Qt::WA_DeleteOnClose);
     // The sheet is built from the current theme's colours, so the grey remapping must not theme it again.
     setProperty("lilaRawColors", true);
-    QColor primary = themeColor("accent");
-    const QColor primaryText = primary.lightnessF() > 0.6 ? themeColor("window") : QColor(Qt::white);
-    setStyleSheet(QString("QDialog#startupDialog { background: %1; border: 1px solid %2; }"
-                          "QLabel#startupTitle { color: %3; font-size: 13pt; }"
-                          "QLabel#startupWelcome { color: %4; font-size: 16pt; font-weight: 600; }"
-                          "QLabel#startupHeading { color: %5; font-weight: 600; }"
-                          "QFrame#newsCard { background: %6; border: none; border-radius: 8px; }"
-                          "QFrame#newsCard:hover { background: %7; }"
-                          "QLabel#newsMeta, QLabel#newsBody { color: %5; }"
-                          "QLabel#newsTitle { color: %4; font-size: 11pt; font-weight: 600; }"
-                          "QLabel#newsFresh { color: %8; font-weight: 600; }"
-                          "QLabel#changelogLink { color: %4; font-weight: 600; }"
-                          "QLabel#welcomeStage { color: %5; background: %6; border-radius: 4px; padding: 2px 7px; font-weight: 600; }"
-                          "QPushButton#welcomeRoadmap { color: %5; font-weight: 600; border: none; background: transparent; padding: 2px 4px; }"
-                          "QPushButton#welcomeRoadmap:hover { color: %4; }"
-                          "QPushButton#welcomePrimary { background: %8; color: %9; font-weight: 600; border-radius: 6px; }"
-                          "QPushButton#welcomePrimary:hover { background: %10; }"
-                          "QPushButton#welcomePrimary:pressed { background: %11; }"
-                          "QFrame#supportCard { background: %6; border-radius: 8px; }"
-                          "QPushButton#supportLink { background: %7; padding: 4px 6px; }"
-                          "QPushButton#supportLink:hover { background: %2; }"
-                          "QTreeWidget#startupRecent, QListWidget#welcomeExamples { activate-on-singleclick: 1; }"
-                          "QScrollArea#welcomeExamplesArea, QWidget#welcomeExampleGroups { background: transparent; }")
-                      .arg(themeColor("window").name(), themeColor("border").name(), themeColor("text").name(), themeColor("brightText").name(),
-                           themeColor("dimText").name(), themeColor("base").name(), themeColor("hover").name(), primary.name(),
-                           primaryText.name())
-                      .arg(primary.lighter(112).name(), primary.darker(112).name()));
+    auto rgba = [](QColor c, qreal alpha) {
+        c.setAlphaF(float(alpha));
+        return QString("rgba(%1, %2, %3, %4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(c.alpha());
+    };
+    const bool light = lightTheme();
+    QString sheet = R"(
+        QDialog#startupDialog { background: $canvas; }
+        QLabel#startupTitle { color: $text; font-size: 13pt; }
+        QLabel#startupWelcome { color: $bright; font-size: 18pt; font-weight: 700; }
+        QLabel#startupHeading { color: $dim; font-size: 8pt; font-weight: 700; }
+        QFrame#newsCard, QFrame#supportCard { background: $card; border: 1px solid $edge; border-radius: 8px; }
+        QFrame#newsCard:hover { background: $raised; }
+        QFrame#essentialsCard { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 $brandSoft, stop: 1 $card);
+                                border: 1px solid $brandLine; border-radius: 8px; }
+        QFrame#essentialsCard:hover { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 $brandLine, stop: 1 $raised); }
+        QLabel#newsMeta, QLabel#newsBody { color: $dim; background: transparent; border: none; }
+        QLabel#newsTitle { color: $bright; font-size: 11pt; font-weight: 600; background: transparent; border: none; }
+        QLabel#newsFresh { color: $ink; font-weight: 700; }
+        QLabel#changelogLink { color: $bright; font-weight: 600; }
+        QLabel#welcomeStage { color: $ink; background: $brandSoft; border-radius: 4px; padding: 2px 7px; font-weight: 700; }
+        QPushButton#welcomeRoadmap { color: $dim; font-weight: 600; border: none; background: transparent; padding: 2px 4px; }
+        QPushButton#welcomeRoadmap:hover { color: $bright; }
+        QPushButton#welcomePrimary { background: $brand; color: #ffffff; font-weight: 600; border: none; border-radius: 6px; }
+        QPushButton#welcomePrimary:hover { background: $brandHover; }
+        QPushButton#welcomePrimary:pressed { background: $brandDown; }
+        QPushButton#welcomeOpen { background: $card; border: 1px solid $edge; border-radius: 6px; }
+        QPushButton#welcomeOpen:hover { background: $raised; }
+        QPushButton#supportLink { background: $raised; padding: 4px 6px; border: none; border-radius: 6px; }
+        QPushButton#supportLink:hover { background: $brandSoft; color: $bright; }
+        QTreeWidget#startupRecent, QListWidget#welcomeExamples { activate-on-singleclick: 1; }
+        QScrollArea#welcomeExamplesArea, QWidget#welcomeExampleGroups { background: transparent; }
+    )";
+    // Longest names first, so $brand never replaces the start of $brandSoft.
+    const std::pair<const char*, QString> vars[] = {
+        {"$brandHover", kBrand.lighter(112).name()},
+        {"$brandDown", kBrand.darker(112).name()},
+        {"$brandSoft", rgba(kBrand, light ? 0.12 : 0.22)},
+        {"$brandLine", rgba(kBrand, light ? 0.35 : 0.5)},
+        {"$canvas", themeColor("chrome").name()},
+        {"$raised", themeColor("hover").name()},
+        {"$bright", themeColor("brightText").name()},
+        {"$brand", kBrand.name()},
+        {"$card", themeColor("base").name()},
+        {"$edge", rgba(cardEdge(), cardEdge().alphaF())},
+        {"$text", themeColor("text").name()},
+        {"$dim", themeColor("dimText").name()},
+        {"$ink", brandInk().name()},
+    };
+    for (const auto& [name, value] : vars)
+        sheet.replace(name, value);
+    setStyleSheet(sheet);
+    const QColor primaryText(Qt::white);
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(welcome ? 20 : 16, welcome ? 16 : 14, welcome ? 20 : 16, 12);
@@ -1538,10 +1713,10 @@ void StartupDialog::present()
     show();
     if (mWelcome)
     {
+        roundWindow(this, themeColor("hover"));
         // Draws the eye on opening: round Essentials, then round the support card beside it.
-        for (auto* card : findChildren<QFrame*>("newsCard"))
-            if (dynamic_cast<EssentialsCard*>(card))
-                new BorderSweep(card, 350, 1100, kCardRadius);
+        if (auto* essentials = findChild<QFrame*>("essentialsCard"))
+            new BorderSweep(essentials, 350, 1100, kCardRadius);
         if (auto* support = findChild<QFrame*>("supportCard"))
             new BorderSweep(support, 1200, 1100, kCardRadius);
     }

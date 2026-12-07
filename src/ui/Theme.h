@@ -22,6 +22,8 @@ namespace lila::ui
 LILA_UI_API void applyTheme(QApplication& app);
 /** Code/output font from prefs (default JetBrains Mono). */
 LILA_UI_API QFont monoFont();
+/** Rounded corners, a shadow and an edge in that colour on a frameless window, on Windows 11; nothing elsewhere. */
+LILA_UI_API void roundWindow(QWidget* window, const QColor& edge);
 
 /** A panel's empty-state hint: dim, centred and wrapped, for the space a panel's content would fill. */
 LILA_UI_API QLabel* emptyStateLabel(const QString& text, QWidget* parent);
