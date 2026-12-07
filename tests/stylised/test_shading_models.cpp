@@ -224,6 +224,24 @@ TEST_CASE("Toon shading tints its shadow and differs from default lit")
     CHECK(bluish > 50);
 }
 
+TEST_CASE("Toon hair band brightens a ring across the strands, which run along V")
+{
+    if (!gpu("stylised shading"))
+        return;
+    Material m = base();
+    m.style.model = ShadingModel::Toon;
+    m.style.rimStrength = 0.0f;
+    const auto plain = renderShaded(frame(m));
+    m.style.toonHairBand = 1.0f;
+    m.style.toonBandWidth = 0.3f;
+    const auto band = renderShaded(frame(m));
+    int brighter = 0;
+    for (int y = 0; y < kShadeSize; ++y)
+        for (int x = 0; x < kShadeSize; ++x)
+            brighter += at(band, x, y).x > at(plain, x, y).x + 20;
+    CHECK(brighter > 30);
+}
+
 TEST_CASE("Foliage grades the base colour from bottom to top")
 {
     if (!gpu("stylised shading"))

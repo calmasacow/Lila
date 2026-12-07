@@ -1328,6 +1328,8 @@ float4 shadeMesh(VSOut i, bool front, Centers center)
         float rot = styleVec(0).w;
         gStrand = normalize(tangentV * cos(rot) + tangentU * sin(rot));
     }
+    else if (model == kToon)
+        gStrand = tangentV;
     float3 baseColor = pc.base.rgb;
     float opacity = pc.surface.z;
     // A matcap's base colour map is the lit sphere, looked up by the normal in matcapShade.

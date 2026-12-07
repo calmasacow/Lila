@@ -8258,8 +8258,9 @@ struct Renderer::Impl
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 1, 1, &set, 0, nullptr);
             boundSet = set;
         }
-        // The viewport toggle alone decides, as Maya's does: one-sided materials show their back faces with it off.
-        const VkCullModeFlags cull = s.backfaceCulling ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
+        // The viewport toggle decides, as Maya's does: one-sided materials show their back faces with it off. An outline
+        // hull's material culls regardless, or its inside-out faces would cover the mesh.
+        const VkCullModeFlags cull = s.backfaceCulling || (p.flags & MatCullBack) ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
         if (cmd != cullCmd || cull != cullMode)
         {
             vkCmdSetCullMode(cmd, cull);

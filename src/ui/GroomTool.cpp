@@ -1386,6 +1386,8 @@ QWidget* stackPanel(NodeId id)
     button("Draw", "Draw Hair tool: draw locks, braids, partings and presets on the scalp.", [] { viewportTools::activate("groom.drawHair"); });
     button("Settle", "Settle the guides under gravity onto the scalp and each other.", [path] { runUiWithOptions("groomSettle", argsCall({path})); });
     button("Shell", "One mesh over all the locks, ready for retopology.", [path] { runUiWithOptions("groomShell", argsCall({path})); });
+    button("Stylized", "The locks as an anime-style game mesh: shell or pieces, soft normals, toon material.",
+           [path] { runUiWithOptions("stylizedHair", argsCall({path})); });
     button("Save Preset", "Save the lock settings and styles, and optionally the guides, as a hairstyle preset.", [path] {
         bool ok = false;
         const QString name = QInputDialog::getText(QApplication::activeWindow(), "Save Hair Preset", "Name", QLineEdit::Normal, {}, &ok);
@@ -1525,6 +1527,14 @@ void registerGroomUi()
                   .python = ops::toPython("groomSettle", json::object()),
                   .command = "groomSettle",
                   .call = json::object()});
+    actions::add({.id = "groom.stylizedHair",
+                  .label = "Stylized Hair Mesh",
+                  .category = "Groom",
+                  .doc = "Turns the selected groom's locks into an anime-style game mesh in one step: shell or pieces, hair UVs, soft normals, toon material, optional outline.",
+                  .python = ops::toPython("stylizedHair", json::object()),
+                  .command = "stylizedHair",
+                  .call = json::object(),
+                  .keywords = {"anime", "toon", "stylized", "hair mesh", "hair to mesh", "groom to mesh", "chibi", "cel", "guilty gear"}});
     actions::add({.id = "groom.shell",
                   .label = "Hair Shell",
                   .category = "Groom",

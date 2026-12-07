@@ -1,6 +1,7 @@
 #include "groom/GroomNodes.h"
 
 #include "core/Log.h"
+#include "core/PrefStore.h"
 #include "curve/CurveNodes.h"
 #include "curve/NodeHelpers.h"
 #include "groom/Attrs.h"
@@ -15,6 +16,9 @@
 #include "groom/Settle.h"
 #include "groom/Shapes.h"
 #include "ops/Command.h"
+#include "ops/Undo.h"
+#include "scene/Materials.h"
+#include "scene/Modifiers.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Transform.h"
@@ -654,6 +658,88 @@ void registerLockCommands()
             json out = json::array({mesh->path(), op->path()});
             if (const int quads = a.get<int>("quads", 0); quads > 0)
                 out.push_back(ops::execute("quadRemesh", {{"args", {mesh->path()}}, {"targetFaces", quads}}));
+            return out;
+        },
+    });
+
+    ops::registerCommand({
+        .name = "stylizedHair",
+        .doc = "Stylized Hair Mesh: a groom's locks straight to an anime-style game mesh in one step. Joined unions the locks into one "
+               "shell (tips kept apart and pointed), optionally quad remeshed; Pieces keeps each lock its own mesh. Either way it gets "
+               "hair UVs, soft proxy normals so the hair shades as one volume, a toon material with the hair highlight band and, "
+               "with outline, an inverted hull outline. Everything stays live on the groom. Returns {mesh, shell, outline, material}.",
+        .positionalDoc = "groom",
+        .flags = {
+            {"output", "o", T::String, "joined", "joined (one shell) or pieces (a mesh per lock).", {"joined", "pieces"}},
+            {"preset", "p", T::String, "anime", "anime sets the locks to pointed ribbons; keep leaves them.", {"anime", "keep"}},
+            {"faces", "f", T::Int, 0, "Joined: quad remesh the shell to about this many faces. 0 keeps the shell live.", {}, {}, 0.0, 1000000.0},
+            {"blend", "b", T::Float, 0.6, "Joined: how much locks merge at the root, cm.", {}, {}, 0.0},
+            {"tipBlend", "tb", T::Float, 0.08, "Joined: how much locks merge at the tips, cm.", {}, {}, 0.0},
+            {"normals", "n", T::String, "hull", "Proxy normals: hull, sphere or capsule.", {"hull", "sphere", "capsule"}},
+            {"smoothness", "sm", T::Float, 0.0, "Hull blur radius, cm. 0 picks a fifth of the hair's size.", {}, {}, 0.0},
+            {"mix", "m", T::Float, 1.0, "How much of the proxy normals, 0 to 1.", {}, {}, 0.0, 1.0},
+            {"color", "c", T::Vec3, json::array({0.35, 0.22, 0.18}), "Linear hair colour."},
+            {"outline", "ol", T::Float, 0.0, "Outline width, cm. 0 makes none.", {}, {}, 0.0},
+        },
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            Node& groom = lockGroomArg(g, a, "stylizedHair");
+            const bool pieces = a.get<std::string>("output", "joined") == "pieces";
+            const bool zUp = PrefStore::get().value<std::string>("general", "/scene/upAxis", "y") == "z";
+            UndoChunk chunk("Stylized Hair Mesh");
+            if (a.get<std::string>("preset", "anime") == "anime")
+            {
+                const json preset = {{"profile", int64_t(LockProfile::Ribbon)}, {"thickness", 0.3}, {"widthRamp", "0:0.6 0.15:1 0.6:0.75 1:0"},
+                                     {"flatten", 1.0}, {"caps", true}};
+                for (auto& [k, v] : preset.items())
+                    g.setValue({groom.id(), idx(groom, k.c_str()), -1}, fromJson(g.attr({groom.id(), idx(groom, k.c_str()), -1}), v));
+            }
+            g.evaluate();
+            json out = {{"shell", nullptr}, {"outline", nullptr}};
+            NodeId mesh = kNoNode;
+            if (pieces)
+            {
+                for (const PlugRef& d : g.destinations({groom.id(), idx(groom, "outMesh"), -1}))
+                    if (Node* n = g.node(d.node); n && n->type().isA("mesh"))
+                        mesh = n->id();
+                if (mesh == kNoNode)
+                    throw CommandError("stylizedHair: " + groom.path() + " has no locks mesh; use output='joined'");
+            }
+            else
+            {
+                const json shell = ops::execute("groomShell", {{"args", {groom.path()}}, {"blend", a.get<double>("blend", 0.6)},
+                                                                {"tipBlend", a.get<double>("tipBlend", 0.08)}, {"sharpTips", true}});
+                Node* shellMesh = g.find(shell[0].get<std::string>());
+                out["shell"] = shellMesh->path();
+                mesh = shellMesh->id();
+                if (const int faces = a.get<int>("faces", 0); faces > 0)
+                {
+                    const json q = ops::execute("quadRemesh", {{"args", {shellMesh->path()}}, {"targetFaces", faces}});
+                    Node* quads = g.find(q.at("name").get<std::string>());
+                    if (!quads)
+                        throw CommandError("stylizedHair: quadRemesh made no mesh");
+                    ops::execute("transferAttributes", {{"args", {shellMesh->path(), quads->path()}}, {"uvs", false}, {"colors", true},
+                                                         {"sourceColorSet", "groomShell"}, {"live", true}});
+                    g.setValue({shellMesh->id(), Transform::kVisibility, -1}, false);
+                    mesh = quads->id();
+                }
+                modifiers::add(g, mesh, "hairUvs", {{"up", zUp ? 1 : 0}});
+            }
+            Node& result = *g.node(mesh);
+            ops::execute("proxyNormals", {{"args", {result.path()}}, {"source", a.get<std::string>("normals", "hull")},
+                                          {"smoothness", a.get<double>("smoothness", 0.0)}, {"mix", a.get<double>("mix", 1.0)},
+                                          {"outline", a.get<double>("outline", 0.0) > 0.0}});
+            const std::string material = groom.name() + "_ToonHair";
+            if (!materials::find(g, material))
+                ops::execute("createMaterial", {{"args", {material}}, {"baseColor", a.has("color") ? a.flags["color"] : json::array({0.35, 0.22, 0.18})},
+                                                {"shadingModel", "toon"}, {"roughness", 0.35}, {"toonHairBand", 0.8}, {"toonBandWidth", 0.15},
+                                                {"rimStrength", 0.25}});
+            ops::execute("assignMaterial", {{"args", {material, result.path()}}});
+            if (const double w = a.get<double>("outline", 0.0); w > 0.0)
+                out["outline"] = ops::execute("outlineMesh", {{"args", {result.path()}}, {"width", w}})[0];
+            out["mesh"] = result.path();
+            out["material"] = material;
+            g.select({mesh});
             return out;
         },
     });

@@ -62,6 +62,7 @@ enum Attr
     kOpacityMaskClip,
     kBlendMode,
     kTwoSided,
+    kCullBackFaces,
     kUvSet,
     kShadingModel,
     // Painterly
@@ -90,6 +91,9 @@ enum Attr
     kRimColor,
     kRimWidth,
     kRimStrength,
+    kToonHairBand,
+    kToonBandWidth,
+    kToonBandShift,
     // Foliage
     kFoliageBottomColor,
     kFoliageTopColor,

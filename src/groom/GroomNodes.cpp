@@ -9,6 +9,7 @@
 #include "groom/GroomGraph.h"
 #include "groom/GroomLab.h"
 #include "groom/GroomLabBridge.h"
+#include "groom/HairUvs.h"
 #include "groom/GuideData.h"
 #include "scene/Anim.h"
 #include "scene/Graph.h"
@@ -157,6 +158,8 @@ ShellOptions shellOptionsOf(const Node& n)
     ShellOptions o;
     o.voxelSize = std::max(0.02, f(n, "voxelSize"));
     o.blend = std::max(0.0, f(n, "blend"));
+    o.tipBlend = f(n, "tipBlend");
+    o.sharpTips = b(n, "sharpTips");
     o.inflate = f(n, "inflate");
     o.segments = int(std::clamp<int64_t>(i(n, "segments"), 0, 256));
     o.skipStrays = b(n, "skipStrays");
@@ -330,6 +333,8 @@ void registerTypes()
         {.name = "inCurve", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = kIn | AttrHidden, .doc = "Resolved locks (a groom's outCurve)."},
         fAttr("voxelSize", 0.3, "Mesh resolution, cm.", c, 0.02),
         fAttr("blend", 0.6, "Smooth union between locks, cm: larger fills the gaps between them.", c, 0.0),
+        fAttr("tipBlend", -1.0, "Smooth union at the tips, cm: locks join by Blend at the root, easing to this at the tip so the tips stay apart. Negative keeps Blend.", c),
+        bAttr("sharpTips", true, "Draw tapered tips back out to a point.", c),
         fAttr("inflate", 0.0, "Grows every lock, cm.", c),
         iAttr("segments", 16, "Round cones per lock. 0 uses every ring.", c, 0),
         bAttr("skipStrays", true, "Leave stray strands out.", c),
@@ -340,5 +345,6 @@ void registerTypes()
     };
     sh.create = [] { return std::make_unique<ShellNode>(); };
     types::registerType(std::move(sh));
+    registerHairUvsModifier();
 }
 } // namespace lila::groom

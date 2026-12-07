@@ -241,6 +241,7 @@ void registerTransformCommands();
 void registerMeshEditCommands();
 void registerConformCommands();
 void registerTransferCommands();
+void registerProxyNormalsCommands();
 void registerBooleanCommands();
 void registerSmartJoinCommands();
 void registerObjectCommands();
@@ -258,6 +259,7 @@ void registerCommands()
     registerConformCommands();
     registerComponentQueryCommands();
     registerTransferCommands();
+    registerProxyNormalsCommands();
     registerBooleanCommands();
     registerSmartJoinCommands();
     registerBatchRenameCommands();

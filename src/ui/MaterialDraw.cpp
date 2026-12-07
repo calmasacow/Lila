@@ -68,6 +68,9 @@ render::MaterialStyle style(const scene::Node& n)
     s.rimColor = colorAttr(n, kRimColor);
     s.rimWidth = floatAttr(n, kRimWidth);
     s.rimStrength = floatAttr(n, kRimStrength);
+    s.toonHairBand = floatAttr(n, kToonHairBand);
+    s.toonBandWidth = floatAttr(n, kToonBandWidth);
+    s.toonBandShift = floatAttr(n, kToonBandShift);
     s.foliageBottomColor = colorAttr(n, kFoliageBottomColor);
     s.foliageTopColor = colorAttr(n, kFoliageTopColor);
     s.foliageGradient = floatAttr(n, kFoliageGradient);
@@ -225,6 +228,8 @@ render::Material convert(const scene::Node& n)
     }
     if (n.as<bool>(kTwoSided))
         m.flags |= render::MatTwoSided;
+    if (n.as<bool>(kCullBackFaces))
+        m.flags |= render::MatCullBack;
     if (n.as<int64_t>(kUvSet) >= 1)
         m.flags |= render::MatUv1;
     if (!n.as<bool>(kInstanceColor))

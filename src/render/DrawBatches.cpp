@@ -18,6 +18,7 @@ bool sameStyle(const MaterialStyle& a, const MaterialStyle& b)
            a.boilOffset == b.boilOffset && a.toonShadowColor == b.toonShadowColor && a.toonLightTint == b.toonLightTint &&
            a.toonThreshold == b.toonThreshold && a.toonSoftness == b.toonSoftness && a.toonOuterOffset == b.toonOuterOffset &&
            a.toonOuterColor == b.toonOuterColor && a.rimColor == b.rimColor && a.rimWidth == b.rimWidth && a.rimStrength == b.rimStrength &&
+           a.toonHairBand == b.toonHairBand && a.toonBandWidth == b.toonBandWidth && a.toonBandShift == b.toonBandShift &&
            a.foliageBottomColor == b.foliageBottomColor && a.foliageTopColor == b.foliageTopColor && a.foliageGradient == b.foliageGradient &&
            a.foliageBottomShadow == b.foliageBottomShadow && a.foliageTopHighlight == b.foliageTopHighlight &&
            a.foliageTranslucency == b.foliageTranslucency && a.foliageWrap == b.foliageWrap && a.strokeMap == b.strokeMap;

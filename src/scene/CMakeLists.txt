@@ -131,6 +131,7 @@ lila_module(lila_scene Scene
     Take.cpp
     TextureFolders.cpp
     TransferAttributes.cpp
+    ProxyNormalsModifier.cpp
     Transform.cpp
     TransformCommands.cpp
     TransformOps.cpp

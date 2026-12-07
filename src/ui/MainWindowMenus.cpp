@@ -218,13 +218,13 @@ void MainWindow::buildMenus()
     addSubmenu("Curves/Groom", "Style");
     menus::addActions("Curves/Groom/Style", {"groom.style.split", "groom.style.clump", "groom.style.curl", "groom.style.wave", "groom.style.frizz",
                                              "groom.style.noise", "groom.style.length", "groom.style.cut", "groom.style.flyaways"});
-    menus::addActions("Curves/Groom", {"", "groom.settle", "groom.shell", "", "curve.groomSurface", "curve.groomGuides", "curve.hairCards"});
+    menus::addActions("Curves/Groom", {"", "groom.settle", "groom.shell", "groom.stylizedHair", "", "curve.groomSurface", "curve.groomGuides", "curve.hairCards"});
     menus::addActions("Curves", {"#Handles", "curve.handleAuto", "curve.handleVector", "curve.handleAligned", "curve.handleFree", "#Convert",
                                  "curve.toBezier", "curve.toNurbs", "curve.toPoly", "#Display", "curve.toggleComb", "#Unreal", "curve.sendToUnreal"});
 
     menu("Surface", "Surface", Area::MenuBar, syncChecks, "", {"Model", "Texture"});
     menus::addActions("Surface", {"#Normals", "mesh.softenEdges", "mesh.hardenEdges", "mesh.setNormalAngle", "mesh.flip", "mesh.conform",
-                                  "mesh.softFoliageNormals", "#Vertex Colors", "window.vertexColorToolkit", "vcolor.paint", "vcolor.createSet", "vcolor.fill", "vcolor.gradient",
+                                  "mesh.softFoliageNormals", "mesh.proxyNormals", "mesh.outlineNormals", "mesh.outlineMesh", "#Vertex Colors", "window.vertexColorToolkit", "vcolor.paint", "vcolor.createSet", "vcolor.fill", "vcolor.gradient",
                                   "vcolor.invert", "vcolor.levels", "vcolor.blur", "#Bake to Vertex Colors", "vcolor.bakeAO", "vcolor.bakeCavity",
                                   "vcolor.bakeCurvature", "vcolor.bakeHeight", "vcolor.bakeMaterial", "vcolor.masks", "viewport.bakeRandomColors", "#Display", "viewport.vertexColors.off", "viewport.vertexColors.shaded",
                                   "viewport.vertexColors.unlit", "viewport.toggleBackfaceCulling"});

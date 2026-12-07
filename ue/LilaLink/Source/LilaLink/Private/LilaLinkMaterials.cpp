@@ -4,6 +4,7 @@
 #include "LilaLinkMaterialFunction.h"
 #include "LilaLinkMaterialMaster.h"
 #include "LilaLinkMaterialState.h"
+#include "LilaLinkOutline.h"
 
 #include "AssetImportTask.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -19,6 +20,7 @@
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCameraVectorWS.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionLocalPosition.h"
@@ -312,7 +314,10 @@ if (Count >= 3.5)
 return lerp(Base, pal, saturate(Strength) * 0.75);
 )");
 
-/** Stepped light and tinted shadow, an outer band, a hard highlight and a rim (Lila's toonShade). Unlit: this is the colour. */
+/**
+ * Stepped light and tinted shadow, an outer band, a hard highlight, a rim and the hair highlight band along Strand
+ * (Lila's toonShade). Unlit: this is the colour.
+ */
 const TCHAR* ToonCode = TEXT(R"(
 float3 n = normalize(Normal);
 float3 v = normalize(CameraVec);
@@ -334,6 +339,14 @@ c += hl * lit * gloss * Specular * 0.6 * LightTint;
 float rimLine = 1 - saturate(RimWidth);
 float rim = smoothstep(rimLine, rimLine + 0.06, 1 - saturate(dot(n, v)));
 c += RimColor * rim * RimStrength * (0.3 + 0.7 * lit);
+if (HairBand > 0)
+{
+    float3 t = normalize(normalize(Strand) + n * BandShift);
+    float th = dot(t, h);
+    float sinTH = sqrt(saturate(1 - th * th));
+    float w = max(BandWidth, 1e-3) * 0.25;
+    c += lerp(Base, 1, 0.6) * smoothstep(1 - w, 1 - w * 0.6, sinTH) * HairBand * lit * LightTint;
+}
 return c;
 )");
 
@@ -398,6 +411,18 @@ FStylisedInputs StylisedInputs(LilaLink::FFunctionGraph& G)
 	return Out;
 }
 
+/** The mesh's V direction in world space: down the texture's V, as Unreal flips Lila's V-up UVs on import. */
+UMaterialExpression* StrandDirection(LilaLink::FFunctionGraph& G)
+{
+	auto* Along = G.New<UMaterialExpressionConstant3Vector>(-1500);
+	Along->Constant = FLinearColor(0.0f, -1.0f, 0.0f);
+	auto* ToWorld = G.New<UMaterialExpressionTransform>(-1200);
+	ToWorld->TransformSourceType = TRANSFORMSOURCE_Tangent;
+	ToWorld->TransformType = TRANSFORM_World;
+	ToWorld->Input.Connect(0, Along);
+	return ToWorld;
+}
+
 /** MF_LilaToon: Lila's toon shade (ToonCode) as one colour output, for Emissive Color on an Unlit material. */
 void BuildToonFunction(UMaterialFunction* Function)
 {
@@ -418,7 +443,12 @@ void BuildToonFunction(UMaterialFunction* Function)
 			{TEXT("RimWidth"), G.ScalarInput(TEXT("RimWidth"), 0.3f, TEXT(""), TEXT("Width of the rim, 0 to 1."))},
 			{TEXT("RimStrength"), G.ScalarInput(TEXT("RimStrength"), 0.4f, TEXT(""), TEXT("Brightness of the rim."))},
 			{TEXT("Roughness"), G.ScalarInput(TEXT("Roughness"), 0.5f, TEXT(""), TEXT("Size of the highlight: rougher is larger and dimmer."))},
-			{TEXT("Specular"), G.ScalarInput(TEXT("Specular"), 0.5f, TEXT(""), TEXT("Brightness of the highlight."))}});
+			{TEXT("Specular"), G.ScalarInput(TEXT("Specular"), 0.5f, TEXT(""), TEXT("Brightness of the highlight."))},
+			{TEXT("HairBand"), G.ScalarInput(TEXT("ToonHairBand"), 0.0f, TEXT(""), TEXT("Brightness of the hair highlight band (angel ring); 0 is off."))},
+			{TEXT("BandWidth"), G.ScalarInput(TEXT("ToonBandWidth"), 0.15f, TEXT(""), TEXT("Width of the hair highlight band, 0 to 1."))},
+			{TEXT("BandShift"), G.ScalarInput(TEXT("ToonBandShift"), 0.0f, TEXT(""), TEXT("Slides the hair highlight band along the strands."))},
+			{TEXT("Strand"), G.Input(TEXT("StrandDirection"), FunctionInput_Vector3, StrandDirection(G),
+				TEXT("World-space direction along the strands. Uses the UV V direction when unconnected, as Lila's lock UVs run root to tip."))}});
 	G.Output(Toon, TEXT("Color"), TEXT("The shaded colour: connect to Emissive Color on an Unlit material."));
 	G.Finish();
 }
@@ -503,6 +533,8 @@ UMaterial* StylisedMaster(bool bToon, UTexture* Strokes, bool bRebuild, TArray<F
 	if (bToon)
 	{
 		BuildToonFunction(Pair.Function);
+		// Toon meshes often carry an inverted hull outline; its material comes with the toon master.
+		LilaLink::OutlineMaterial(bRebuild, OutCreated, OutWarnings);
 		UMaterialExpressionMaterialFunctionCall* Call = LilaLink::ResetToFunctionCall(Material, Pair.Function);
 		Material->SetShadingModel(MSM_Unlit);
 		bWired = LilaLink::ConnectFunctionOutputs(Call, {{TEXT("Color"), MP_EmissiveColor}});
@@ -602,6 +634,9 @@ const FInputKey ToonInputs[] = {
 	{TEXT("toonOuterOffset"), TEXT("s:ToonOuterOffset"), 0.45},
 	{TEXT("rimWidth"), TEXT("s:RimWidth"), 0.3},
 	{TEXT("rimStrength"), TEXT("s:RimStrength"), 0.4},
+	{TEXT("toonHairBand"), TEXT("s:ToonHairBand"), 0.0},
+	{TEXT("toonBandWidth"), TEXT("s:ToonBandWidth"), 0.15},
+	{TEXT("toonBandShift"), TEXT("s:ToonBandShift"), 0.0},
 };
 
 const FInputKey PainterlyInputs[] = {

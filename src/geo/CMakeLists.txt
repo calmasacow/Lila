@@ -18,6 +18,7 @@ lila_module(lila_geo Scene
     LoopTools.cpp
     Mesh.cpp
     Normals.cpp
+    ProxyNormals.cpp
     ObjIO.cpp
     OpsBasic.cpp
     OpsBevel.cpp

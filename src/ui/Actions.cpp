@@ -795,6 +795,18 @@ void registerBuiltins()
         "Copies UVs, normals or other attributes from the first selected mesh onto the others.");
     cmd("mesh.softFoliageNormals", "Soft Foliage Normals", "Mesh", "softFoliageNormals", json::object(),
         "Points the normals of leaf cards out from a dome around the mesh (mixed 80% by default), so foliage shades as soft clumps.");
+    add({.id = "mesh.proxyNormals", .label = "Proxy Normals", .category = "Mesh",
+         .doc = "Shades the selected meshes as one soft volume, with normals from their blurred hull, a sphere, a capsule or another mesh. Live.",
+         .python = ops::toPython("proxyNormals", json::object()), .command = "proxyNormals", .call = json::object(),
+         .keywords = {"anime", "toon", "stylized", "hair normals", "face normals", "transfer normals", "normal transfer", "data transfer", "smooth normals", "custom normals", "guilty gear"}});
+    add({.id = "mesh.outlineMesh", .label = "Inverted Hull Outline", .category = "Mesh",
+         .doc = "Adds a live outline mesh under each selected mesh: pushed out along smooth normals, faces inside out, with an unlit material.",
+         .python = ops::toPython("outlineMesh", json::object()), .command = "outlineMesh", .call = json::object(),
+         .keywords = {"outline", "toon", "anime", "ink", "line", "contour", "inverted hull", "backface outline", "solidify outline", "cel"}});
+    add({.id = "mesh.outlineNormals", .label = "Outline Normals", .category = "Mesh",
+         .doc = "Stores smooth normals that never split in the colour set outlineNormal, for engine-side outlines that stay closed.",
+         .python = ops::toPython("outlineNormals", json::object()), .command = "outlineNormals", .call = json::object(),
+         .keywords = {"outline", "smooth normals", "vertex color normals", "toon", "inverted hull"}});
     cmd("mesh.quadRemesh", "Quad Remesh", "Mesh", "quadRemesh", json::object(), "Rebuilds the mesh as evenly sized, flowing quads.");
     cmd("mesh.repair", "Repair Mesh", "Mesh", "meshRepair", json::object(),
         "Fixes coincident points, lamina and zero-area faces, non-manifold geometry and flipped faces. The option box picks the checks.");
