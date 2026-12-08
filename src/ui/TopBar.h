@@ -12,15 +12,19 @@ class QToolButton;
 
 namespace lila::ui
 {
+class LayoutTabs;
+
 /**
- * The right part of the menu bar row: the layout tabs centred on the window (right of the menus when they would meet), then the folder name, the
+ * The right part of the menu bar row: the layout tabs centred on the window (right of the menus when they would meet, one menu
+ * button when there is no room for them), then the folder name, the
  * mode (when more than one is installed), a chip naming a pinned menu set, extensions' items (the "topBar" icon bar), the command search and
  * Send to Unreal.
  */
 class TopBar : public QWidget
 {
 public:
-    TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* modes, iconBars::StateFn state, QWidget* parent);
+    TopBar(QMenuBar* bar, LayoutTabs* layoutTabs, QWidget* folder, QWidget* modes, iconBars::StateFn state, QWidget* parent);
+    ~TopBar() override;
 
     /** Sizes the bar to the room the menus leave; call when the menus shown change. */
     void relayout();
@@ -48,9 +52,10 @@ private:
     QToolButton* mSearch = nullptr;
     QWidget* mFolder = nullptr;
     QWidget* mModes = nullptr;
-    QWidget* mTabs = nullptr;
+    LayoutTabs* mTabs = nullptr;
     QWidget* mItems = nullptr;
     bool mConnected = false;
     int mWidth = 0;
+    int mPrefListener = 0;
 };
 } // namespace lila::ui

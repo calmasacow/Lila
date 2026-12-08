@@ -580,6 +580,8 @@ QString appStyleSheet(const themes::Theme& t)
         QWidget#layoutTabs QToolButton:hover { color: $text; background: $hover; }
         QWidget#layoutTabs QToolButton:checked { color: $selText; background: $sel; }
         QWidget#layoutTabs QToolButton[layoutMore="true"] { padding: 4px 6px; }
+        QWidget#layoutTabs QToolButton[layoutCompact="true"] { color: $text; padding: 4px 18px 4px 8px; }
+        QWidget#layoutTabs QToolButton[layoutCompact="true"]::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; right: 4px; }
         QWidget#layoutTabs QToolButton[layoutMore="true"]::menu-indicator { image: none; width: 0; }
         QToolButton#topSearch { background: $panel; color: $dim; padding: 4px 10px; text-align: left; }
         QToolButton#topSearch:hover { background: $hover; color: $text; }

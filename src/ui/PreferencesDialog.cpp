@@ -27,6 +27,7 @@
 #include "ui/MarkingMenu.h"
 #include "ui/SceneDialogs.h"
 #include "ui/MenuSets.h"
+#include "ui/LayoutsUi.h"
 #include "ui/SceneLayout.h"
 #include "ui/Theme.h"
 #include "ui/LodDisplay.h"
@@ -740,6 +741,8 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         });
         toggleField(ui, "Show menu bar (the hotbox still has the menus)", "/ui/showMenuBar", true);
         toggleField(ui, "Show shelf (` still opens the floating shelf)", "/ui/showShelf", false);
+        choiceField(ui, "Layout bar", kLayoutBarStylePref,
+               {{"Tabs, one menu button when short of room", "auto"}, {"Tabs", "tabs"}, {"One menu button", "menu"}}, "auto");
         toggleField(ui, "Show all menus (otherwise the menu bar follows what you are doing)", menuSets::kAllMenusPref, false);
         toggleField(ui, "Open scenes in the mode and layout they were saved in", sceneLayout::kRestorePref, true);
         toggleField(ui, "Flash windows as they open", kLocateFlashPref, true);

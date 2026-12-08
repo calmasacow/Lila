@@ -1,8 +1,10 @@
 #include "ui/TopBar.h"
 
+#include "core/PrefStore.h"
 #include "link/UnrealLink.h"
 #include "ui/Actions.h"
 #include "ui/Icons.h"
+#include "ui/LayoutsUi.h"
 #include "ui/MenuContext.h"
 #include "ui/MenuSets.h"
 #include "ui/Menus.h"
@@ -64,7 +66,7 @@ void addActionRow(QMenu* menu, const char* id)
 }
 } // namespace
 
-TopBar::TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* modes, iconBars::StateFn state, QWidget* parent)
+TopBar::TopBar(QMenuBar* bar, LayoutTabs* layoutTabs, QWidget* folder, QWidget* modes, iconBars::StateFn state, QWidget* parent)
     : QWidget(parent), mBar(bar)
 {
     setObjectName("topBar");
@@ -137,6 +139,15 @@ TopBar::TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* mod
     });
     refreshPin();
     bar->installEventFilter(this);
+    mPrefListener = PrefStore::get().onChanged([self = QPointer<TopBar>(this)](const std::string& file) {
+        if (self && file == "general")
+            self->relayout();
+    });
+}
+
+TopBar::~TopBar()
+{
+    PrefStore::get().removeOnChanged(mPrefListener);
 }
 
 void TopBar::refreshPin()
@@ -177,9 +188,15 @@ void TopBar::relayout()
             mModes->setMaximumWidth(compact ? 0 : QWIDGETSIZE_MAX);
         layout()->invalidate();
     };
+    const std::string tabsStyle = LayoutTabs::style();
+    if (mTabs)
+        mTabs->setCompact(tabsStyle == "menu");
     setCompact(false);
     if (layout()->sizeHint().width() + tabsReserve() > room)
         setCompact(true);
+    // Then the layout tabs fold into one menu button, so the menus keep their place on the bar.
+    if (mTabs && tabsStyle == "auto" && layout()->sizeHint().width() + tabsReserve() > room)
+        mTabs->setCompact(true);
     const int width = layout()->sizeHint().width() + tabsReserve();
     if (width == mWidth)
     {

@@ -22,6 +22,7 @@
 #include "ui/ViewportWidget.h"
 
 #include <algorithm>
+#include <QActionGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -141,6 +142,36 @@ void LayoutController::ensureDock(const std::string& name)
         it->second();
 }
 
+LayoutTabs::LayoutTabs(QWidget* parent) : QWidget(parent)
+{
+    setObjectName("layoutTabs");
+    setAttribute(Qt::WA_StyledBackground);
+    auto* row = new QHBoxLayout(this);
+    row->setContentsMargins(2, 2, 2, 2);
+    row->setSpacing(2);
+    mCompactButton = new QToolButton(this);
+    mCompactButton->setProperty("layoutCompact", true);
+    mCompactButton->setIcon(icon("layout"));
+    mCompactButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    mCompactButton->setPopupMode(QToolButton::InstantPopup);
+    mCompactButton->hide();
+    row->addWidget(mCompactButton);
+}
+
+std::string LayoutTabs::style()
+{
+    return PrefStore::get().value<std::string>("general", kLayoutBarStylePref, "auto");
+}
+
+void LayoutTabs::setCompact(bool compact)
+{
+    mCompact = compact;
+    for (QToolButton* b : findChildren<QToolButton*>(Qt::FindDirectChildrenOnly))
+        b->setVisible((b == mCompactButton) == compact);
+    layout()->invalidate();
+    adjustSize();
+}
+
 LayoutController::LayoutController(QMainWindow* window, DockSidebars* sidebars, ViewportLayout* viewports, std::function<void()> resetToDefault)
     : QObject(window), mWindow(window), mSidebars(sidebars), mViewports(viewports), mReset(std::move(resetToDefault))
 {
@@ -181,12 +212,16 @@ LayoutController::LayoutController(QMainWindow* window, DockSidebars* sidebars, 
     connect(mMenu, &QMenu::aboutToShow, this, &LayoutController::fillMenu);
     fillMenu();
 
-    mTabs = new QWidget(window);
-    mTabs->setObjectName("layoutTabs");
-    mTabs->setAttribute(Qt::WA_StyledBackground);
-    auto* row = new QHBoxLayout(mTabs);
-    row->setContentsMargins(2, 2, 2, 2);
-    row->setSpacing(2);
+    mTabs = new LayoutTabs(window);
+    QToolButton* compact = mTabs->compactButton();
+    compact->setMenu(mMenu);
+    compact->setToolTip("Layouts: arrange the panels and start each layout's menus. Right-click for the current layout's options");
+    compact->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(compact, &QToolButton::customContextMenuRequested, this, [this, compact](QPoint pos) {
+        if (const std::string cur = layouts::current(); !cur.empty() && layouts::find(cur))
+            tabMenu(cur, compact->mapToGlobal(pos));
+    });
+    auto* row = static_cast<QHBoxLayout*>(mTabs->layout());
     mMore = new QToolButton(mTabs);
     mMore->setIcon(icon("plus"));
     mMore->setPopupMode(QToolButton::InstantPopup);
@@ -235,8 +270,10 @@ QDockWidget* LayoutController::dock(const QString& name) const
 
 void LayoutController::fillMenu()
 {
+    qDeleteAll(mMenu->findChildren<QActionGroup*>(Qt::FindDirectChildrenOnly));
     mMenu->clear();
     std::string cur = layouts::current();
+    auto* group = new QActionGroup(mMenu);
     bool builtIns = true;
     for (const layouts::Entry& e : layouts::list())
     {
@@ -248,6 +285,7 @@ void LayoutController::fillMenu()
         QAction* a = mMenu->addAction(displayName(e));
         a->setCheckable(true);
         a->setChecked(e.name == cur);
+        group->addAction(a);
         a->setStatusTip(QString("Apply the %1 layout").arg(QString::fromStdString(e.name)));
         std::string name = e.name;
         connect(a, &QAction::triggered, this, [this, name] { run("applyLayout", {{"name", name}}); });
@@ -309,6 +347,9 @@ void LayoutController::refreshSwitcher()
     }
     for (QToolButton* b : mTabButtons)
         b->setChecked(b->property("layoutName").toString().toStdString() == cur);
+    mTabs->compactButton()->setText(cur.empty() ? QString("Layouts") : QString::fromStdString(cur));
+    // New tab buttons start visible; the bar's form decides.
+    mTabs->setCompact(mTabs->compact());
 }
 
 void LayoutController::tabMenu(const std::string& name, QPoint at)
