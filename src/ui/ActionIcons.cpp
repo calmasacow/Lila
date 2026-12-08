@@ -899,6 +899,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"mesh.outlineNormals", "circle-dashed"},
     {"mesh.outlineMesh", "circle-dashed"},
     {"groom.stylizedHair", "feather"},
+    {"groom.colliders", "shield"},
     {"vcolor.paint", "brush"},
     {"vcolor.createSet", "palette"},
     {"vcolor.fill", "paint"},

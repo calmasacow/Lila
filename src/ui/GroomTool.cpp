@@ -803,6 +803,21 @@ private:
         return mScalp.get();
     }
 
+    /** The groom's colliders in world space (a face modelled apart from the skull), or null without any. */
+    const groom::Surface* colliders()
+    {
+        Node* gr = groomNode();
+        const size_t key = gr ? groom::collidersKey(*gr) : 0;
+        if (key != mCollidersKey)
+        {
+            mCollidersKey = key;
+            mColliders.reset();
+            if (geo::Mesh m = gr ? groom::collidersMesh(*gr) : geo::Mesh(); m.numFaces() > 0)
+                mColliders = std::make_unique<groom::Surface>(std::move(m));
+        }
+        return mColliders.get();
+    }
+
     /** Where the stroke is at px: on the scalp lifted off it, else on the plane through the last point facing the view. */
     bool point(QPointF px, const ViewInfo& view, bool first, Point3& out)
     {
@@ -811,13 +826,20 @@ private:
         d = glm::normalize(d);
         const DrawHairSettings& s = drawHairSettings();
         const bool parting = s.mode == HairMode::Part;
+        std::optional<groom::Surface::Hit> hit;
         if (const groom::Surface* sc = scalp())
-            if (auto h = sc->raycast(o, d))
-            {
-                // The first point sits on the scalp: it is the root.
-                out = h->point + h->normal * (first || parting ? 0.0 : s.lift);
-                return true;
-            }
+            hit = sc->raycast(o, d);
+        // Past the root the stroke can run over the colliders too, whichever is nearer.
+        if (!first && !parting)
+            if (const groom::Surface* co = colliders())
+                if (auto h = co->raycast(o, d); h && (!hit || glm::dot(h->point - o, d) < glm::dot(hit->point - o, d)))
+                    hit = h;
+        if (hit)
+        {
+            // The first point sits on the scalp: it is the root.
+            out = hit->point + hit->normal * (first || parting ? 0.0 : s.lift);
+            return true;
+        }
         if (first || mStroke.empty())
             return false;
         // Off the edge of the head: keep drawing at the depth of the last point.
@@ -902,6 +924,8 @@ private:
     const geo::Mesh* mScalpMesh = nullptr;
     glm::dmat4 mScalpMatrix{0.0};
     std::unique_ptr<groom::Surface> mScalp;
+    size_t mCollidersKey = 0;
+    std::unique_ptr<groom::Surface> mColliders;
 };
 
 /** Where a guide's lock handles sit, world space: the width handle on its edge 40% along, the twist handle 85% along. */
@@ -1528,6 +1552,14 @@ void registerGroomUi()
                   .python = ops::toPython("groomSettle", json::object()),
                   .command = "groomSettle",
                   .call = json::object()});
+    actions::add({.id = "groom.colliders",
+                  .label = "Hair Colliders",
+                  .category = "Groom",
+                  .doc = "Makes the selected meshes ones the groom's locks rest on and you draw over, such as a face modelled apart from the skull. Select the groom (its guides or locks) and the meshes.",
+                  .python = ops::toPython("groomColliders", json::object()),
+                  .command = "groomColliders",
+                  .call = json::object(),
+                  .keywords = {"collision", "collide", "face", "head", "separate mesh", "scalp", "body", "rest on"}});
     actions::add({.id = "groom.stylizedHair",
                   .label = "Stylized Hair Mesh",
                   .category = "Groom",

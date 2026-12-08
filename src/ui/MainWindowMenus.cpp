@@ -218,7 +218,7 @@ void MainWindow::buildMenus()
     addSubmenu("Curves/Groom", "Style");
     menus::addActions("Curves/Groom/Style", {"groom.style.split", "groom.style.clump", "groom.style.curl", "groom.style.wave", "groom.style.frizz",
                                              "groom.style.noise", "groom.style.length", "groom.style.cut", "groom.style.flyaways"});
-    menus::addActions("Curves/Groom", {"", "groom.settle", "groom.shell", "groom.stylizedHair", "", "curve.groomSurface", "curve.groomGuides", "curve.hairCards"});
+    menus::addActions("Curves/Groom", {"", "groom.settle", "groom.colliders", "groom.shell", "groom.stylizedHair", "", "curve.groomSurface", "curve.groomGuides", "curve.hairCards"});
     menus::addActions("Curves", {"#Handles", "curve.handleAuto", "curve.handleVector", "curve.handleAligned", "curve.handleFree", "#Convert",
                                  "curve.toBezier", "curve.toNurbs", "curve.toPoly", "#Display", "curve.toggleComb", "#Unreal", "curve.sendToUnreal"});
 

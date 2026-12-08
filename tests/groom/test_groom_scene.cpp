@@ -232,6 +232,38 @@ TEST_CASE("stylizedHair: joined and pieces get hair UVs, proxy normals, a toon m
     CHECK(pieces["shell"].is_null());
 }
 
+TEST_CASE("groomColliders: a separate face mesh the locks rest on; set, add, remove, list, and from createGroom's selection")
+{
+    const json made = makeGroom();
+    const std::string groom = made["groom"];
+    run("groomDraw", {{"args", {groom}}, {"points", strokePoints(1.5, 12, 18.0)}, {"width", 1.4}});
+    scene::Graph& g = scene::Graph::current();
+    auto lockPoints = [&] {
+        g.evaluate();
+        return curve::splinesOf(g.value({g.find(groom)->id(), g.find(groom)->type().attrIndex("outCurve"), -1}));
+    };
+    const curve::Splines before = lockPoints();
+    REQUIRE(before.size() == 1);
+    // A block where the lock hangs, standing in for a face modelled apart from the skull.
+    const D3 mid = before[0].points[before[0].size() / 2];
+    const std::string face = run("polyCube", {{"name", "Face"}, {"width", 6}, {"height", 6}, {"depth", 6}})[0];
+    run("setAttr", {{"args", {face + ".translate", {mid.x, mid.y, mid.z}}}});
+    CHECK(run("groomColliders", {{"args", {groom, face}}}) == json::array({face}));
+    CHECK(run("groomColliders", {{"args", {groom}}}) == json::array({face}));
+    const curve::Splines after = lockPoints();
+    REQUIRE(after.size() == 1);
+    double moved = 0.0;
+    for (size_t i = 0; i < std::min(before[0].size(), after[0].size()); ++i)
+        moved = std::max(moved, glm::distance(before[0].points[i], after[0].points[i]));
+    CHECK(moved > 0.5);
+    CHECK(run("groomColliders", {{"args", {groom, face}}, {"remove", true}}).empty());
+
+    const std::string other = run("polyCube", {{"name", "Ear"}})[0];
+    run("select", {{"args", {"Head", face, other}}});
+    const json withFace = run("createGroom", {{"symmetry", "off"}, {"name", "Two"}});
+    CHECK(withFace["colliders"] == json::array({face, other}));
+}
+
 TEST_CASE("presets: Lila's are listed; a saved preset brings back the stack, lock settings and guides on another head")
 {
     const json made = makeGroom();

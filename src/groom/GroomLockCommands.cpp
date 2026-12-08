@@ -111,6 +111,39 @@ std::string groomGraphText(const Node& groom)
 
 namespace
 {
+/** Makes meshes the groom's colliders, replacing any it had. */
+void setColliders(Graph& g, Node& groom, const std::vector<Node*>& meshes)
+{
+    const int at = idx(groom, "colliders"), mats = idx(groom, "colliderMatrices");
+    std::vector<int> old;
+    for (const auto& [k, v] : groom.elements(at))
+        old.push_back(k);
+    for (int k : old)
+    {
+        g.disconnect({groom.id(), at, -1, k});
+        g.disconnect({groom.id(), mats, -1, k});
+    }
+    int k = 0;
+    for (Node* m : meshes)
+    {
+        g.connect({m->id(), MeshNode::kOutMesh, -1}, {groom.id(), at, -1, k});
+        g.connect({m->id(), Transform::kWorldMatrix, -1}, {groom.id(), mats, -1, k});
+        ++k;
+    }
+}
+
+/** The meshes feeding a groom's colliders, in element order. */
+std::vector<Node*> collidersOf(Graph& g, Node& groom)
+{
+    std::vector<Node*> out;
+    const int at = idx(groom, "colliders");
+    for (const auto& [k, v] : groom.elements(at))
+        if (auto src = g.source({groom.id(), at, -1, k}))
+            if (Node* n = g.node(src->node); n && std::ranges::find(out, n) == out.end())
+                out.push_back(n);
+    return out;
+}
+
 Node& lockGroomArg(Graph& g, const Args& a, const char* cmd)
 {
     if (!a.positional.empty())
@@ -248,22 +281,33 @@ void registerLockCommands()
                             {"length", "l", T::Float, 10.0, "Length of grown guides, cm.", {}, {}, 0.0},
                             {"symmetry", "sym", T::String, "x", "Mirror the guides across the world plane: off, x, y or z.", {"off", "x", "y", "z"}},
                             {"strands", "", T::Bool, false, "Also a curve showing the groom's strands, interpolated from its locks."},
-                            {"name", "n", T::String, "Hair", "Base name of the new nodes."}},
+                            {"name", "n", T::String, "Hair", "Base name of the new nodes."},
+                            nodeFlag({"colliders", "col", T::List, nullptr,
+                                      "More meshes the locks rest on and you draw over, such as a face modelled apart from the skull. "
+                                      "With no scalp given, the first selected mesh is the scalp and the other selected meshes are colliders."},
+                                     "mesh")},
                            lockFlags()),
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node* scalp = nullptr;
+            std::vector<Node*> colliders;
             if (!a.positional.empty())
                 scalp = &meshNamed(g, a.positional[0].get<std::string>(), "createGroom");
             else
                 for (NodeId id : g.selection())
                     if (Node* n = g.node(id); n && n->type().isA("mesh"))
                     {
-                        scalp = n;
-                        break;
+                        if (!scalp)
+                            scalp = n;
+                        else if (!a.has("colliders"))
+                            colliders.push_back(n);
                     }
             if (!scalp)
                 throw CommandError("createGroom: select the scalp mesh");
+            if (a.has("colliders"))
+                for (const json& c : a.flags["colliders"].is_array() ? a.flags["colliders"] : json::array({a.flags["colliders"]}))
+                    if (Node* m = &meshNamed(g, c.get<std::string>(), "createGroom"); m != scalp)
+                        colliders.push_back(m);
             const std::string base = a.get<std::string>("name", "Hair");
             Node* guides = nullptr;
             if (a.has("guides"))
@@ -297,6 +341,7 @@ void registerLockCommands()
             g.setValue({groom->id(), idx(*groom, "symmetry"), -1}, axis);
             g.connect({scalp->id(), MeshNode::kOutMesh, -1}, {groom->id(), idx(*groom, "inMesh"), -1});
             g.connect({scalp->id(), Transform::kWorldMatrix, -1}, {groom->id(), idx(*groom, "meshMatrix"), -1});
+            setColliders(g, *groom, colliders);
             // The curve's splines become the groom's guides; from then on it shows them.
             g.evaluate();
             Splines world = splinesOf(g.value({guides->id(), CurveShape::kWorldSpace, -1}));
@@ -313,6 +358,12 @@ void registerLockCommands()
             Node* locks = g.createNode(*types::find("mesh"), base + "Locks", kNoNode, true);
             g.connect({groom->id(), idx(*groom, "outMesh"), -1}, {locks->id(), MeshNode::kInMesh, -1});
             json out = {{"groom", groom->path()}, {"guides", guides->path()}, {"locks", locks->path()}};
+            if (!colliders.empty())
+            {
+                out["colliders"] = json::array();
+                for (Node* c : colliders)
+                    out["colliders"].push_back(c->path());
+            }
             if (a.get<bool>("strands"))
             {
                 Node* strands = g.createNode(*types::find("curve"), base + "Strands", kNoNode, true);
@@ -576,6 +627,9 @@ void registerLockCommands()
                 for (double& v : r)
                     v *= scale;
             std::unique_ptr<Surface> scalp = scalpOf(g, guides);
+            // Locks settle onto the colliders too, such as a face modelled apart from the skull.
+            if (scalp && collidersKey(groom) != 0)
+                scalp = std::make_unique<Surface>(withColliders(groom, scalp->mesh(), w));
             SettleOptions so;
             so.steps = a.get<int>("steps", 90);
             so.bend = a.get<double>("bend", 0.5);
@@ -658,6 +712,75 @@ void registerLockCommands()
             json out = json::array({mesh->path(), op->path()});
             if (const int quads = a.get<int>("quads", 0); quads > 0)
                 out.push_back(ops::execute("quadRemesh", {{"args", {mesh->path()}}, {"targetFaces", quads}}));
+            return out;
+        },
+    });
+
+    ops::registerCommand({
+        .name = "groomColliders",
+        .doc = "Set the meshes a groom's locks rest on and you draw over besides its scalp, such as a face modelled apart from the "
+               "skull. Hair still grows only from the scalp. With no meshes it lists them; add and remove change the list instead of "
+               "replacing it, and clear empties it. Returns the colliders.",
+        .positionalDoc = "groom meshes...",
+        .flags = {{"add", "a", T::Bool, false, "Add the meshes to the colliders."},
+                  {"remove", "rm", T::Bool, false, "Take the meshes out of the colliders."},
+                  {"clear", "cl", T::Bool, false, "Remove every collider."}},
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            Node* groom = nullptr;
+            std::vector<Node*> meshes;
+            auto take = [&](Node* n) {
+                if (!n)
+                    return;
+                // A groom's guides, locks or shell name the groom; any other mesh is a collider.
+                if (Node* gr = findGroom(g, *n))
+                {
+                    if (!groom)
+                        groom = gr;
+                    return;
+                }
+                if (n->type().isA("mesh"))
+                    meshes.push_back(n);
+            };
+            for (const json& p : a.positional)
+            {
+                Node* n = g.find(p.get<std::string>());
+                if (!n)
+                    throw CommandError("groomColliders: no node named '" + p.get<std::string>() + "'");
+                take(n);
+            }
+            if (a.positional.empty())
+                for (NodeId id : g.selection())
+                    take(g.node(id));
+            if (!groom)
+                throw CommandError("groomColliders: give or select a groom (its guides, locks or shell)");
+            const std::string scalp = [&] {
+                Node* guides = guidesOf(g, *groom);
+                return guides ? groomSurfaceOf(*guides) : std::string();
+            }();
+            std::erase_if(meshes, [&](Node* m) { return m->path() == scalp || m->name() == scalp; });
+            std::vector<Node*> now = collidersOf(g, *groom);
+            const bool listOnly = meshes.empty() && !a.get<bool>("clear", false);
+            if (!listOnly)
+            {
+                UndoChunk chunk("Hair Colliders");
+                if (a.get<bool>("clear", false))
+                    now.clear();
+                if (a.get<bool>("remove", false))
+                    std::erase_if(now, [&](Node* n) { return std::ranges::find(meshes, n) != meshes.end(); });
+                else if (a.get<bool>("add", false))
+                {
+                    for (Node* m : meshes)
+                        if (std::ranges::find(now, m) == now.end())
+                            now.push_back(m);
+                }
+                else if (!meshes.empty())
+                    now = meshes;
+                setColliders(g, *groom, now);
+            }
+            json out = json::array();
+            for (Node* n : now)
+                out.push_back(n->path());
             return out;
         },
     });
