@@ -1992,8 +1992,15 @@ void ChannelBox::endScrub(bool commit)
     UndoStack& u = UndoStack::get();
     bool was = u.enabled();
     u.setEnabled(false);
+    // A plug the drag couldn't set (locked or connected meanwhile) can't be restored either; applyScrub skipped it too.
     for (auto& [plug, value] : s.saved)
-        g.setValue(plug, value);
+        try
+        {
+            g.setValue(plug, value);
+        }
+        catch (const std::exception&)
+        {
+        }
     u.setEnabled(was);
     if (commit)
     {
