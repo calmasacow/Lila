@@ -419,6 +419,17 @@ public:
             saveDrawHair();
         });
         options->addWidget(reset);
+        // Whole-groom steps, the same on both pages.
+        auto* hair = new QWidget(this);
+        std::vector<QWidget*> hairTiles = {controls::tile("groom.settle", "arrow-bar-to-down", hair, "Settle All"),
+                                           controls::tile("groom.colliders", "shield", hair, "Colliders"),
+                                           controls::tile("groom.shell", "blob", hair, "Shell"),
+                                           controls::tile("groom.stylizedHair", "feather", hair, "Stylized")};
+        auto* hairGrid = controls::grid(hairTiles, 4, hair);
+        auto* hairLayout = new QVBoxLayout(hair);
+        hairLayout->setContentsMargins(0, 0, 0, 0);
+        hairLayout->addWidget(hairGrid);
+        v->addWidget(controls::section("Hair", hair, this, kSections));
         v->addWidget(controls::section("Options", optionsBox, this, kSections));
         v->addStretch(1);
 

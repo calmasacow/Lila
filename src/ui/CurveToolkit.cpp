@@ -210,8 +210,9 @@ CurveToolkit::CurveToolkit(QWidget* parent) : QWidget(parent)
         false);
     add("Sections and Groom",
         curveGroup({push("curve.contour", "Contour", body), push("curve.sectionTool", "Section", body), push("groom.create", "New Groom", body),
-                    push("groom.drawHair", "Draw Hair", body), push("curve.sculptCurves", "Sculpt", body), push("groom.settle", "Settle", body)},
-                   {"groom.shell", "curve.groomSurface", "curve.groomGuides", "curve.hairCards"}, 2, body),
+                    push("groom.drawHair", "Draw Hair", body), push("curve.sculptCurves", "Sculpt", body), push("groom.settle", "Settle", body),
+                    push("groom.shell", "Shell", body), push("groom.stylizedHair", "Stylized", body)},
+                   {"curve.groomSurface", "curve.groomGuides", "curve.hairCards"}, 2, body),
         false);
     add("Handles",
         curveGroup({push("curve.handleAuto", "Auto", body), push("curve.handleVector", "Vector", body), push("curve.handleAligned", "Aligned", body),

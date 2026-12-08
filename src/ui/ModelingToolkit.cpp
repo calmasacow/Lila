@@ -97,8 +97,9 @@ ModelingToolkit::ModelingToolkit(QWidget* parent) : QWidget(parent)
 
     add("Normals",
         modelingGroup({push("mesh.softenEdges", "Soften", body), push("mesh.hardenEdges", "Harden", body), push("mesh.setNormalAngle", "By Angle", body),
-                       push("mesh.flip", "Flip", body), push("mesh.conform", "Conform", body), push("mesh.softFoliageNormals", "Foliage", body)},
-                      {}, kModelingGroupColumns, body),
+                       push("mesh.flip", "Flip", body), push("mesh.conform", "Conform", body), push("mesh.softFoliageNormals", "Foliage", body),
+                       push("mesh.proxyNormals", "Proxy", body), push("mesh.outlineMesh", "Outline", body)},
+                      {"mesh.outlineNormals"}, kModelingGroupColumns, body),
         false);
     add("Shape",
         modelingGroup({push("mesh.editEdgeFlow", "Edge Flow", body), push("mesh.spherize", "Spherize", body), push("mesh.flatten", "Flatten", body),
