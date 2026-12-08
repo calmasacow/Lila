@@ -584,7 +584,8 @@ public:
             const double dx = e->position().x() - mSizePress.x(), dy = mSizePress.y() - e->position().y();
             s.width = std::clamp(mSizeStart.first * std::pow(2.0, dx / 120.0), 0.05, 20.0);
             setSizingSecond(mSizeStart.second * std::pow(2.0, dy / 120.0));
-            saveDrawHair();
+            // Saving rebuilds the palette, too slow for every move: the cursor shows the size and the release saves it.
+            viewportTools::requestRedraw();
             return true;
         }
         if (!groomNode())
@@ -612,7 +613,7 @@ public:
         if (mSizing)
         {
             mSizing = false;
-            viewportTools::requestRedraw();
+            saveDrawHair();
             return true;
         }
         if (e->button() != Qt::LeftButton || !mStroking)

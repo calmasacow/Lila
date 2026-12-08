@@ -405,11 +405,18 @@ private:
         mMirror.strength = std::abs(s.strength);
     }
 
-    void pushMirror()
+    /** During a B or M drag: only the settings and the cursor, as saving rebuilds the palette. */
+    void applyMirror()
     {
         groom::GroomBrushSettings& s = state().settings;
         s.radius = std::clamp(mMirror.radius, 2.0, 2000.0);
         s.strength = std::copysign(std::clamp(mMirror.strength, 0.0, 1.0), s.strength < 0.0 ? -1.0 : 1.0);
+        viewportTools::requestRedraw();
+    }
+
+    void pushMirror()
+    {
+        applyMirror();
         save();
     }
 
@@ -422,7 +429,7 @@ private:
 
     groom::GroomBrush mBrush;
     brush::BrushSettings mMirror;
-    brush::ui::BrushControls mControls{[this]() -> brush::BrushSettings& { return mMirror; }, [this] { pushMirror(); }, {}};
+    brush::ui::BrushControls mControls{[this]() -> brush::BrushSettings& { return mMirror; }, [this] { applyMirror(); }, [this] { pushMirror(); }};
     QPointF mHover;
     bool mPressed = false;
     bool mInvert = false;
