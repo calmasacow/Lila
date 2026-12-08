@@ -33,6 +33,8 @@ inline constexpr const char* kPendingPref = "/update/pendingInstaller";
 inline constexpr const char* kAttemptedPref = "/update/attemptedInstaller";
 /** A version whose patch failed to install; that version's update uses the full installer. */
 inline constexpr const char* kPatchFailedPref = "/update/patchFailed";
+/** Why the last update didn't go in, shown with the next offer until an update installs. */
+inline constexpr const char* kInstallProblemPref = "/update/installProblem";
 /** The list of files and hashes each install carries, written by scripts/installer/build.ps1. */
 inline constexpr const char* kFilesManifest = "lila-files.json";
 
@@ -89,6 +91,8 @@ LILA_UI_API void reinstall(QWidget* window);
 LILA_UI_API bool confirmQuit(QWidget* window);
 /** Runs a downloaded update's installer silently, detached, once no other Lila is running; call as Lila exits. */
 LILA_UI_API void installPendingOnExit();
+/** The log the last update installer wrote, for support bundles. */
+LILA_UI_API std::filesystem::path installerLog();
 /**
  * True while an update is installing: Lila must not start on files being replaced. It asks the installer to start
  * Lila when it finishes; the caller exits.

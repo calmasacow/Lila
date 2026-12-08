@@ -35,6 +35,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <optional>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -195,6 +196,75 @@ QString installScopeArg()
         return "/ALLUSERS";
 #endif
     return "/CURRENTUSER";
+}
+
+/** An installer-registered Lila: where it is and which version it holds. */
+struct RegisteredInstall
+{
+    QString location;
+    QString version;
+};
+
+/** The per-user and all-users installs the installer registered. */
+std::vector<RegisteredInstall> registeredInstalls()
+{
+    std::vector<RegisteredInstall> out;
+#ifdef _WIN32
+    const QString userKey = QString(kUninstallKey).replace("HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER");
+    for (const QString& key : {QString(kUninstallKey), userKey})
+    {
+        QSettings s(key, QSettings::Registry64Format);
+        const QString location = QDir::cleanPath(s.value("InstallLocation").toString());
+        if (!location.isEmpty() && location != ".")
+            out.push_back({location, s.value("DisplayVersion").toString()});
+    }
+#endif
+    return out;
+}
+
+bool isRunningCopy(const QString& location)
+{
+    const QString exeDir = QDir::cleanPath(QString::fromStdWString(paths::executableDir().wstring()));
+    return location.compare(exeDir, Qt::CaseInsensitive) == 0;
+}
+
+/** An install elsewhere already at `version` or newer: the update went in, but this copy isn't the one it updated. */
+std::optional<RegisteredInstall> updatedElsewhere(const std::string& version)
+{
+    for (const RegisteredInstall& i : registeredInstalls())
+        if (!isRunningCopy(i.location) && !i.version.isEmpty() && compareVersions(i.version.toStdString(), version) >= 0)
+            return i;
+    return std::nullopt;
+}
+
+void logInstalls()
+{
+    std::string line;
+    for (const RegisteredInstall& i : registeredInstalls())
+        line += std::format("{}{} at {}{}", line.empty() ? "" : ", ", i.version.toStdString(), i.location.toStdString(),
+                            isRunningCopy(i.location) ? " (this one)" : "");
+    log::info("update: running {} from {}; installed: {}", std::string(version::number()), paths::toUtf8(paths::executableDir()),
+              line.empty() ? "none registered" : line);
+}
+
+QString installerLogPath()
+{
+    return QDir(updateDir()).filePath("install.log");
+}
+
+/** The end of the failed installer's log, where Inno Setup writes why it stopped. */
+void logInstallerTail()
+{
+    QFile f(installerLogPath());
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+    {
+        log::warn("the update installer left no log at {}", installerLogPath().toStdString());
+        return;
+    }
+    QStringList lines = QString::fromLocal8Bit(f.readAll()).split('\n', Qt::SkipEmptyParts);
+    if (lines.size() > 20)
+        lines = lines.mid(lines.size() - 20);
+    log::warn("update installer log (end):\n{}", lines.join('\n').toStdString());
 }
 
 QString megabytes(qint64 bytes)
@@ -594,6 +664,13 @@ void offer(QWidget* window, const Release& r)
     const bool canInstall = installable(r);
     const bool metered = canInstall && meteredConnection();
     QStringList info;
+    if (const std::optional<RegisteredInstall> other = updatedElsewhere(r.version))
+        info << QString("Lila %1 is already installed in %2, but this Lila runs from %3. Start Lila from the Start menu, or "
+                        "update a shortcut that opens this copy.")
+                    .arg(other->version, QDir::toNativeSeparators(other->location),
+                         QDir::toNativeSeparators(QString::fromStdWString(paths::executableDir().wstring())));
+    else if (const std::string problem = PrefStore::get().value<std::string>("general", kInstallProblemPref, ""); !problem.empty())
+        info << QString::fromStdString(problem);
     if (!r.notes.empty())
         info << QString::fromStdString(r.notes);
     if (canInstall)
@@ -691,9 +768,30 @@ bool settleLastInstall()
     QFile::remove(attempted);
     const QString target = installerVersion(attempted);
     if (target == version::number())
+    {
+        prefs.remove("general", kInstallProblemPref);
         return true;
+    }
+    if (const std::optional<RegisteredInstall> other = updatedElsewhere(target.toStdString()))
+    {
+        log::warn("the update installed Lila {} in {}, but this Lila runs from {}", other->version.toStdString(),
+                  other->location.toStdString(), paths::toUtf8(paths::executableDir()));
+        prefs.set("general", kInstallProblemPref,
+                  QString("The update installed Lila %1 in %2, but this Lila runs from %3. Start Lila from the Start menu, or "
+                          "update a shortcut that opens this copy.")
+                      .arg(other->version, QDir::toNativeSeparators(other->location),
+                           QDir::toNativeSeparators(QString::fromStdWString(paths::executableDir().wstring())))
+                      .toStdString());
+        return false;
+    }
     log::warn("the update to Lila {} didn't install ({}); still running {}", target.toStdString(),
               QFileInfo(attempted).fileName().toStdString(), std::string(version::number()));
+    logInstallerTail();
+    prefs.set("general", kInstallProblemPref,
+              QString("Lila %1 didn't install last time. If it fails again, send a report from Help > Report a Bug, which "
+                      "includes the installer's log.")
+                  .arg(target)
+                  .toStdString());
     if (QFileInfo(attempted).fileName().contains("-Patch-"))
         prefs.set("general", kPatchFailedPref, target.toStdString());
     return false;
@@ -775,8 +873,15 @@ std::vector<std::string> changedFiles(const std::filesystem::path& dir, const nl
     return changed;
 }
 
+std::filesystem::path installerLog()
+{
+    return std::filesystem::path(installerLogPath().toStdWString());
+}
+
 void startAutoCheck(QWidget* window)
 {
+    if (supported())
+        logInstalls();
     const bool updated = settleLastInstall();
     if (updated)
         QTimer::singleShot(kStartupDelayMs, qApp, [win = QPointer<QWidget>(window)] {
@@ -985,12 +1090,21 @@ void installPendingOnExit()
         return;
     }
     if (otherInstancesRunning())
+    {
+        log::info("update waits: another Lila is still running");
+        PrefStore::get().set("general", kInstallProblemPref,
+                             std::string("The update didn't install because another Lila was still open when this one closed. "
+                                         "It installs when the last Lila closes."));
+        PrefStore::get().flush();
         return;
+    }
     PrefStore::get().set("general", kAttemptedPref, file.toStdString());
     PrefStore::get().flush();
+    QFile::remove(installerLogPath());
     // /SILENT, not /VERYSILENT: no wizard pages, but the progress window shows, so the install is visible.
     const QStringList args{"/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", installScopeArg(),
-                           QString("/WAITPID=%1").arg(QApplication::applicationPid())};
+                           QString("/WAITPID=%1").arg(QApplication::applicationPid()),
+                           QString("/LOG=%1").arg(QDir::toNativeSeparators(installerLogPath()))};
     log::info("running update installer {} {}", file.toStdString(), args.join(' ').toStdString());
     if (!QProcess::startDetached(file, args))
         log::warn("the update installer couldn't be started: {}", file.toStdString());
