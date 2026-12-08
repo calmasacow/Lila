@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/IconBars.h"
+
 #include <QWidget>
 
 #include <functional>
@@ -12,12 +14,13 @@ namespace lila::ui
 {
 /**
  * The right part of the menu bar row: the layout tabs centred on the window (right of the menus when they would meet), then the folder name, the
- * mode (when more than one is installed), a chip naming a pinned menu set, the command search and Send to Unreal.
+ * mode (when more than one is installed), a chip naming a pinned menu set, extensions' items (the "topBar" icon bar), the command search and
+ * Send to Unreal.
  */
 class TopBar : public QWidget
 {
 public:
-    TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* modes, QWidget* parent);
+    TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* modes, iconBars::StateFn state, QWidget* parent);
 
     /** Sizes the bar to the room the menus leave; call when the menus shown change. */
     void relayout();
@@ -46,6 +49,7 @@ private:
     QWidget* mFolder = nullptr;
     QWidget* mModes = nullptr;
     QWidget* mTabs = nullptr;
+    QWidget* mItems = nullptr;
     bool mConnected = false;
     int mWidth = 0;
 };

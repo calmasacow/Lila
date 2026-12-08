@@ -19,6 +19,8 @@
 #include "ui/PreferencesDialog.h"
 #include "ui/Shelf.h"
 
+#include <QApplication>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -359,9 +361,7 @@ json dispatch(const std::string& op, const json& a, const std::vector<PyCall>& f
         if (!e)
             throw std::invalid_argument("no event named '" + str(a, "event") + "'");
         PyCall handler = fn(0);
-        return events::subscribe(
-            *e,
-            [handler](const events::EventData& d) {
+        events::Handler call = [handler](const events::EventData& d) {
                 auto utf8 = [](const std::filesystem::path& p) {
                     std::u8string s = p.generic_u8string();
                     return std::string(s.begin(), s.end());
@@ -375,8 +375,12 @@ json dispatch(const std::string& op, const json& a, const std::vector<PyCall>& f
                                           {"name", d.name},
                                           {"node", d.node},
                                           {"time", d.time}}}));
-            },
-            owner);
+        };
+        const events::SubscriptionId id = events::subscribe(*e, call, owner);
+        // Startup is over for a late subscriber (a reload, or an extension loaded later): it runs now, as it would have then.
+        if (*e == events::Event::StartupComplete && events::startupCompleted())
+            QTimer::singleShot(0, qApp, [call] { call({.type = events::Event::StartupComplete}); });
+        return id;
     }
     if (op == "event.unsubscribe")
         return events::unsubscribe(a.value("id", uint64_t(0)));

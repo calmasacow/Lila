@@ -64,7 +64,8 @@ void addActionRow(QMenu* menu, const char* id)
 }
 } // namespace
 
-TopBar::TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* modes, QWidget* parent) : QWidget(parent), mBar(bar)
+TopBar::TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* modes, iconBars::StateFn state, QWidget* parent)
+    : QWidget(parent), mBar(bar)
 {
     setObjectName("topBar");
     auto* row = new QHBoxLayout(this);
@@ -89,6 +90,13 @@ TopBar::TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* mod
     mPin->setToolTip("The menu bar is pinned to this menu set. Click to let it follow what you are doing again.");
     connect(mPin, &QToolButton::clicked, this, [] { menuContext::unpin(); });
     row->addWidget(mPin);
+
+    auto* items = new iconBars::IconBar(iconBars::kTopBar, Qt::Horizontal, 16, std::move(state), this);
+    items->setObjectName("topBarItems");
+    items->setHideWhenEmpty(true);
+    items->installEventFilter(this);
+    mItems = items;
+    row->addWidget(items);
 
     auto* search = mSearch = new QToolButton(this);
     search->setObjectName("topSearch");
@@ -261,6 +269,9 @@ QSize TopBar::sizeHint() const
 
 bool TopBar::eventFilter(QObject* watched, QEvent* event)
 {
+    // Items added or removed change the row's width, which the menu bar only reads when told.
+    if (watched == mItems && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show || event->type() == QEvent::Hide))
+        QTimer::singleShot(0, this, [this] { relayout(); });
     if (watched == mBar && (event->type() == QEvent::Resize || event->type() == QEvent::ActionChanged || event->type() == QEvent::ActionAdded ||
                             event->type() == QEvent::ActionRemoved))
         QTimer::singleShot(0, this, [this] { relayout(); });

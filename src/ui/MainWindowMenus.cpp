@@ -618,8 +618,14 @@ void MainWindow::buildStatusBar()
             mWorkspaceLabel->showMenu();
     });
     refreshWorkspaceLabel();
-    mTopBar = new TopBar(menuBar(), mLayouts->tabs(), mWorkspaceLabel, modes::createSwitcher(this), this);
+    auto state = [this](const std::string& id) { return viewportActionState(id, mViewports->active()); };
+    mTopBar = new TopBar(menuBar(), mLayouts->tabs(), mWorkspaceLabel, modes::createSwitcher(this), state, this);
     menuBar()->setCornerWidget(mTopBar, Qt::TopRightCorner);
+
+    auto* items = new iconBars::IconBar(iconBars::kStatusBar, Qt::Horizontal, 16, state, this);
+    items->setObjectName("statusBarItems");
+    items->setHideWhenEmpty(true);
+    statusBar()->addPermanentWidget(items);
 
     mSourceLabel = new QLabel(this);
     mSourceLabel->setStyleSheet("color: #9a9a9a;");

@@ -43,6 +43,7 @@ enum class Event : uint16_t
     ExtensionUnloaded,
     ExtensionChanged, // a watched package's files changed and settled; name, path (the package), paths
     AppIdle,         // the UI event loop is about to wait; only sent while someone listens
+    StartupComplete, // once: the window is shown, its layout restored, every extension loaded and the startup dialog closed
     Shutdown,        // before extensions unload and services stop
     Count,
 };
@@ -72,6 +73,8 @@ LILA_FOUNDATION_API void send(const EventData& data);
 LILA_FOUNDATION_API bool hasSubscribers(Event event);
 LILA_FOUNDATION_API size_t subscriberCount(Event event);
 LILA_FOUNDATION_API size_t subscriptionCount(std::string_view owner);
+/** Whether StartupComplete has been sent: a subscriber arriving later (a reload, a late load) runs at once instead. */
+LILA_FOUNDATION_API bool startupCompleted();
 
 /** "sceneSaved" and so on: the names Python and docs use. */
 LILA_FOUNDATION_API const char* name(Event event);
