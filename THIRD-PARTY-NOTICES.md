@@ -28,6 +28,7 @@ web-ifc 0.78 and the CDT it bundles are statically linked and unmodified; their 
 | Alembic | BSD-3-Clause | Lucasfilm Entertainment Company Ltd. and Sony Pictures Imageworks Inc. | https://github.com/alembic/alembic |
 | OpenUSD (with the components it bundles: RapidJSON, double-conversion, PEGTL and others, listed in its notice) | Tomorrow Open Source Technology License 1.0 (Apache-2.0 with a different trademark section); bundled components under their own permissive licenses | Pixar Animation Studios | https://github.com/PixarAnimationStudios/OpenUSD |
 | Draco | Apache-2.0 | Google LLC | https://github.com/google/draco |
+| Neural Deformable Optimizer (NeDO): network architecture and contact energies, ported to `src/nedo`, Tailor's NeDO path and `tools/nedo` (Lila's own weights; the authors' checkpoint is not used) | Apache-2.0 | Jingyu Zhou, Chenyang Zhou, Junjie Cao, Miles Macklin, Anka He Chen | https://github.com/zhojyu/nedo |
 | PROJ (with its EPSG database, proj.db) | MIT; the EPSG dataset under the EPSG terms of use | Frank Warmerdam, Even Rouault and the PROJ contributors; IOGP | https://proj.org |
 | libE57Format | BSL-1.0 | Andy Maloney and the libE57Format contributors | https://github.com/asmaloney/libE57Format |
 | Xerces-C++ (for libE57Format) | Apache-2.0 | The Apache Software Foundation | https://xerces.apache.org/xerces-c |
@@ -99,6 +100,8 @@ web-ifc 0.78 and the CDT it bundles are statically linked and unmodified; their 
 Licensed by NVIDIA Corporation under the NVIDIA Open Model Agreement.
 
 ## Training data
+
+The auto-pose model weights (`resources/models/autopose.lilanet`) and the NeDO solver weights (`resources/models/nedo.lilanet`) are trained on the motion capture data below. The data itself is not distributed with Lila. Terms as retrieved are recorded in `tools/autopose/DATA-PROVENANCE.md` and `tools/nedo/DATA-PROVENANCE.md`.
 
 The auto-pose model weights are trained on the motion capture data below. The data itself is not distributed with Lila. Terms as retrieved are recorded in `tools/autopose/DATA-PROVENANCE.md`.
 
