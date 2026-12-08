@@ -159,4 +159,5 @@ if(LILA_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
+lila_prune_extension_packages()
 lila_build_speed()
