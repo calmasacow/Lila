@@ -1,5 +1,5 @@
 # The Tailor extension's garment core: solver, fabrics, meshing and pattern import compiled in directly, no scene needed.
-add_executable(lila_tailor_tests main.cpp test_cloth_solver.cpp test_meshing.cpp test_garmentcode.cpp test_blocks.cpp test_surface.cpp test_pattern.cpp test_details.cpp
+add_executable(lila_tailor_tests main.cpp test_cloth_solver.cpp test_nedo.cpp test_meshing.cpp test_garmentcode.cpp test_blocks.cpp test_surface.cpp test_pattern.cpp test_details.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Tailor/ClothSolver.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Tailor/Fabrics.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Tailor/Meshing.cpp
@@ -11,8 +11,8 @@ add_executable(lila_tailor_tests main.cpp test_cloth_solver.cpp test_meshing.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Tailor/Check.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Tailor/Pattern.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Tailor/Details.cpp)
-target_include_directories(lila_tailor_tests PRIVATE ${CMAKE_SOURCE_DIR}/extensions/Tailor)
-target_link_libraries(lila_tailor_tests PRIVATE TBB::tbb glm::glm doctest::doctest nlohmann_json::nlohmann_json)
+target_include_directories(lila_tailor_tests PRIVATE ${CMAKE_SOURCE_DIR}/extensions/Tailor ${CMAKE_SOURCE_DIR}/sdk/include)
+target_link_libraries(lila_tailor_tests PRIVATE LilaScene TBB::tbb glm::glm doctest::doctest nlohmann_json::nlohmann_json)
 # The drape cases take minutes each, so they run as their own tests that ctest -j runs side by side.
 set(_tailor_onesie "onesie drapes onto*")
 set(_tailor_hands "gloves and mittens drape*")

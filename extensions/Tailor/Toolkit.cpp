@@ -69,6 +69,7 @@ QWidget* makeToolkit(QWidget* parent)
     v->addWidget(toolkitSection("Sew and Drape",
                                 {{"tailor.simulate", "player-play", "Drape"},
                                  {"tailor.setFabric", "texture", "Fabric"},
+                                 {"tailor.solver", "brain", "Solver"},
                                  {"tailor.sew", "arrows-join-2", "Sew"},
                                  {"tailor.autoSew", "needle-thread", "Auto-Sew"},
                                  {"tailor.check", "checklist", "Check"}},

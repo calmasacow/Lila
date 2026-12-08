@@ -8,6 +8,7 @@
 #include <lila/Extension.h>
 #include <lila/Graph.h>
 #include <lila/Log.h>
+#include <lila/Nedo.h>
 #include <lila/Mesh.h>
 #include <lila/Node.h>
 #include <lila/Plug.h>
@@ -134,7 +135,20 @@ enum GarmentAttr
     kAnimate,
     kStartFrame,
     kFitMap,
+    kSolver,
+    kNedoIterations,
 };
+
+/** The garment's solver choice into settings; a notice when NeDO was asked for and its weights are missing. */
+void applySolver(const Node& op, SolverSettings& settings, std::string* notice)
+{
+    if (op.as<int64_t>(kSolver) != 1)
+        return;
+    settings.solver = SolverKind::Nedo;
+    settings.nedoIterations = int(std::clamp<int64_t>(op.as<int64_t>(kNedoIterations), 1, 200));
+    if (!lila::nedo::shipped() && notice)
+        *notice = "NeDO weights missing (resources/models/nedo.lilanet): draped with AVBD";
+}
 
 void hashMix(uint64_t& h, uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); }
 
@@ -358,9 +372,11 @@ public:
         LILA_ZONE();
         mTime = ctx.time;
         std::string warning;
+        mNotice.clear();
         try
         {
             setOutput(kOutMesh, build());
+            warning = mNotice;
         }
         catch (const std::exception& e)
         {
@@ -429,6 +445,8 @@ private:
                 hashMix(key, std::hash<double>{}(colliderWorld[c][r]));
 
         SolverSettings settings;
+        applySolver(*this, settings, &mNotice);
+        hashMix(key, uint64_t(settings.solver == SolverKind::Nedo ? settings.nedoIterations : 0));
         if (as<bool>(kFloor) && collider && !collider->empty())
         {
             double lowest = 1e30;
@@ -617,6 +635,7 @@ private:
     }
 
     uint64_t mClothKey = 0;
+    std::string mNotice; // a fallback the last build had to take, shown as the warning
     std::shared_ptr<const ClothMesh> mCloth;
     std::vector<Vec2> mPackedUv;
     uint64_t mDrapeKey = 0;
@@ -834,6 +853,15 @@ NodeType garmentType()
         {.name = "fitMap", .type = PlugType::Bool, .defaultValue = false, .flags = kGarmentIn,
          .doc = "Colour the drape by fit: red where the cloth is stretched past its pattern, blue where it is compressed, "
                 "white at rest. Show it with the viewport's vertex colours.", .category = "Output"},
+        {.name = "solver", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = kGarmentIn,
+         .enumNames = {"AVBD", "NeDO"},
+         .enumDocs = {"Vertex block descent with hard seams and pins: the default, proven on every block.",
+                      "The learned optimizer: holds seams, layers and stiff trims at a few iterations a step, and "
+                      "recovers from flat or tangled starts. Runs 1/300 s steps."},
+         .doc = "The cloth solver.", .category = "Simulation"},
+        {.name = "nedoIterations", .type = PlugType::Int, .defaultValue = int64_t(5), .flags = kGarmentIn,
+         .doc = "NeDO iterations per step: 4 or 5 to preview, 20 to 30 for a final drape.", .niceName = "NeDO Iterations",
+         .minValue = 1.0, .maxValue = 200.0, .softMax = 30.0, .category = "Simulation"},
     };
     t.create = [] { return std::make_unique<GarmentNode>(); };
     return t;
@@ -1026,6 +1054,7 @@ GarmentInputs garmentInputs(Graph& g, const Node& op)
             p.particleDistance = scaledParticleDistance(p, pd);
     in.cloth = buildClothMesh(in.garment);
     in.frames = op.as<int64_t>(kFrames);
+    applySolver(op, in.settings, nullptr);
     in.key = std::hash<std::string>{}(text);
     hashMix(in.key, std::hash<std::string>{}(op.as<std::string>(kFabric)));
     hashMix(in.key, std::hash<double>{}(op.as<double>(kParticleDistance)));
