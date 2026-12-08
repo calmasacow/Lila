@@ -680,7 +680,7 @@ class Trainer:
         g = make_solid(self.rng, self.device)
         n = len(g.mass)
         mat = Material(density=10 ** self.rng.uniform(math.log10(50), math.log10(2000)) / 1000.0,
-                       friction=self.rng.uniform(0.1, 1.2), youngs=10 ** self.rng.uniform(3, 6),
+                       friction=self.rng.uniform(0.1, 1.2), youngs=10 ** self.rng.uniform(3, 5),
                        poisson=self.rng.uniform(0.1, 0.45))
         inst = Instance(g=g, mat=mat, budget=self.rng.choice(BUDGETS), horizon=self.rng.choice(self.horizons()),
                         x=g.drape.clone(), v=torch.zeros(n, 3, device=self.device),
