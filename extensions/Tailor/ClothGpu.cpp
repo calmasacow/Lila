@@ -687,6 +687,7 @@ struct ClothGpu::Impl
     lila::nedo::Graph graph;
     bool nedo = false;
     uint32_t nedoBlocks = 0;
+    float fastest = 0.f; // m/s, from the last frame's motion: NeDO's query radius grows with it
     uint32_t liveColliders = 0;
 
     Impl()
@@ -861,6 +862,13 @@ struct ClothGpu::Impl
         g.thickness = settings.collisionThickness;
         g.queryRadius = topo.queryRadius;
         g.cellSize = topo.cellSize;
+        if (nedo)
+        {
+            const float grav = std::sqrt(settings.gravity[0] * settings.gravity[0] + settings.gravity[1] * settings.gravity[1] +
+                                         settings.gravity[2] * settings.gravity[2]);
+            g.queryRadius = std::clamp(2.5f * (fastest * h + h * h * grav), topo.queryRadius, 4.f * topo.queryRadius);
+            g.cellSize = std::max(topo.cellSize, g.queryRadius);
+        }
         g.boundFraction = tune.boundFraction;
         g.frictionSlip = tune.frictionSlip;
         g.drag = 1.f / (1.f + tune.airDrag * h);
@@ -1094,9 +1102,16 @@ struct ClothGpu::Impl
                 *err = "Tailor: the GPU solver read back nothing";
             return false;
         }
+        float moved = 0.f;
+        const bool had = positions.size() == topo.n;
         positions.resize(topo.n);
         for (uint32_t i = 0; i < topo.n; ++i)
+        {
+            if (had)
+                moved = std::max(moved, std::hypot(x[i][0] - positions[i][0], x[i][1] - positions[i][1], x[i][2] - positions[i][2]));
             positions[i] = {x[i][0], x[i][1], x[i][2]};
+        }
+        fastest = moved / std::max(settings.dt, 1e-6f);
         return true;
     }
 };

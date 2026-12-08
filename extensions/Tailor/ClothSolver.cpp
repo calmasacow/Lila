@@ -346,6 +346,7 @@ struct ClothSolver::Impl
 
     float queryRadius = 0.01f;
     float cellSize = 0.02f;
+    float baseQuery = 0.01f, baseCell = 0.02f; // as built; NeDO widens them with speed
     std::vector<vbd::Contact> contacts;
     std::vector<std::vector<vbd::Contact>> perTri;
     std::vector<std::vector<int>> asVertex, asTriangle;
@@ -779,6 +780,8 @@ void ClothSolver::Impl::build(const ClothMesh& mesh, const Garment& g)
     const float avgEdge = edgeCount ? float(edgeSum / double(edgeCount)) : 0.02f;
     queryRadius = std::max(3.f * (s.collisionThickness + maxThickness), 0.5f * avgEdge);
     cellSize = std::max(queryRadius, avgEdge);
+    baseQuery = queryRadius;
+    baseCell = cellSize;
 
     pinStates.clear();
     pinVerts.clear();
@@ -1515,6 +1518,14 @@ void ClothSolver::Impl::substepNedo(const std::vector<Pin>& pins, const std::vec
             held[vi] = 1;
     }
 
+    // The query radius grows with the fastest vertex, up to four times its resting size, so bounds sized for resting
+    // cloth don't cap a fall; the cap keeps speed and bounds from feeding each other.
+    float fastest = 0.f;
+    for (int i = 0; i < n; ++i)
+        if (movable[i])
+            fastest = std::max(fastest, glm::length(v[i]));
+    queryRadius = std::clamp(2.5f * (fastest * h + h * h * gLen), baseQuery, 4.f * baseQuery);
+    cellSize = std::max(baseCell, queryRadius);
     detect();
     for (int i = 0; i < n; ++i)
     {
@@ -1535,7 +1546,11 @@ void ClothSolver::Impl::substepNedo(const std::vector<Pin>& pins, const std::vec
     {
         tbb::parallel_for(tbb::blocked_range<int>(0, n, 256), [&](const tbb::blocked_range<int>& r) {
             for (int i = r.begin(); i != r.end(); ++i)
-                gradient[i] = held[i] ? vec3(0.f) : gradientAt(i, colliders);
+            {
+                const vec3 gi = held[i] ? vec3(0.f) : gradientAt(i, colliders);
+                // A degenerate element can give a non-finite term; that vertex sits this iteration out.
+                gradient[i] = std::isfinite(gi.x + gi.y + gi.z) ? gi : vec3(0.f);
+            }
         });
         lila::nedo::propose(*net, graph, gradient, held, history, step, scratch);
         std::fill(clamped.begin(), clamped.end(), 0);
@@ -1547,7 +1562,7 @@ void ClothSolver::Impl::substepNedo(const std::vector<Pin>& pins, const std::vec
                     step[i] = vec3(0.f);
                     continue;
                 }
-                const vec3 to = clampToBound(i, x[i] + step[i]);
+                const vec3 to = std::isfinite(step[i].x + step[i].y + step[i].z) ? clampToBound(i, x[i] + step[i]) : x[i];
                 step[i] = to - x[i];
                 x[i] = to;
             }

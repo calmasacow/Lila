@@ -617,7 +617,7 @@ void Deformable::detect()
     float fastest = 0.f;
     for (const vec3& v : mV)
         fastest = std::max(fastest, glm::length(v));
-    const float query = std::max(mQuery, 2.5f * (fastest * mH + mH * mH * glm::length(mSet.gravity)));
+    const float query = std::clamp(2.5f * (fastest * mH + mH * mH * glm::length(mSet.gravity)), mQuery, 4.f * mQuery);
     mXDetect = mX;
     mContacts.clear();
     mAsVertex.assign(size_t(n), {});
