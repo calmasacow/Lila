@@ -80,6 +80,9 @@ class Garment:
     ref_model: object = None
     contact_static: dict = None
     skin: torch.Tensor = None
+    tets: torch.Tensor = None       # T x 4, solids only
+    tet_dminv: torch.Tensor = None  # T x 3 x 3
+    tet_vol: torch.Tensor = None
 
 
 def _tensor(v, device, dtype=torch.float32):
@@ -122,6 +125,54 @@ def load_garment(path, entry, device):
     return g
 
 
+def make_solid(rng, device):
+    """A box of tets (six per cube, as src/nedo's TetLattice) of random size and cell, for soft-body instances."""
+    nx, ny, nz = rng.randint(2, 7), rng.randint(2, 7), rng.randint(2, 7)
+    cell = rng.uniform(0.02, 0.06)
+    grid = np.stack(np.meshgrid(np.arange(nx + 1), np.arange(ny + 1), np.arange(nz + 1), indexing="ij"), -1).reshape(-1, 3)
+    index = {tuple(p): i for i, p in enumerate(grid)}
+    paths = [(0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0)]
+    pts = grid.astype(np.float64) * cell
+    tets = []
+    for x in range(nx):
+        for y in range(ny):
+            for z in range(nz):
+                for path in paths:
+                    c = [x, y, z]
+                    t = [index[tuple(c)]]
+                    for axis in path:
+                        c[axis] += 1
+                        t.append(index[tuple(c)])
+                    a, b, cc, d = (pts[i] for i in t)
+                    if np.linalg.det(np.stack([b - a, cc - a, d - a], 1)) < 0:
+                        t[2], t[3] = t[3], t[2]
+                    tets.append(t)
+    from scipy.spatial.transform import Rotation
+    rot = Rotation.random(random_state=rng.randint(0, 2**31 - 1)).as_matrix()
+    pts = (pts - pts.mean(0)) @ rot.T
+    pts[:, 1] += -pts[:, 1].min() + rng.uniform(0.0, 0.3)
+    x = torch.as_tensor(pts, dtype=torch.float32, device=device)
+    t = torch.as_tensor(np.asarray(tets), dtype=torch.long, device=device)
+    Dm = torch.stack([x[t[:, 1]] - x[t[:, 0]], x[t[:, 2]] - x[t[:, 0]], x[t[:, 3]] - x[t[:, 0]]], -1)
+    vol = torch.linalg.det(Dm).abs() / 6
+    n = len(x)
+    mass = torch.zeros(n, device=device).index_add_(0, t.reshape(-1), (vol / 4).repeat_interleave(4)) * 1000.0
+    pairs = torch.tensor([[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]], device=device)
+    edges = torch.unique(torch.sort(t[:, pairs].reshape(-1, 2), 1).values, dim=0)
+    empty = lambda *shape, dtype=torch.float32: torch.zeros(shape, dtype=dtype, device=device)
+    g = Garment(name="solid", body="regular", sizes={}, tris=empty(0, 3, dtype=torch.long), memb=empty(0, 8),
+                hinges=empty(0, 4, dtype=torch.long), hinge_k=empty(0), hinge_rest=empty(0),
+                links=empty(0, 2, dtype=torch.long), link_closed=empty(0, dtype=torch.bool), link_limit=empty(0),
+                link_rest=empty(0), link_k=empty(0), link_seam=empty(0, dtype=torch.bool), mass=mass,
+                damping=torch.full((n,), 1e-4, device=device), friction=torch.full((n,), 0.5, device=device),
+                radius=torch.full((n,), 0.004, device=device), self_radius=0.004,
+                movable=torch.ones(n, dtype=torch.bool, device=device), edges=edges, drape=x, start=None,
+                start_links=None, seam_close_rate=0.25, rest=x)
+    g.tets, g.tet_dminv, g.tet_vol = t, torch.linalg.inv(Dm), vol
+    g.graph = MeshGraph.from_edges(edges.T, n)
+    return g
+
+
 def reference_model(g, ref):
     """The reference implementation's model, used only for contact detection and its contact kernels; seam partners
     are welded so their contact is filtered out."""
@@ -148,6 +199,8 @@ class Material:
     bend: float = 1.0
     density: float = 1.0
     friction: float = 0.5
+    youngs: float = 2e4
+    poisson: float = 0.35
 
 
 def wrap(a):
@@ -213,6 +266,20 @@ class Pack:
         self.plane_n = per_vertex(lambda i: i.planes[1])
         self.plane_d = per_vertex(lambda i: i.planes[2])
         self.graph = MeshGraph.concat([i.g.graph for i in instances], [int(o) for o in self.offsets])
+        solids = [(i, o) for i, o in zip(instances, self.offsets) if i.g.tets is not None]
+        if solids:
+            self.tets = cat([i.g.tets + int(o) for i, o in solids])
+            self.tet_dminv = cat([i.g.tet_dminv for i, _ in solids])
+            self.tet_vol = cat([i.g.tet_vol for i, _ in solids])
+            lame = []
+            for i, _ in solids:
+                E, nu = i.mat.youngs, i.mat.poisson
+                mu = E / (2 * (1 + nu))
+                lam = E * nu / ((1 + nu) * (1 - 2 * nu)) + mu
+                lame.append(torch.tensor([[mu, lam]], device=device).expand(len(i.g.tets), 2))
+            self.tet_lame = cat(lame)
+        else:
+            self.tets = None
         self.candidate = per_vertex(lambda i: i.candidate)
         self.last_gradient = per_vertex(lambda i: i.history.last_gradient[0])
         self.last_update = per_vertex(lambda i: i.history.last_update[0])
@@ -246,6 +313,16 @@ def energy(x, P):
     g0, g1 = f0.detach(), f1.detach()
     damp = 0.5 * b[:, 5] * (g0 * df0).sum(-1) ** 2 + 0.5 * b[:, 6] * (g1 * df1).sum(-1) ** 2 +         0.5 * b[:, 7] * ((g0 * df1).sum(-1) + (g1 * df0).sum(-1)) ** 2
     e = e + (P.memb_on * b[:, 4] * P.stretch * P.tri_kd * damp).sum()
+    if P.tets is not None:
+        # Stable Neo-Hookean, as src/nedo's Deformable (shifted Lame).
+        t = P.tets
+        x0 = x[t[:, 0]]
+        Ds = torch.stack([x[t[:, 1]] - x0, x[t[:, 2]] - x0, x[t[:, 3]] - x0], -1)
+        F = Ds @ P.tet_dminv
+        J = torch.linalg.det(F)
+        mu, lam = P.tet_lame[:, 0], P.tet_lame[:, 1]
+        I = (F * F).sum((-2, -1))
+        e = e + (P.tet_vol * (0.5 * mu * (I - 3) + 0.5 * lam * (J - 1 - mu / lam) ** 2)).sum()
     if len(P.hinges):
         hv = P.hinges
         theta = dihedral(x[hv[:, 0]], x[hv[:, 1]], x[hv[:, 2]], x[hv[:, 3]])
@@ -532,6 +609,8 @@ class Trainer:
         return HORIZONS[max(0, unlocked - 6):unlocked]
 
     def new_instance(self):
+        if self.args.solids > 0 and self.rng.random() < self.args.solids:
+            return self.new_solid()
         g = self.rng.choice(self.garments)
         if self.args.soft:
             # The paper's ranges: membrane stiffness 5 to 25 N/m (Tailor's fabrics are hundreds of times stiffer),
@@ -596,6 +675,29 @@ class Trainer:
         self.prepare(inst)
         return inst
 
+    def new_solid(self):
+        """A soft solid dropped onto the floor, or hung by its top layer."""
+        g = make_solid(self.rng, self.device)
+        n = len(g.mass)
+        mat = Material(density=10 ** self.rng.uniform(math.log10(50), math.log10(2000)) / 1000.0,
+                       friction=self.rng.uniform(0.1, 1.2), youngs=10 ** self.rng.uniform(3, 6),
+                       poisson=self.rng.uniform(0.1, 0.45))
+        inst = Instance(g=g, mat=mat, budget=self.rng.choice(BUDGETS), horizon=self.rng.choice(self.horizons()),
+                        x=g.drape.clone(), v=torch.zeros(n, 3, device=self.device),
+                        v_last=torch.zeros(n, 3, device=self.device), held=torch.zeros(n, dtype=torch.bool, device=self.device),
+                        history=self.net.initial_history(torch.zeros(1, n, 3, device=self.device)),
+                        link_closed=g.link_closed, link_limit=g.link_limit)
+        inst.body = next(iter(self.bodies.values()))
+        inst.body_now = inst.body.rest_t
+        inst.free = True
+        inst.motion = None
+        inst.floor = 0.0
+        if self.rng.random() < 0.3:
+            top = g.drape[:, 1] > g.drape[:, 1].max() - 0.005
+            inst.held = top
+        self.prepare(inst)
+        return inst
+
     def prepare(self, inst):
         """Start a time step: inertial target, body planes, contact detection, adaptive initial guess."""
         g = inst.g
@@ -614,7 +716,7 @@ class Trainer:
         else:
             inst.planes = body_planes(inst.body_now, inst.body.faces_t, inst.body_now, inst.x)
             inst.body_next = inst.body_now
-        inst.pairs = self.detectors[id(g)].detect(inst.x, self.args.query_radius, capture=False)
+        inst.pairs = self.detectors[id(g)].detect(inst.x, self.args.query_radius, capture=False) if id(g) in self.detectors else None
         fell = torch.clamp(((inst.v - inst.v_last) * gvec / 9.81).sum(-1, keepdim=True) / H, 0.0, 9.81)
         guess = inst.x + H * inst.v + H * H * fell * (gvec / 9.81)
         inst.candidate = torch.where(inst.held[:, None], inst.x, guess)
@@ -752,6 +854,7 @@ def main():
     p.add_argument("--batch", type=int, default=8)
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--sewing", type=float, default=0.25, help="share of instances sewing panels shut")
+    p.add_argument("--solids", type=float, default=0.0, help="share of instances that are soft solids (tets) on a floor")
     p.add_argument("--free", type=float, default=0.0, help="share of instances with no body: falling or hanging")
     p.add_argument("--pins", type=float, default=0.1, help="share of instances with a few pinned vertices")
     p.add_argument("--query-radius", type=float, default=0.012)
