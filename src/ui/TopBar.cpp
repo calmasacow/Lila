@@ -18,6 +18,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QResizeEvent>
+#include <QStyle>
 #include <QTimer>
 #include <QToolButton>
 
@@ -181,6 +182,12 @@ void TopBar::relayout()
     auto setCompact = [this](bool compact) {
         mSearch->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
         mSearch->setFixedWidth(compact ? 30 : 240);
+        if (mSearch->property("compact").toBool() != compact)
+        {
+            mSearch->setProperty("compact", compact);
+            mSearch->style()->unpolish(mSearch);
+            mSearch->style()->polish(mSearch);
+        }
         if (mFolder)
             mFolder->setVisible(!compact);
         // The mode list stays reachable from Ctrl+T (each mode is an action) when there is no room for it here.

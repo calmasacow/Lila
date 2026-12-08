@@ -585,6 +585,7 @@ QString appStyleSheet(const themes::Theme& t)
         QWidget#layoutTabs QToolButton[layoutMore="true"]::menu-indicator { image: none; width: 0; }
         QToolButton#topSearch { background: $panel; color: $dim; padding: 4px 10px; text-align: left; }
         QToolButton#topSearch:hover { background: $hover; color: $text; }
+        QToolButton#topSearch[compact="true"] { padding: 4px 0; }
         QToolButton#unrealSend { background: $raised; color: $bright; padding: 4px 26px 4px 10px; font-weight: 500; }
         QToolButton#unrealSend:hover { background: $hover; }
         QToolButton#menuPin { background: $sel; color: $selText; padding: 3px 8px; }
