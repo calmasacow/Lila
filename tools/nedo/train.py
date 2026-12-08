@@ -542,7 +542,9 @@ class Trainer:
                            density=self.rng.uniform(0.5, 2.0), friction=self.rng.uniform(0.1, 1.2))
         n = len(g.mass)
         held = ~g.movable
-        sewing = g.start is not None and self.rng.random() < self.args.sewing
+        roll = self.rng.random()
+        sewing = g.start is not None and roll < self.args.sewing
+        free = not sewing and roll < self.args.sewing + self.args.free
         inst = Instance(g=g, mat=mat, budget=self.rng.choice(BUDGETS), horizon=self.rng.choice(self.horizons()),
                         x=None, v=torch.zeros(n, 3, device=self.device), v_last=torch.zeros(n, 3, device=self.device),
                         held=held.clone(), history=self.net.initial_history(torch.zeros(1, n, 3, device=self.device)),
@@ -552,7 +554,17 @@ class Trainer:
             # A few pinned vertices, so the network learns to work around held ones.
             for i in self.rng.sample(range(n), k=min(n, self.rng.randint(1, 6))):
                 inst.held[i] = True
-        if sewing:
+        if free:
+            # No body: the garment falls freely, or hangs from its top edge.
+            inst.free = True
+            inst.x = g.drape.clone()
+            inst.motion = None
+            inst.body_now = inst.body.rest_t
+            inst.floor = None
+            if self.rng.random() < 0.6:
+                top = g.drape[:, 1] > g.drape[:, 1].max() - 0.02
+                inst.held = inst.held | top
+        elif sewing:
             inst.x = g.start.clone()
             inst.link_closed = g.start_links["closed"].clone()
             inst.link_limit = g.start_links["limit"].clone()
@@ -587,7 +599,11 @@ class Trainer:
         inst.x_start = inst.x.clone()
         gvec = GRAVITY.to(self.device)
         inst.y = torch.where(g.movable[:, None], inst.x + H * inst.v + H * H * gvec, inst.x)
-        if inst.motion is not None:
+        if getattr(inst, "free", False):
+            up = torch.tensor([0.0, 1.0, 0.0], device=self.device).expand_as(inst.x)
+            inst.planes = ((inst.x - up).contiguous(), up.contiguous(), torch.zeros_like(inst.x))
+            inst.body_next = inst.body_now
+        elif inst.motion is not None:
             nxt = min(inst.frame + 1, len(inst.motion.root) - 1)
             body_next = inst.body.pose(inst.body.rest_t, inst.body.weights, inst.motion, [nxt])[0]
             inst.planes = body_planes(body_next, inst.body.faces_t, inst.body_now, inst.x)
@@ -733,6 +749,7 @@ def main():
     p.add_argument("--batch", type=int, default=8)
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--sewing", type=float, default=0.25, help="share of instances sewing panels shut")
+    p.add_argument("--free", type=float, default=0.0, help="share of instances with no body: falling or hanging")
     p.add_argument("--pins", type=float, default=0.1, help="share of instances with a few pinned vertices")
     p.add_argument("--query-radius", type=float, default=0.012)
     p.add_argument("--seed", type=int, default=1)

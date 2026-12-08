@@ -30,7 +30,7 @@ def main():
     wp.init()
     a = argparse.Namespace(garments=args.garments, reference=args.reference, mocap=args.mocap, resume=args.weights,
                            lr=0.0, seed=args.seed, sewing=0.25, pins=0.0, query_radius=0.012, unlock=1, steps=1,
-                           dir_init=0.0, norm="now", optimizer="adamw", eps=1e-20, soft=False, scale_target=0.0)
+                           dir_init=0.0, norm="now", optimizer="adamw", eps=1e-20, soft=False, scale_target=0.0, free=0.0)
     tr = T.Trainer(a, torch.device("cuda"))
     tr.train_clips = tr.eval_clips  # held-out motion only
     tr.step = 10**9  # every horizon unlocked
