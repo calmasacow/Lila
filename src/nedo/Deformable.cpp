@@ -522,7 +522,8 @@ vec3 Deformable::gradientAt(int i) const
     for (const Ref& r : mVShells[size_t(i)])
     {
         const Shell& m = mShellData[size_t(r.index)];
-        if (m.area <= 0.f)
+        // A sliver rest triangle's gradient grows as one over its height and would swamp the network's normalisation.
+        if (m.area <= 0.f || (m.b00 * m.b00 + m.b01 * m.b01 + m.b10 * m.b10 + m.b11 * m.b11) * m.area > 50.f)
             continue;
         const auto& t = mShells[size_t(r.index)];
         const vec3 x0 = mX[size_t(t[0])], e1 = mX[size_t(t[1])] - x0, e2 = mX[size_t(t[2])] - x0;
