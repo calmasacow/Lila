@@ -157,14 +157,27 @@ std::vector<std::string> targets(const Args& a, const char* cmd)
     return out;
 }
 
+/**
+ * Colliders as distance grids built where they stand now. A collider that moves rigidly over the frames (an animated
+ * prop, or a Jolt body from Stagehand or Destruction baked to its transform) follows through its world matrix.
+ */
 struct Colliders
 {
     std::vector<nedo::DistanceGrid> grids;
+    std::vector<Node*> nodes;
+    std::vector<glm::dmat4> start;
+    /** World to grid at the graph's current time. */
     std::vector<nedo::Collider> list() const
     {
         std::vector<nedo::Collider> c;
-        for (const auto& g : grids)
-            c.push_back({&g, glm::mat4(1.f)});
+        for (size_t k = 0; k < grids.size(); ++k)
+        {
+            const glm::dmat4 now = nodes[k]->as<glm::dmat4>(Transform::kWorldMatrix);
+            // Points move by now * start^-1 in cm; the grid is in metres, so the translation is scaled down.
+            glm::dmat4 toStart = start[k] * glm::inverse(now);
+            toStart[3] = glm::dvec4(glm::dvec3(toStart[3]) / kCmPerM, 1.0);
+            c.push_back({&grids[k], glm::mat4(toStart)});
+        }
         return c;
     }
 };
@@ -179,6 +192,8 @@ Colliders readColliders(Graph& g, const Args& a, const char* cmd)
         if (!j.is_string())
             throw CommandError(std::string(cmd) + ": colliders are mesh names");
         const Source s = readMesh(g, j.get<std::string>(), cmd);
+        c.nodes.push_back(s.node);
+        c.start.push_back(s.world);
         const float extent = glm::length(s.hi - s.lo);
         c.grids.push_back(nedo::DistanceGrid::fromTriangles(s.points, s.tris, std::clamp(extent / 100.f, 0.005f, 0.05f), 0.05f));
     }
@@ -276,7 +291,7 @@ json runSoftBody(const Args& a)
         {
             const double t = start + double(f) / pb.fps;
             glm::dmat4 world = world0;
-            if (!pinned.empty() || mode == "cache")
+            if (!pinned.empty() || mode == "cache" || !colliders.nodes.empty())
             {
                 g.setTime(t);
                 g.evaluate();
@@ -284,6 +299,7 @@ json runSoftBody(const Args& a)
             }
             if (f > 0)
             {
+                body.setColliders(colliders.list());
                 std::vector<nedo::Pin> pins;
                 const glm::dmat4 carry = world * inv0;
                 for (int i : pinned)
@@ -535,7 +551,7 @@ void registerCommands(ext::Context& ctx)
                    {"none", "bottom", "top", "all"}},
                   {"stiffness", "st", T::Float, nullptr, "Multiplier on the preset's stiffness.", {}, {}, 0.01, 100.0},
                   {"cell", "c", T::Float, nullptr, "Lattice spacing, cm. Default: a sixth of the mesh's thinnest side.", {}, {}, 0.1},
-                  {"colliders", "col", T::List, json(), "Meshes it hits that do not move."},
+                  {"colliders", "col", T::List, json(), "Meshes it hits. Ones that move rigidly over the frames (animated props, settled physics bodies) push it as they go."},
                   {"floor", "fl", T::Bool, true, "A ground at y = 0."},
                   {"iterations", "it", T::Int, int64_t(5), "Solver iterations per step: more holds stiff presets better.", {}, {}, 1.0, 100.0}},
         .run = runSoftBody,
