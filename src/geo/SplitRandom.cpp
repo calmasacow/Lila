@@ -12,7 +12,7 @@ namespace lila::geo
 {
 namespace
 {
-constexpr double kEps = 1e-9;
+constexpr double kSplitEps = 1e-9;
 
 struct Piece
 {
@@ -121,14 +121,14 @@ private:
         {
             const Index pa = mMesh.cornerPoint(c), pb = mMesh.cornerNextPoint(c);
             const glm::dvec2 a = mUv.at(pa), b = mUv.at(pb);
-            if (glm::distance(q, a) < kEps)
+            if (glm::distance(q, a) < kSplitEps)
                 return c;
             const glm::dvec2 ab = b - a, aq = q - a;
             const double len2 = glm::dot(ab, ab);
-            if (len2 < kEps || std::abs(ab.x * aq.y - ab.y * aq.x) > kEps)
+            if (len2 < kSplitEps || std::abs(ab.x * aq.y - ab.y * aq.x) > kSplitEps)
                 continue;
             const double s = glm::dot(aq, ab) / len2;
-            if (s <= kEps || s >= 1.0 - kEps)
+            if (s <= kSplitEps || s >= 1.0 - kSplitEps)
                 continue;
             const Index e = mMesh.cornerEdge(c);
             const Index p = mMesh.splitEdge(e, mMesh.edgePoint(e, 0) == pa ? s : 1.0 - s);

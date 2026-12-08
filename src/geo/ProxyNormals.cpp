@@ -16,7 +16,7 @@ namespace lila::geo
 {
 namespace
 {
-constexpr Index kGrain = 1024;
+constexpr Index kProxyGrain = 1024;
 
 struct Blob
 {
@@ -24,7 +24,7 @@ struct Blob
     double weight = 0.0;
 };
 
-uint64_t cellKey(const glm::ivec3& c)
+uint64_t blobCellKey(const glm::ivec3& c)
 {
     return (uint64_t(uint32_t(c.x) & 0x1fffff) << 42) | (uint64_t(uint32_t(c.y) & 0x1fffff) << 21) | uint64_t(uint32_t(c.z) & 0x1fffff);
 }
@@ -43,7 +43,7 @@ std::vector<Blob> surfaceBlobs(const Mesh& m, double cell)
         if (!(a > 0.0))
             continue;
         const glm::dvec3 c = m.faceCentroid(f);
-        Blob& b = merged[cellKey(cellOf(c, cell))];
+        Blob& b = merged[blobCellKey(cellOf(c, cell))];
         b.centre += c * a;
         b.weight += a;
     }
@@ -64,10 +64,10 @@ std::vector<glm::vec3> hullNormals(const Mesh& m, double sigma, const std::vecto
     const double reach = sigma * 3.0;
     std::unordered_map<uint64_t, std::vector<uint32_t>> grid;
     for (uint32_t i = 0; i < blobs.size(); ++i)
-        grid[cellKey(cellOf(blobs[i].centre, reach))].push_back(i);
+        grid[blobCellKey(cellOf(blobs[i].centre, reach))].push_back(i);
     std::vector<glm::vec3> out(m.pointCapacity(), glm::vec3(0.0f));
     const double inv = 1.0 / (2.0 * sigma * sigma);
-    tbb::parallel_for(tbb::blocked_range<Index>(0, m.pointCapacity(), kGrain), [&](const tbb::blocked_range<Index>& r) {
+    tbb::parallel_for(tbb::blocked_range<Index>(0, m.pointCapacity(), kProxyGrain), [&](const tbb::blocked_range<Index>& r) {
         for (Index p = r.begin(); p < r.end(); ++p)
         {
             if (!m.pointValid(p))
@@ -79,7 +79,7 @@ std::vector<glm::vec3> hullNormals(const Mesh& m, double sigma, const std::vecto
                 for (int dy = -1; dy <= 1; ++dy)
                     for (int dx = -1; dx <= 1; ++dx)
                     {
-                        auto it = grid.find(cellKey(c + glm::ivec3(dx, dy, dz)));
+                        auto it = grid.find(blobCellKey(c + glm::ivec3(dx, dy, dz)));
                         if (it == grid.end())
                             continue;
                         for (uint32_t i : it->second)
@@ -207,7 +207,7 @@ std::vector<glm::vec3> proxyPointNormals(const Mesh& m, const ProxyNormalOptions
             src.setPosition(p, glm::dvec3(o.meshToTarget * glm::dvec4(src.position(p), 1.0)));
         const std::vector<glm::vec3> srcCorners = cornerNormals(src);
         MeshBvh bvh(src);
-        tbb::parallel_for(tbb::blocked_range<Index>(0, m.pointCapacity(), kGrain), [&](const tbb::blocked_range<Index>& r) {
+        tbb::parallel_for(tbb::blocked_range<Index>(0, m.pointCapacity(), kProxyGrain), [&](const tbb::blocked_range<Index>& r) {
             for (Index p = r.begin(); p < r.end(); ++p)
             {
                 if (!m.pointValid(p))

@@ -21,15 +21,15 @@ namespace
 {
 const std::vector<std::string> kSources = {"hull", "sphere", "capsule", "mesh"};
 
-int attrOf(const Node& n, const char* name) { return n.type().attrIndex(name); }
+int proxyAttr(const Node& n, const char* name) { return n.type().attrIndex(name); }
 
 geo::ProxyNormalOptions optionsOf(const Node& n)
 {
     geo::ProxyNormalOptions o;
-    o.source = geo::ProxySource(std::clamp<int64_t>(n.as<int64_t>(attrOf(n, "source")), 0, 3));
-    o.smoothness = std::max(0.0, n.as<double>(attrOf(n, "smoothness")));
-    o.mix = std::clamp(n.as<double>(attrOf(n, "mix")), 0.0, 1.0);
-    o.weightSet = n.as<std::string>(attrOf(n, "weightSet"));
+    o.source = geo::ProxySource(std::clamp<int64_t>(n.as<int64_t>(proxyAttr(n, "source")), 0, 3));
+    o.smoothness = std::max(0.0, n.as<double>(proxyAttr(n, "smoothness")));
+    o.mix = std::clamp(n.as<double>(proxyAttr(n, "mix")), 0.0, 1.0);
+    o.weightSet = n.as<std::string>(proxyAttr(n, "weightSet"));
     return o;
 }
 
@@ -40,14 +40,14 @@ geo::Mesh runProxyNormals(const geo::Mesh& in, const Node& n)
     MeshPtr source;
     if (o.source == geo::ProxySource::Mesh)
     {
-        source = n.as<MeshPtr>(attrOf(n, "sourceMesh"));
+        source = n.as<MeshPtr>(proxyAttr(n, "sourceMesh"));
         if (!source)
             throw std::runtime_error("no source mesh: pick one with proxyNormalsSource");
         o.mesh = source.get();
-        o.meshToTarget = glm::inverse(n.as<glm::dmat4>(attrOf(n, "targetMatrix"))) * n.as<glm::dmat4>(attrOf(n, "sourceMatrix"));
+        o.meshToTarget = glm::inverse(n.as<glm::dmat4>(proxyAttr(n, "targetMatrix"))) * n.as<glm::dmat4>(proxyAttr(n, "sourceMatrix"));
     }
     geo::applyProxyNormals(out, o);
-    if (n.as<bool>(attrOf(n, "outlineNormals")))
+    if (n.as<bool>(proxyAttr(n, "outlineNormals")))
         geo::writeOutlineNormals(out);
     return out;
 }
@@ -57,14 +57,14 @@ void connectProxySource(Graph& g, Node& mod, Node& source)
     const NodeId target = modifiers::meshOf(g, mod.id());
     if (target == source.id())
         throw CommandError("proxyNormalsSource: a mesh can't be its own proxy");
-    g.connect({source.id(), MeshNode::kOutMesh, -1}, {mod.id(), attrOf(mod, "sourceMesh"), -1}, true);
-    g.connect({source.id(), Transform::kWorldMatrix, -1}, {mod.id(), attrOf(mod, "sourceMatrix"), -1}, true);
+    g.connect({source.id(), MeshNode::kOutMesh, -1}, {mod.id(), proxyAttr(mod, "sourceMesh"), -1}, true);
+    g.connect({source.id(), Transform::kWorldMatrix, -1}, {mod.id(), proxyAttr(mod, "sourceMatrix"), -1}, true);
     if (Node* t = g.node(target))
-        g.setValue({mod.id(), attrOf(mod, "targetMatrix"), -1}, t->as<glm::dmat4>(Transform::kWorldMatrix));
-    g.setValue({mod.id(), attrOf(mod, "source"), -1}, int64_t(geo::ProxySource::Mesh));
+        g.setValue({mod.id(), proxyAttr(mod, "targetMatrix"), -1}, t->as<glm::dmat4>(Transform::kWorldMatrix));
+    g.setValue({mod.id(), proxyAttr(mod, "source"), -1}, int64_t(geo::ProxySource::Mesh));
 }
 
-Node& meshArg(Graph& g, const std::string& name, const char* cmd)
+Node& proxyMeshArg(Graph& g, const std::string& name, const char* cmd)
 {
     Node* n = g.find(name);
     if (n && !n->type().isA("mesh"))
@@ -142,7 +142,7 @@ void registerOutlineModifier()
     t.create = [out] {
         auto n = std::make_unique<ModifierNode>();
         n->apply = [](const geo::Mesh& in, const Node& self) {
-            return geo::outlineHull(in, std::max(0.0, self.as<double>(attrOf(self, "width"))), self.as<std::string>(attrOf(self, "weightSet")));
+            return geo::outlineHull(in, std::max(0.0, self.as<double>(proxyAttr(self, "width"))), self.as<std::string>(proxyAttr(self, "weightSet")));
         };
         n->outAttr = out;
         return n;
@@ -216,7 +216,7 @@ void registerProxyNormalsCommands()
                     names.push_back(g.node(id)->path());
             if (names.empty())
                 throw CommandError("proxyNormals: select meshes");
-            Node* from = a.get<std::string>("from").empty() ? nullptr : &meshArg(g, a.get<std::string>("from"), "proxyNormals");
+            Node* from = a.get<std::string>("from").empty() ? nullptr : &proxyMeshArg(g, a.get<std::string>("from"), "proxyNormals");
             int64_t source = 0;
             if (const std::string s = a.get<std::string>("source", "hull"); s != "hull")
                 source = std::find(kSources.begin(), kSources.end(), s) - kSources.begin();
@@ -228,7 +228,7 @@ void registerProxyNormalsCommands()
             json out = json::array();
             for (const std::string& name : names)
             {
-                Node& mesh = meshArg(g, name, "proxyNormals");
+                Node& mesh = proxyMeshArg(g, name, "proxyNormals");
                 if (from && from->id() == mesh.id())
                     continue;
                 const json params = {{"source", source},
@@ -282,7 +282,7 @@ void registerProxyNormalsCommands()
             if (objs.size() < 2)
                 throw CommandError("proxyNormalsSource: give the modifiers, then the source mesh");
             Graph& g = Graph::current();
-            Node& source = meshArg(g, objs.back(), "proxyNormalsSource");
+            Node& source = proxyMeshArg(g, objs.back(), "proxyNormalsSource");
             UndoChunk chunk("Proxy Normals Source");
             for (size_t i = 0; i + 1 < objs.size(); ++i)
             {
@@ -335,14 +335,14 @@ void registerProxyNormalsCommands()
             json out = json::array();
             for (const std::string& name : names)
             {
-                Node& mesh = meshArg(g, name, "outlineMesh");
+                Node& mesh = proxyMeshArg(g, name, "outlineMesh");
                 Node* outline = g.createNode(*types::find("mesh"), mesh.name() + "Outline", mesh.id(), true);
                 // Wired by hand: a mesh fed straight from another mesh would be taken for its instance.
                 Node* mod = g.createNode(*types::find("outlineModifier"), {}, kNoNode, true);
-                g.setValue({mod->id(), attrOf(*mod, "width"), -1}, a.get<double>("width", 0.25));
-                g.setValue({mod->id(), attrOf(*mod, "weightSet"), -1}, a.get<std::string>("weightSet"));
-                g.connect({mesh.id(), MeshNode::kOutMesh, -1}, {mod->id(), attrOf(*mod, "inMesh"), -1});
-                g.connect({mod->id(), attrOf(*mod, "outMesh"), -1}, {outline->id(), MeshNode::kInMesh, -1});
+                g.setValue({mod->id(), proxyAttr(*mod, "width"), -1}, a.get<double>("width", 0.25));
+                g.setValue({mod->id(), proxyAttr(*mod, "weightSet"), -1}, a.get<std::string>("weightSet"));
+                g.connect({mesh.id(), MeshNode::kOutMesh, -1}, {mod->id(), proxyAttr(*mod, "inMesh"), -1});
+                g.connect({mod->id(), proxyAttr(*mod, "outMesh"), -1}, {outline->id(), MeshNode::kInMesh, -1});
                 ops::execute("assignMaterial", {{"args", {material, outline->path()}}});
                 if (fromSurface > 0.0)
                     surfaceHullMaterials(g, mesh, *outline, color, fromSurface, darken, hullMaterial);
@@ -371,7 +371,7 @@ void registerProxyNormalsCommands()
             json out = json::array();
             for (const std::string& name : names)
             {
-                Node& mesh = meshArg(g, name, "outlineNormals");
+                Node& mesh = proxyMeshArg(g, name, "outlineNormals");
                 PlugRef base = modifiers::editPlug(g, mesh.id());
                 g.evaluate();
                 MeshPtr current = std::get<MeshPtr>(g.storedValue(base));
