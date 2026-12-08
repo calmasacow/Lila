@@ -530,8 +530,16 @@ class Trainer:
 
     def new_instance(self):
         g = self.rng.choice(self.garments)
-        mat = Material(stretch=10 ** self.rng.uniform(-0.7, 0.7), bend=10 ** self.rng.uniform(-1, 1),
-                       density=self.rng.uniform(0.5, 2.0), friction=self.rng.uniform(0.1, 1.2))
+        if self.args.soft:
+            # The paper's ranges: membrane stiffness 5 to 25 N/m (Tailor's fabrics are hundreds of times stiffer),
+            # bending down to near nothing, density 0.1 to 1 kg/m^2. The trained network still handles stiff fabric.
+            fabric_k = float((g.memb[:, 5] + g.memb[:, 6]).mean() * 0.5)
+            mat = Material(stretch=self.rng.uniform(5.0, 25.0) / max(fabric_k, 1e-6), bend=10 ** self.rng.uniform(-3, 0),
+                           density=self.rng.uniform(0.1, 1.0) / max(float(g.mass.sum() / g.memb[:, 4].sum()), 1e-6),
+                           friction=self.rng.uniform(0.1, 1.5))
+        else:
+            mat = Material(stretch=10 ** self.rng.uniform(-0.7, 0.7), bend=10 ** self.rng.uniform(-1, 1),
+                           density=self.rng.uniform(0.5, 2.0), friction=self.rng.uniform(0.1, 1.2))
         n = len(g.mass)
         held = ~g.movable
         sewing = g.start is not None and self.rng.random() < self.args.sewing
@@ -735,6 +743,7 @@ def main():
     p.add_argument("--scale-target", type=float, default=1.0,
                    help="weight of the line-search target on the step scale; 0 trains the scale from the potential alone")
     p.add_argument("--eps", type=float, default=1e-20, help="AdamW eps")
+    p.add_argument("--soft", action="store_true", help="sample materials in the paper's (soft) ranges instead of around each fabric")
     p.add_argument("--optimizer", default="adamw", choices=["adamw", "muon"],
                    help="adamw converges in the step budget a single GPU affords; muon is the paper's")
     p.add_argument("--norm", default="param", choices=["param", "scale", "next", "now"], help="per-instance gradient normalisation")
