@@ -17,6 +17,7 @@ add_executable(lila_geo_tests
     test_ops.cpp
     test_primitives.cpp
     test_radial_symmetry.cpp
+    test_split_random.cpp
     test_stl_ply.cpp
     test_triangulate.cpp)
 target_link_libraries(lila_geo_tests PRIVATE LilaScene doctest::doctest)

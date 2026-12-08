@@ -9,6 +9,7 @@
 #include "geo/Ops.h"
 #include "geo/Primitives.h"
 #include "geo/Reduce.h"
+#include "geo/SplitRandom.h"
 #include "retopo/Retopo.h"
 
 #include <climits>
@@ -782,6 +783,22 @@ void topologyOps()
 
     meshOp("SplitEdges", "Split Edges", Domain::Edge, {}, {}, {}, [](geo::Mesh& m, std::vector<Index>& sel, ExecContext&) { splitEdges(m, sel); },
            "Disconnects the faces on either side of the selected edges.");
+
+    meshOp(
+        "SplitFacesRandom", "Split Faces Random", Domain::Face,
+        {bounded(in("levels", T::Int, 3), 1, 8), bounded(in("minPiece", T::Float, 0.2), 0.02, 0.5), bounded(in("splitChance", T::Float, 0.85), 0.0, 1.0),
+         in("seed", T::Int, 0)},
+        {}, {},
+        [](geo::Mesh& m, std::vector<Index>& sel, ExecContext& c) {
+            geo::RandomSplitOptions o;
+            o.levels = clampInt(c.i("levels"), 1, 8);
+            o.minPiece = std::clamp(c.f("minPiece"), 0.02, 0.5);
+            o.splitChance = std::clamp(c.f("splitChance"), 0.0, 1.0);
+            o.seed = uint32_t(c.i("seed"));
+            geo::splitFacesRandom(m, sel, o);
+        },
+        "Cuts each selected quad into random rectangles, for panels and greebles: follow it with Extrude Mesh and a Random Value "
+        "into its Offset Scale. Min Piece is the smallest side as a share of the face. Faces that aren't quads stay whole.");
 
     registerDecl({
         .type = "ScaleElements",

@@ -34,6 +34,7 @@ lila_module(lila_geo Scene
     Slide.cpp
     SmartJoin.cpp
     SplitNgons.cpp
+    SplitRandom.cpp
     SurfaceNets.cpp
     StlIO.cpp
     QuadPairing.cpp
