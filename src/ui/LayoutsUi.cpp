@@ -57,8 +57,36 @@ using nlohmann::json;
 
 namespace
 {
-/** The layouts that always have a tab; the rest are one click away in the tab strip's + menu. */
+/** The layouts with a tab until the user picks their own; the rest are one click away in the tab strip's + menu. */
 const std::vector<std::string> kTabLayouts = {"Model", "Sculpt", "UV", "Bake", "Texture", "Render", "Rig", "Animate", "Level"};
+constexpr const char* kBarPref = "/layouts/bar";
+
+std::vector<std::string> barLayouts()
+{
+    json saved = PrefStore::get().value("general", kBarPref, json());
+    if (!saved.is_array())
+        return kTabLayouts;
+    std::vector<std::string> names;
+    for (const json& n : saved)
+        if (n.is_string())
+            names.push_back(n.get<std::string>());
+    return names;
+}
+
+bool onBar(const std::string& name)
+{
+    std::vector<std::string> names = barLayouts();
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
+
+void setOnBar(const std::string& name, bool keep)
+{
+    std::vector<std::string> names = barLayouts();
+    std::erase(names, name);
+    if (keep)
+        names.push_back(name);
+    PrefStore::get().set("general", kBarPref, json(names));
+}
 
 std::map<std::string, std::function<QDockWidget*()>>& lazyDocks()
 {
@@ -163,7 +191,7 @@ LayoutController::LayoutController(QMainWindow* window, DockSidebars* sidebars, 
     mMore->setIcon(icon("plus"));
     mMore->setPopupMode(QToolButton::InstantPopup);
     mMore->setMenu(mMenu);
-    mMore->setToolTip("More layouts: Effects, Groom, Print, Script, your own. Save and manage layouts");
+    mMore->setToolTip("More layouts: Effects, Groom, Print, Script, your own. Right-click a tab to keep it on the bar or remove it");
     mMore->setProperty("layoutMore", true);
     row->addWidget(mMore);
     refreshSwitcher();
@@ -243,9 +271,9 @@ void LayoutController::refreshSwitcher()
     refreshLayoutActions();
     if (!mTabs)
         return;
-    // The fixed tabs, then the current layout when it is not one of them, so the applied layout always shows.
+    // The kept tabs, then the current layout when it is not one of them, so the applied layout always shows.
     std::vector<std::string> names;
-    for (const std::string& n : kTabLayouts)
+    for (const std::string& n : barLayouts())
         if (layouts::find(n))
             names.push_back(n);
     const std::string cur = layouts::current();
@@ -267,7 +295,7 @@ void LayoutController::refreshSwitcher()
             b->setCheckable(true);
             b->setProperty("layoutName", QString::fromStdString(n));
             b->setToolTip(QString("%1 layout: arranges the panels and starts the %1 menus. Switching back restores it as you left it. "
-                                  "Right-click to reset or save it.")
+                                  "Right-click to keep it on the bar, remove it, reset or save it.")
                               .arg(QString::fromStdString(n)));
             b->setContextMenuPolicy(Qt::CustomContextMenu);
             connect(b, &QToolButton::customContextMenuRequested, this, [this, b, n](QPoint pos) { tabMenu(n, b->mapToGlobal(pos)); });
@@ -288,6 +316,14 @@ void LayoutController::tabMenu(const std::string& name, QPoint at)
     const QString n = QString::fromStdString(name);
     std::optional<layouts::Entry> e = layouts::find(name);
     QMenu menu(mWindow);
+    QAction* keep = menu.addAction(icon("pin"), "Keep on Bar", this, [this, name](bool on) {
+        setOnBar(name, on);
+        refreshSwitcher();
+    });
+    keep->setCheckable(true);
+    keep->setChecked(onBar(name));
+    keep->setStatusTip("Keep this layout's tab on the bar when another layout is applied");
+    menu.addSeparator();
     menu.addAction(icon("restore"), QString("Reset %1").arg(n), this, [this, name] {
         run("applyLayout", {{"name", name}, {"reset", true}});
         refreshSwitcher();
@@ -729,8 +765,8 @@ void LayoutController::manage()
     dlg.resize(460, 340);
     auto* h = new QHBoxLayout(&dlg);
     auto* tree = new QTreeWidget;
-    tree->setColumnCount(2);
-    tree->setHeaderLabels({"Layout", "Saved in"});
+    tree->setColumnCount(3);
+    tree->setHeaderLabels({"Layout", "Saved in", "On Bar"});
     tree->setRootIsDecorated(false);
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     h->addWidget(tree, 1);
@@ -768,6 +804,8 @@ void LayoutController::manage()
         for (const layouts::Entry& e : entries)
         {
             auto* item = new QTreeWidgetItem({QString::fromStdString(e.name), originLabel(e)});
+            item->setCheckState(2, onBar(e.name) ? Qt::Checked : Qt::Unchecked);
+            item->setToolTip(2, "Keep a tab for this layout on the bar");
             if (e.name == cur)
             {
                 QFont f = item->font(0);
@@ -781,6 +819,11 @@ void LayoutController::manage()
         updateButtons();
     };
     connect(tree, &QTreeWidget::currentItemChanged, &dlg, [&] { updateButtons(); });
+    connect(tree, &QTreeWidget::itemChanged, &dlg, [&](QTreeWidgetItem* item, int column) {
+        const int row = tree->indexOfTopLevelItem(item);
+        if (column == 2 && row >= 0 && row < int(entries.size()) && onBar(entries[row].name) != (item->checkState(2) == Qt::Checked))
+            setOnBar(entries[row].name, item->checkState(2) == Qt::Checked);
+    });
     connect(tree, &QTreeWidget::itemDoubleClicked, &dlg, [&] { applyButton->click(); });
     connect(applyButton, &QPushButton::clicked, &dlg, [&] {
         if (const layouts::Entry* e = selected())
