@@ -414,6 +414,92 @@ json runCrush(const Args& a)
 
 // ------------------------------------------------------------------------------------------------ shatter
 
+/** Tears an open mesh (a sheet, a flag, a banner) from a hit: edges stretched past the strength split, and the
+ *  pieces' motion bakes onto a new mesh split along the tears. */
+json runTear(const Args& a, Source& s)
+{
+    constexpr const char* cmd = "shatter";
+    Graph& g = Graph::current();
+    nedo::Material m;
+    m.stretch = 2000.f;
+    m.bend = 1e-4f;
+    m.areal = 0.3f;
+    m.tear = float(1.0 + a.get<double>("strength"));
+    nedo::Settings set;
+    set.floorY = a.get<bool>("floor") ? 0.f : -std::numeric_limits<float>::infinity();
+    set.iterations = int(a.get<int64_t>("iterations"));
+    nedo::Deformable body;
+    std::string err;
+    if (!body.reset(s.points, s.tris, {}, m, set, &err))
+        throw CommandError(std::string(cmd) + ": " + err);
+    // The top edge holds the sheet while the hit pulls the struck area away.
+    std::vector<nedo::Pin> pins;
+    const float top = s.hi.y - 0.02f * (s.hi.y - s.lo.y);
+    if (a.get<bool>("pinTop"))
+        for (size_t i = 0; i < s.points.size(); ++i)
+            if (s.points[i].y >= top)
+                pins.push_back({int(i), s.points[i]});
+    glm::vec3 impact = 0.5f * (s.lo + s.hi);
+    if (a.has("impact"))
+    {
+        const json& j = a.flags["impact"];
+        impact = glm::vec3(float(j[0].get<double>()), float(j[1].get<double>()), float(j[2].get<double>())) / float(kCmPerM);
+    }
+    const float radius = 0.25f * glm::length(s.hi - s.lo);
+    const float speed = float(a.get<double>("speed") / kCmPerM);
+    glm::vec3 dir(0.f, 0.f, -1.f);
+    if (a.has("direction"))
+    {
+        const json& j = a.flags["direction"];
+        dir = glm::normalize(glm::vec3(float(j[0].get<double>()), float(j[1].get<double>()), float(j[2].get<double>())));
+    }
+    const int frames = int(std::clamp<int64_t>(a.get<int64_t>("frames"), 1, 2000));
+    const int pull = std::max(1, frames / 3);
+    std::vector<std::vector<glm::vec3>> history;
+    for (int f = 0; f < frames; ++f)
+    {
+        std::vector<nedo::Pin> p = pins;
+        if (f < pull)
+            for (size_t i = 0; i < s.points.size(); ++i)
+                if (const float d = glm::length(s.points[i] - impact); d < radius)
+                    p.push_back({int(i), s.points[i] + dir * speed * float(f + 1) / 60.f * (1.f - d / radius)});
+        body.setPins(p);
+        body.step();
+        history.push_back(body.positions());
+    }
+    // The final topology plays back over every frame; a vertex split off later stands in for its original before.
+    const std::vector<int>& origin = body.origin();
+    const std::vector<glm::vec3>& last = body.positions();
+    const std::vector<std::array<int, 3>>& tris = body.shells();
+    std::vector<geo::Index> sizes(tris.size(), 3), idx;
+    for (const auto& t : tris)
+        for (int c : t)
+            idx.push_back(geo::Index(c));
+    // The new mesh sits at the origin, its points in world cm.
+    const glm::dmat4 inv(1.0);
+    auto local = [&](const std::vector<glm::vec3>& frame) {
+        std::vector<glm::dvec3> out(last.size());
+        for (size_t v = 0; v < last.size(); ++v)
+        {
+            const glm::vec3 p = v < frame.size() ? frame[v] : frame[size_t(origin[v])];
+            out[v] = glm::dvec3(inv * glm::dvec4(glm::dvec3(p) * kCmPerM, 1.0));
+        }
+        return out;
+    };
+    const geo::Mesh built = geo::Mesh::fromPolygons(local(history.front()), sizes, idx);
+    Node* outNode = g.createNode(*types::find("mesh"), s.node->name() + "_torn", kNoNode, true);
+    g.setValue({outNode->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(built)));
+    auto samples = std::make_shared<MeshCacheSamples>();
+    const anim::Playback& pb = anim::playback();
+    for (size_t f = 0; f < history.size(); ++f)
+        samples->add(g.time() + double(f) / pb.fps, local(history[f]));
+    const std::string cache = g.node(meshCache::create(g, outNode->id(), samples, "Tear"))->name();
+    g.setValue({s.node->id(), Transform::kVisibility}, false);
+    int pieces = 0;
+    body.pieces(&pieces);
+    return {{"mesh", outNode->path()}, {"cache", cache}, {"pieces", pieces}};
+}
+
 json runShatter(const Args& a)
 {
     constexpr const char* cmd = "shatter";
@@ -424,6 +510,8 @@ json runShatter(const Args& a)
     if (meshes.size() != 1)
         throw CommandError(std::string(cmd) + ": one mesh at a time");
     Source s = readMesh(g, meshes.front(), cmd);
+    if (!closed(s))
+        return runTear(a, s);
     nedo::TetLattice lattice = nedo::TetLattice::fill(s.points, s.tris, cellOf(a, s));
     if (lattice.tets.empty())
         throw CommandError(std::string(cmd) + ": " + s.node->name() + " encloses no volume");
@@ -500,7 +588,7 @@ json runShatter(const Args& a)
     std::vector<int> embedTet(srcPoint.size());
     for (size_t k = 0; k < srcPoint.size(); ++k)
         embedTet[k] = lattice.pointTet[size_t(srcPoint[k])];
-    geo::Mesh mesh;
+    const std::vector<int>& origin = body.origin();
     std::vector<glm::dvec3> positions(srcPoint.size());
     auto framePositions = [&](const std::vector<glm::vec3>& lat) {
         for (size_t k = 0; k < srcPoint.size(); ++k)
@@ -510,8 +598,10 @@ json runShatter(const Args& a)
                 continue;
             const auto& v = tets[size_t(t)];
             const glm::vec4& w = lattice.pointWeights[size_t(srcPoint[k])];
-            const glm::vec3 p = lat[size_t(v[0])] * w.x + lat[size_t(v[1])] * w.y + lat[size_t(v[2])] * w.z + lat[size_t(v[3])] * w.w;
-            positions[k] = glm::dvec3(glm::inverse(s.world) * glm::dvec4(glm::dvec3(p) * kCmPerM, 1.0));
+            // Frames from before a break have fewer nodes: a node split off later stands in as its original.
+            auto at = [&](int i) { return size_t(i) < lat.size() ? lat[size_t(i)] : lat[size_t(origin[size_t(i)])]; };
+            const glm::vec3 p = at(v[0]) * w.x + at(v[1]) * w.y + at(v[2]) * w.z + at(v[3]) * w.w;
+            positions[k] = glm::dvec3(p) * kCmPerM; // the new mesh sits at the origin, its points in world cm
         }
         return positions;
     };
@@ -522,7 +612,6 @@ json runShatter(const Args& a)
     const geo::Mesh built = geo::Mesh::fromPolygons(framePositions(lattice.points), sizes, idx);
     Node* outNode = g.createNode(*types::find("mesh"), s.node->name() + "_shattered", kNoNode, true);
     g.setValue({outNode->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(built)));
-    g.setValue({outNode->id(), Transform::kMatrix}, s.world);
     auto samples = std::make_shared<MeshCacheSamples>();
     const anim::Playback& pb = anim::playback();
     for (size_t f = 0; f < history.size(); ++f)
@@ -538,7 +627,7 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "softBody",
         .doc = "Simulate meshes as soft solids: they fall, squash on the floor and colliders, and wobble back. The mesh rides a "
-               "lattice of tets the NeDO solver moves.\\n\\n"
+               "lattice of tets the NeDO solver moves.\n\n"
                "mode='cache' bakes the motion as a meshCache deformer over the frames from now. Pin a part to make it follow the "
                "mesh's own animation, for secondary motion. mode='settle' keeps the shape it comes to rest in. Returns the "
                "caches or meshes.",
@@ -562,7 +651,7 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "crushMesh",
         .doc = "Crush or dent a mesh with a press and keep the result as its shape: crushed cans, dented barrels, folded "
-               "boxes, bent sheet metal. Closed meshes crush as solids, open ones as sheets.\\n\\n"
+               "boxes, bent sheet metal. Closed meshes crush as solids, open ones as sheets.\n\n"
                "A plate comes down by amount of the mesh's height, holds and lifts away, and what yielded stays. Returns the "
                "meshes, or the caches holding the shape when the mesh has construction history.",
         .positionalDoc = "meshes (default the selection)",
@@ -579,8 +668,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "shatter",
-        .doc = "Break a solid mesh like glass, ceramic or stone from a hit: it cracks where it strains past its strength and "
-               "the pieces fly and fall. Simulated with the NeDO solver on a lattice of tets.\\n\\n"
+        .doc = "Break a mesh from a hit. A closed mesh cracks like glass, ceramic or stone where it strains past its strength, "
+               "and the pieces fly and fall. An open mesh (a sheet, a flag, a banner) tears instead. Simulated with the NeDO "
+               "solver.\n\n"
                "Makes a new mesh, split along the cracks, with the motion as a meshCache deformer, and hides the original. For "
                "rigid pieces held by breakable links (walls, buildings), use breakApart. Returns the mesh, the cache and the "
                "number of pieces.",
@@ -591,9 +681,12 @@ void registerCommands(ext::Context& ctx)
                   {"frames", "f", T::Int, int64_t(90), "Frames to simulate.", {}, {}, 1.0, 2000.0},
                   {"cell", "c", T::Float, nullptr, "Lattice spacing, cm: smaller makes smaller pieces.", {}, {}, 0.1},
                   {"floor", "fl", T::Bool, true, "A ground at y = 0."},
+                  {"direction", "dir", T::Vec3, nullptr, "Open meshes: the way the hit pulls the cloth. Default -z."},
+                  {"pinTop", "pt", T::Bool, true, "Open meshes: hold the top edge, like a hung banner."},
                   {"iterations", "it", T::Int, int64_t(10), "Solver iterations per step.", {}, {}, 1.0, 100.0}},
         .run = runShatter,
-        .examples = {"shatter('Vase', impact=[0, 40, 10], strength=0.03)", "shatter('Plate', speed=1500)"},
+        .examples = {"shatter('Vase', impact=[0, 40, 10], strength=0.03)", "shatter('Plate', speed=1500)",
+                     "shatter('Banner', strength=0.3, speed=600)"},
     });
 }
 
@@ -612,8 +705,8 @@ void registerUi(ext::Context& ctx)
          "droplet", {"jiggle", "jelly", "squash", "wobble", "plush", "secondary motion", "soft body", "tet", "volume", "nedo"}},
         {"softbody.crush", "Crush", "crushMesh", "Crush or dent the selection with a press and keep the shape.", "arrows-minimize",
          {"dent", "crush", "squash", "crumple", "crumpled", "bent", "damage", "can", "barrel", "plasticity"}},
-        {"softbody.shatter", "Shatter", "shatter", "Break the selection like glass or ceramic from a hit.", "bolt",
-         {"glass", "brittle", "fracture", "crack", "break", "shatter", "ceramic", "vase", "destruction"}},
+        {"softbody.shatter", "Shatter", "shatter", "Break the selection from a hit: solids crack like glass or ceramic, sheets tear.",
+         "bolt", {"glass", "brittle", "fracture", "crack", "break", "shatter", "ceramic", "vase", "destruction", "tear", "rip", "cloth", "banner"}},
     };
     menus::addMenu(ctx, {.id = "Effects", .title = "Effects", .before = "Rig", .sets = {"Effects", "Level", "Animate"}});
     menus::addItem(ctx, {.id = "softbody.menu", .menu = "Effects", .kind = menus::Kind::Submenu, .label = "Soft Bodies"});
