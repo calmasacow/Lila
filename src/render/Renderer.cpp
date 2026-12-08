@@ -29,6 +29,7 @@
 #include <tbb/task_group.h>
 
 #include <algorithm>
+#include <bit>
 #include <set>
 #include <span>
 #include <array>
@@ -440,9 +441,44 @@ glm::vec2 apertureSample(uint32_t i, int blades, float rotation)
 struct PostPush
 {
     glm::vec4 size;
-    glm::vec4 params;  // Kuwahara on, radius, outlines on, outline width
-    glm::vec4 outline; // colour, depth sensitivity
+    glm::vec4 params; // Kuwahara on, radius
 };
+
+/** One ink.slang Line Set. */
+struct InkSetGpu
+{
+    uint32_t types;
+    float creaseCos, depthStep, width, innerWidth, lightWidth, taperDistance, taperMin;
+    glm::vec4 color;
+    float surface, darken, wobble, wobbleScale;
+    uint32_t flags;
+    float maxWidth;
+    uint32_t pad[2];
+};
+static_assert(sizeof(InkSetGpu) == 80, "matches InkSet in ink.slang");
+
+/** ink.slang's per instance and per material slot entry. */
+struct InkEntryGpu
+{
+    uint32_t sets = ~0u;
+    uint32_t color = 0; // rgba8, a its mix
+    float width = 1.0f;
+    uint32_t pad = 0;
+};
+
+struct InkPush
+{
+    glm::mat4 invProj;
+    glm::vec4 size;
+    uint64_t sets = 0, instances = 0, materials = 0;
+    uint32_t instanceCount = 0, setCount = 0;
+    glm::vec4 light;
+    glm::vec4 params;
+};
+
+/** Material slots in ink.slang's table: the id keeps 11 bits for them, and 0 is no material. */
+constexpr uint32_t kInkMaterialSlots = 2048;
+constexpr VkFormat kInkIdFormat = VK_FORMAT_R32_UINT;
 
 struct ExternalPush
 {
@@ -713,6 +749,7 @@ struct Frame
     compute::Buffer reflectParams; // ReflectParams for this frame's reflection passes
     compute::Buffer flareParams;   // FlareParams for this frame's lens flare
     compute::Buffer composeParams; // ComposeParams for this frame's compose pass
+    compute::Buffer ink;           // ink.slang's Line Sets, instance entries and material entries
     compute::Buffer filmParams;    // FilmParams for this frame's depth of field and motion blur
     compute::Buffer atmosphere;    // the sky atmosphere's header and tables (packAtmosphere)
     compute::Buffer aerial;        // aerial perspective froxels written by atmosphere.slang
@@ -753,6 +790,9 @@ struct Viewport
     // Viewport post: the scene resolved here, then filtered into the frame with the prepass depth and normals.
     Image postColor;
     VkDescriptorSet postSet = VK_NULL_HANDLE;
+    /** Ink: the prepass's instance and material ids, then the line edges between pixels; made when first drawn. */
+    Image inkId, inkEdge;
+    VkDescriptorSet inkSet = VK_NULL_HANDLE;
     /** Point clouds drawn on their own for eye-dome lighting, single-sampled; edlSet reads them in the shading pass. */
     Image cloudColor, cloudDepth;
     VkDescriptorSet edlSet = VK_NULL_HANDLE;
@@ -1012,6 +1052,10 @@ struct Renderer::Impl
     VkPipeline contactPipeline = VK_NULL_HANDLE;
     VkPipelineLayout postLayout = VK_NULL_HANDLE;
     VkPipeline postPipeline = VK_NULL_HANDLE;
+    // Ink: the id pass over the prepass depth, the edge pass, and the lines drawn into the scene.
+    VkPipelineLayout inkLayout = VK_NULL_HANDLE;
+    VkPipeline inkIdPipeline = VK_NULL_HANDLE, inkEdgePipeline = VK_NULL_HANDLE, inkDrawPipeline = VK_NULL_HANDLE;
+    VkPipeline inkStrokePipeline = VK_NULL_HANDLE, inkHiddenPipeline = VK_NULL_HANDLE; // lines.slang triangles in the scene pass
     VkFormat sceneFormat = kSceneFormat;
     VkPipelineLayout taaLayout = VK_NULL_HANDLE, composeLayout = VK_NULL_HANDLE;
     VkPipeline taaPipeline = VK_NULL_HANDLE, composePipeline = VK_NULL_HANDLE;
@@ -1255,7 +1299,7 @@ struct Renderer::Impl
         v.images.clear();
         destroyImage(v.color);
         destroyImage(v.depth);
-        for (Image* img : {&v.aoDepth, &v.aoNormal, &v.aoRaw, &v.aoFinal, &v.bevel, &v.rtShadow, &v.postColor, &v.cloudColor, &v.cloudDepth, &v.sceneMs, &v.scene, &v.sceneDepth, &v.history[0], &v.history[1],
+        for (Image* img : {&v.aoDepth, &v.aoNormal, &v.aoRaw, &v.aoFinal, &v.bevel, &v.rtShadow, &v.postColor, &v.inkId, &v.inkEdge, &v.cloudColor, &v.cloudDepth, &v.sceneMs, &v.scene, &v.sceneDepth, &v.history[0], &v.history[1],
                            &v.bloomDown, &v.bloomUp, &v.histogram, &v.exposureState, &v.hiz, &v.reflectRaw, &v.reflectOut, &v.reflectHistory[0],
                            &v.reflectHistory[1], &v.curves, &v.flareBright, &v.flareOut, &v.flareVisibility, &v.film[0], &v.film[1]})
             destroyImage(*img);
@@ -1460,6 +1504,7 @@ struct Renderer::Impl
         v.volumeSet = allocateSet(aoPool, aoComputeLayout);
         v.aoSampleSet = allocateSet(aoPool, aoSampleLayout);
         v.postSet = allocateSet(aoPool, aoSampleLayout);
+        v.inkSet = allocateSet(aoPool, aoSampleLayout);
         v.edlSet = allocateSet(aoPool, aoSampleLayout);
         for (auto& sets : v.taaSets)
             for (VkDescriptorSet& set : sets)
@@ -1499,7 +1544,7 @@ struct Renderer::Impl
                         set = allocateSet(reflectPool, filmSetLayout);
         v.reflectTlasGeneration = 0;
         v.reflectEnvEpoch = ~uint64_t(0);
-        for (VkDescriptorSet set : {v.aoSampleSet, v.postSet, v.edlSet})
+        for (VkDescriptorSet set : {v.aoSampleSet, v.postSet, v.inkSet, v.edlSet})
             writeImage(set, 5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, blackBevel.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
@@ -1524,6 +1569,7 @@ struct Renderer::Impl
             compute::destroy(vk, f.reflectParams);
             compute::destroy(vk, f.flareParams);
             compute::destroy(vk, f.composeParams);
+            compute::destroy(vk, f.ink);
             compute::destroy(vk, f.filmParams);
             compute::destroy(vk, f.atmosphere);
             compute::destroy(vk, f.aerial);
@@ -1545,7 +1591,7 @@ struct Renderer::Impl
             f.chunks.clear();
         }
         destroySwapchain(v);
-        for (VkDescriptorSet set : {v.gtaoSet, v.denoiseSet, v.aoSampleSet, v.postSet, v.edlSet, v.taaSets[0][0], v.taaSets[0][1],
+        for (VkDescriptorSet set : {v.gtaoSet, v.denoiseSet, v.aoSampleSet, v.postSet, v.inkSet, v.edlSet, v.taaSets[0][0], v.taaSets[0][1],
                                     v.taaSets[1][0], v.taaSets[1][1], v.volumeSet})
             if (set)
                 vkFreeDescriptorSets(vk.device, aoPool, 1, &set);
@@ -3625,7 +3671,7 @@ struct Renderer::Impl
         more = !result.converged;
         v.timing.pathSamples = result.samples;
 
-        s.pathTraceHandOver = FrameState::HandedOver{s.meshes, s.envBackground, s.ambientOcclusion, s.kuwahara, s.outline, s.groundShadow};
+        s.pathTraceHandOver = FrameState::HandedOver{s.meshes, s.envBackground, s.ambientOcclusion, s.kuwahara, s.ink.on, s.groundShadow};
         s.externalScene = true;
         s.externalColor = result.color;
         s.externalDepth = result.depth;
@@ -4400,8 +4446,6 @@ struct Renderer::Impl
 
         v.postColor = createImage(v.format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | sampled, extent, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         writeImage(v.postSet, 0, sampler, v.postColor.view, shaderRead);
-        writeImage(v.postSet, 1, sampler, v.aoDepth.view, depthRead);
-        writeImage(v.postSet, 2, sampler, v.aoNormal.view, shaderRead);
 
         v.cloudColor = createImage(sceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | sampled, extent, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         v.cloudDepth = createImage(kDepthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | sampled, extent, VK_SAMPLE_COUNT_1_BIT,
@@ -4649,6 +4693,254 @@ struct Renderer::Impl
                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, compute | fragment, read, color);
         if (gtao && !(s.aoRayTraced && recordRtao(cmd, f, v, s, viewProj)))
             recordGtao(cmd, v, s, false);
+    }
+
+    /** ink.slang's material slot for a material: 0 for none. */
+    static uint32_t inkSlot(const Material* m)
+    {
+        return m && m->inkKey ? m->inkKey % (kInkMaterialSlots - 1) + 1 : 0;
+    }
+
+    static uint32_t packInkColor(const glm::vec4& c)
+    {
+        const glm::uvec4 u(glm::clamp(c, 0.0f, 1.0f) * 255.0f + 0.5f);
+        return u.r | u.g << 8 | u.b << 16 | u.a << 24;
+    }
+
+    /** True when the frame draws ink: lines on, sets to draw, the pipelines and shaded meshes to draw them over. */
+    bool inkWanted(const FrameState& s) const
+    {
+        return s.ink.on && !s.ink.sets.empty() && inkIdPipeline && inkEdgePipeline && inkDrawPipeline && prepassPipeline && !s.xray &&
+               !s.externalScene && anyShaded(s);
+    }
+
+    /** Lazily, as most views never draw ink: the id and edge targets and the set that reads them with the prepass. */
+    void ensureInkImages(Viewport& v)
+    {
+        if (v.inkId.image || !v.inkSet)
+            return;
+        constexpr auto usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        constexpr auto sampler = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        constexpr auto shaderRead = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        v.inkId = createImage(kInkIdFormat, usage, v.extent, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        v.inkEdge = createImage(VK_FORMAT_R32_UINT, usage, v.extent, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        writeImage(v.inkSet, 0, sampler, v.aoDepth.view, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+        writeImage(v.inkSet, 1, sampler, v.aoNormal.view, shaderRead);
+        writeImage(v.inkSet, 2, sampler, v.inkId.view, shaderRead);
+        writeImage(v.inkSet, 3, sampler, v.inkEdge.view, shaderRead);
+    }
+
+    /**
+     * Uploads the frame's Line Sets and ink entries into f.ink and fills the push that reads them. The entries follow
+     * frameBatches' instances, so this runs after the batches are made.
+     */
+    void prepareInk(Frame& f, const FrameState& s, const glm::dmat4& sceneViewProj, VkExtent2D extent, InkPush& push)
+    {
+        LILA_ZONE();
+
+        const InkSettings& ink = s.ink;
+        const size_t setCount = std::min(ink.sets.size(), kMaxInkSets);
+        const size_t instanceCount = frameBatches.instanceDraw.size();
+        const size_t setsBytes = kMaxInkSets * sizeof(InkSetGpu), materialBytes = kInkMaterialSlots * sizeof(InkEntryGpu);
+        const size_t bytes = setsBytes + materialBytes + std::max<size_t>(instanceCount, 1) * sizeof(InkEntryGpu);
+        if (f.ink.size < bytes)
+        {
+            compute::destroy(vk, f.ink);
+            f.ink = compute::makeBuffer(vk, bytes + bytes / 2, 0, compute::Host::Write);
+        }
+        auto* sets = static_cast<InkSetGpu*>(f.ink.mapped);
+        auto* materials = reinterpret_cast<InkEntryGpu*>(static_cast<char*>(f.ink.mapped) + setsBytes);
+        auto* instances = reinterpret_cast<InkEntryGpu*>(static_cast<char*>(f.ink.mapped) + setsBytes + materialBytes);
+
+        float widest = 0.0f;
+        for (size_t i = 0; i < setCount; ++i)
+        {
+            const InkSet& in = ink.sets[i];
+            InkSetGpu& g = sets[i];
+            g = {};
+            g.types = in.types;
+            g.creaseCos = std::cos(glm::radians(std::clamp(in.creaseAngle, 0.0f, 180.0f)));
+            g.depthStep = std::max(in.depthStep, 1e-4f);
+            g.width = std::max(in.width, 0.0f);
+            g.innerWidth = std::max(in.innerWidth, 0.0f);
+            g.lightWidth = std::clamp(in.lightWidth, 0.0f, 1.0f);
+            g.taperDistance = std::max(in.taperDistance, 0.0f);
+            g.taperMin = std::clamp(in.taperMin, 0.0f, 1.0f);
+            g.color = glm::vec4(in.color, std::clamp(in.opacity, 0.0f, 1.0f));
+            g.surface = std::clamp(in.surface, 0.0f, 1.0f);
+            g.darken = std::clamp(in.darken, 0.0f, 1.0f);
+            g.wobble = std::max(in.wobble, 0.0f);
+            g.wobbleScale = std::max(in.wobbleScale, 1.0f);
+            g.flags = in.worldWidth ? 1u : 0u;
+            g.maxWidth = std::max(in.maxWidth, 0.5f);
+            // cm lines reach as far as their cap.
+            widest = std::max(widest, (in.worldWidth ? g.maxWidth : g.width) * std::max(1.0f, g.innerWidth) + 2.0f * g.wobble);
+        }
+
+        float scale = 1.0f;
+        for (InkEntryGpu* e = materials; e != materials + kInkMaterialSlots; ++e)
+            *e = {};
+        for (const MeshDraw& d : s.meshes)
+            for (const Material& mat : d.materials)
+                if (const uint32_t slot = inkSlot(&mat))
+                {
+                    InkEntryGpu& e = materials[slot];
+                    e.sets = mat.inkOff ? 0u : ~0u;
+                    e.width = std::max(mat.inkWidth, 0.0f);
+                    e.color = packInkColor(mat.inkColor);
+                    scale = std::max(scale, e.width);
+                }
+        auto objectOf = [&](uint64_t node) -> const InkObject* {
+            auto it = std::ranges::lower_bound(ink.objects, node, {}, &InkObject::node);
+            return it != ink.objects.end() && it->node == node ? &*it : nullptr;
+        };
+        uint64_t lastNode = ~uint64_t(0);
+        InkEntryGpu last;
+        for (size_t i = 0; i < instanceCount; ++i)
+        {
+            const uint32_t draw = frameBatches.instanceDraw[i];
+            const uint64_t node = draw < s.meshes.size() ? s.meshes[draw].node : 0;
+            if (node != lastNode)
+            {
+                lastNode = node;
+                last = {};
+                last.sets = ink.defaultSets;
+                if (const InkObject* o = node ? objectOf(node) : nullptr)
+                {
+                    last.sets = o->sets;
+                    last.width = std::max(o->width, 0.0f);
+                    last.color = packInkColor(o->color);
+                    scale = std::max(scale, last.width);
+                }
+            }
+            instances[i] = last;
+        }
+        vmaFlushAllocation(vk.allocator, f.ink.alloc, 0, VK_WHOLE_SIZE);
+
+        const glm::dmat4 proj = sceneViewProj * glm::inverse(s.view);
+        const bool ortho = s.proj[3][3] != 0.0;
+        // World-width lines have no size until they meet the depth; past this reach they are clipped.
+        const float reach = std::min(std::ceil(widest * scale * 0.5f) + 1.0f, 10.0f);
+        push.invProj = glm::mat4(glm::inverse(proj));
+        push.size = glm::vec4(float(extent.width), float(extent.height), 1.0f / float(extent.width), 1.0f / float(extent.height));
+        push.sets = f.ink.address;
+        push.materials = f.ink.address + setsBytes;
+        push.instances = f.ink.address + setsBytes + materialBytes;
+        push.instanceCount = uint32_t(instanceCount);
+        push.setCount = uint32_t(setCount);
+        push.light = glm::vec4(inkLightDirection(s), 0.5f * float(extent.height) * std::abs(float(s.proj[1][1])));
+        push.params = glm::vec4(reach, ortho ? 1.0f : 0.0f, std::bit_cast<float>(ink.defaultSets), s.gamma);
+    }
+
+    /** Toward the frame's first directional light, else the studio key: above the camera and to its left. */
+    static glm::vec3 inkLightDirection(const FrameState& s)
+    {
+        for (const LightDraw& l : s.lights)
+            if (l.kind == LightDraw::Directional)
+                return -glm::normalize(l.direction);
+        const glm::dmat4 eye = glm::inverse(s.view);
+        const glm::dvec3 right(eye[0]), up(eye[1]), back(eye[2]);
+        return glm::vec3(glm::normalize(back + up * 0.8 - right * 0.6));
+    }
+
+    /** The ink id pass over the prepass's depth, then the edge pass, leaving both ready for drawInk. */
+    void recordInk(VkCommandBuffer cmd, Frame& f, Viewport& v, const FrameState& s, const glm::mat4& viewProj, const InkPush& push)
+    {
+        LILA_ZONE();
+
+        constexpr auto colorStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        constexpr auto colorWrite = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        constexpr auto fragment = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        constexpr auto read = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+        constexpr auto depthStage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+        constexpr auto color = VK_IMAGE_ASPECT_COLOR_BIT;
+        constexpr auto readOnlyDepth = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+
+        barrier(cmd, v.inkId.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, fragment, 0, colorStage, colorWrite, color);
+        barrier(cmd, v.aoDepth.image, readOnlyDepth, readOnlyDepth, fragment | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, read, depthStage,
+                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        VkRenderingAttachmentInfo id{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        id.imageView = v.inkId.view;
+        id.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        id.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        id.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        depth.imageView = v.aoDepth.view;
+        depth.imageLayout = readOnlyDepth;
+        depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        depth.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
+        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        ri.renderArea = {{0, 0}, v.extent};
+        ri.layerCount = 1;
+        ri.colorAttachmentCount = 1;
+        ri.pColorAttachments = &id;
+        ri.pDepthAttachment = &depth;
+        const VkViewport viewport{0, 0, float(v.extent.width), float(v.extent.height), 0, 1};
+        const VkRect2D scissor{{0, 0}, v.extent};
+        if (chunked())
+        {
+            ChunkPass pass;
+            pass.color = kInkIdFormat;
+            pass.extent = v.extent;
+            pass.pipeline = inkIdPipeline;
+            pass.aoSet = whiteAoSet;
+            pass.viewProj = viewProj;
+            pass.firstChunk = 2 * kMaxChunks;
+            const std::vector<VkCommandBuffer> chunks = recordChunks(f, s, pass);
+            ri.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
+            vkCmdBeginRendering(cmd, &ri);
+            vkCmdExecuteCommands(cmd, uint32_t(chunks.size()), chunks.data());
+            cullCmd = VK_NULL_HANDLE;
+        }
+        else
+        {
+            vkCmdBeginRendering(cmd, &ri);
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, inkIdPipeline);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 1, &envSet, 0, nullptr);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 2, 1, &whiteAoSet, 0, nullptr);
+            cullCmd = VK_NULL_HANDLE;
+            VkDescriptorSet boundSet = VK_NULL_HANDLE;
+            for (SectionRecord& r : *frameRecords)
+                if (!r.translucent)
+                    emitSection(cmd, s, r.push, r.set, *r.mesh, r.section, frameBatches.shaded[r.batch].count, viewProj, boundSet);
+        }
+        vkCmdEndRendering(cmd);
+        barrier(cmd, v.inkId.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, colorStage, colorWrite, fragment,
+                read, color);
+        barrier(cmd, v.aoDepth.image, readOnlyDepth, readOnlyDepth, depthStage, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT,
+                fragment | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, read, VK_IMAGE_ASPECT_DEPTH_BIT);
+
+        barrier(cmd, v.inkEdge.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, fragment, 0, colorStage, colorWrite, color);
+        VkRenderingAttachmentInfo edge{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        edge.imageView = v.inkEdge.view;
+        edge.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        edge.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        edge.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        VkRenderingInfo ei = ri;
+        ei.flags = 0;
+        ei.pColorAttachments = &edge;
+        ei.pDepthAttachment = nullptr;
+        vkCmdBeginRendering(cmd, &ei);
+        vkCmdSetViewport(cmd, 0, 1, &viewport);
+        vkCmdSetScissor(cmd, 0, 1, &scissor);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, inkEdgePipeline);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, inkLayout, 0, 1, &v.inkSet, 0, nullptr);
+        vkCmdPushConstants(cmd, inkLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+        vkCmdEndRendering(cmd);
+        barrier(cmd, v.inkEdge.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, colorStage, colorWrite,
+                fragment, read, color);
+    }
+
+    /** The lines over the scene, inside the scene pass, from what recordInk left. */
+    void drawInk(VkCommandBuffer cmd, Viewport& v, const InkPush& push)
+    {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, inkDrawPipeline);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, inkLayout, 0, 1, &v.inkSet, 0, nullptr);
+        vkCmdPushConstants(cmd, inkLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
     }
 
     /** Fast AO: GTAO from the main pass's depth (resolved into aoDepth) with normals taken from it, ready for applyAo. */
@@ -5915,7 +6207,8 @@ struct Renderer::Impl
                              VkPrimitiveTopology topology, const VkPipelineVertexInputStateCreateInfo& vertexInput, bool depthWrite,
                              bool blend, bool depthTest = true, float depthBias = 0.0f, bool dynamicCull = false, bool singleSample = false,
                              bool dynamicLineWidth = false, const VkPipelineColorBlendAttachmentState* blendState = nullptr, bool withDepth = true,
-                             bool withColor = true, const VkSpecializationInfo* spec = nullptr)
+                             bool withColor = true, const VkSpecializationInfo* spec = nullptr,
+                             VkCompareOp compare = VK_COMPARE_OP_GREATER_OR_EQUAL)
     {
         VkPipelineShaderStageCreateInfo stages[2]{};
         stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, mod, vs, spec};
@@ -5939,7 +6232,7 @@ struct Renderer::Impl
         VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         ds.depthTestEnable = depthTest;
         ds.depthWriteEnable = depthWrite;
-        ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL; // reversed-Z
+        ds.depthCompareOp = compare; // reversed-Z: GREATER_OR_EQUAL is in front
         VkPipelineColorBlendAttachmentState att{};
         att.colorWriteMask = 0xF;
         if (blend)
@@ -6080,6 +6373,11 @@ struct Renderer::Impl
                                                true, true, 0.0f, false, false, true);
             tris3dPipeline =
                 buildPipeline(linesLayout, lines, "linesVS", "linesPS", format, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, vin, false, true, true, 2.0f);
+            inkStrokePipeline =
+                buildPipeline(linesLayout, lines, "linesVS", "linesPS", sceneFormat, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, vin, true, true, true);
+            // Hidden strokes: only where the scene is in front of them, writing no depth.
+            inkHiddenPipeline = buildPipeline(linesLayout, lines, "linesVS", "linesPS", sceneFormat, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, vin, false,
+                                              true, true, 0.0f, false, false, false, nullptr, true, true, nullptr, VK_COMPARE_OP_LESS);
             linesOverPipeline = buildPipeline(linesLayout, lines, "linesVS", "linesPS", format, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, vin, false,
                                               true, false, 0.0f, false, false, true);
             if (VkShaderModule points = module(loadSpirv("points.spv")))
@@ -6140,6 +6438,11 @@ struct Renderer::Impl
             heavy.run([&] {
                 prepassPipeline = buildPipeline(meshLayout, mesh, "meshVS", "prepassPS", kAoNormalFormat, tris, mvin, true, false, true, 0.0f, true, true);
             });
+            if (!vk.basic)
+                heavy.run([&] {
+                    // Biased toward the camera: an id pixel whose depth comes out an ulp behind the prepass's would read as no object.
+                    inkIdPipeline = buildPipeline(meshLayout, mesh, "meshVS", "inkIdPS", kInkIdFormat, tris, mvin, false, false, true, 1.0f, true, true);
+                });
             heavy.run([&] {
                 shadowPipeline = buildPipeline(meshLayout, mesh, "meshVS", "prepassPS", VK_FORMAT_UNDEFINED, tris, mvin, true, false, true, 0.0f, true, true,
                                                false, nullptr, true, false);
@@ -6238,6 +6541,25 @@ struct Renderer::Impl
         {
             postPipeline = buildPipeline(postLayout, post, "postVS", "postPS", format, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, none, false, false, false);
             vkDestroyShaderModule(vk.device, post, nullptr);
+        }
+        inkLayout = layoutFor(sizeof(InkPush), VK_SHADER_STAGE_FRAGMENT_BIT, aoSampleLayout);
+        if (VkShaderModule ink = vk.basic ? VK_NULL_HANDLE : module(loadSpirv("ink.spv")))
+        {
+            inkEdgePipeline = buildPipeline(inkLayout, ink, "inkVS", "inkEdgePS", VK_FORMAT_R32_UINT, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, none, false, false,
+                                            false, 0.0f, false, true, false, nullptr, false);
+            // Lines add their colour and scale what is under them: rgb + dst * a.
+            VkPipelineColorBlendAttachmentState inkBlend{};
+            inkBlend.blendEnable = VK_TRUE;
+            inkBlend.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+            inkBlend.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+            inkBlend.colorBlendOp = VK_BLEND_OP_ADD;
+            inkBlend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+            inkBlend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            inkBlend.alphaBlendOp = VK_BLEND_OP_ADD;
+            inkBlend.colorWriteMask = 0xF;
+            inkDrawPipeline = buildPipeline(inkLayout, ink, "inkVS", "inkDrawPS", sceneFormat, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, none, true, false,
+                                            true, 0.0f, false, false, false, &inkBlend);
+            vkDestroyShaderModule(vk.device, ink, nullptr);
         }
         taaLayout = layoutFor(sizeof(TaaPush), VK_SHADER_STAGE_COMPUTE_BIT, aoComputeLayout);
         if (VkShaderModule taa = module(loadSpirv("taa.spv")))
@@ -6365,7 +6687,7 @@ struct Renderer::Impl
                               &wireXrayPipeline, &wireCoverPipeline, &wireFramePipeline, &wireXrayFramePipeline, &volumesOverPipeline, &backgroundPipeline, &linesOnTopPipeline, &tris3dPipeline, &linesOverPipeline, &contactPipeline, &prepassPipeline, &gtaoPipeline, &pointsNearestPipeline, &pointsKeepPipeline,
                               &denoisePipeline, &imageOverPipeline, &imageDepthPipeline, &imageBlendPipeline, &imageBehindPipeline, &gridFramePipeline, &externalDepthPipeline, &heightfields.shaded,
                               &heightfields.wire, &heightfields.prepass, &heightfields.shadow,
-                              &composeOverPipeline, &postPipeline, &externalPipeline,
+                              &composeOverPipeline, &postPipeline, &inkIdPipeline, &inkEdgePipeline, &inkDrawPipeline, &inkStrokePipeline, &inkHiddenPipeline, &externalPipeline,
                               &taaPipeline, &composePipeline, &composeSinglePipeline,
                               &bloomDownPipeline, &bloomUpPipeline, &histogramPipeline, &averagePipeline, &shadowPipeline, &rtaoPipeline, &bevelPipeline, &rtShadowPipeline, &strandsPipeline, &cloudPipeline, &cloudTargetPipeline, &edlPipeline, &splatPipeline, &splatDepthPipeline})
             if (*p)
@@ -6374,7 +6696,7 @@ struct Renderer::Impl
                 *p = VK_NULL_HANDLE;
             }
         for (VkPipelineLayout* l : {&gridLayout, &linesLayout, &overlayTrisLayout, &meshLayout, &wireLayout, &contactLayout, &aoLayout, &aoApplyLayout, &pointsLayout, &pointsCullLayout, &strandsLayout, &cloudLayout, &edlLayout, &splatLayout,
-                                    &imagePlaneLayout, &postLayout, &externalLayout, &taaLayout, &composeLayout, &bloomLayout,
+                                    &imagePlaneLayout, &postLayout, &inkLayout, &externalLayout, &taaLayout, &composeLayout, &bloomLayout,
                                     &exposureLayout, &rtaoLayout, &bevelLayout, &rtShadowLayout})
             if (*l)
             {
@@ -6597,7 +6919,7 @@ struct Renderer::Impl
             s.envBackground = h.envBackground;
             s.ambientOcclusion = h.ambientOcclusion;
             s.kuwahara = h.kuwahara;
-            s.outline = h.outline;
+            s.ink.on = h.ink;
             s.groundShadow = h.groundShadow;
             s.externalScene = false;
             s.externalColor = s.externalDepth = nullptr;
@@ -6611,7 +6933,9 @@ struct Renderer::Impl
 
         // One buffer per frame: lines, linesOnTop, tris3d, overlay and linesXray share the GpuLineVertex stride, overlayTris follow.
         const std::vector<LineVertex>* lineSets[] = {&s.lines, &s.linesOnTop, &s.tris3d, &s.overlay, &s.linesXray, &s.selectedEdges, &s.seamLines,
-                                                     &s.symmetryLines, &s.highlightEdges, &s.curveHalo, &s.curveLines, &s.curveHaloBold, &s.curveLinesBold};
+                                                     &s.symmetryLines, &s.highlightEdges, &s.curveHalo, &s.curveLines, &s.curveHaloBold, &s.curveLinesBold,
+                                                     &s.inkStrokes, &s.inkHidden};
+        constexpr int kInkStrokeSet = 13;
         constexpr int kLineSets = int(std::size(lineSets));
         uint32_t lineFirst[kLineSets];
         size_t lineBytes = 0;
@@ -6659,8 +6983,12 @@ struct Renderer::Impl
             {
                 // Overlay is already in NDC; every other set is world-space, and all but tris3d (triangles) are line lists.
                 writeLineVertices(lineSets[i]->data(), mapped + lineFirst[i], lineSets[i]->size(), i == 3 ? nullptr : &s.renderOrigin);
-                if (i != 2 && i != 3)
+                if (i != 2 && i != 3 && i < kInkStrokeSet)
                     clipLineList(lineSets[i]->data(), mapped + lineFirst[i], lineSets[i]->size(), clipViewProj, s.renderOrigin, behind);
+                // Strokes draw into the scene target, which stores colours compressed and before the tonemap.
+                if (i >= kInkStrokeSet)
+                    for (GpuLineVertex* vtx = mapped + lineFirst[i]; vtx != mapped + lineFirst[i] + lineSets[i]->size(); ++vtx)
+                        vtx->color = glm::vec4(sceneFromDisplay(glm::vec3(vtx->color), s.gamma), vtx->color.a);
             }
             for (size_t i = 0; i <= debugBatches; ++i)
                 if (const std::vector<LineVertex>* verts = i < debugBatches ? &(*s.debugLines)[i].vertices : s.debugTris.get())
@@ -6787,9 +7115,10 @@ struct Renderer::Impl
 
         bool ao = s.ambientOcclusion && s.aoIntensity > 0.0f && prepassPipeline && gtaoPipeline && denoisePipeline && v.gtaoSet && v.denoiseSet &&
                   v.aoSampleSet && anyShaded(s) && !s.xray;
-        const bool post = (s.kuwahara || s.outline) && postPipeline && composeSinglePipeline && v.postSet && v.postColor.view;
-        // Fast AO comes from the main pass's own depth after the meshes; the post pass reads the prepass, so it keeps it.
-        const bool aoFast = ao && s.aoFast && !post && aoApplyPipeline;
+        const bool post = s.kuwahara && postPipeline && composeSinglePipeline && v.postSet && v.postColor.view;
+        const bool ink = inkWanted(s) && v.inkSet && v.aoDepth.view;
+        // Fast AO comes from the main pass's own depth after the meshes; ink reads the prepass, so it keeps it.
+        const bool aoFast = ao && s.aoFast && !ink && aoApplyPipeline;
         f.aoTimed = ao && !aoFast;
         const bool bevel = vk.rayQuery && bevelPipeline && rtaoSetLayout && !s.xray && !s.externalScene && anyBevel(s);
         const bool rtShadow = !frameRtLights.empty() && rtaoSetLayout && !s.xray && !s.externalScene && anyShaded(s);
@@ -6798,8 +7127,9 @@ struct Renderer::Impl
         const bool envLit = s.lighting == FrameState::Lighting::Environment && envLoaded;
         const bool reflect = reflectWanted && envLit && reflectSetLayout && prepassPipeline && !vk.basic && !s.xray && !s.externalScene && anyShaded(s);
         const bool volumes = frameVolumeOut != 0;
+        InkPush inkPush;
         const bool prepass =
-            (ao && !aoFast) || (post && s.outline && prepassPipeline && anyShaded(s) && !s.xray) || bevel || rtShadow || reflect || volumes;
+            (ao && !aoFast) || ink || bevel || rtShadow || reflect || volumes;
         timestamp(cmd, f, 1);
         LILA_GPU_SECTION(gpuPass, "Shadow maps");
         recordShadows(cmd, s);
@@ -6817,6 +7147,13 @@ struct Renderer::Impl
         {
             LILA_GPU_SECTION(gpuPass, "Prepass and AO");
             recordAo(cmd, f, v, s, vpScene, ao && !aoFast);
+            if (ink)
+            {
+                LILA_GPU_SECTION(gpuPass, "Ink");
+                ensureInkImages(v);
+                prepareInk(f, s, sceneViewProj, v.extent, inkPush);
+                recordInk(cmd, f, v, s, vpScene, inkPush);
+            }
             if (volumes)
                 recordVolumes(cmd, v, s, sceneViewProj);
             if (bevel)
@@ -6860,15 +7197,6 @@ struct Renderer::Impl
             for (size_t c = 0; c < 4; ++c)
                 header->shadowing[int(c)] = frameRtShadow && c < frameRtLights.size() ? float(frameRtLights[c]) : 0.0f;
             vmaFlushAllocation(vk.allocator, f.lights.alloc, 0, sizeof(GpuFrame));
-        }
-        else if (post)
-        {
-            // Nothing wrote them this frame; the post set still needs them in their sampled layouts.
-            barrier(cmd, v.aoDepth.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
-                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                    VK_IMAGE_ASPECT_DEPTH_BIT);
-            barrier(cmd, v.aoNormal.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                    0, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         }
         v.timing.aoCpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - aoStart).count();
         timestamp(cmd, f, 2);
@@ -7033,6 +7361,21 @@ struct Renderer::Impl
         else
             drawClouds(cmd, f, s, sceneViewProj, cloudPipeline);
         drawSplats(cmd, s, sceneViewProj, v.extent);
+        if (ink)
+            drawInk(cmd, v, inkPush);
+        // Hidden strokes first: the ones in front then cover them where both reach.
+        for (const auto& [set, pipeline] : {std::pair{kInkStrokeSet + 1, inkHiddenPipeline}, std::pair{kInkStrokeSet, inkStrokePipeline}})
+        {
+            const std::vector<LineVertex>& verts = *lineSets[set];
+            if (!linesOk || !pipeline || verts.empty() || s.xray)
+                continue;
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            const LinesPush lp{vpScene, depthPull(s.proj, v.extent.height, s.inkStrokePull)};
+            vkCmdPushConstants(cmd, linesLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lp), &lp);
+            VkDeviceSize offset = 0;
+            vkCmdBindVertexBuffers(cmd, 0, 1, &f.lines, &offset);
+            vkCmdDraw(cmd, uint32_t(verts.size()), 1, lineFirst[set], 0);
+        }
         if (aoFast)
         {
             vkCmdEndRendering(cmd);
@@ -7178,7 +7521,7 @@ struct Renderer::Impl
         };
         if (post)
         {
-            // The painterly filter and outlines read the composed scene, single-sampled, and write the frame.
+            // The painterly filter reads the composed scene, single-sampled, and writes the frame.
             VkRenderingAttachmentInfo postTarget{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
             postTarget.imageView = v.postColor.view;
             postTarget.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -7657,9 +8000,7 @@ struct Renderer::Impl
 
         PostPush p;
         p.size = glm::vec4(float(v.extent.width), float(v.extent.height), 1.0f / float(v.extent.width), 1.0f / float(v.extent.height));
-        p.params = glm::vec4(s.kuwahara ? 1.0f : 0.0f, std::clamp(s.kuwaharaRadius, 1.0f, 12.0f), s.outline && !s.xray ? 1.0f : 0.0f,
-                             std::clamp(s.outlineWidth, 0.5f, 8.0f));
-        p.outline = glm::vec4(s.outlineColor, 1.0f);
+        p.params = glm::vec4(s.kuwahara ? 1.0f : 0.0f, std::clamp(s.kuwaharaRadius, 1.0f, 12.0f), 0.0f, 0.0f);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, postPipeline);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, postLayout, 0, 1, &v.postSet, 0, nullptr);
         vkCmdPushConstants(cmd, postLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
@@ -7849,7 +8190,8 @@ struct Renderer::Impl
         std::erase_if(meshes, [](const MeshDraw& d) { return !drawsWire(d); });
         s.envBackground = false;
         s.ambientOcclusion = false;
-        s.kuwahara = s.outline = false;
+        s.kuwahara = false;
+        s.ink.on = false;
         s.groundShadow = 0.0f;
     }
 
@@ -8175,8 +8517,8 @@ struct Renderer::Impl
         p.gamma = s.gamma;
         p.lights = frameLightAddress;
         p.lightCount = frameLightCount;
-        // Channels take the low 20 bits; the top one says no shadows fall here.
-        p.lightPad = (d.lightingChannels & 0xFFFFFu) | ((d.flags & DrawNoReceive) ? 0x80000000u : 0u);
+        // Channels take the low 20 bits, the material's ink slot the next 11; the top one says no shadows fall here.
+        p.lightPad = (d.lightingChannels & 0xFFFFFu) | (inkSlot(mat) << 20) | ((d.flags & DrawNoReceive) ? 0x80000000u : 0u);
         if (mat)
         {
             p.extra = glm::vec4(mat->bevelRadius, frameBevel ? 1.0f : 0.0f, 0.0f, glm::radians(s.rigRotation));

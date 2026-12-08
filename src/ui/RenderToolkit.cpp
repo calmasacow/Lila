@@ -566,7 +566,7 @@ void RenderToolkit::buildActions()
 
         addGroup(box, v, {}, {{"render.postProcess", "Post Process"}, {"render.colorManagement", "Color"}, {"camera.pickFocus", "Pick Focus"},
                               {"window.scopes", "Scopes"}},
-                 {"render.exportGradeLut"});
+                 {"render.exportGradeLut", "render.inkSet", "render.inkBake"});
         addGroup(box, v, "Viewport",
                  {{"viewport.toggleRtShadows", "Traced Shadows"}, {"viewport.toggleAO", "Occlusion"}, {"viewport.toggleDepthOfField", "Depth of Field"},
                   {"viewport.toggleMotionBlur", "Motion Blur"}, {"viewport.togglePostEffects", "Post Effects"}, {"viewport.toggleTAA", "Temporal AA"}},

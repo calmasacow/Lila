@@ -40,6 +40,7 @@
 #include "scene/Picker.h"
 #include "scene/Poses.h"
 #include "scene/PostProcess.h"
+#include "scene/Ink.h"
 #include "scene/SkyAtmosphere.h"
 #include "scene/FloatPrecision.h"
 #include "scene/ColorManagement.h"
@@ -282,6 +283,7 @@ void registerCommands()
     registerCameraCommands();
     registerLightCommands();
     postProcess::registerCommands();
+    ink::registerCommands();
     skyAtmosphere::registerCommands();
     floatPrecision::registerCommands();
     colorManagement::registerCommands();

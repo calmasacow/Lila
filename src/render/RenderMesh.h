@@ -443,6 +443,11 @@ struct Material
     ExtendedShading ext;
     /** Grunge masks over the shading, drawn on meshes carrying them (RenderMesh::grunge); null for none. */
     std::shared_ptr<const GrungeLook> grunge;
+    /** Ink lines (InkSettings): a key telling this material apart for material edges (0 none), its overrides. */
+    uint32_t inkKey = 0;
+    bool inkOff = false;           // draws no lines
+    float inkWidth = 1.0f;         // scales its lines
+    glm::vec4 inkColor{0.0f};      // linear rgb, a its mix over the Line Set's colour
 };
 
 /**

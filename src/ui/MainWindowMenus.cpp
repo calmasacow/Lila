@@ -170,7 +170,7 @@ void MainWindow::buildMenus()
                                  "mesh.symmetryCheck", "mesh.symmetrizePositive", "mesh.symmetrizeNegative", "mesh.symmetryRebuild", "mesh.symmetrizeRadial",
                                  "mesh.symmetryRepair", "mesh.symmetryRebuildTopological"});
     menus::addActions("Mesh", {"#Tessellation", "mesh.triangulate", "mesh.quadrangulate", "mesh.subdivide", "#Edge Weights",
-                               "mesh.crease", "mesh.uncrease", "mesh.bevelWeight", "#Attributes",
+                               "mesh.crease", "mesh.uncrease", "mesh.bevelWeight", "mesh.inkMarkEdges", "mesh.inkUnmarkEdges", "#Attributes",
                                "mesh.transferAttributes"});
     menus::addActions("Mesh", {"#Cleanup", "mesh.repair", "mesh.selectIssues", "#Nodes", "window.nodeEditor", "nodeEditor.showHistory"});
 
@@ -380,7 +380,7 @@ void MainWindow::buildMenus()
     menu("Render", "Render", Area::MenuBar, syncChecks, "", {"Texture", "Render", "Level", "Animate", "Effects"});
     menus::addActions("Render", {"window.renderToolkit", "#Output", "render.frame", "render.sequence", "render.turntable", "render.openLast", "render.showFolder",
                                  "window.renderSettings", "#Look",
-                                 "render.postProcess", "render.skyAtmosphere", "render.colorManagement", "render.exportGradeLut", "window.scopes", "render.lightRig.threePoint", "render.lightRig.rim", "render.lightRig.product", "viewport.toggleRtShadows", "viewport.togglePostEffects", "viewport.toggleTAA", "viewport.toggleDepthOfField", "viewport.toggleMotionBlur", "camera.pickFocus"});
+                                 "render.postProcess", "render.inkSet", "render.inkBake", "render.skyAtmosphere", "render.colorManagement", "render.exportGradeLut", "window.scopes", "render.lightRig.threePoint", "render.lightRig.rim", "render.lightRig.product", "viewport.toggleRtShadows", "viewport.togglePostEffects", "viewport.toggleTAA", "viewport.toggleDepthOfField", "viewport.toggleMotionBlur", "camera.pickFocus"});
     addSubmenu("Render", "Reflections", syncChecks);
     menus::addActions("Render/Reflections", {"viewport.reflections.off", "viewport.reflections.screenSpace", "viewport.reflections.rayTraced"});
     menus::addActions("Render", {"#Framing", "viewport.toggleResolutionGate",

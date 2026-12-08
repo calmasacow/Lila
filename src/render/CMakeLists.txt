@@ -75,6 +75,7 @@ lila_add_shaders(lila_render FILES
     shaders/heightfield_basic.slang
     shaders/heightfield_basic_bindless.slang
     shaders/imageplane.slang
+    shaders/ink.slang
     shaders/lines.slang
     shaders/overlay.slang
     shaders/paint_dab.slang

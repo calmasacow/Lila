@@ -230,6 +230,8 @@ lila_module(lila_ui UI
     ViewOverlays.cpp ViewOverlays.h
     ViewportRenderers.cpp ViewportRenderers.h
     ViewportDisplay.cpp ViewportDisplay.h
+    InkStrokes.cpp InkStrokes.h
+    InkPanel.cpp InkPanel.h
     RandomColors.cpp
     ViewportHud.cpp ViewportHud.h
     LodDisplay.cpp LodDisplay.h

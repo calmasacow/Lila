@@ -22,6 +22,7 @@ add_executable(lila_tests
     test_duplicate.cpp
     test_user_attrs.cpp
     test_attr_authoring.cpp
+    test_ink.cpp
     test_lighting_channels.cpp
     test_component_values.cpp
     test_scene_graph.cpp

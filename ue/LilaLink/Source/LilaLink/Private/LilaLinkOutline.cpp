@@ -17,8 +17,11 @@ namespace
 {
 const TCHAR* OffsetCode = TEXT(R"(
 float3 n = normalize(Normal + 1e-6);
-float grow = lerp(1, distance(Camera, Position) / 1000, saturate(ScaleWithDistance));
-return n * Width * grow;
+float dist = distance(Camera, Position);
+float grow = lerp(1, dist / 1000, saturate(ScaleWithDistance));
+// cm per pixel at this distance, so ScreenWidth holds its size on screen.
+float perPixel = dist * 2 / (View.ViewToClip[1][1] * View.ViewSizeAndInvSize.y);
+return n * (Width * grow + ScreenWidth * perPixel);
 )");
 
 void BuildOutlineFunction(UMaterialFunction* Function)
@@ -44,6 +47,8 @@ void BuildOutlineFunction(UMaterialFunction* Function)
 	UMaterialExpression* Width = G.ScalarInput(TEXT("OutlineWidth"), 0.0f, TEXT("Outline"), TEXT("Extra width, cm, on top of what Lila built in."));
 	UMaterialExpression* Scale = G.ScalarInput(TEXT("ScaleWithDistance"), 0.0f, TEXT("Outline"),
 		TEXT("1 grows the extra width with camera distance (1x at 10 m), so the line keeps its size on screen."));
+	UMaterialExpression* ScreenWidth = G.ScalarInput(TEXT("ScreenWidth"), 0.0f, TEXT("Outline"),
+		TEXT("Extra width in pixels, the same on screen at any distance, as Lila's Ink lines are."));
 	UMaterialExpression* Color = G.VectorInput(TEXT("OutlineColor"), FLinearColor(0.02f, 0.02f, 0.03f), TEXT("Outline"), TEXT("Colour of the line."));
 
 	auto* Offset = G.New<UMaterialExpressionCustom>(-400);
@@ -51,7 +56,7 @@ void BuildOutlineFunction(UMaterialFunction* Function)
 	Offset->Code = OffsetCode;
 	Offset->OutputType = CMOT_Float3;
 	Offset->Inputs.Reset();
-	const TPair<const TCHAR*, UMaterialExpression*> Wires[] = {{TEXT("Normal"), Normal}, {TEXT("Width"), Width}, {TEXT("ScaleWithDistance"), Scale},
+	const TPair<const TCHAR*, UMaterialExpression*> Wires[] = {{TEXT("Normal"), Normal}, {TEXT("Width"), Width}, {TEXT("ScaleWithDistance"), Scale}, {TEXT("ScreenWidth"), ScreenWidth},
 		{TEXT("Camera"), G.New<UMaterialExpressionCameraPositionWS>(-900)}, {TEXT("Position"), G.New<UMaterialExpressionWorldPosition>(-900)}};
 	for (const TPair<const TCHAR*, UMaterialExpression*>& W : Wires)
 	{

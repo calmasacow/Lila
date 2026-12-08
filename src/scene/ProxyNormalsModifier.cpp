@@ -10,6 +10,9 @@
 #include "scene/Modifiers.h"
 #include "scene/Transform.h"
 
+#include <map>
+#include <span>
+
 namespace lila::scene
 {
 using namespace attrdefs;
@@ -147,6 +150,45 @@ void registerOutlineModifier()
     types::registerType(std::move(t));
 }
 
+/**
+ * Gives each material slot of the source its own hull material: the line colour mixed toward the slot material's base
+ * colour times darken. The hull keeps the source's faces in order, so the source's slots pick the faces.
+ */
+template <typename MakeMaterial>
+void surfaceHullMaterials(Graph& g, const Node& source, const Node& outline, const json& color, double fromSurface, double darken,
+                          const MakeMaterial& make)
+{
+    g.evaluate();
+    const MeshPtr& mesh = source.as<MeshPtr>(MeshNode::kOutMesh);
+    if (!mesh || !color.is_array() || color.size() != 3)
+        return;
+    const std::span<const int32_t> slots = mesh->faceAttrs().get<int32_t>(geo::attr::kMaterial);
+    const std::vector<std::string>& names = mesh->materialNames();
+    std::map<int32_t, std::vector<int64_t>> faces;
+    int64_t compactIndex = 0;
+    for (geo::Index f = 0; f < mesh->faceCapacity(); ++f)
+        if (mesh->faceValid(f))
+        {
+            const int32_t slot = f < slots.size() ? slots[f] : 0;
+            faces[slot].push_back(compactIndex++);
+        }
+    for (const auto& [slot, list] : faces)
+    {
+        if (slot < 0 || size_t(slot) >= names.size())
+            continue;
+        const Node* m = materials::find(g, names[size_t(slot)]);
+        if (!m)
+            continue;
+        const glm::dvec3 base = m->as<glm::dvec3>(m->type().attrIndex("baseColor"));
+        json mixed = json::array();
+        for (int c = 0; c < 3; ++c)
+            mixed.push_back(color[c].get<double>() * (1.0 - fromSurface) + base[c] * darken * fromSurface);
+        const std::string name = names[size_t(slot)] + "Outline";
+        make(name, mixed);
+        ops::execute("assignMaterial", {{"args", {name, outline.path()}}, {"faces", list}});
+    }
+}
+
 void registerProxyNormalsCommands()
 {
     using T = ArgType;
@@ -262,6 +304,9 @@ void registerProxyNormalsCommands()
             {"width", "w", T::Float, 0.25, "Line width, cm.", {}, {}, 0.0},
             {"color", "c", T::Vec3, json::array({0.02, 0.02, 0.03}), "Linear line colour."},
             {"weightSet", "ws", T::String, "", "Colour set whose red scales the width."},
+            {"fromSurface", "fs", T::Float, 0.0, "0 draws every line in color. 1 draws each material's line in its own base colour, "
+                                                 "darkened by darken, as anime outlines often are.", {}, {}, 0.0, 1.0},
+            {"darken", "dk", T::Float, 0.35, "fromSurface: what the base colour is multiplied by.", {}, {}, 0.0, 1.0},
         },
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -275,12 +320,18 @@ void registerProxyNormalsCommands()
             UndoChunk chunk("Inverted Hull Outline");
             const json color = a.has("color") ? a.flags["color"] : json::array({0.02, 0.02, 0.03});
             const std::string material = "M_Outline";
-            if (!materials::find(g, material))
-            {
-                ops::execute("createMaterial", {{"args", {material}}, {"baseColor", color}, {"shadingModel", "unlit"}});
-                Node* m = materials::find(g, material);
+            // A hull material: unlit, culling its front faces' backs, and left out of Ink, whose lines would ring the hull.
+            const auto hullMaterial = [&](const std::string& name, const json& base) {
+                if (materials::find(g, name))
+                    return;
+                ops::execute("createMaterial", {{"args", {name}}, {"baseColor", base}, {"shadingModel", "unlit"}});
+                Node* m = materials::find(g, name);
                 g.setValue({m->id(), m->type().attrIndex("cullBackFaces"), -1}, true);
-            }
+                g.setValue({m->id(), m->type().attrIndex("inkLines"), -1}, false);
+            };
+            hullMaterial(material, color);
+            const double fromSurface = std::clamp(a.get<double>("fromSurface", 0.0), 0.0, 1.0);
+            const double darken = std::clamp(a.get<double>("darken", 0.35), 0.0, 1.0);
             json out = json::array();
             for (const std::string& name : names)
             {
@@ -293,6 +344,8 @@ void registerProxyNormalsCommands()
                 g.connect({mesh.id(), MeshNode::kOutMesh, -1}, {mod->id(), attrOf(*mod, "inMesh"), -1});
                 g.connect({mod->id(), attrOf(*mod, "outMesh"), -1}, {outline->id(), MeshNode::kInMesh, -1});
                 ops::execute("assignMaterial", {{"args", {material, outline->path()}}});
+                if (fromSurface > 0.0)
+                    surfaceHullMaterials(g, mesh, *outline, color, fromSurface, darken, hullMaterial);
                 out.push_back(outline->path());
             }
             return out;

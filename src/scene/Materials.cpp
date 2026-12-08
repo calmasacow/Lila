@@ -229,6 +229,12 @@ std::vector<AttrDef> materialAttrs()
                             .doc = "Multiplies the base colour map by the base colour instead of replacing it, so one grey trim "
                                    "sheet takes each material's own colour.",
                             .niceName = "Tint Base Color Map"};
+    a[kInkLines] = {.name = "inkLines", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
+                    .doc = "Ink: draw lines on surfaces with this material. Off leaves them out of every Line Set."};
+    a[kInkWidth] = floatAttr("inkWidth", 1.0, "Ink: scales the width of lines on this material.", 0.0);
+    a[kInkColor] = colorAttr("inkColor", glm::dvec3(0.0), "Ink: line colour on this material, linear, mixed in by inkColorMix.");
+    a[kInkColor].flags |= AttrColor;
+    a[kInkColorMix] = floatAttr("inkColorMix", 0.0, "Ink: how much inkColor replaces the Line Set's colour, 0 to 1.", 0.0, 1.0);
     materials::instanceAttrs(a);
     stylisedAttrs(a);
     heightAttrs(a);

@@ -905,6 +905,13 @@ void registerBuiltins()
     cmd("mesh.crease", "Crease Edges", "Mesh", "polyCrease", json::object(),
         "Creases the selected edges so the subdivision preview and Subdivide keep them sharp.");
     cmd("mesh.uncrease", "Uncrease Edges", "Mesh", "polyCrease", {{"value", 0.0}}, "Removes the crease from the selected edges.");
+    cmd("mesh.inkMarkEdges", "Mark Ink Edges", "Mesh", "inkMarkEdges", json::object(),
+        "Marks the selected edges for Ink: Line Sets with strokes draw them, and Bake Ink Strokes bakes them.");
+    cmd("mesh.inkUnmarkEdges", "Unmark Ink Edges", "Mesh", "inkMarkEdges", {{"clear", true}}, "Unmarks the selected Ink edges.");
+    add({.id = "render.inkBake", .label = "Bake Ink Strokes", .category = "Render",
+         .doc = "Bakes the strokes Ink draws from the active view into curves, split where surfaces hide them, and optionally an SVG.",
+         .python = ops::toPython("inkBake", json::object()), .command = "inkBake", .call = json::object(),
+         .keywords = {"ink", "line art", "lineart bake", "freestyle", "svg", "outline to curves", "silhouette curves", "technical drawing", "contour"}});
     cmd("mesh.bevelWeight", "Bevel Weight", "Mesh", "polyBevelWeight", json::object(),
         "Sets the bevel weight of the selected edges; Auto Bevel in weight mode bevels them.");
     cmd("mesh.duplicateFaces", "Duplicate Faces", "Mesh", "polyDuplicateFaces", json::object(),
@@ -1013,8 +1020,27 @@ void registerBuiltins()
     togglePref("viewport.toggleBackfaceCulling", "Backface Culling", vd::kBackfaceCulling, false, "Hides the back faces of shaded meshes.");
     togglePref("viewport.toggleKuwahara", "Painterly Filter", vd::kKuwahara, false,
                "Smooths the shaded view into flat, brushy patches that follow its edges (anisotropic Kuwahara). Viewport preview only.");
-    togglePref("viewport.toggleOutline", "Outlines", vd::kOutline, false,
-               "Draws dark lines where depth or surface direction jumps, like inked edges. Viewport preview only.");
+    actions::add({.id = "render.inkSet", .label = "Add Line Set", .category = "Render",
+                  .run =
+                      [] {
+                          try
+                          {
+                              const std::string name = ops::execute("inkSet", json::object(), CallSource::UI).get<std::string>();
+                              ops::execute("select", {{"args", {name}}}, CallSource::UI);
+                              PrefStore::get().set("general", vd::kOutline, true);
+                          }
+                          catch (const CommandError& e)
+                          {
+                              log::error("{}", e.what());
+                          }
+                      },
+                  .doc = "Adds a Line Set (lines Ink draws: outlines, contours, creases, strokes) and selects it, with Ink on in the viewport.",
+                  .python = "lila.ops.inkSet()",
+                  .keywords = {"ink", "outline", "line art", "lineart", "freestyle", "toon", "cel", "contour", "comic", "sketch", "technical drawing",
+                               "line set", "edges", "npr", "pencil"}});
+    togglePref("viewport.toggleOutline", "Ink", vd::kOutline, false,
+               "Draws the scene's Line Sets: outlines, contours and creases. With no Line Set, draws plain dark outlines. Renders "
+               "draw Line Sets whatever this says.");
     togglePref("viewport.toggleShadows", "Shadows", vd::kShadows, true, "The soft ground shadow under meshes.");
     togglePref("viewport.toggleKeys", "Keys", kShowKeysPref, true,
                "Key hints on screen: the active tool's keys in its readout and corner list, and the layout's keys in the corner.");

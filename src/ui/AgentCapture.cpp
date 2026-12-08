@@ -8,6 +8,11 @@
 #include "core/Profile.h"
 #include "geo/ColorSets.h"
 #include "geo/Mesh.h"
+#include "ui/InkStrokes.h"
+#include "scene/Ink.h"
+#include "ops/Undo.h"
+#include "geo/InkStrokes.h"
+#include "geo/Bvh.h"
 #include "gn/Gn.h"
 #include "slots/Slots.h"
 #include "mcp/McpServer.h"
@@ -52,6 +57,10 @@
 #include <QPainter>
 
 #include <algorithm>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <map>
 #include <cfloat>
 #include <stdexcept>
 #include <unordered_set>
@@ -526,6 +535,7 @@ QImage render(const Options& o, Timing* timing, int repeat)
             addSelection(s, id);
     }
     addDebugDraw(s);
+    viewportDisplay::applyInk(s, false, glm::vec2(float(w), float(h)));
     {
         ViewInfo view;
         view.view = s.view;
@@ -757,10 +767,244 @@ void savePng(const QImage& img, const std::string& path)
     if (!img.save(QString::fromStdString(path), "PNG"))
         throw CommandError("cannot write " + path);
 }
+
+/** A baked stroke in world space, whether the camera sees it, and the Line Set it came from. */
+struct BakedRun
+{
+    std::vector<glm::dvec3> points;
+    bool visible = true;
+    bool closed = false;
+    size_t set = 0;
+};
+
+/** Splits strokes into the runs the camera sees and the runs surfaces hide, by rays from points along them to the eye. */
+std::vector<BakedRun> visibleRuns(const std::vector<geo::ink::Stroke>& strokes, const geo::MeshBvh& occluders, const glm::dvec3& eye, bool ortho,
+                                  const glm::dvec3& forward, double step, size_t set)
+{
+    std::vector<BakedRun> out;
+    const auto seen = [&](const glm::dvec3& p, const glm::dvec3& n) {
+        // Points are relative to the eye in the tree. A silhouette's ray to the eye runs along the surface it lies on, so
+        // it starts off that surface, out along its normal and toward the eye by a sample step each.
+        const glm::dvec3 rel = p - eye + n * step;
+        const glm::dvec3 toEye = ortho ? -forward * (glm::length(rel) + 1.0) : -rel;
+        const double clear = std::min(0.5, step / std::max(glm::length(toEye), 1e-9));
+        return !occluders.occluded(rel + toEye * clear, toEye, 1.0 - clear - 1e-4);
+    };
+    for (const geo::ink::Stroke& st : strokes)
+    {
+        std::vector<glm::dvec3> dense, denseNormals;
+        const size_t n = st.points.size() + (st.closed ? 1 : 0);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const glm::dvec3 p = st.points[i % st.points.size()];
+            const glm::dvec3 nrm = i % st.points.size() < st.normals.size() ? st.normals[i % st.points.size()] : glm::dvec3(0.0);
+            if (!dense.empty())
+            {
+                const glm::dvec3 a = dense.back(), na = denseNormals.back();
+                const int pieces = int(std::min(64.0, std::ceil(glm::length(p - a) / step)));
+                for (int k = 1; k < pieces; ++k)
+                {
+                    dense.push_back(a + (p - a) * (double(k) / pieces));
+                    denseNormals.push_back(na + (nrm - na) * (double(k) / pieces));
+                }
+            }
+            dense.push_back(p);
+            denseNormals.push_back(nrm);
+        }
+        BakedRun cur;
+        cur.set = set;
+        for (size_t i = 0; i < dense.size(); ++i)
+        {
+            const glm::dvec3& p = dense[i];
+            const bool v = seen(p, denseNormals[i]);
+            if (!cur.points.empty() && v != cur.visible)
+            {
+                const glm::dvec3 last = cur.points.back();
+                if (cur.points.size() > 1)
+                    out.push_back(cur);
+                cur.points = {last};
+            }
+            cur.visible = v;
+            cur.points.push_back(p);
+        }
+        if (cur.points.size() > 1)
+        {
+            cur.closed = st.closed && out.empty() && cur.points.size() == dense.size();
+            if (cur.closed)
+                cur.points.pop_back();
+            out.push_back(std::move(cur));
+        }
+    }
+    return out;
+}
+
+std::string svgColor(const glm::vec4& linear)
+{
+    const auto encode = [](float c) {
+        c = std::clamp(c, 0.0f, 1.0f);
+        const float s = c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+        return int(std::lround(s * 255.0f));
+    };
+    return std::format("#{:02x}{:02x}{:02x}", encode(linear.r), encode(linear.g), encode(linear.b));
+}
+
+json inkBake(const Args& a)
+{
+    LILA_ZONE();
+    Options o;
+    o.view = a.get<std::string>("view", "active");
+    o.lookThrough = a.get<std::string>("camera", "");
+    o.width = std::clamp(a.get<int>("width", 1920), 16, 16384);
+    o.height = std::clamp(a.get<int>("height", 1080), 16, 16384);
+    const double aspect = double(o.width) / double(o.height);
+    scene::Graph& g = scene::Graph::current();
+    g.evaluate();
+    const std::vector<scene::NodeId> nodes = shownMeshes(false);
+    if (nodes.empty())
+        throw CommandError("inkBake: nothing is shown");
+    Box subject = worldBounds(nodes, false);
+    const Camera cam = cameraFor(o, aspect, subject);
+    const glm::dmat4 view = cam.view(), proj = cam.proj(aspect), camera = glm::inverse(view);
+    const glm::dvec3 eye(camera[3]), forward = -glm::normalize(glm::dvec3(camera[2]));
+    const bool ortho = cam.ortho;
+
+    // Every shown surface occludes, relative to the eye so floats keep their precision.
+    std::vector<glm::vec3> corners;
+    for (scene::NodeId id : nodes)
+    {
+        const scene::Node* n = g.node(id);
+        const scene::MeshPtr& m = n ? n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh) : nullptr;
+        if (!m)
+            continue;
+        const glm::dmat4 world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
+        for (geo::Index f = 0; f < m->faceCapacity(); ++f)
+            if (m->faceValid(f))
+            {
+                const std::vector<geo::Index> pts = m->facePoints(f);
+                for (size_t i = 1; i + 1 < pts.size(); ++i)
+                    for (geo::Index p : {pts[0], pts[i], pts[i + 1]})
+                        corners.push_back(glm::vec3(glm::dvec3(world * glm::dvec4(m->position(p), 1.0)) - eye));
+            }
+    }
+    geo::MeshBvh occluders;
+    occluders.buildSoup(corners);
+
+    namespace ik = scene::ink;
+    std::vector<scene::Node*> sets;
+    for (scene::Node* set : ik::sets(g))
+        if (set->as<bool>(ik::kStrokes))
+            sets.push_back(set);
+    std::vector<inkStrokes::Style> styles;
+    for (scene::Node* set : sets)
+        styles.push_back(inkStrokes::styleOf(*set));
+    if (styles.empty())
+        styles.emplace_back();
+    const glm::dvec3 extent = subject.empty() ? glm::dvec3(100.0) : subject.hi - subject.lo;
+    const double step = std::max(extent.x, std::max(extent.y, extent.z)) / 400.0;
+    const bool keepHidden = a.get<bool>("hidden", false);
+    const double minLength = std::max(a.get<double>("minLength", 0.0), 0.0);
+
+    std::vector<BakedRun> runs;
+    for (size_t si = 0; si < styles.size(); ++si)
+        for (scene::NodeId id : nodes)
+        {
+            const scene::Node* n = g.node(id);
+            if (!sets.empty() && !ik::includes(g, *sets[si], id))
+                continue;
+            if (const int lines = n->type().attrIndex(ik::kObjectLines); lines >= 0 && !n->as<bool>(lines))
+                continue;
+            render::MeshDraw d;
+            d.node = uint64_t(id);
+            const glm::dmat4 world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
+            std::vector<BakedRun> more = visibleRuns(inkStrokes::worldStrokes(g, d, world, styles[si].options, eye, ortho, forward), occluders, eye,
+                                                     ortho, forward, std::max(step, 1e-3), si);
+            for (BakedRun& r : more)
+            {
+                double length = 0.0;
+                for (size_t i = 1; i < r.points.size(); ++i)
+                    length += glm::length(r.points[i] - r.points[i - 1]);
+                if ((r.visible || keepHidden) && length >= minLength)
+                    runs.push_back(std::move(r));
+            }
+        }
+
+    json out = {{"strokes", runs.size()}};
+    if (const std::string svg = a.get<std::string>("svg", ""); !svg.empty())
+    {
+        std::ofstream f(std::filesystem::path(svg), std::ios::binary);
+        if (!f)
+            throw CommandError("inkBake: cannot write " + svg);
+        const glm::dmat4 vp = proj * view;
+        f << std::format("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\">\n", o.width, o.height, o.width,
+                         o.height);
+        for (const BakedRun& r : runs)
+        {
+            const inkStrokes::Style& st = styles[r.set];
+            std::string d;
+            for (size_t i = 0; i < r.points.size(); ++i)
+            {
+                const glm::dvec4 clip = vp * glm::dvec4(r.points[i], 1.0);
+                if (clip.w <= 1e-9)
+                    continue;
+                const double x = (clip.x / clip.w * 0.5 + 0.5) * o.width, y = (0.5 - clip.y / clip.w * 0.5) * o.height;
+                d += std::format("{}{:.2f} {:.2f}", d.empty() ? "M" : " L", x, y);
+            }
+            if (d.empty())
+                continue;
+            if (r.closed)
+                d += " Z";
+            const float opacity = st.color.a * (r.visible ? 1.0f : st.hiddenOpacity);
+            const std::string dash = !r.visible && st.hidden == inkStrokes::Style::Hidden::Dashed
+                                         ? std::format(" stroke-dasharray=\"{:.1f} {:.1f}\"", std::max(st.width * 3.0f, 4.0f), std::max(st.width * 2.1f, 2.8f))
+                                     : r.visible && st.dash > 0.0f ? std::format(" stroke-dasharray=\"{:.1f} {:.1f}\"", st.dash, st.gap)
+                                                                   : std::string();
+            f << std::format("<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2f}\" stroke-opacity=\"{:.3f}\" stroke-linecap=\"round\" "
+                             "stroke-linejoin=\"round\"{}/>\n",
+                             d, svgColor(st.color), st.width, opacity, dash);
+        }
+        f << "</svg>\n";
+        out["svg"] = svg;
+    }
+    if (a.get<bool>("curves", true) && !runs.empty())
+    {
+        UndoChunk chunk("Ink Bake");
+        std::map<size_t, json> perSet;
+        for (const BakedRun& r : runs)
+        {
+            json pts = json::array();
+            for (const glm::dvec3& p : r.points)
+                pts.push_back({p.x, p.y, p.z});
+            const std::string name =
+                ops::execute("curve", {{"points", pts}, {"type", "poly"}, {"closed", r.closed}, {"name", r.visible ? "inkStroke" : "inkHidden"}})
+                    .get<std::string>();
+            perSet[r.set].push_back(name);
+        }
+        json groups = json::array();
+        for (auto& [set, names] : perSet)
+            groups.push_back(ops::execute("group", {{"args", names}, {"name", (sets.empty() ? std::string("ink") : sets[set]->name()) + "Strokes"}}));
+        out["groups"] = groups;
+    }
+    return out;
+}
 } // namespace
 
 void registerCommands()
 {
+    ops::registerCommand({
+        .name = "inkBake",
+        .doc = "Bake what Ink's strokes draw from a view into curves (and an SVG): silhouettes, creases, borders and marked edges of "
+               "the Line Sets with strokes on (or all of them with none), split where surfaces hide them. Curves group per Line Set and "
+               "can be swept into meshes or sent on. Returns {strokes, groups, svg}.",
+        .flags = {{"view", "v", T::String, "active", "View to bake from, as captureView names them."},
+                  {"camera", "cam", T::String, nullptr, "Bake from this camera instead."},
+                  {"width", "w", T::Int, 1920, "SVG width, pixels; also the view's aspect."},
+                  {"height", "h", T::Int, 1080, "SVG height, pixels."},
+                  {"hidden", "hd", T::Bool, false, "Keep the hidden parts too, as their own curves."},
+                  {"minLength", "ml", T::Float, 0.0, "Drop strokes shorter than this, cm."},
+                  {"curves", "c", T::Bool, true, "Make curves. Off writes only the SVG."},
+                  {"svg", "s", T::String, nullptr, "SVG file to write the strokes to, as they look from the view."}},
+        .run = [](const Args& a) -> json { return inkBake(a); },
+    });
     std::vector<FlagDef> flags = optionFlags();
     flags.push_back({"path", "p", T::String, nullptr, "PNG file to write."});
     ops::registerCommand({

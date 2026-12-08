@@ -239,6 +239,11 @@ render::Material convert(const scene::Node& n)
     if (n.as<bool>(kTintBaseColorMap))
         m.flags |= render::MatTintBaseMap;
     m.style = style(n);
+    // Any stable non-zero key tells materials apart for ink's material edges.
+    m.inkKey = uint32_t(std::hash<uint64_t>()(uint64_t(n.id())) * 0x9E3779B1u) | 1u;
+    m.inkOff = !n.as<bool>(kInkLines);
+    m.inkWidth = floatAttr(n, kInkWidth);
+    m.inkColor = glm::vec4(colorAttr(n, kInkColor), floatAttr(n, kInkColorMix));
     return m;
 }
 

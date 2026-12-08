@@ -154,6 +154,11 @@ enum Attr
     kInstanceColor2,
     // The base colour map multiplies the base colour instead of replacing it (a grey trim sheet under palette colours).
     kTintBaseColorMap,
+    // Ink: whether its surfaces draw lines, a width scale and a colour over the Line Set's (see Ink.h).
+    kInkLines,
+    kInkWidth,
+    kInkColor,
+    kInkColorMix,
     // The parent link: the parent's kInstanceOut drives kParentMaterial, and every input not in kOverrides ({names}, JSON)
     // follows it. See MaterialInstances.h.
     kInstanceOut,
