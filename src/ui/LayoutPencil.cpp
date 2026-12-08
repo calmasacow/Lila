@@ -17,6 +17,7 @@
 #include "ui/CurveToolsCommon.h"
 #include "ui/FileDialog.h"
 #include "ui/Icons.h"
+#include "ui/ModelingToolkit.h"
 #include "ui/Panels.h"
 #include "ui/SpinScrub.h"
 #include "ui/Theme.h"
@@ -36,6 +37,7 @@
 #include <QMenu>
 #include <QPointer>
 #include <QSignalBlocker>
+#include <QMainWindow>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -1037,6 +1039,15 @@ QDockWidget* paletteDock()
     return nullptr;
 }
 
+/** The Panels toolkit joins the Modeling toolkit's tab group, beside Topology and Curves, rather than floating. */
+void placeWithModeling(QDockWidget* d)
+{
+    auto* window = d ? qobject_cast<QMainWindow*>(d->parentWidget()) : nullptr;
+    QDockWidget* tools = window ? window->findChild<QDockWidget*>(kModelingToolkitDock) : nullptr;
+    if (tools && tools != d && !tools->isFloating() && !d->isFloating() && window->dockWidgetArea(tools) == Qt::LeftDockWidgetArea)
+        window->tabifyDockWidget(tools, d);
+}
+
 /** Opens the pencil in a mode, or switches the running one. */
 void startPencil(Mode m)
 {
@@ -1082,6 +1093,13 @@ public:
     {
         settings().load();
         panels::show(kPaletteId);
+        // Once a session: a layout applied since startup may have moved it; after that it stays where the user puts it.
+        static bool placed = false;
+        if (!placed)
+        {
+            placed = true;
+            placeWithModeling(paletteDock());
+        }
         panels::placeToolPalette(paletteDock());
         mHold = std::make_unique<QTimer>();
         mHold->setSingleShot(true);
@@ -1824,13 +1842,16 @@ void runOnSelection(const char* op)
 void registerLayoutPencil()
 {
     panels::add({.id = layoutPencil::kPaletteId,
-                 .title = "Layout Pencil",
+                 .title = "Panels",
                  .create = [](QWidget* parent) -> QWidget* { return layoutPencil::gPalette = new layoutPencil::LayoutPalette(parent); },
                  .area = Qt::LeftDockWidgetArea,
                  .icon = "pencil",
                  .open = false,
-                 .place = [](QDockWidget* d) { d->setProperty(panels::kOwnSizeProperty, true); },
-                 .floatFirst = true,
+                 .place =
+                     [](QDockWidget* d) {
+                         d->setProperty(panels::kOwnSizeProperty, true);
+                         layoutPencil::placeWithModeling(d);
+                     },
                  .toolPalette = true});
     if (!viewportTools::registry().find(layoutPencil::kToolId))
         viewportTools::add({.id = layoutPencil::kToolId, .label = "Layout Pencil", .icon = "pencil", .create = [] { return std::make_unique<layoutPencil::LayoutPencilTool>(); }});
