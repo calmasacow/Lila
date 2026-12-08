@@ -33,7 +33,7 @@
 
 namespace
 {
-constexpr int32 Version = 1;
+constexpr int32 Version = 2;
 const TCHAR* const VersionKey = TEXT("LilaLinkVersion");
 const TCHAR* const White = TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture");
 const TCHAR* const FlatNormal = TEXT("/Engine/EngineMaterials/DefaultNormal.DefaultNormal");
@@ -168,6 +168,7 @@ void BuildCore(UMaterialFunction* Function)
 	UMaterialExpression* Base = C.Vector(TEXT("BaseColor"), FLinearColor(0.5f, 0.5f, 0.5f), TEXT("Used without a base color map."));
 	UMaterialExpression* BaseMap = C.Sample(TEXT("BaseColorMap"), TEXT("The base color sample. Its alpha is opacity."));
 	UMaterialExpression* UseBase = C.Switch(TEXT("UseBaseColorMap"), TEXT("The map replaces BaseColor."));
+	UMaterialExpression* TintBase = C.Switch(TEXT("TintBaseColorMap"), TEXT("Multiplies the map by BaseColor instead of replacing it."));
 	UMaterialExpression* Metallic = C.Scalar(TEXT("Metallic"), 0.0f, TEXT("Used without a metallic or packed map."));
 	UMaterialExpression* MetallicMap = C.Sample(TEXT("MetallicMap"), TEXT("The metallic sample (red)."));
 	UMaterialExpression* UseMetallic = C.Switch(TEXT("UseMetallicMap"), TEXT("The map replaces Metallic."));
@@ -190,7 +191,8 @@ void BuildCore(UMaterialFunction* Function)
 	UMaterialExpression* Opacity = C.Scalar(TEXT("Opacity"), 1.0f, TEXT("Multiplies the base color map's alpha."));
 	UMaterialExpression* Unlit = C.Switch(TEXT("Unlit"), TEXT("Adds the base color to emissive, for the Unlit shading model."));
 
-	UMaterialExpression* BaseOut = C.Pick(UseBase, C.Mask(BaseMap, true, true, true, false), Base);
+	UMaterialExpression* BaseRgb = C.Mask(BaseMap, true, true, true, false);
+	UMaterialExpression* BaseOut = C.Pick(UseBase, C.Pick(TintBase, C.Multiply(BaseRgb, Base), BaseRgb), Base);
 	UMaterialExpression* Alpha = C.Pick(UseBase, C.Multiply(C.Mask(BaseMap, false, false, false, true), Opacity), Opacity);
 	UMaterialExpression* PackedR = C.Mask(Packed, true, false, false, false);
 	UMaterialExpression* PackedB = C.Mask(Packed, false, false, true, false);
@@ -288,6 +290,7 @@ struct FParameters
 
 		Vector(TEXT("BaseColor"), FLinearColor(0.5f, 0.5f, 0.5f), Surface);
 		Map(TEXT("BaseColorMap"), White, TEXT("RGBA"), Surface);
+		Switch(TEXT("TintBaseColorMap"), Surface);
 		Scalar(TEXT("Metallic"), 0.0f, Surface);
 		Map(TEXT("MetallicMap"), White, TEXT("RGBA"), Surface);
 		Scalar(TEXT("Specular"), 0.5f, Surface);
@@ -408,6 +411,41 @@ bool LilaLink::RestoreCore(UMaterial* Material, TArray<FString>& OutCreated)
 	Material->Modify();
 	Material->PreEditChange(nullptr);
 	Call->SetMaterialFunction(Core);
+	Material->PostEditChange();
+	Material->MarkPackageDirty();
+	return true;
+}
+
+bool LilaLink::UpgradeMaster(UMaterial* Material, TArray<FString>& OutCreated)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkMaterialMaster::UpgradeMaster);
+
+	UMaterialFunction* Core = CoreFunction(false, OutCreated);
+	UMaterialExpressionMaterialFunctionCall* Call = nullptr;
+	bool bHasTint = false;
+	for (UMaterialExpression* E : Material->GetExpressions())
+	{
+		if (auto* C = Cast<UMaterialExpressionMaterialFunctionCall>(E); C && Core && C->MaterialFunction == Core)
+		{
+			Call = C;
+		}
+		if (auto* B = Cast<UMaterialExpressionStaticBoolParameter>(E); B && B->ParameterName == TEXT("TintBaseColorMap"))
+		{
+			bHasTint = true;
+		}
+	}
+	if (!Call || bHasTint)
+	{
+		return false;
+	}
+	Material->Modify();
+	Material->PreEditChange(nullptr);
+	Call->UpdateFromFunctionResource();
+	FParameters P;
+	P.Material = Material;
+	P.Call = Call;
+	P.Row = Material->GetExpressions().Num();
+	P.Switch(TEXT("TintBaseColorMap"), TEXT("Surface"));
 	Material->PostEditChange();
 	Material->MarkPackageDirty();
 	return true;

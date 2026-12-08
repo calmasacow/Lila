@@ -1094,6 +1094,10 @@ private:
 		{
 			Warnings.Add(FString::Printf(TEXT("%s had lost MF_LilaMaterialCore, which was deleted from the project. It was made again"), *Master->GetName()));
 		}
+		if (auto* Master = Cast<UMaterial>(Asset); Master && !bFresh && LilaLink::UpgradeMaster(Master, Created))
+		{
+			Created.AddUnique(Master->GetPathName());
+		}
 		LilaLink::FMaterialValues Wanted;
 		if (Instance)
 		{
@@ -1190,6 +1194,10 @@ private:
 		if (Has(TEXT("opacityMaskClipValue")))
 		{
 			Wanted.Add(TEXT("p:MaskClip"), LilaLink::ScalarText(Number(In, TEXT("opacityMaskClipValue"), 0.3333)));
+		}
+		if (Has(TEXT("tintBaseColorMap")))
+		{
+			Wanted.Add(TEXT("b:TintBaseColorMap"), Flag(In, TEXT("tintBaseColorMap")) ? TEXT("1") : TEXT("0"));
 		}
 		if (Has(TEXT("uvSet")))
 		{
