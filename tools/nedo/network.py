@@ -59,6 +59,16 @@ class MeshGraph:
         row_ptr = torch.cat((counts.new_zeros(1), counts.cumsum(0)))
         return cls(neighbors, row_ptr)
 
+    @classmethod
+    def concat(cls, graphs, offsets):
+        """One graph of disjoint meshes, vertex ids shifted by offsets."""
+        neighbors = torch.cat([g.neighbors + o for g, o in zip(graphs, offsets)])
+        rows, base = [graphs[0].row_ptr[:1]], 0
+        for g in graphs:
+            rows.append(g.row_ptr[1:] + base)
+            base += int(g.row_ptr[-1])
+        return cls(neighbors, torch.cat(rows))
+
     def neighbor_mean(self, values):
         mean = torch.nn.functional.embedding_bag(
             self.neighbors, values.flatten(1).float(), self.row_ptr, mode="mean", include_last_offset=True)
@@ -121,6 +131,38 @@ class LearnedOptimizer(nn.Module):
         update = log_scale.exp() * direction
         update = update.masked_fill(mask, 0)
         return update, History(raw, update, log_scale)
+
+    def forward_packed(self, *, gradient, last_gradient, last_update, log_scale, pinned, graph, objects, counts):
+        """Several objects at once: gradient N x 3 with objects[i] the object of vertex i (0..B-1), counts B vertex
+        counts, log_scale B x 3. Each object keeps its own gradient RMS, pooled features and scale, exactly as if
+        run alone. Returns the update N x 3, the masked gradient and the new B x 3 log scale."""
+        B = len(counts)
+        mask = pinned[:, None]
+        raw = gradient.detach().masked_fill(mask, 0)
+        peak = torch.zeros(B, device=raw.device).scatter_reduce(0, objects, raw.abs().amax(-1), "amax", include_self=True)
+        safe_peak = torch.where(peak > 0, peak, torch.ones_like(peak))
+        scaled = raw / safe_peak[objects][:, None]
+        free = torch.zeros(B, device=raw.device).index_add_(0, objects, (~pinned).float()).clamp_min(1) * 3
+        ms = torch.zeros(B, device=raw.device).index_add_(0, objects, scaled.square().sum(-1)) / free
+        tiny = torch.finfo(raw.dtype).tiny
+        rms = (peak * ms.clamp_min(tiny).sqrt()).clamp_min(tiny)
+        update_scale = log_scale.exp().clamp_min(tiny)
+        features = torch.cat((
+            soft_clip(raw / rms[objects][:, None]),
+            soft_clip(last_gradient.masked_fill(mask, 0) / rms[objects][:, None]),
+            soft_clip(last_update.masked_fill(mask, 0) / update_scale[objects]),
+        ), dim=-1)
+        hidden = self.input_encoder(features)
+        for block in self.blocks:
+            hidden = block(hidden, graph)
+        normalized = self.output_norm(hidden)
+        direction = torch.tanh(self.direction_head(normalized))
+        pooled = torch.zeros(B, normalized.shape[-1], device=raw.device).index_add_(0, objects, normalized)
+        pooled = pooled / counts[:, None].float()
+        controller = 2.0 * torch.tanh(self.scale_head(pooled) / 2.0) - 1.0
+        new_log_scale = (log_scale + controller).clamp_min(MIN_LOG_SCALE)
+        update = (new_log_scale.exp()[objects] * direction).masked_fill(mask, 0)
+        return update, raw, new_log_scale
 
     def initial_history(self, positions):
         return History.zeros(positions, self.initial_scale)
