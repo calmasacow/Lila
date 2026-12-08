@@ -1364,6 +1364,39 @@ void registerCommands(ext::Context& ctx)
     });
 
     ctx.registerCommand({
+        .name = "tailorGrab",
+        .doc = "Pull a live garment by one of its cloth points, as the Grab Cloth tool does: the point goes to target and the "
+               "cloth follows until released. The garment must be live (tailorLive). Returns the point's position.\n\n"
+               "For scripts and agents. In the viewport, use Grab Cloth.",
+        .positionalDoc = "garment",
+        .flags = {{"vertex", "v", T::Int, json(), "Cloth point to hold, as in the garment's simulation mesh.", {}, {}, 0.0},
+                  {"target", "t", T::Vec3, json(), "Where to hold it, cm, in the garment's own space."},
+                  {"release", "r", T::Bool, false, "Let go instead."}},
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            Node& op = garmentArg(g, a, "tailorGrab");
+            const auto live = liveDrape(op.id());
+            if (!live)
+                throw CommandError("tailorGrab: " + op.name() + " is not live. Turn it on with tailorLive first");
+            if (a.get<bool>("release", false))
+            {
+                live->release();
+                return json();
+            }
+            if (!a.has("vertex") || !a.has("target"))
+                throw CommandError("tailorGrab: give vertex and target");
+            const int v = a.get<int>("vertex");
+            const std::vector<Vec3> x = live->positions();
+            if (v < 0 || v >= int(x.size()))
+                throw CommandError("tailorGrab: vertex " + std::to_string(v) + " is not on the cloth");
+            const json& t = a.flags["target"];
+            live->grab(v, {float(t[0].get<double>() / kCmPerM), float(t[1].get<double>() / kCmPerM), float(t[2].get<double>() / kCmPerM)});
+            return {x[size_t(v)][0] * kCmPerM, x[size_t(v)][1] * kCmPerM, x[size_t(v)][2] * kCmPerM};
+        },
+        .examples = {"tailorGrab('Garment', vertex=120, target=[0, 150, 40])", "tailorGrab('Garment', release=True)"},
+    });
+
+    ctx.registerCommand({
         .name = "tailorSetFabric",
         .doc = "Set the fabric of a garment, or of some of its panels.\n\n"
                "Without panels it sets the garment's fabric preset. With them, those panels get the preset as their own fabric.",
