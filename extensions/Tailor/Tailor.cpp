@@ -137,11 +137,13 @@ enum GarmentAttr
     kFitMap,
     kSolver,
     kNedoIterations,
+    kCreaseYield,
 };
 
 /** The garment's solver choice into settings; a notice when NeDO was asked for and its weights are missing. */
 void applySolver(const Node& op, SolverSettings& settings, std::string* notice)
 {
+    settings.creaseYield = float(std::max(0.0, op.as<double>(kCreaseYield)) * 3.14159265358979 / 180.0);
     if (op.as<int64_t>(kSolver) != 1)
         return;
     settings.solver = SolverKind::Nedo;
@@ -447,6 +449,7 @@ private:
         SolverSettings settings;
         applySolver(*this, settings, &mNotice);
         hashMix(key, uint64_t(settings.solver == SolverKind::Nedo ? settings.nedoIterations : 0));
+        hashMix(key, std::hash<float>{}(settings.creaseYield));
         if (as<bool>(kFloor) && collider && !collider->empty())
         {
             double lowest = 1e30;
@@ -862,6 +865,10 @@ NodeType garmentType()
         {.name = "nedoIterations", .type = PlugType::Int, .defaultValue = int64_t(5), .flags = kGarmentIn,
          .doc = "NeDO iterations per step: 4 or 5 to preview, 20 to 30 for a final drape.", .niceName = "NeDO Iterations",
          .minValue = 1.0, .maxValue = 200.0, .softMax = 30.0, .category = "Simulation"},
+        {.name = "creaseYield", .type = PlugType::Float, .defaultValue = 0.0, .flags = kGarmentIn,
+         .doc = "Folds bent more than this many degrees past their rest keep the excess, so the drape remembers its creases "
+                "(worn sleeves, a cloth thrown on a table). 0 keeps the fabric elastic.",
+         .minValue = 0.0, .maxValue = 180.0, .softMax = 60.0, .category = "Simulation"},
     };
     t.create = [] { return std::make_unique<GarmentNode>(); };
     return t;

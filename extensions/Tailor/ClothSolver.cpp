@@ -201,6 +201,7 @@ struct Hinge
     int v[4] = {-1, -1, -1, -1};
     float stiffness = 0.f;
     float restAngle = 0.f;
+    float plastic = 0.f; // plastic rotation so far, for hardening
 };
 
 struct Ref
@@ -373,6 +374,8 @@ struct ClothSolver::Impl
     bool nedo = false;
 
     void buildNedo();
+    /** Elastoplastic hinges (NeDO paper, eq. 16, as a return map): bends past the yield set in as the new rest angle. */
+    void creaseFlow();
     void substepNedo(const std::vector<Pin>& pins, const std::vector<const Sdf*>& colliders);
     /** Gradient of the incremental potential at vertex i (NeDO's energies), gathered so it needs no atomics. */
     vec3 gradientAt(int i, const std::vector<const Sdf*>& colliders) const;
@@ -1663,6 +1666,25 @@ void ClothSolver::reset(const ClothMesh& mesh, const Garment& g, const SolverSet
     m.buildNedo();
 }
 
+void ClothSolver::Impl::creaseFlow()
+{
+    if (!(s.creaseYield > 0.f))
+        return;
+    for (vbd::Hinge& hg : hinges)
+    {
+        float theta = 0.f;
+        if (!vbd::dihedral(x[hg.v[0]], x[hg.v[1]], x[hg.v[2]], x[hg.v[3]], theta, nullptr))
+            continue;
+        const float d = vbd::wrapAngle(theta - hg.restAngle);
+        const float yield = s.creaseYield + s.creaseHardening * hg.plastic;
+        if (std::abs(d) <= yield)
+            continue;
+        const float flow = std::abs(d) - yield;
+        hg.restAngle = vbd::wrapAngle(hg.restAngle + (d > 0.f ? flow : -flow));
+        hg.plastic += flow;
+    }
+}
+
 bool ClothSolver::nedoAvailable() const { return !impl_ || impl_->s.solver != SolverKind::Nedo || impl_->nedo; }
 
 ClothSolver::Stats ClothSolver::measure() const
@@ -1693,6 +1715,7 @@ void ClothSolver::step()
         else
             m.substep(pins_, colliders_);
     }
+    m.creaseFlow();
     for (int i = 0; i < m.n; ++i)
     {
         x_[i] = vbd::toArr(m.x[i]);

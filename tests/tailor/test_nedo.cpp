@@ -196,3 +196,66 @@ TEST_CASE("nedo vs avbd: tunic drape")
     CHECK(nedo.maxGap < 0.015f);
     CHECK(nedo.stats.intersections <= vbd.stats.intersections + 2);
 }
+
+TEST_CASE("creases: a sheet folded and let go keeps its fold only when it yields")
+{
+    // A strip pinned along one half; the other half is lifted to a right angle, held, then let go without gravity.
+    const int nu = 21, nv = 7;
+    ClothMesh mesh;
+    for (int j = 0; j < nv; ++j)
+        for (int i = 0; i < nu; ++i)
+        {
+            const float u = 0.4f * float(i) / float(nu - 1), v = 0.12f * float(j) / float(nv - 1);
+            mesh.uv.push_back({u, v});
+            mesh.rest3d.push_back({u, 1.f, v});
+            mesh.vertPanel.push_back(0);
+        }
+    for (int j = 0; j + 1 < nv; ++j)
+        for (int i = 0; i + 1 < nu; ++i)
+        {
+            const int a = j * nu + i, b = a + 1, c = a + nu, d = c + 1;
+            mesh.tris.push_back({a, b, d});
+            mesh.tris.push_back({a, d, c});
+            mesh.triPanel.push_back(0);
+            mesh.triPanel.push_back(0);
+        }
+    Garment g;
+    g.panels.resize(1);
+    g.fabrics = {*findFabric("Canvas")};
+    // Stiff enough in bending to spring back within the test's two seconds.
+    g.fabrics[0].bendWarp = g.fabrics[0].bendWeft = g.fabrics[0].bendBias = 2e-3f;
+    g.fabrics[0].damping = 0.002f;
+    auto lift = [&](float yieldDeg) {
+        SolverSettings s;
+        s.gravity = {0.f, 0.f, 0.f};
+        s.creaseYield = yieldDeg * 3.14159265f / 180.f;
+        ClothSolver solver;
+        solver.reset(mesh, g, s);
+        std::vector<Pin> held;
+        for (int j = 0; j < nv; ++j)
+            for (int i = 0; i <= nu / 2; ++i)
+                held.push_back({j * nu + i, mesh.rest3d[size_t(j * nu + i)]});
+        for (int frame = 0; frame < 150; ++frame)
+        {
+            const float angle = std::min(1.f, float(frame) / 60.f) * 1.5707963f;
+            std::vector<Pin> pins = held;
+            for (int j = 0; j < nv; ++j)
+            {
+                const int i = nu - 1;
+                const float r = 0.2f;
+                pins.push_back({j * nu + i, {0.2f + r * std::cos(angle), 1.f + r * std::sin(angle), mesh.rest3d[size_t(j * nu + i)][2]}});
+            }
+            solver.setPins(pins);
+            solver.step();
+        }
+        solver.setPins(held);
+        for (int frame = 0; frame < 300; ++frame)
+            solver.step();
+        const Vec3& tip = solver.positions()[size_t(3 * nu + nu - 1)];
+        return std::atan2(tip[1] - 1.f, tip[0] - 0.2f) * 180.f / 3.14159265f;
+    };
+    const float elastic = lift(0.f), creased = lift(2.f);
+    MESSAGE("fold left after release: elastic " << elastic << " deg, creased " << creased << " deg");
+    CHECK(std::abs(elastic) < 20.f);
+    CHECK(creased > 45.f);
+}

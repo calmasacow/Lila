@@ -251,6 +251,10 @@ struct SolverSettings
     int nedoSubsteps = 5;   // 1/300 s steps at 60 fps, the step the network trained on
     int nedoIterations = 5; // the quality dial: 4-5 for previews, 20-30 for finals
     const lila::nedo::Network* network = nullptr; // NeDO weights; null reads the shipped ones
+    /** Plastic creases: a fold bent further than this from its rest angle (radians) keeps the excess. 0 is elastic. */
+    float creaseYield = 0.f;
+    /** Each radian of plastic folding raises that fold's yield by this much (work hardening). */
+    float creaseHardening = 0.5f;
     Vec3 gravity{0.f, -9.81f, 0.f};
     float collisionThickness = 0.004f;
     bool selfCollision = true;

@@ -132,10 +132,11 @@ struct GpuScene
     uint32_t nEdges;
     uint32_t nedoBlocks;
     float nedoBodyK, nedoClothK, nedoFrictionEps;
+    float creaseYield, creaseHardening, spareF0, spareF1;
     float gravity[4];
 };
 static_assert(BufCount == 64);
-static_assert(offsetof(GpuScene, gravity) == 624 && sizeof(GpuScene) == 640);
+static_assert(offsetof(GpuScene, gravity) == 640 && sizeof(GpuScene) == 656);
 
 // NeDO energies, as ClothSolver's (cubic contact k pen^3 / (3 r), friction ramping in below 0.01 m/s).
 constexpr float kNedoBodyStiffness = 2e3f;
@@ -188,6 +189,7 @@ enum Kernel
     KNedoScale,
     KNedoApply,
     KNedoEndStep,
+    KCreaseFlow,
     KernelCount
 };
 constexpr const char* kEntries[KernelCount] = {"advanceSeamsCS", "beginStepCS", "beginLinksCS",   "initGuessCS", "solveCS",
@@ -197,7 +199,7 @@ constexpr const char* kEntries[KernelCount] = {"advanceSeamsCS", "beginStepCS", 
                                                "nedoInitCS",     "nedoGradientCS", "nedoGradStatsCS", "nedoGradFoldCS",
                                                "nedoEnc1CS",     "nedoDenseCS",    "nedoNormCS",      "nedoMeanCS",
                                                "nedoWideCS",     "nedoDirectionCS", "nedoPoolCS",     "nedoScaleCS",
-                                               "nedoApplyCS",    "nedoEndStepCS"};
+                                               "nedoApplyCS",    "nedoEndStepCS",  "creaseFlowCS"};
 
 float bitsToFloat(uint32_t u)
 {
@@ -871,6 +873,8 @@ struct ClothGpu::Impl
         g.nedoBodyK = kNedoBodyStiffness;
         g.nedoClothK = kNedoClothStiffness;
         g.nedoFrictionEps = kNedoFrictionVelocity * h;
+        g.creaseYield = settings.creaseYield;
+        g.creaseHardening = settings.creaseHardening;
         for (int k = 0; k < 3; ++k)
             g.gravity[k] = settings.gravity[size_t(k)];
         return g;
@@ -1031,6 +1035,8 @@ struct ClothGpu::Impl
             }
             dispatch(r, scene, nedo ? KNedoEndStep : KEndStep, 0, n);
         }
+        if (settings.creaseYield > 0.f)
+            dispatch(r, scene, KCreaseFlow, 0, uint32_t(topo.hinges.size()));
         r.readback(BX, size_t(n) * sizeof(F4));
     }
 

@@ -22,7 +22,7 @@ struct Tri
 struct Hinge
 {
     uint4 v;  // edge v0-v1, opposite corners v2 (first triangle) and v3
-    float4 p; // rest angle, stiffness (energy 0.5 k (angle - rest)^2), unused, unused
+    float4 p; // rest angle, stiffness (energy 0.5 k (angle - rest)^2), plastic rotation so far, unused
 };
 
 struct Link
@@ -111,6 +111,7 @@ struct ClothScene
     uint nEdges;
     uint nedoBlocks; // ceil(nVerts / 256)
     float nedoBodyK, nedoClothK, nedoFrictionEps;
+    float creaseYield, creaseHardening, spareF0, spareF1;
     float4 gravity;
 };
 
@@ -1523,4 +1524,28 @@ void nedoEndStepCS(uint3 tid: SV_DispatchThreadID)
     s->vLast[i] = s->vel[i];
     float3 v = movable(s, i) ? (P(s, i) - s->xStart[i].xyz) * (s->drag / s->h) : float3(0.0);
     s->vel[i] = float4(v, 0.0);
+}
+
+/** ClothSolver::creaseFlow: once per frame, hinges bent past the yield keep the excess as their new rest angle. */
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void creaseFlowCS(uint3 tid: SV_DispatchThreadID)
+{
+    if (tid.x >= pc.count)
+        return;
+    ClothScene* s = pc.scene;
+    uint k = pc.first + tid.x;
+    Hinge hg = s->hinges[k];
+    float theta;
+    float3 unused;
+    if (!dihedral(P(s, hg.v.x), P(s, hg.v.y), P(s, hg.v.z), P(s, hg.v.w), 0u, theta, unused))
+        return;
+    float d = wrapAngle(theta - hg.p.x);
+    float yield = s->creaseYield + s->creaseHardening * hg.p.z;
+    if (abs(d) <= yield)
+        return;
+    float flow = abs(d) - yield;
+    hg.p.x = wrapAngle(hg.p.x + (d > 0.0 ? flow : -flow));
+    hg.p.z += flow;
+    s->hinges[k] = hg;
 }
