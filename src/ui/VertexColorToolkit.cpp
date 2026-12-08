@@ -72,6 +72,20 @@ QFormLayout* vcolorForm(QWidget* parent)
     f->setVerticalSpacing(4);
     return f;
 }
+
+/** The mesh edits land on, or null while that can't be edited (a modifier editing its input, say). */
+const scene::MeshPtr* editableMesh(scene::Graph& g, scene::NodeId id)
+{
+    try
+    {
+        const auto* m = std::get_if<scene::MeshPtr>(&g.storedValue(scene::modifiers::editPlug(g, id)));
+        return m && *m ? m : nullptr;
+    }
+    catch (const std::exception&)
+    {
+        return nullptr;
+    }
+}
 } // namespace
 
 VertexColorToolkit::VertexColorToolkit(QWidget* parent) : QWidget(parent)
@@ -316,8 +330,8 @@ bool VertexColorToolkit::snapshotAdjust()
         if (!n || !n->type().isA("mesh"))
             continue;
         mAdjustSelection.push_back(id);
-        const auto* stored = std::get_if<scene::MeshPtr>(&g.storedValue(scene::modifiers::editPlug(g, id)));
-        if (!stored || !*stored)
+        const scene::MeshPtr* stored = editableMesh(g, id);
+        if (!stored)
             continue;
         const geo::Mesh& m = **stored;
         const std::string set = geo::colors::current(m);
@@ -579,7 +593,7 @@ void VertexColorToolkit::refreshState()
             break;
         }
     if (scene::Node* n = meshNode)
-        if (const auto* v = std::get_if<scene::MeshPtr>(&g.storedValue(scene::modifiers::editPlug(g, n->id()))); v && *v)
+        if (const scene::MeshPtr* v = editableMesh(g, n->id()))
         {
             sets = geo::colors::sets(**v);
             current = geo::colors::current(**v);
