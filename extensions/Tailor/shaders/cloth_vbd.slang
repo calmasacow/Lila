@@ -1110,6 +1110,9 @@ float3 nedoGradient(ClothScene* s, uint i)
             continue;
         uint role = e & 3u;
         float b00 = t.dmInv.x, b01 = t.dmInv.y, b10 = t.dmInv.z, b11 = t.dmInv.w;
+        // Sliver rest triangles are left out, as in ClothSolver's sliverRest.
+        if ((b00 * b00 + b01 * b01 + b10 * b10 + b11 * b11) * t.rest.x > 50.0)
+            continue;
         float3 x0 = P(s, t.v.x), e1 = P(s, t.v.y) - x0, e2 = P(s, t.v.z) - x0;
         float3 f0 = e1 * b00 + e2 * b10, f1 = e1 * b01 + e2 * b11;
         float3 s0 = s->xStart[t.v.x].xyz;
@@ -1142,7 +1145,13 @@ float3 nedoGradient(ClothScene* s, uint i)
         Hinge hg = s->hinges[e >> 2];
         float theta, started;
         float3 dg, unused;
-        if (!dihedral(P(s, hg.v.x), P(s, hg.v.y), P(s, hg.v.z), P(s, hg.v.w), e & 3u, theta, dg))
+        // Sliver triangles (height under 1% of the edge) are left out, as in ClothSolver's hingeWellShaped.
+        float3 ha = P(s, hg.v.x), hb = P(s, hg.v.y), hc = P(s, hg.v.z), hd = P(s, hg.v.w);
+        float3 he = hb - ha;
+        float hel2 = dot(he, he);
+        if (length(cross(he, hc - ha)) <= 0.01 * hel2 || length(cross(hd - ha, he)) <= 0.01 * hel2)
+            continue;
+        if (!dihedral(ha, hb, hc, hd, e & 3u, theta, dg))
             continue;
         if (!dihedral(s->xStart[hg.v.x].xyz, s->xStart[hg.v.y].xyz, s->xStart[hg.v.z].xyz, s->xStart[hg.v.w].xyz, e & 3u, started, unused))
             started = theta;

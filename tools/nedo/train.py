@@ -197,6 +197,9 @@ class Pack:
         self.tris = shifted(lambda i: i.g.tris)
         self.tri_kd = cat([i.g.damping[i.g.tris[:, 0]] / H for i in instances])
         self.memb = cat([i.g.memb for i in instances])
+        # Sliver rest triangles (aspect past ~50) are left out, as the solver's NeDO path does.
+        b = self.memb
+        self.memb_on = ((b[:, 0] ** 2 + b[:, 1] ** 2 + b[:, 2] ** 2 + b[:, 3] ** 2) * b[:, 4] <= 50.0).float()
         self.stretch = per_element(lambda i: i.mat.stretch, lambda i: len(i.g.tris))
         self.hinges = shifted(lambda i: i.g.hinges)
         self.hinge_k = cat([i.g.hinge_k * i.mat.bend for i in instances])
@@ -232,7 +235,7 @@ def energy(x, P):
     E00 = 0.5 * ((f0 * f0).sum(-1) - 1)
     E11 = 0.5 * ((f1 * f1).sum(-1) - 1)
     E01 = 0.5 * (f0 * f1).sum(-1)
-    e = e + (b[:, 4] * P.stretch * (0.5 * b[:, 5] * E00 ** 2 + 0.5 * b[:, 6] * E11 ** 2 + 2 * b[:, 7] * E01 ** 2)).sum()
+    e = e + (P.memb_on * b[:, 4] * P.stretch * (0.5 * b[:, 5] * E00 ** 2 + 0.5 * b[:, 6] * E11 ** 2 + 2 * b[:, 7] * E01 ** 2)).sum()
     # Strain-rate Rayleigh damping as Tailor's NeDO path has it: a potential in the change of strain since the step
     # began, with the current deformation held fixed, whose gradient is exactly the solver's damping force.
     s0 = P.x_start[t[:, 0]]
@@ -242,7 +245,7 @@ def energy(x, P):
     df1 = d1 * b[:, 1:2] + d2 * b[:, 3:4]
     g0, g1 = f0.detach(), f1.detach()
     damp = 0.5 * b[:, 5] * (g0 * df0).sum(-1) ** 2 + 0.5 * b[:, 6] * (g1 * df1).sum(-1) ** 2 +         0.5 * b[:, 7] * ((g0 * df1).sum(-1) + (g1 * df0).sum(-1)) ** 2
-    e = e + (b[:, 4] * P.stretch * P.tri_kd * damp).sum()
+    e = e + (P.memb_on * b[:, 4] * P.stretch * P.tri_kd * damp).sum()
     if len(P.hinges):
         hv = P.hinges
         theta = dihedral(x[hv[:, 0]], x[hv[:, 1]], x[hv[:, 2]], x[hv[:, 3]])

@@ -177,6 +177,27 @@ bool dihedral(const vec3& a, const vec3& b, const vec3& c, const vec3& d, float&
     return true;
 }
 
+/**
+ * False for a hinge whose triangles are slivers (height under 1% of the hinge edge): the angle's gradient grows as one
+ * over the height there, and a gradient-only solver can't tame it the way a block Newton step does.
+ */
+bool hingeWellShaped(const vec3& a, const vec3& b, const vec3& c, const vec3& d)
+{
+    const vec3 e = b - a;
+    const float el2 = glm::dot(e, e);
+    return glm::length(glm::cross(e, c - a)) > 0.01f * el2 && glm::length(glm::cross(d - a, e)) > 0.01f * el2;
+}
+
+/**
+ * A membrane whose rest triangle is a sliver (aspect past about 50): its stretch gradient grows as one over the rest
+ * height, so one such triangle swamps a gradient-only solver's normalisation. NeDO leaves it out; AVBD's block solve
+ * copes with it.
+ */
+bool sliverRest(float b00, float b01, float b10, float b11, float area)
+{
+    return (b00 * b00 + b01 * b01 + b10 * b10 + b11 * b11) * area > 50.f;
+}
+
 float wrapAngle(float a)
 {
     constexpr float kPi = std::numbers::pi_v<float>;
@@ -196,6 +217,8 @@ struct Membrane
 };
 
 /** Bending hinge: edge v[0]-v[1], opposite corners v[2] and v[3]. Energy 0.5 * stiffness * (angle - rest)^2. */
+inline bool sliver(const Membrane& m) { return sliverRest(m.b00, m.b01, m.b10, m.b11, m.area); }
+
 struct Hinge
 {
     int v[4] = {-1, -1, -1, -1};
@@ -1403,7 +1426,7 @@ glm::vec3 ClothSolver::Impl::gradientAt(int i, const std::vector<const Sdf*>& co
     for (const Ref& r : vTris[i])
     {
         const Membrane& m = membranes[r.index];
-        if (m.area <= 0.f)
+        if (m.area <= 0.f || sliver(m))
             continue;
         const auto& t = tris[r.index];
         const vec3 x0 = x[t[0]], e1 = x[t[1]] - x0, e2 = x[t[2]] - x0;
@@ -1427,7 +1450,8 @@ glm::vec3 ClothSolver::Impl::gradientAt(int i, const std::vector<const Sdf*>& co
         const Hinge& hg = hinges[r.index];
         float theta = 0.f, started = 0.f;
         vec3 dg[4];
-        if (!dihedral(x[hg.v[0]], x[hg.v[1]], x[hg.v[2]], x[hg.v[3]], theta, dg))
+        if (!hingeWellShaped(x[hg.v[0]], x[hg.v[1]], x[hg.v[2]], x[hg.v[3]]) ||
+            !dihedral(x[hg.v[0]], x[hg.v[1]], x[hg.v[2]], x[hg.v[3]], theta, dg))
             continue;
         if (!dihedral(xStart[hg.v[0]], xStart[hg.v[1]], xStart[hg.v[2]], xStart[hg.v[3]], started, nullptr))
             started = theta;
@@ -1620,7 +1644,7 @@ ClothSolver::Stats ClothSolver::Impl::measure(const std::vector<const Sdf*>& col
     for (size_t t = 0; t < tris.size(); ++t)
     {
         const Membrane& m = membranes[t];
-        if (m.area <= 0.f)
+        if (m.area <= 0.f || sliver(m))
             continue;
         const vec3 x0 = x[tris[t][0]], e1 = x[tris[t][1]] - x0, e2 = x[tris[t][2]] - x0;
         const vec3 f0 = e1 * m.b00 + e2 * m.b10, f1 = e1 * m.b01 + e2 * m.b11;
