@@ -7,6 +7,7 @@
 #include "ui/DocsUi.h"
 #include "ui/FeatureStatus.h"
 #include "ui/Icons.h"
+#include "ui/MenuSearch.h"
 #include "ui/Shelf.h"
 
 #include <QAction>
@@ -356,6 +357,7 @@ void MenuBuilder::fill(QMenu* menu, const std::string& path, std::vector<std::st
     {
         QAction* note = menu->addAction(features::label(shared));
         note->setEnabled(false);
+        note->setProperty(menuSearch::kNoSearchProperty, true);
         note->setToolTip(statusTip(shared));
         menu->addSeparator();
     }
