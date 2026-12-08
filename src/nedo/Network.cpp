@@ -4,6 +4,7 @@
 #include "core/Paths.h"
 #include "core/Profile.h"
 
+#include <Eigen/Dense>
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
 
@@ -58,6 +59,20 @@ void appendNorm(std::vector<float>& out, const Norm& n)
 float softClip(float v) { return 10.f * std::tanh(v / 10.f); }
 float silu(float v) { return v / (1.f + std::exp(-v)); }
 float gelu(float v) { return 0.5f * v * (1.f + std::erf(v * 0.70710678118654752f)); }
+
+using RowMat = Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+using ColMat = Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic>;
+
+/** Y = W X + b for a block of vertices: X is in x count, one column per vertex (each vertex's values contiguous). */
+void denseBlock(const Linear& l, const float* x, int count, float* y)
+{
+    const Eigen::Map<const RowMat> W(l.weight.data(), l.out, l.in);
+    const Eigen::Map<const Eigen::VectorXf> b(l.bias.data(), l.out);
+    const Eigen::Map<const ColMat> X(x, l.in, count);
+    Eigen::Map<ColMat> Y(y, l.out, count);
+    Y.noalias() = W * X;
+    Y.colwise() += b;
+}
 
 /** y = W x + b over one vertex. */
 void dense(const Linear& l, const float* x, float* y)
@@ -283,29 +298,32 @@ void propose(const Network& net, const Graph& graph, const std::vector<glm::vec3
     float* normed = scratch.normed.data();
     const Block* first = net.blocks.empty() ? nullptr : &net.blocks.front();
 
-    // Encode every vertex, and normalise it for the first block's neighbour mean.
-    tbb::parallel_for(tbb::blocked_range<int>(0, n, 128), [&](const tbb::blocked_range<int>& r) {
-        std::vector<float> tmp(static_cast<size_t>(w));
+    // Every layer runs on blocks of vertices as matrix products; per-vertex values stay contiguous.
+    constexpr int kBlock = 64;
+    tbb::parallel_for(tbb::blocked_range<int>(0, n, kBlock), [&](const tbb::blocked_range<int>& r) {
+        const int count = r.end() - r.begin();
+        std::vector<float> f(size_t(kInputs) * size_t(count)), tmp(size_t(w) * size_t(count));
         for (int i = r.begin(); i != r.end(); ++i)
         {
-            float f[kInputs];
+            float* fi = f.data() + size_t(i - r.begin()) * kInputs;
             const glm::vec3 g = raw[size_t(i)] / rms;
             const glm::vec3 lg = isPinned(i) ? glm::vec3(0.f) : history.lastGradient[size_t(i)] / rms;
             const glm::vec3 lu = isPinned(i) ? glm::vec3(0.f) : history.lastUpdate[size_t(i)] / updateScale;
             for (int k = 0; k < 3; ++k)
             {
-                f[k] = softClip(g[k]);
-                f[3 + k] = softClip(lg[k]);
-                f[6 + k] = softClip(lu[k]);
+                fi[k] = softClip(g[k]);
+                fi[3 + k] = softClip(lg[k]);
+                fi[6 + k] = softClip(lu[k]);
             }
-            dense(net.encoder1, f, tmp.data());
-            for (float& v : tmp)
-                v = silu(v);
-            float* h = hidden + size_t(i) * size_t(w);
-            dense(net.encoder2, tmp.data(), h);
-            if (first)
-                layerNorm(first->norm1, h, normed + size_t(i) * size_t(w));
         }
+        denseBlock(net.encoder1, f.data(), count, tmp.data());
+        for (float& v : tmp)
+            v = silu(v);
+        float* h = hidden + size_t(r.begin()) * size_t(w);
+        denseBlock(net.encoder2, tmp.data(), count, h);
+        if (first)
+            for (int i = r.begin(); i != r.end(); ++i)
+                layerNorm(first->norm1, hidden + size_t(i) * size_t(w), normed + size_t(i) * size_t(w));
     });
 
     for (size_t bi = 0; bi < net.blocks.size(); ++bi)
@@ -315,54 +333,57 @@ void propose(const Network& net, const Graph& graph, const std::vector<glm::vec3
         // The block writes hidden in place but reads only normed, so one pass per block is safe; the next block's
         // normed is written to a second buffer and swapped in after.
         std::vector<float> nextNormed(next ? size_t(n) * size_t(w) : 0);
-        tbb::parallel_for(tbb::blocked_range<int>(0, n, 128), [&](const tbb::blocked_range<int>& r) {
-            std::vector<float> mean(static_cast<size_t>(w)), tmp(static_cast<size_t>(w)), wide(static_cast<size_t>(4 * w));
+        tbb::parallel_for(tbb::blocked_range<int>(0, n, kBlock), [&](const tbb::blocked_range<int>& r) {
+            const int count = r.end() - r.begin();
+            std::vector<float> mean(size_t(w) * size_t(count), 0.f), tmp(size_t(w) * size_t(count)),
+                wide(size_t(4 * w) * size_t(count));
             for (int i = r.begin(); i != r.end(); ++i)
             {
-                std::fill(mean.begin(), mean.end(), 0.f);
+                float* m = mean.data() + size_t(i - r.begin()) * size_t(w);
                 const int begin = graph.rowPtr[size_t(i)], end = graph.rowPtr[size_t(i) + 1];
                 for (int k = begin; k < end; ++k)
                 {
                     const float* src = normed + size_t(graph.neighbors[size_t(k)]) * size_t(w);
                     for (int c = 0; c < w; ++c)
-                        mean[size_t(c)] += src[c];
+                        m[c] += src[c];
                 }
                 const float inv = 1.f / float(std::max(1, end - begin));
-                for (float& v : mean)
-                    v *= inv;
-                float* h = hidden + size_t(i) * size_t(w);
-                dense(b.projection, mean.data(), tmp.data());
                 for (int c = 0; c < w; ++c)
-                    h[c] += tmp[size_t(c)];
-                layerNorm(b.norm2, h, tmp.data());
-                dense(b.mlp1, tmp.data(), wide.data());
-                for (float& v : wide)
-                    v = gelu(v);
-                dense(b.mlp2, wide.data(), tmp.data());
-                for (int c = 0; c < w; ++c)
-                    h[c] += tmp[size_t(c)];
-                if (next)
-                    layerNorm(next->norm1, h, nextNormed.data() + size_t(i) * size_t(w));
+                    m[c] *= inv;
             }
+            float* h = hidden + size_t(r.begin()) * size_t(w);
+            denseBlock(b.projection, mean.data(), count, tmp.data());
+            for (size_t k = 0; k < tmp.size(); ++k)
+                h[k] += tmp[k];
+            for (int j = 0; j < count; ++j)
+                layerNorm(b.norm2, h + size_t(j) * size_t(w), tmp.data() + size_t(j) * size_t(w));
+            denseBlock(b.mlp1, tmp.data(), count, wide.data());
+            for (float& v : wide)
+                v = gelu(v);
+            denseBlock(b.mlp2, wide.data(), count, tmp.data());
+            for (size_t k = 0; k < tmp.size(); ++k)
+                h[k] += tmp[k];
+            if (next)
+                for (int i = r.begin(); i != r.end(); ++i)
+                    layerNorm(next->norm1, hidden + size_t(i) * size_t(w), nextNormed.data() + size_t(i) * size_t(w));
         });
         if (next)
             std::copy(nextNormed.begin(), nextNormed.end(), scratch.normed.begin());
     }
 
     // Output norm (into normed, for pooling) and the direction head.
-    tbb::parallel_for(tbb::blocked_range<int>(0, n, 128), [&](const tbb::blocked_range<int>& r) {
-        std::vector<float> tmp(static_cast<size_t>(w));
+    tbb::parallel_for(tbb::blocked_range<int>(0, n, kBlock), [&](const tbb::blocked_range<int>& r) {
+        const int count = r.end() - r.begin();
+        std::vector<float> tmp(size_t(w) * size_t(count)), d(size_t(3) * size_t(count));
         for (int i = r.begin(); i != r.end(); ++i)
-        {
-            float* o = normed + size_t(i) * size_t(w);
-            layerNorm(net.outputNorm, hidden + size_t(i) * size_t(w), o);
-            dense(net.direction1, o, tmp.data());
-            for (float& v : tmp)
-                v = silu(v);
-            float d[3];
-            dense(net.direction2, tmp.data(), d);
-            scratch.direction[size_t(i)] = glm::vec3(std::tanh(d[0]), std::tanh(d[1]), std::tanh(d[2]));
-        }
+            layerNorm(net.outputNorm, hidden + size_t(i) * size_t(w), normed + size_t(i) * size_t(w));
+        denseBlock(net.direction1, normed + size_t(r.begin()) * size_t(w), count, tmp.data());
+        for (float& v : tmp)
+            v = silu(v);
+        denseBlock(net.direction2, tmp.data(), count, d.data());
+        for (int j = 0; j < count; ++j)
+            scratch.direction[size_t(r.begin() + j)] = glm::vec3(std::tanh(d[size_t(3 * j)]), std::tanh(d[size_t(3 * j + 1)]),
+                                                                 std::tanh(d[size_t(3 * j + 2)]));
     });
 
     // Global mean pool, channel by channel in the fixed order, then the scale head.

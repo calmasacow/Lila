@@ -155,3 +155,40 @@ TEST_CASE("gpu nedo: hanging pinned sheet holds its pins exactly")
         freeEdge += gpu.positions()[size_t((nv - 1) * nu + i)][1] / float(nu);
     CHECK(freeEdge < 0.85f);
 }
+
+TEST_CASE("perf: gpu nedo vs avbd" * doctest::skip())
+{
+    // Run under the perf lock with an idle GPU: lila_tailor_gpu_tests --test-case="perf: gpu nedo*" --no-skip
+    if (!nedoGpuReady() || !nedoWeights())
+        return;
+    const NedoBody body;
+    for (const char* block : {"tunic", "onesie", "cloakTunicBelt"})
+    {
+        Garment g;
+        REQUIRE(buildBlock(block, g));
+        const ClothMesh cm = buildClothMesh(g);
+        for (int solver = 0; solver < 3; ++solver)
+        {
+            SolverSettings s;
+            if (solver > 0)
+            {
+                s.solver = SolverKind::Nedo;
+                s.network = nedoWeights();
+                s.nedoIterations = solver == 1 ? 5 : 20;
+            }
+            ClothGpu gpu;
+            std::string err;
+            REQUIRE_MESSAGE(gpu.reset(cm, g, s, &err), err);
+            gpu.setColliders({&body.sdf});
+            for (int f = 0; f < 10; ++f)
+                REQUIRE(gpu.step(&err));
+            const int frames = 60;
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int f = 0; f < frames; ++f)
+                REQUIRE(gpu.step(&err));
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / frames;
+            const char* name = solver == 0 ? "AVBD 2x10" : solver == 1 ? "NeDO 5x5" : "NeDO 5x20";
+            MESSAGE(block << " " << cm.rest3d.size() << " verts, " << name << ": " << ms << " ms/frame");
+        }
+    }
+}

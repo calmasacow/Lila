@@ -197,6 +197,48 @@ TEST_CASE("nedo vs avbd: tunic drape")
     CHECK(nedo.stats.intersections <= vbd.stats.intersections + 2);
 }
 
+TEST_CASE("nedo vs avbd: onesie drape closes its seams")
+{
+    if (!weights())
+        return;
+    const BodyScene& b = bodyScene();
+    Garment g;
+    REQUIRE(buildBlock("onesie", g));
+    for (Panel& p : g.panels)
+        p.particleDistance = std::max(p.particleDistance, 0.03f);
+    const ClothMesh cm = buildClothMesh(g);
+    SolverSettings avbd;
+    avbd.floorY = 0.f;
+    SolverSettings nedo = nedoSettings();
+    nedo.floorY = 0.f;
+    const Run vbd = drape(g, cm, b.sdf, avbd, 200);
+    const Run n = drape(g, cm, b.sdf, nedo, 200);
+    report("onesie", "AVBD 2x10", vbd, cm.rest3d.size());
+    report("onesie", "NeDO 5x5", n, cm.rest3d.size());
+    CHECK(n.finite);
+    CHECK(n.inside < int(cm.rest3d.size()) / 50);
+    CHECK(n.maxGap <= vbd.maxGap + 0.005f);
+}
+
+TEST_CASE("nedo vs avbd: two-layer outfit (cloak over tunic, belt)")
+{
+    if (!weights())
+        return;
+    const BodyScene& b = bodyScene();
+    Garment g;
+    REQUIRE(buildBlock("cloakTunicBelt", g));
+    for (Panel& p : g.panels)
+        p.particleDistance = std::max(p.particleDistance, 0.03f);
+    const ClothMesh cm = buildClothMesh(g);
+    const Run vbd = drape(g, cm, b.sdf, SolverSettings{}, 120);
+    const Run n = drape(g, cm, b.sdf, nedoSettings(), 120);
+    report("outfit", "AVBD 2x10", vbd, cm.rest3d.size());
+    report("outfit", "NeDO 5x5", n, cm.rest3d.size());
+    CHECK(n.finite);
+    CHECK(n.inside < int(cm.rest3d.size()) / 100);
+    CHECK(n.stats.intersections <= vbd.stats.intersections + 5);
+}
+
 TEST_CASE("creases: a sheet folded and let go keeps its fold only when it yields")
 {
     // A strip pinned along one half; the other half is lifted to a right angle, held, then let go without gravity.
