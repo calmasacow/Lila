@@ -44,6 +44,7 @@ def free_rms(value, pinned):
 class MeshGraph:
     neighbors: torch.Tensor
     row_ptr: torch.Tensor
+    nnz: int = 0
 
     @classmethod
     def from_edges(cls, edges, vertices):
@@ -57,7 +58,7 @@ class MeshGraph:
         neighbors = sources[order]
         counts = torch.bincount(destinations, minlength=vertices)
         row_ptr = torch.cat((counts.new_zeros(1), counts.cumsum(0)))
-        return cls(neighbors, row_ptr)
+        return cls(neighbors, row_ptr, int(neighbors.numel()))
 
     @classmethod
     def concat(cls, graphs, offsets):
@@ -66,8 +67,8 @@ class MeshGraph:
         rows, base = [graphs[0].row_ptr[:1]], 0
         for g in graphs:
             rows.append(g.row_ptr[1:] + base)
-            base += int(g.row_ptr[-1])
-        return cls(neighbors, torch.cat(rows))
+            base += g.nnz
+        return cls(neighbors, torch.cat(rows), base)
 
     def neighbor_mean(self, values):
         mean = torch.nn.functional.embedding_bag(

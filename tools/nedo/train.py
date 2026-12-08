@@ -171,6 +171,7 @@ class Pack:
         self.instances = instances
         counts = [len(i.g.mass) for i in instances]
         self.offsets = np.concatenate([[0], np.cumsum(counts)[:-1]]).astype(np.int64)
+        self.count_list = counts
         self.counts = torch.as_tensor(counts, device=device)
         self.objects = torch.cat([torch.full((c,), k, device=device, dtype=torch.long) for k, c in enumerate(counts)])
         cat = torch.cat
@@ -186,6 +187,7 @@ class Pack:
 
         self.mass = per_vertex(lambda i: i.g.mass * i.mat.density)
         self.movable = per_vertex(lambda i: i.g.movable)
+        self.free = self.movable.float()
         self.held = per_vertex(lambda i: i.held)
         self.y = per_vertex(lambda i: i.y)
         self.x_start = per_vertex(lambda i: i.x_start)
@@ -214,13 +216,13 @@ class Pack:
         self.log_scale = cat([i.history.log_scale.reshape(1, 3) for i in instances])
 
     def slices(self):
-        for i, o, c in zip(self.instances, self.offsets, self.counts.tolist()):
+        for i, o, c in zip(self.instances, self.offsets, self.count_list):
             yield i, slice(int(o), int(o) + c)
 
 
 def energy(x, P):
     """Inertia, membrane, bending, links, body contact with friction and the floor: what autograd differentiates."""
-    e = ((0.5 / (H * H)) * P.mass * (x - P.y).square().sum(-1))[P.movable].sum()
+    e = ((0.5 / (H * H)) * P.mass * (x - P.y).square().sum(-1) * P.free).sum()
     t = P.tris
     x0 = x[t[:, 0]]
     e1, e2 = x[t[:, 1]] - x0, x[t[:, 2]] - x0
@@ -264,7 +266,7 @@ def energy(x, P):
     work = torch.where(dist < eps, dist * ratio * (1 - ratio / 3), dist - eps / 3)
     floor_pen = torch.relu(r - (x[:, 1] - P.floor))
     contact = BODY_K * pen ** 3 / (3 * r) + P.mu * load * work + BODY_K * floor_pen ** 3 / (3 * r)
-    return e + contact[P.movable].sum()
+    return e + (contact * P.free).sum()
 
 
 def cloth_contact_gradient(x, inst, out):
@@ -357,21 +359,26 @@ class BodyTrack:
         w = torch.as_tensor(bodylib.skin_weights(points.cpu().numpy(), self.joints), device=self.device)
         return self.pose(points, w, motion, frames)
 
+    def prepare_motion(self, motion):
+        """Bone matrices and posed joints for every frame of a clip, on the GPU, so posing a step is pure tensor work."""
+        motion.mats = torch.as_tensor(np.stack([r.as_matrix() for r in motion.rotations]), dtype=torch.float32,
+                                      device=self.device)  # bones x frames x 3 x 3
+        motion.posed = torch.as_tensor(bodylib.pose(self.joints, motion.rotations, motion.root), dtype=torch.float32,
+                                       device=self.device)  # frames x joints x 3
+        if not hasattr(self, "joints_t"):
+            self.joints_t = torch.as_tensor(self.joints, dtype=torch.float32, device=self.device)
+            self.bone_start = torch.as_tensor([bodylib.J[a] for _n, a, _b, _p in bodylib.BONES], device=self.device)
+
     def pose(self, points, weights, motion, frames):
-        idx = np.asarray(frames)
-        posed = torch.as_tensor(bodylib.pose(self.joints, [r[idx] for r in motion.rotations], motion.root[idx]),
-                                dtype=torch.float32, device=self.device)
-        out = torch.zeros((len(idx), len(points), 3), device=self.device)
-        for b, (name, a, _bb, _p) in enumerate(bodylib.BONES):
-            w = weights[:, b]
-            sel = torch.nonzero(w > 0).flatten()
-            if len(sel) == 0:
-                continue
-            mats = torch.as_tensor(motion.rotations[b][idx].as_matrix(), dtype=torch.float32, device=self.device)
-            local = points[sel] - torch.as_tensor(self.joints[bodylib.J[a]], dtype=torch.float32, device=self.device)
-            moved = torch.einsum("fij,nj->fni", mats, local) + posed[:, bodylib.J[a]][:, None]
-            out[:, sel] += w[sel][None, :, None] * moved
-        return out
+        if not hasattr(motion, "mats"):
+            self.prepare_motion(motion)
+        idx = torch.as_tensor(frames, device=self.device)
+        mats = motion.mats[:, idx]                       # bones x f x 3 x 3
+        starts = self.joints_t[self.bone_start]          # bones x 3
+        posed = motion.posed[idx][:, self.bone_start]    # f x bones x 3
+        local = points[None, :, :] - starts[:, None, :]  # bones x n x 3
+        moved = torch.einsum("bfij,bnj->fbni", mats, local) + posed[:, :, None, :]
+        return torch.einsum("nb,fbni->fni", weights, moved)
 
 
 def body_planes(body_points, body_faces, prev_points, x, max_dist=0.05):
@@ -511,8 +518,9 @@ class Trainer:
                     break
             start = self.rng.randrange(0, max(1, len(pts) - span))
             inst.motion = bodylib.motion(pts[start:start + span], inst.body.joints, dt=H, lead_in=0.0)
-            inst.garment_weights = torch.as_tensor(bodylib.skin_weights(g.drape.cpu().numpy(), inst.body.joints),
-                                                   device=self.device)
+            if g.skin is None:
+                g.skin = torch.as_tensor(bodylib.skin_weights(g.drape.cpu().numpy(), inst.body.joints), device=self.device)
+            inst.garment_weights = g.skin
             both = inst.body.pose(g.drape, inst.garment_weights, inst.motion, [0, 1])
             inst.x = both[0].clone()
             inst.v = ((both[1] - both[0]) / H) * g.movable[:, None]
@@ -613,13 +621,17 @@ class Trainer:
                     p.grad = t
             else:
                 (update * safe_next * weight[:, None]).sum().div(len(batch)).backward()
-            ratios.extend((norm_next / norm_now.clamp_min(1e-20)).tolist())
+            ratios.append((norm_next / norm_now.clamp_min(1e-20)).detach())
+            # One read back per step: which instances blew up or moved implausibly far.
+            moved = torch.zeros(len(batch), device=self.device).index_reduce_(
+                0, P.objects, (proposal - P.x_start).abs().amax(-1), "amax", include_self=False)
+            bad = (~torch.isfinite(moved) | (moved > 0.5)).tolist()
             for b, (inst, sl) in enumerate(P.slices()):
                 k = batch[b]
                 inst.history = History(raw[sl][None].detach(), update[sl][None].detach(), log_scale[b].reshape(1, 1, 3).detach())
                 inst.candidate = proposal[sl]
                 inst.iteration += 1
-                if self.unstable(inst):
+                if bad[b]:
                     pool[k] = self.new_instance()
                     continue
                 if inst.iteration >= inst.budget:
@@ -633,7 +645,8 @@ class Trainer:
                 opt.step()
             self.step += 1
             if self.step % args.log_every == 0:
-                r = np.array(ratios[-args.log_every * args.batch:])
+                r = torch.cat(ratios).cpu().numpy()
+                ratios = []
                 row = dict(step=self.step, seconds=round(time.time() - t0, 1), lr=lr, horizons=self.horizons(),
                            ratio_median=float(np.nanmedian(r)), ratio_mean_log10=float(np.nanmean(np.log10(np.maximum(r, 1e-12)))))
                 log.write(json.dumps(row) + "\n")
