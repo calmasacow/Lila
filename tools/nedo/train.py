@@ -589,10 +589,30 @@ class Trainer:
             norm_next = torch.zeros(len(batch), device=self.device).index_add_(0, P.objects, grad_next.square().sum(-1)).sqrt()
             norm_now = torch.zeros(len(batch), device=self.device).index_add_(0, P.objects, grad_now.square().sum(-1)).sqrt()
             ok = torch.isfinite(norm_next) & (norm_next > 0)
-            norm = norm_next if args.norm == "next" else norm_now
+            norm = norm_next if args.norm != "now" else norm_now
+            if args.norm == "scale":
+                # Divide out the step scale too, so each instance's parameter gradient is as large at a tiny scale as at
+                # a big one; otherwise scales that shrink also shrink their own learning signal and never recover.
+                norm = norm * log_scale.detach().mean(-1).exp()
             weight = torch.where(ok, 1.0 / norm.clamp_min(1e-30), torch.zeros_like(norm))[P.objects]
             safe_next = torch.nan_to_num(grad_next, nan=0.0, posinf=0.0, neginf=0.0)
-            (update * safe_next * weight[:, None]).sum().div(len(batch)).backward()
+            if args.norm == "param":
+                # The paper's per-instance normalisation: each instance's parameter gradient scaled to unit length,
+                # then averaged, so instances far from and near their optimum pull equally.
+                params = [p for p in self.net.parameters()]
+                total = [torch.zeros_like(p) for p in params]
+                for b, (inst, sl) in enumerate(P.slices()):
+                    if not bool(ok[b]):
+                        continue
+                    grads = torch.autograd.grad((update[sl] * safe_next[sl]).sum(), params, retain_graph=True, allow_unused=True)
+                    grads = [torch.zeros_like(p) if gr is None else gr for p, gr in zip(params, grads)]
+                    norm_b = torch.sqrt(sum(gr.square().sum() for gr in grads)).clamp_min(1e-30)
+                    for t, gr in zip(total, grads):
+                        t.add_(gr / norm_b / len(batch))
+                for p, t in zip(params, total):
+                    p.grad = t
+            else:
+                (update * safe_next * weight[:, None]).sum().div(len(batch)).backward()
             ratios.extend((norm_next / norm_now.clamp_min(1e-20)).tolist())
             for b, (inst, sl) in enumerate(P.slices()):
                 k = batch[b]
@@ -645,7 +665,7 @@ def main():
     p.add_argument("--dir-init", type=float, default=0.0, help="std of the direction head's last layer at start; 0 is zeros")
     p.add_argument("--optimizer", default="adamw", choices=["adamw", "muon"],
                    help="adamw converges in the step budget a single GPU affords; muon is the paper's")
-    p.add_argument("--norm", default="next", choices=["next", "now"], help="per-instance gradient normalisation")
+    p.add_argument("--norm", default="param", choices=["param", "scale", "next", "now"], help="per-instance gradient normalisation")
     args = p.parse_args()
     if args.unlock <= 0:
         args.unlock = max(50, int(5000 * args.steps / 500000))
