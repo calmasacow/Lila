@@ -6,7 +6,7 @@
 #include <vector>
 
 /** Fasteners: rivets, bolts and screws set along a Panel Layout's lines or into its panel corners. */
-namespace plating
+namespace panels
 {
 enum class FastenerKind
 {
@@ -79,4 +79,4 @@ struct FastenersResult
 
 /** The fasteners seated on `surface` (the mesh under them, plates included), with their recesses when asked. */
 FastenersResult makeFasteners(const lila::layout::Resolved& layout, const lila::geo::Mesh& surface, const FastenerOptions& opts);
-} // namespace plating
+} // namespace panels

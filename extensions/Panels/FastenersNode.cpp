@@ -1,5 +1,5 @@
 #include "Fasteners.h"
-#include "Plating.h"
+#include "Panels.h"
 
 #include <lila/Command.h>
 #include <lila/Extension.h>
@@ -10,7 +10,7 @@
 #include <lila/Mesh.h>
 #include <lila/MeshOps.h>
 
-namespace plating
+namespace panels
 {
 using namespace lila;
 using namespace lila::scene;
@@ -259,4 +259,4 @@ void registerFastenerCommands(ext::Context& ctx)
         },
     });
 }
-} // namespace plating
+} // namespace panels

@@ -9,7 +9,7 @@
 #include <cmath>
 #include <format>
 
-namespace plating
+namespace panels
 {
 using namespace lila;
 using geo::Index;
@@ -217,4 +217,4 @@ PatternResult applyPattern(const layout::Resolved& r, const geo::Mesh& mesh, con
                                            o.scale, edges / double(count)));
     return out;
 }
-} // namespace plating
+} // namespace panels

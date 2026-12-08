@@ -1,5 +1,5 @@
 #include "Patterns.h"
-#include "Plating.h"
+#include "Panels.h"
 
 #include <lila/Command.h>
 #include <lila/Extension.h>
@@ -7,7 +7,7 @@
 #include <lila/Profile.h>
 #include <lila/Relocate.h>
 
-namespace plating
+namespace panels
 {
 using namespace lila;
 using namespace lila::scene;
@@ -187,4 +187,4 @@ void registerPatternCommands(ext::Context& ctx)
         .examples = {"surfacePattern(\"Hull\", pattern=\"hex\", scale=1.5, depth=0.08)"},
     });
 }
-} // namespace plating
+} // namespace panels

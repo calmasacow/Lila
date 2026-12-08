@@ -10,8 +10,8 @@ namespace lila::ext
 class Context;
 }
 
-/** The Plating extension: plates from Panel Layouts, their commands and menus. */
-namespace plating
+/** The Panels extension: plates from Panel Layouts, their commands and menus. */
+namespace panels
 {
 inline constexpr const char* kPlatesType = "platesModifier";
 inline constexpr const char* kFastenersType = "fastenersModifier";
@@ -23,4 +23,4 @@ bool registerFastenerNodes(lila::ext::Context& ctx);
 void registerFastenerCommands(lila::ext::Context& ctx);
 bool registerPatternNodes(lila::ext::Context& ctx);
 void registerPatternCommands(lila::ext::Context& ctx);
-} // namespace plating
+} // namespace panels

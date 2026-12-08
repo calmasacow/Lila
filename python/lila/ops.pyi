@@ -7722,6 +7722,25 @@ def radiusMeasure(points: Sequence[Any] | None = None, mesh: str | None = None, 
         skipSelect: Don't select the new node. Short form ss. Default False.
     """
 
+def randomPanels(*objects: Any, seed: int | None = None, levels: int | None = None, minPanel: float | None = None, splitChance: float | None = None, sharpAngle: float | None = None, outline: bool | None = None, keep: bool | None = None, set: str | None = None, tolerance: float | None = None) -> Any:
+    """Fill a Panel Layout with random rectangular panels: lines along the sharp edges, then cuts across each side between them, again and again down to the smallest panel size. With the layout's mirror on, only the drawn half gets lines. Replaces the layout's lines unless keep is on. Returns the runs made.
+
+    Args:
+        objects: layout or mesh.
+        seed: Change it for another arrangement. Default 0.
+        levels: How many times a side is cut in two, at most. Default 3.
+        minPanel: The smallest panel side, as a share of the side. Default 0.2.
+        splitChance: Chance that a panel above the smallest size is cut again. Default 0.85.
+        sharpAngle: Edges sharper than this (degrees) separate sides and get a line. Default 30.0.
+        outline: Put a line on every sharp edge and open border. Default True.
+        keep: Add to the layout's lines instead of replacing them. Default False.
+        set: Line set for the new lines. Defaults to Panels (made when missing), whose lines divide panels for plates without cutting grooves.
+        tolerance: Join and pick distance in world units (cm). Default 1/200 of the mesh size.
+
+    Examples:
+        randomPanels("Hull", seed=4, minPanel=0.15)
+    """
+
 def rangeOfMotion(*objects: Any, angle: float | None = None, axes: str | None = None, sweep: bool | None = None, randomPoses: int | None = None, seed: int | None = None, name: str | None = None, n: str | None = None) -> Any:
     """Make a range-of-motion take: one pose per frame turning the skin's joints (or the given joints) about their local axes, for fitting and for Unreal ML Deformer training. Joints whose rotation is keyed or driven are left out. Activates the take. Returns {take, start, end, poses, joints}.
 

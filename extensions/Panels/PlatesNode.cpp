@@ -1,5 +1,5 @@
 #include "Plates.h"
-#include "Plating.h"
+#include "Panels.h"
 
 #include <lila/Command.h>
 #include <lila/Extension.h>
@@ -10,7 +10,7 @@
 
 #include <glm/gtc/matrix_inverse.hpp>
 
-namespace plating
+namespace panels
 {
 using namespace lila;
 using namespace lila::scene;
@@ -29,6 +29,8 @@ public:
         kGap,
         kThickness,
         kElevation,
+        kHeightVariation,
+        kHeightSeed,
         kBevel,
         kBevelSegments,
         kLipWidth,
@@ -64,6 +66,8 @@ public:
         o.gap = as<double>(kGap);
         o.thickness = as<double>(kThickness);
         o.elevation = as<double>(kElevation);
+        o.heightVariation = as<double>(kHeightVariation);
+        o.heightSeed = uint32_t(as<int64_t>(kHeightSeed));
         o.bevel = as<double>(kBevel);
         o.bevelSegments = int(as<int64_t>(kBevelSegments));
         o.lipWidth = as<double>(kLipWidth);
@@ -140,6 +144,8 @@ bool registerNodes(ext::Context& ctx)
         param("gap", PlugType::Float, 0.3, "Gap between plates along every line, cm.", 0.0),
         param("thickness", PlugType::Float, 1.0, "How far each plate stands up from the surface, cm.", 0.0),
         param("elevation", PlugType::Float, 0.0, "Moves each plate's base out along the surface first, cm. Negative sinks it."),
+        param("heightVariation", PlugType::Float, 0.0, "Each plate is up to this much thicker, picked at random per panel, cm.", 0.0),
+        param("heightSeed", PlugType::Int, int64_t(0), "Change it for another pick of plate heights."),
         param("bevel", PlugType::Float, 0.15, "Bevel round each plate's top edge, cm.", 0.0),
         param("bevelSegments", PlugType::Int, int64_t(2), "Segments across the bevel.", 1.0, 8.0),
         param("lipWidth", PlugType::Float, 0.0, "Width of a raised rim inside each plate's edge, cm. 0 for none.", 0.0),
@@ -167,6 +173,7 @@ void registerCommands(ext::Context& ctx)
         .flags = {{"gap", "", T::Float, nullptr, "Gap between plates, cm.", {}, {}, 0.0},
                   {"thickness", "", T::Float, nullptr, "Plate thickness, cm.", {}, {}, 0.0},
                   {"elevation", "", T::Float, nullptr, "Base offset along the surface, cm."},
+                  {"heightVariation", "", T::Float, nullptr, "Random extra thickness per plate, up to this, cm.", {}, {}, 0.0},
                   {"bevel", "", T::Float, nullptr, "Top edge bevel, cm.", {}, {}, 0.0},
                   {"lipWidth", "", T::Float, nullptr, "Rim width, cm.", {}, {}, 0.0},
                   {"keepBase", "", T::Bool, nullptr, "Keep the mesh under the plates."}},
@@ -182,7 +189,7 @@ void registerCommands(ext::Context& ctx)
                 if (!lay)
                     throw CommandError("plates: " + mesh->name() + " has no panel layout. Draw one with the Layout Pencil first");
                 json params = json::object();
-                for (const char* k : {"gap", "thickness", "elevation", "bevel", "lipWidth", "keepBase"})
+                for (const char* k : {"gap", "thickness", "elevation", "heightVariation", "bevel", "lipWidth", "keepBase"})
                     if (a.has(k))
                         params[k] = a.flags[k];
                 const std::string mod = ops::execute("addModifier", {{"args", {mesh->path()}}, {"kind", "plates"}, {"params", params}});
@@ -269,4 +276,4 @@ void registerCommands(ext::Context& ctx)
         },
     });
 }
-} // namespace plating
+} // namespace panels

@@ -48,11 +48,11 @@ TEST_CASE("plates: a cross makes four closed plates standing at their thickness"
     {
         auto r = cross(plane(divisions));
         REQUIRE(r->panels().size() == 4);
-        plating::PlateOptions o;
+        panels::PlateOptions o;
         o.gap = 0.5;
         o.thickness = 2.0;
         o.bevel = 0.2;
-        const plating::PlatesResult p = plating::makePlates(*r, o);
+        const panels::PlatesResult p = panels::makePlates(*r, o);
         CHECK(p.plates == 4);
         CHECK(p.warnings.empty());
         CHECK(p.mesh.bounds().max.y == doctest::Approx(2.0));
@@ -75,11 +75,42 @@ TEST_CASE("plates: panel values hide, raise and thicken one panel")
     l.panels.push_back({s.anchorAt({25, 0, 25}), {{"hidden", true}}});
     l.panels.push_back({s.anchorAt({-25, 0, 25}), {{"elevation", 3.0}, {"thickness", 0.5}}});
     auto r = Resolved::build(l, mesh, {.spacing = 0.25});
-    plating::PlateOptions o;
+    panels::PlateOptions o;
     o.thickness = 1.0;
     o.bevel = 0.0;
-    const plating::PlatesResult p = plating::makePlates(*r, o);
+    const panels::PlatesResult p = panels::makePlates(*r, o);
     CHECK(p.plates == 3);
     CHECK(p.mesh.bounds().max.y == doctest::Approx(3.5));
 }
 
+
+TEST_CASE("plates: height variation thickens plates at random within the range, by seed")
+{
+    auto r = cross(plane(8));
+    auto tops = [&](double variation, uint32_t seed) {
+        panels::PlateOptions o;
+        o.thickness = 1.0;
+        o.bevel = 0.0;
+        o.heightVariation = variation;
+        o.heightSeed = seed;
+        std::vector<double> out;
+        for (const geo::Mesh& piece : geo::separate(panels::makePlates(*r, o).mesh))
+            out.push_back(piece.bounds().max.y);
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+    const std::vector<double> flat = tops(0.0, 0);
+    REQUIRE(flat.size() == 4);
+    for (double y : flat)
+        CHECK(y == doctest::Approx(1.0));
+    const std::vector<double> varied = tops(2.0, 0);
+    REQUIRE(varied.size() == 4);
+    for (double y : varied)
+    {
+        CHECK(y >= 1.0 - 1e-9);
+        CHECK(y <= 3.0 + 1e-9);
+    }
+    CHECK(varied.front() != doctest::Approx(varied.back()));
+    CHECK(tops(2.0, 7) == tops(2.0, 7));
+    CHECK(tops(2.0, 7) != varied);
+}

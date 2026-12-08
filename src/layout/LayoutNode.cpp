@@ -7,8 +7,10 @@
 #include "layout/Edit.h"
 #include "layout/Lines.h"
 #include "layout/Maps.h"
+#include "layout/RandomFill.h"
 #include "link/UnrealLink.h"
 #include "ops/Command.h"
+#include "ops/CommandOptions.h"
 #include "scene/AttrBuilders.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
@@ -598,6 +600,58 @@ void registerCommands()
             });
         },
     });
+
+    ops::registerCommand({
+        .name = "randomPanels",
+        .doc = "Fill a Panel Layout with random rectangular panels: lines along the sharp edges, then cuts across each side between "
+               "them, again and again down to the smallest panel size. With the layout's mirror on, only the drawn half gets lines. "
+               "Replaces the layout's lines unless keep is on. Returns the runs made.",
+        .positionalDoc = "layout or mesh",
+        .flags = {{"seed", "", T::Int, 0, "Change it for another arrangement."},
+                  {"levels", "", T::Int, 3, "How many times a side is cut in two, at most.", {}, {}, 1, 8},
+                  {"minPanel", "", T::Float, 0.2, "The smallest panel side, as a share of the side.", {}, {}, 0.02, 0.5},
+                  {"splitChance", "", T::Float, 0.85, "Chance that a panel above the smallest size is cut again.", {}, {}, 0.0, 1.0},
+                  {"sharpAngle", "", T::Float, 30.0, "Edges sharper than this (degrees) separate sides and get a line.", {}, {}, 1.0, 179.0},
+                  {"outline", "", T::Bool, true, "Put a line on every sharp edge and open border."},
+                  {"keep", "", T::Bool, false, "Add to the layout's lines instead of replacing them."},
+                  {"set", "", T::String, nullptr, "Line set for the new lines. Defaults to Panels (made when missing), whose lines "
+                   "divide panels for plates without cutting grooves."},
+                  tolerance},
+        .run = [](const Args& a) -> json {
+            return edit(a, "randomPanels", [&](PanelLayout& l, const EditContext& c, const Target&) {
+                const bool cleared = !a.get<bool>("keep", false) && (!l.runs.empty() || !l.junctions.empty());
+                if (cleared)
+                {
+                    l.runs.clear();
+                    l.junctions.clear();
+                    l.panels.clear();
+                }
+                RandomFillOptions o;
+                o.seed = uint32_t(a.get<int>("seed", 0));
+                o.levels = std::clamp(a.get<int>("levels", 3), 1, 8);
+                o.minPanel = std::clamp(a.get<double>("minPanel", 0.2), 0.02, 0.5);
+                o.splitChance = std::clamp(a.get<double>("splitChance", 0.85), 0.0, 1.0);
+                o.sharpAngle = std::clamp(a.get<double>("sharpAngle", 30.0), 1.0, 179.0);
+                o.outlineSharpEdges = a.get<bool>("outline", true);
+                if (a.has("set"))
+                    o.set = setArg(l, a, "randomPanels").id;
+                EditResult r = fillRandom(l, c, o);
+                r.changed = r.changed || cleared;
+                if (!r.note.empty())
+                    log::info("randomPanels: {}", r.note);
+                return r;
+            });
+        },
+        .examples = {"randomPanels(\"Hull\", seed=4, minPanel=0.15)"},
+    });
+    ops::setAdjustable("randomPanels");
+    {
+        ops::options::Override o;
+        o.order = {"seed", "levels", "minPanel", "splitChance", "sharpAngle", "outline"};
+        o.labels = {{"minPanel", "Smallest Panel"}, {"outline", "Line Sharp Edges"}};
+        o.popupHidden = {"keep", "set", "tolerance"};
+        ops::options::setOverride("randomPanels", std::move(o));
+    }
 
     ops::registerCommand({
         .name = "panelLayoutClear",

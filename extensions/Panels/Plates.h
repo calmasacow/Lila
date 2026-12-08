@@ -4,12 +4,13 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
 /** Plates: each panel of a Panel Layout as a thick plate, split from its neighbours by a gap. */
-namespace plating
+namespace panels
 {
 using json = nlohmann::json;
 
@@ -21,6 +22,9 @@ struct PlateOptions
     double thickness = 1.0;
     /** How far the plate's base moves out along the surface normal first, cm; negative sinks it. */
     double elevation = 0.0;
+    /** Each plate is up to this much thicker, picked per panel from its random value and the seed, cm. */
+    double heightVariation = 0.0;
+    uint32_t heightSeed = 0;
     /** Width of the bevel round each plate's top edge, cm; 0 for none. */
     double bevel = 0.15;
     int bevelSegments = 2;
@@ -52,4 +56,4 @@ struct PlatesResult
 
 /** The plates for every panel of the layout, built on the surface it was resolved on. */
 PlatesResult makePlates(const lila::layout::Resolved& layout, const PlateOptions& opts);
-} // namespace plating
+} // namespace panels

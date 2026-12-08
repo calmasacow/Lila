@@ -6,7 +6,7 @@
 #include <vector>
 
 /** Surface patterns: hex, squares, diamond plate, slots, dots and grilles pressed into a Panel Layout's panels. */
-namespace plating
+namespace panels
 {
 enum class PatternKind
 {
@@ -67,4 +67,4 @@ struct PatternResult
 
 /** Presses the pattern into a copy of `mesh` (the layout's surface or what was built on it, such as plates). */
 PatternResult applyPattern(const lila::layout::Resolved& layout, const lila::geo::Mesh& mesh, const PatternOptions& opts);
-} // namespace plating
+} // namespace panels

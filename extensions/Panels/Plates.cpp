@@ -2,13 +2,14 @@
 
 #include <lila/MeshOps.h>
 #include <lila/Profile.h>
+#include <lila/Tasks.h>
 
 #include <algorithm>
 #include <format>
 #include <map>
 #include <unordered_set>
 
-namespace plating
+namespace panels
 {
 using namespace lila;
 using geo::Index;
@@ -28,6 +29,18 @@ PanelValues panelValues(const json& v)
 
 namespace
 {
+/** A panel's random value (0 to 1) reshuffled by the seed; seed 0 keeps it as it is. */
+double seededRandom(double random, uint32_t seed)
+{
+    if (seed == 0)
+        return random;
+    uint64_t h = uint64_t(random * 4294967296.0) ^ (uint64_t(seed) * 0x9E3779B97F4A7C15ull);
+    h ^= h >> 33;
+    h *= 0xff51afd7ed558ccdull;
+    h ^= h >> 33;
+    return double(h >> 11) / double(1ull << 53);
+}
+
 /** Edges of the cap faces that border a face outside the cap: where the plate's top meets its sides. */
 std::vector<Index> capBorder(const geo::Mesh& m, const std::unordered_set<Index>& cap)
 {
@@ -97,8 +110,11 @@ PlatesResult makePlates(const layout::Resolved& r, const PlateOptions& o)
     geo::Mesh cut = *r.mesh();
     const geo::MeshBvh original(*r.mesh());
     const double half = std::max(0.0, o.gap * 0.5);
+    // Cutting the gaps is most of the time on a layout with many lines.
+    progress::Scope bar("Plates", double(r.runs().size()));
     for (const layout::ResolvedRun& run : r.runs())
     {
+        bar.step();
         if (half > 0.0)
         {
             layout::cutRun(cut, *r.mesh(), original, run, half, half);
@@ -137,7 +153,7 @@ PlatesResult makePlates(const layout::Resolved& r, const PlateOptions& o)
                                                                                               : PanelValues{};
         if (v.hidden)
             continue;
-        const double thickness = v.thickness.value_or(o.thickness);
+        const double thickness = v.thickness.value_or(o.thickness + o.heightVariation * seededRandom(info.random, o.heightSeed));
         if (thickness <= 0.0)
             continue;
         out.mesh.append(plate(cut, faces, o, v.elevation.value_or(o.elevation), thickness));
@@ -149,4 +165,4 @@ PlatesResult makePlates(const layout::Resolved& r, const PlateOptions& o)
         out.warnings.push_back(std::format("{} faces found no panel and were left out", unplaced));
     return out;
 }
-} // namespace plating
+} // namespace panels

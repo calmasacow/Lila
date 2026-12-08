@@ -39,11 +39,11 @@ struct Cross
 TEST_CASE("fasteners: spots along lines keep clear of the crossing and sit on both sides")
 {
     Cross c;
-    plating::FastenerOptions o;
+    panels::FastenerOptions o;
     o.spacing = 5.0;
     o.inset = 1.0;
-    o.placement = plating::Placement::BothSides;
-    const auto spots = plating::fastenerSpots(*c.layout, o);
+    o.placement = panels::Placement::BothSides;
+    const auto spots = panels::fastenerSpots(*c.layout, o);
     REQUIRE(!spots.empty());
     for (const auto& s : spots)
     {
@@ -51,18 +51,18 @@ TEST_CASE("fasteners: spots along lines keep clear of the crossing and sit on bo
         // Every spot is an inset away from the nearest line, never in the crossing.
         CHECK(std::min(fromX, fromZ) == doctest::Approx(1.0).epsilon(0.05));
     }
-    o.placement = plating::Placement::OnLines;
-    for (const auto& s : plating::fastenerSpots(*c.layout, o))
+    o.placement = panels::Placement::OnLines;
+    for (const auto& s : panels::fastenerSpots(*c.layout, o))
         CHECK(std::min(std::abs(s.position.z), std::abs(s.position.x)) < 0.01);
 }
 
 TEST_CASE("fasteners: a crossing has four corners")
 {
     Cross c;
-    plating::FastenerOptions o;
-    o.placement = plating::Placement::Corners;
+    panels::FastenerOptions o;
+    o.placement = panels::Placement::Corners;
     o.inset = 2.0;
-    const auto spots = plating::fastenerSpots(*c.layout, o);
+    const auto spots = panels::fastenerSpots(*c.layout, o);
     CHECK(spots.size() == 4);
     for (const auto& s : spots)
     {
@@ -74,16 +74,16 @@ TEST_CASE("fasteners: a crossing has four corners")
 TEST_CASE("fasteners: heads sit on plate tops")
 {
     Cross c;
-    plating::PlateOptions p;
+    panels::PlateOptions p;
     p.thickness = 2.0;
     p.bevel = 0.0;
-    const geo::Mesh plates = plating::makePlates(*c.layout, p).mesh;
-    plating::FastenerOptions o;
-    o.kind = plating::FastenerKind::HexBolt;
+    const geo::Mesh plates = panels::makePlates(*c.layout, p).mesh;
+    panels::FastenerOptions o;
+    o.kind = panels::FastenerKind::HexBolt;
     o.height = 0.5;
     o.sink = 0.0;
     o.inset = 2.0;
-    const plating::FastenersResult r = plating::makeFasteners(*c.layout, plates, o);
+    const panels::FastenersResult r = panels::makeFasteners(*c.layout, plates, o);
     REQUIRE(r.count > 0);
     CHECK(r.mesh.bounds().min.y == doctest::Approx(2.0).epsilon(0.01));
     CHECK(r.mesh.bounds().max.y == doctest::Approx(2.5).epsilon(0.01));
@@ -98,17 +98,17 @@ TEST_CASE("fasteners: recesses press round dips under each head into a dense sur
     PanelLayout l = PanelLayout::withDefaultSets();
     addStroke(l, ctx, line({-15, 0, 0}, {15, 0, 0}));
     auto r = Resolved::build(l, dense, {.spacing = 0.25});
-    plating::FastenerOptions o;
+    panels::FastenerOptions o;
     o.size = 1.0;
     o.spacing = 5.0;
     o.inset = 1.5;
     o.recess = 0.2;
-    const plating::FastenersResult f = plating::makeFasteners(*r, *dense, o);
+    const panels::FastenersResult f = panels::makeFasteners(*r, *dense, o);
     REQUIRE(f.count > 0);
     CHECK(f.warnings.empty());
     REQUIRE(f.surface.numFaces() == dense->numFaces());
     CHECK(f.surface.bounds().min.y == doctest::Approx(-0.2).epsilon(0.02));
-    CHECK(plating::fastenerPlacements(*r, *dense, o).size() == size_t(f.count));
+    CHECK(panels::fastenerPlacements(*r, *dense, o).size() == size_t(f.count));
     // Heads sit in their recesses: their base is at the recess floor.
     CHECK(f.mesh.bounds().min.y == doctest::Approx(-0.25).epsilon(0.02));
 }

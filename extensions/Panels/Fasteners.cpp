@@ -7,7 +7,7 @@
 #include <cmath>
 #include <unordered_map>
 
-namespace plating
+namespace panels
 {
 using namespace lila;
 using geo::Index;
@@ -286,4 +286,4 @@ FastenersResult makeFasteners(const layout::Resolved& r, const geo::Mesh& surfac
     }
     return out;
 }
-} // namespace plating
+} // namespace panels
