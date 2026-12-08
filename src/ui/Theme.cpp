@@ -444,6 +444,7 @@ QString appStyleSheet(const themes::Theme& t)
         {"tooltipText", QString::fromStdString(hex("tooltipText"))},
         {"scroll", QString::fromStdString(hex("scrollbar"))},
         {"menu", QString::fromStdString(hex("menu"))},
+        {"danger", QString::fromStdString(hex("statusError"))},
         {"checkImg", sheetGlyph("check", hex("window"))},
         {"comboImg", sheetGlyph("chevron-down", hex("dimText"))},
     };
@@ -583,6 +584,10 @@ QString appStyleSheet(const themes::Theme& t)
         QWidget#layoutTabs QToolButton[layoutCompact="true"] { color: $text; padding: 4px 18px 4px 8px; }
         QWidget#layoutTabs QToolButton[layoutCompact="true"]::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; right: 4px; }
         QWidget#layoutTabs QToolButton[layoutMore="true"]::menu-indicator { image: none; width: 0; }
+        QWidget#windowButtons QToolButton { background: transparent; border: none; border-radius: 0; padding: 0; }
+        QWidget#windowButtons QToolButton:hover, QToolButton#windowMaximize[ncHover="true"] { background: $hover; }
+        QWidget#windowButtons QToolButton:pressed, QToolButton#windowMaximize[ncPressed="true"] { background: $pressed; }
+        QToolButton#windowClose:hover, QToolButton#windowClose:pressed { background: $danger; }
         QToolButton#topSearch { background: $panel; color: $dim; padding: 4px 10px; text-align: left; }
         QToolButton#topSearch:hover { background: $hover; color: $text; }
         QToolButton#topSearch[compact="true"] { padding: 4px 0; }

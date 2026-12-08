@@ -77,7 +77,7 @@ if(VCPKG_INSTALLED_DIR)
     endforeach()
     set(Qt6_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/Qt6" CACHE PATH "" FORCE)
 endif()
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Widgets Svg Network)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui GuiPrivate Widgets Svg Network)
 include(LilaDeployQt)
 include(LilaPySide)
 # Q_SIGNALS, Q_SLOTS and Q_EMIT only: the precompiled header puts Qt in every source, where signals, slots and emit are

@@ -26,6 +26,12 @@ public:
     TopBar(QMenuBar* bar, LayoutTabs* layoutTabs, QWidget* folder, QWidget* modes, iconBars::StateFn state, QWidget* parent);
     ~TopBar() override;
 
+    /** Minimize, maximize and close at the right end, for when Lila draws the window's title bar. */
+    void setWindowButtons(bool show);
+    QToolButton* maximizeButton() const { return mMax; }
+    /** Whether a point on the bar (the bar's coordinates) is empty space that drags the window. */
+    bool isEmptySpace(QPoint at) const;
+
     /** Sizes the bar to the room the menus leave; call when the menus shown change. */
     void relayout();
     QSize sizeHint() const override;
@@ -38,6 +44,7 @@ protected:
 private:
     void refreshPin();
     void refreshUnreal();
+    void refreshMaximize();
     /** The room the tabs need beside the row: they always fit between the menus and the right-hand controls. */
     int tabsReserve() const;
     /** The menu titles' width, counting the rows shown says to (the row and its index in the bar). */
@@ -54,6 +61,10 @@ private:
     QWidget* mModes = nullptr;
     LayoutTabs* mTabs = nullptr;
     QWidget* mItems = nullptr;
+    QWidget* mWindowButtons = nullptr;
+    QToolButton* mMin = nullptr;
+    QToolButton* mMax = nullptr;
+    QToolButton* mClose = nullptr;
     bool mConnected = false;
     int mWidth = 0;
     int mPrefListener = 0;

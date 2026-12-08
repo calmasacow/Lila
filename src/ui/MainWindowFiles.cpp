@@ -617,6 +617,8 @@ void MainWindow::refreshTitle()
     auto& ws = Workspace::get();
     QString scene = QString::fromStdString(io::displayName());
     QString title = scene + (io::modified() ? "*" : "");
+    if (mTitleLabel)
+        mTitleLabel->setText(title);
     if (ws.isOpen())
     {
         std::filesystem::path root = ws.root();

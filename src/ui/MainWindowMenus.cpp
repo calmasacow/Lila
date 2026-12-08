@@ -627,6 +627,13 @@ void MainWindow::buildStatusBar()
     items->setHideWhenEmpty(true);
     statusBar()->addPermanentWidget(items);
 
+    mTitleLabel = new QLabel(this);
+    mTitleLabel->setObjectName("sceneTitle");
+    mTitleLabel->setStyleSheet("color: #9a9a9a;");
+    mTitleLabel->hide();
+    statusBar()->addPermanentWidget(mTitleLabel);
+    refreshTitle();
+
     mSourceLabel = new QLabel(this);
     mSourceLabel->setStyleSheet("color: #9a9a9a;");
     statusBar()->addPermanentWidget(mSourceLabel);
