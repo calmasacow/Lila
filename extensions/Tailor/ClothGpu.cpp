@@ -179,12 +179,8 @@ enum Kernel
     KNedoGradient,
     KNedoGradStats,
     KNedoGradFold,
-    KNedoEnc1,
-    KNedoDense,
-    KNedoNorm,
-    KNedoMean,
-    KNedoWide,
-    KNedoDirection,
+    KNedoEncode,
+    KNedoBlock,
     KNedoPool,
     KNedoScale,
     KNedoApply,
@@ -197,8 +193,7 @@ constexpr const char* kEntries[KernelCount] = {"advanceSeamsCS", "beginStepCS", 
                                                "hashClearCS",    "hashInsertCS", "hashQueryCS",   "contactFinalizeCS",
                                                "edgeInsertCS",   "edgeQueryCS",
                                                "nedoInitCS",     "nedoGradientCS", "nedoGradStatsCS", "nedoGradFoldCS",
-                                               "nedoEnc1CS",     "nedoDenseCS",    "nedoNormCS",      "nedoMeanCS",
-                                               "nedoWideCS",     "nedoDirectionCS", "nedoPoolCS",     "nedoScaleCS",
+                                               "nedoEncodeCS",   "nedoBlockCS",    "nedoPoolCS",      "nedoScaleCS",
                                                "nedoApplyCS",    "nedoEndStepCS",  "creaseFlowCS"};
 
 float bitsToFloat(uint32_t u)
@@ -816,8 +811,8 @@ struct ClothGpu::Impl
             for (int b : {BWeights, BGraphOff, BGraphAdj})
                 upload(r, b, nullptr, 16);
         upload(r, BSpare2, nullptr, 16);
-        upload(r, BScratch, nullptr, size_t(n) * kNedoWidth * 4);
-        upload(r, BWide, nullptr, size_t(n) * 4 * kNedoWidth * 4);
+        upload(r, BScratch, nullptr, 16);
+        upload(r, BWide, nullptr, 16);
         if (nedo)
             upload(r, BWeightsT, transposedWeights(*net));
         else
@@ -927,21 +922,7 @@ struct ClothGpu::Impl
         r.barrier();
     }
 
-    /** Items [0, count) of kernel k in 64-thread groups with a pass number, then a barrier. */
-    void dispatchPass(gpu::Recorder& r, uint64_t scene, Kernel k, uint32_t count, uint32_t pass)
-    {
-        const uint32_t chunk = gpu::Recorder::maxGroups * kGroup;
-        for (uint32_t done = 0; done < count; done += chunk)
-        {
-            const uint32_t c = std::min(chunk, count - done);
-            ClothPush push{scene, done, c, pass, 0};
-            r.dispatch(k, &push, (c + kGroup - 1) / kGroup);
-        }
-        if (count)
-            r.barrier();
-    }
-
-    /** count workgroups of kernel k (256-thread reductions), pass selecting its phase, then a barrier. */
+    /** count workgroups of kernel k (one per vertex, or 256-thread reductions), pass selecting its phase, then a barrier. */
     void dispatchGroups(gpu::Recorder& r, uint64_t scene, Kernel k, uint32_t groups, uint32_t pass)
     {
         const uint32_t chunk = gpu::Recorder::maxGroups;
@@ -964,18 +945,9 @@ struct ClothGpu::Impl
         dispatchGroups(r, scene, KNedoGradFold, 1, 0);
         dispatchGroups(r, scene, KNedoGradStats, nedoBlocks, 1);
         dispatchGroups(r, scene, KNedoGradFold, 1, 1);
-        const uint32_t nw = n * kNedoWidth;
-        dispatch(r, scene, KNedoEnc1, 0, nw);
-        dispatchPass(r, scene, KNedoDense, nw, 0);
-        dispatchPass(r, scene, KNedoNorm, n, 0);
-        dispatch(r, scene, KNedoMean, 0, nw);
-        dispatchPass(r, scene, KNedoDense, nw, 1);
-        dispatchPass(r, scene, KNedoNorm, n, 1);
-        dispatch(r, scene, KNedoWide, 0, n * 4 * kNedoWidth);
-        dispatchPass(r, scene, KNedoDense, nw, 2);
-        dispatchPass(r, scene, KNedoNorm, n, 2);
-        dispatchPass(r, scene, KNedoDense, nw, 3);
-        dispatch(r, scene, KNedoDirection, 0, n);
+        // One workgroup of kNedoWidth threads per vertex for the network's two passes.
+        dispatchGroups(r, scene, KNedoEncode, n, 0);
+        dispatchGroups(r, scene, KNedoBlock, n, 0);
         dispatchGroups(r, scene, KNedoPool, nedoBlocks * kNedoWidth, 0);
         dispatchGroups(r, scene, KNedoScale, 1, 0);
         dispatch(r, scene, KNedoApply, 0, n);
