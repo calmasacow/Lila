@@ -319,6 +319,47 @@ def gradient(x, P):
     return grad.masked_fill(P.held[:, None], 0.0)
 
 
+def jacobi_diagonal(x, P):
+    """A diagonal estimate of the incremental potential's Hessian per vertex: inertia, membrane, bending, links and
+    body contact. The teacher's preconditioner (the paper finds NeDO learns about this)."""
+    n = len(x)
+    d = P.mass / (H * H)
+    t = P.tris
+    b = P.memb
+    c = torch.stack([-(b[:, 0] + b[:, 2]), b[:, 0], b[:, 2]], 1), torch.stack([-(b[:, 1] + b[:, 3]), b[:, 1], b[:, 3]], 1)
+    k = (b[:, 5] + b[:, 6] + b[:, 7]) * b[:, 4] * P.stretch
+    tri = k[:, None] * (c[0] ** 2 + c[1] ** 2)
+    d = d.index_add(0, t.reshape(-1), tri.reshape(-1))
+    if len(P.hinges):
+        hv = P.hinges
+        e = (x[hv[:, 1]] - x[hv[:, 0]]).norm(dim=-1).clamp_min(1e-6)
+        a1 = torch.linalg.cross(x[hv[:, 1]] - x[hv[:, 0]], x[hv[:, 2]] - x[hv[:, 0]]).norm(dim=-1).clamp_min(1e-12)
+        a2 = torch.linalg.cross(x[hv[:, 3]] - x[hv[:, 0]], x[hv[:, 1]] - x[hv[:, 0]]).norm(dim=-1).clamp_min(1e-12)
+        g2 = (e / a1) ** 2 + (e / a2) ** 2
+        d = d.index_add(0, hv[:, 2], P.hinge_k * (e / a1) ** 2).index_add(0, hv[:, 3], P.hinge_k * (e / a2) ** 2)
+        d = d.index_add(0, hv[:, 0], P.hinge_k * 0.25 * g2).index_add(0, hv[:, 1], P.hinge_k * 0.25 * g2)
+    if len(P.links):
+        d = d.index_add(0, P.links[:, 0], P.link_k).index_add(0, P.links[:, 1], P.link_k)
+    r = P.radius
+    pen = torch.relu(r - ((x - P.plane_p) * P.plane_n).sum(-1))
+    floor_pen = torch.relu(r - (x[:, 1] - P.floor))
+    d = d + 2 * BODY_K * (pen + floor_pen) / r
+    return d.clamp_min(1e-12)
+
+
+def teacher_step(x, g, P, batch):
+    """The teacher's update per instance: the Jacobi-preconditioned step scaled to the line-search optimum, the
+    curvature along it read from the gradient at its far end."""
+    p = -g / jacobi_diagonal(x, P)[:, None]
+    p = p.masked_fill(P.held[:, None], 0.0)
+    g1 = gradient(x + p, P)
+    seg = lambda v: torch.zeros(batch, device=x.device).index_add_(0, P.objects, v)
+    d0 = seg((g * p).sum(-1))
+    d1 = seg((g1 * p).sum(-1))
+    t = torch.where((d0 < 0) & (d1 - d0 > 0), -d0 / (d1 - d0).clamp_min(1e-30), torch.ones_like(d0))
+    return p * t.clamp(0.0, 2.0)[P.objects][:, None]
+
+
 # Bodies -----------------------------------------------------------------------------------------------------------
 
 @wp.kernel
@@ -478,7 +519,8 @@ class Trainer:
             self.opts = [torch.optim.Muon(mats, lr=args.lr, adjust_lr_fn="match_rms_adamw", weight_decay=0.0),
                          torch.optim.AdamW(rest, lr=args.lr, weight_decay=0.0)]
         else:
-            self.opts = [torch.optim.AdamW(self.net.parameters(), lr=args.lr, weight_decay=0.0)]
+            # A tiny eps: once the step scale is small, so are the gradients, and the default eps would freeze learning.
+            self.opts = [torch.optim.AdamW(self.net.parameters(), lr=args.lr, weight_decay=0.0, eps=args.eps)]
         self.step = 0
 
     # --- instance lifecycle
@@ -619,6 +661,20 @@ class Trainer:
                         t.add_(gr / norm_b / len(batch))
                 for p, t in zip(params, total):
                     p.grad = t
+            elif args.scale_target > 0:
+                # The direction learns from the potential after the step, with the scale held fixed; the scale learns
+                # to hit the line-search optimum along that step, read from the gradients at both ends.
+                d = update.detach()
+                seg = lambda v: torch.zeros(len(batch), device=self.device).index_add_(0, P.objects, v)
+                gd0 = seg((grad_now * d).sum(-1))
+                gd1 = seg((safe_next * d).sum(-1))
+                curv = gd1 - gd0
+                t = torch.where((gd0 < 0) & (curv > 0), -gd0 / curv.clamp_min(1e-30), torch.where(gd0 >= 0, 0.1, 3.0))
+                target = log_scale.detach().mean(-1) + torch.log(t.clamp(1e-3, 1e3))
+                fixed = log_scale.detach().exp()[P.objects] * self.net.last_direction
+                energy_loss = (fixed * safe_next * weight[:, None]).sum() / len(batch)
+                scale_loss = ((log_scale.mean(-1) - target)[ok] ** 2).mean() if bool(ok.any()) else log_scale.sum() * 0
+                (energy_loss + args.scale_target * scale_loss).backward()
             else:
                 (update * safe_next * weight[:, None]).sum().div(len(batch)).backward()
             ratios.append((norm_next / norm_now.clamp_min(1e-20)).detach())
@@ -676,6 +732,9 @@ def main():
     p.add_argument("--save-every", type=int, default=2000)
     p.add_argument("--resume", default="")
     p.add_argument("--dir-init", type=float, default=0.0, help="std of the direction head's last layer at start; 0 is zeros")
+    p.add_argument("--scale-target", type=float, default=1.0,
+                   help="weight of the line-search target on the step scale; 0 trains the scale from the potential alone")
+    p.add_argument("--eps", type=float, default=1e-20, help="AdamW eps")
     p.add_argument("--optimizer", default="adamw", choices=["adamw", "muon"],
                    help="adamw converges in the step budget a single GPU affords; muon is the paper's")
     p.add_argument("--norm", default="param", choices=["param", "scale", "next", "now"], help="per-instance gradient normalisation")

@@ -163,6 +163,7 @@ class LearnedOptimizer(nn.Module):
         controller = 2.0 * torch.tanh(self.scale_head(pooled) / 2.0) - 1.0
         new_log_scale = (log_scale + controller).clamp_min(MIN_LOG_SCALE)
         update = (new_log_scale.exp()[objects] * direction).masked_fill(mask, 0)
+        self.last_direction = direction.masked_fill(mask, 0)
         return update, raw, new_log_scale
 
     def initial_history(self, positions):
