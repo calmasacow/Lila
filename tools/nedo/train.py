@@ -467,8 +467,11 @@ class Trainer:
             self.net.load_state_dict(torch.load(args.resume, map_location=device, weights_only=True)["network"])
         mats = [p for p in self.net.parameters() if p.ndim == 2]
         rest = [p for p in self.net.parameters() if p.ndim != 2]
-        self.opts = [torch.optim.Muon(mats, lr=args.lr, adjust_lr_fn="match_rms_adamw", weight_decay=0.0),
-                     torch.optim.AdamW(rest, lr=args.lr, weight_decay=0.0)]
+        if args.optimizer == "muon":
+            self.opts = [torch.optim.Muon(mats, lr=args.lr, adjust_lr_fn="match_rms_adamw", weight_decay=0.0),
+                         torch.optim.AdamW(rest, lr=args.lr, weight_decay=0.0)]
+        else:
+            self.opts = [torch.optim.AdamW(self.net.parameters(), lr=args.lr, weight_decay=0.0)]
         self.step = 0
 
     # --- instance lifecycle
@@ -640,6 +643,8 @@ def main():
     p.add_argument("--save-every", type=int, default=2000)
     p.add_argument("--resume", default="")
     p.add_argument("--dir-init", type=float, default=0.0, help="std of the direction head's last layer at start; 0 is zeros")
+    p.add_argument("--optimizer", default="adamw", choices=["adamw", "muon"],
+                   help="adamw converges in the step budget a single GPU affords; muon is the paper's")
     p.add_argument("--norm", default="next", choices=["next", "now"], help="per-instance gradient normalisation")
     args = p.parse_args()
     if args.unlock <= 0:

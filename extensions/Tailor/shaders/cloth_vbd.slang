@@ -97,6 +97,10 @@ struct ClothScene
     uint* graphOff;     // vertex adjacency (self included) in CSR form
     uint* graphAdj;
     uint* spare2;
+    float* scratch;     // nVerts x kWidth: an intermediate layer
+    float* wide;        // nVerts x kWide: the block's MLP hidden layer
+    float* weightsT;    // weights with every matrix transposed ([in][out]), so a warp's outputs read adjacent words
+    uint* spare3;
 
     uint nVerts, nTris, nHinges, nLinks;
     uint nColliders, hashMask, selfCollision, nMovable;
@@ -1324,15 +1328,24 @@ void nedoGradFoldCS(uint3 tid: SV_DispatchThreadID)
     s->nedo[4] = peak > 0.0 ? max(peak * sqrt(max(ms, tiny)), tiny) : tiny;
 }
 
-/** Features, encoder, and the block's input norm. */
+/** Column o of a dense layer from the transposed weights, over x[0..inputs) stored at xBase in buf. */
+float denseT(ClothScene* s, uint base, uint inputs, uint outputs, uint o, float* buf, uint xBase)
+{
+    float acc = 0.0;
+    for (uint k = 0; k < inputs; ++k)
+        acc += s->weightsT[base + k * outputs + o] * buf[xBase + k];
+    return acc;
+}
+
+/** The encoder's first layer, one thread per (vertex, channel), from the vertex's features. */
 [shader("compute")]
 [numthreads(64, 1, 1)]
-void nedoEncodeCS(uint3 tid: SV_DispatchThreadID)
+void nedoEnc1CS(uint3 tid: SV_DispatchThreadID)
 {
     if (tid.x >= pc.count)
         return;
     ClothScene* s = pc.scene;
-    uint i = pc.first + tid.x;
+    uint t = pc.first + tid.x, i = t / kWidth, o = t % kWidth;
     float rms = s->nedo[4];
     float3 scale = max(exp(float3(s->nedo[0], s->nedo[1], s->nedo[2])), float3(1.17549435e-38));
     bool h = held(s, i);
@@ -1341,70 +1354,96 @@ void nedoEncodeCS(uint3 tid: SV_DispatchThreadID)
     float3 lu = h ? float3(0.0) : s->lastUpdate[i].xyz / scale;
     float f[9] = { softClip(g.x), softClip(g.y), softClip(g.z), softClip(lg.x), softClip(lg.y), softClip(lg.z),
                    softClip(lu.x), softClip(lu.y), softClip(lu.z) };
-    float a[kWidth];
-    for (uint o = 0; o < kWidth; ++o)
-        a[o] = silu(denseRow(s, kEnc1, o, f) + s->weights[kEnc1 + kWidth * 9u + o]);
-    float v[kWidth];
-    for (uint o = 0; o < kWidth; ++o)
-    {
-        v[o] = denseRow(s, kEnc2, o, a) + s->weights[kEnc2 + kWidth * kWidth + o];
-        s->hidden[i * kWidth + o] = v[o];
-    }
-    layerNorm(s, kNorm1, v);
-    for (uint o = 0; o < kWidth; ++o)
-        s->normed[i * kWidth + o] = v[o];
+    s->scratch[t] = silu(denseRow(s, kEnc1, o, f) + s->weights[kEnc1 + kWidth * 9u + o]);
 }
 
-/** The graph block (neighbour mean, projection, MLP), the output norm and the direction head. */
+/** pass 0: hidden = encoder layer 2 (scratch). pass 1: hidden += projection (scratch). pass 2: hidden += MLP out (wide).
+ *  pass 3: scratch = SiLU(direction layer 1 of the output norm). One thread per (vertex, channel). */
 [shader("compute")]
 [numthreads(64, 1, 1)]
-void nedoBlockCS(uint3 tid: SV_DispatchThreadID)
+void nedoDenseCS(uint3 tid: SV_DispatchThreadID)
+{
+    if (tid.x >= pc.count)
+        return;
+    ClothScene* s = pc.scene;
+    uint t = pc.first + tid.x, i = t / kWidth, o = t % kWidth;
+    if (pc.pass == 0u)
+        s->hidden[t] = denseT(s, kEnc2, kWidth, kWidth, o, s->scratch, i * kWidth) + s->weights[kEnc2 + kWidth * kWidth + o];
+    else if (pc.pass == 1u)
+        s->hidden[t] += denseT(s, kProj, kWidth, kWidth, o, s->scratch, i * kWidth) + s->weights[kProj + kWidth * kWidth + o];
+    else if (pc.pass == 2u)
+        s->hidden[t] += denseT(s, kMlp2, kWide, kWidth, o, s->wide, i * kWide) + s->weights[kMlp2 + kWidth * kWide + o];
+    else
+        s->scratch[t] = silu(denseT(s, kDir1, kWidth, kWidth, o, s->outNorm, i * kWidth) + s->weights[kDir1 + kWidth * kWidth + o]);
+}
+
+/** pass 0: normed = LN1(hidden). pass 1: normed = LN2(hidden). pass 2: outNorm = output LN(hidden). One thread per vertex. */
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void nedoNormCS(uint3 tid: SV_DispatchThreadID)
 {
     if (tid.x >= pc.count)
         return;
     ClothScene* s = pc.scene;
     uint i = pc.first + tid.x;
-    float mean[kWidth];
+    float v[kWidth];
     for (uint c = 0; c < kWidth; ++c)
-        mean[c] = 0.0;
+        v[c] = s->hidden[i * kWidth + c];
+    layerNorm(s, pc.pass == 0u ? kNorm1 : pc.pass == 1u ? kNorm2 : kOutNorm, v);
+    for (uint c = 0; c < kWidth; ++c)
+    {
+        if (pc.pass == 2u)
+            s->outNorm[i * kWidth + c] = v[c];
+        else
+            s->normed[i * kWidth + c] = v[c];
+    }
+}
+
+/** The neighbour mean of the block's input norm, into scratch. One thread per (vertex, channel). */
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void nedoMeanCS(uint3 tid: SV_DispatchThreadID)
+{
+    if (tid.x >= pc.count)
+        return;
+    ClothScene* s = pc.scene;
+    uint t = pc.first + tid.x, i = t / kWidth, c = t % kWidth;
     uint begin = s->graphOff[i], end = s->graphOff[i + 1];
+    float sum = 0.0;
     for (uint k = begin; k < end; ++k)
-    {
-        uint j = s->graphAdj[k];
-        for (uint c = 0; c < kWidth; ++c)
-            mean[c] += s->normed[j * kWidth + c];
-    }
-    float inv = 1.0 / float(max(1u, end - begin));
-    for (uint c = 0; c < kWidth; ++c)
-        mean[c] *= inv;
-    float h[kWidth];
-    for (uint o = 0; o < kWidth; ++o)
-        h[o] = s->hidden[i * kWidth + o] + denseRow(s, kProj, o, mean) + s->weights[kProj + kWidth * kWidth + o];
-    float n2[kWidth];
-    for (uint c = 0; c < kWidth; ++c)
-        n2[c] = h[c];
-    layerNorm(s, kNorm2, n2);
-    // The 4x-wide hidden layer is never stored: each unit is formed, activated and folded into the output at once.
-    float acc[kWidth];
-    for (uint c = 0; c < kWidth; ++c)
-        acc[c] = 0.0;
-    for (uint j = 0; j < kWide; ++j)
-    {
-        float u = gelu(denseRow(s, kMlp1, j, n2) + s->weights[kMlp1 + kWide * kWidth + j]);
-        for (uint o = 0; o < kWidth; ++o)
-            acc[o] += s->weights[kMlp2 + o * kWide + j] * u;
-    }
-    for (uint o = 0; o < kWidth; ++o)
-        h[o] += acc[o] + s->weights[kMlp2 + kWidth * kWide + o];
-    layerNorm(s, kOutNorm, h);
-    for (uint o = 0; o < kWidth; ++o)
-        s->outNorm[i * kWidth + o] = h[o];
-    float a[kWidth];
-    for (uint o = 0; o < kWidth; ++o)
-        a[o] = silu(denseRow(s, kDir1, o, h) + s->weights[kDir1 + kWidth * kWidth + o]);
+        sum += s->normed[s->graphAdj[k] * kWidth + c];
+    s->scratch[t] = sum * (1.0 / float(max(1u, end - begin)));
+}
+
+/** The block's wide hidden layer. One thread per (vertex, wide unit). */
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void nedoWideCS(uint3 tid: SV_DispatchThreadID)
+{
+    if (tid.x >= pc.count)
+        return;
+    ClothScene* s = pc.scene;
+    uint t = pc.first + tid.x, i = t / kWide, j = t % kWide;
+    s->wide[t] = gelu(denseT(s, kMlp1, kWidth, kWide, j, s->normed, i * kWidth) + s->weights[kMlp1 + kWide * kWidth + j]);
+}
+
+/** The direction head's output layer, one thread per vertex. */
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void nedoDirectionCS(uint3 tid: SV_DispatchThreadID)
+{
+    if (tid.x >= pc.count)
+        return;
+    ClothScene* s = pc.scene;
+    uint i = pc.first + tid.x;
     float3 d;
     for (uint k = 0; k < 3u; ++k)
-        d[k] = tanh(denseRow(s, kDir2, k, a) + s->weights[kDir2 + 3u * kWidth + k]);
+    {
+        float acc = 0.0;
+        for (uint c = 0; c < kWidth; ++c)
+            acc += s->weights[kDir2 + k * kWidth + c] * s->scratch[i * kWidth + c];
+        d[k] = tanh(acc + s->weights[kDir2 + 3u * kWidth + k]);
+    }
     s->dir[i] = float4(d, 0.0);
 }
 

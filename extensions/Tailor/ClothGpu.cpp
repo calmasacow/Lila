@@ -112,6 +112,10 @@ enum Buf
     BGraphOff,
     BGraphAdj,
     BSpare2,
+    BScratch,
+    BWide,
+    BWeightsT,
+    BSpare3,
     BufCount
 };
 
@@ -130,8 +134,8 @@ struct GpuScene
     float nedoBodyK, nedoClothK, nedoFrictionEps;
     float gravity[4];
 };
-static_assert(BufCount == 60);
-static_assert(offsetof(GpuScene, gravity) == 592 && sizeof(GpuScene) == 608);
+static_assert(BufCount == 64);
+static_assert(offsetof(GpuScene, gravity) == 624 && sizeof(GpuScene) == 640);
 
 // NeDO energies, as ClothSolver's (cubic contact k pen^3 / (3 r), friction ramping in below 0.01 m/s).
 constexpr float kNedoBodyStiffness = 2e3f;
@@ -174,8 +178,12 @@ enum Kernel
     KNedoGradient,
     KNedoGradStats,
     KNedoGradFold,
-    KNedoEncode,
-    KNedoBlock,
+    KNedoEnc1,
+    KNedoDense,
+    KNedoNorm,
+    KNedoMean,
+    KNedoWide,
+    KNedoDirection,
     KNedoPool,
     KNedoScale,
     KNedoApply,
@@ -187,7 +195,8 @@ constexpr const char* kEntries[KernelCount] = {"advanceSeamsCS", "beginStepCS", 
                                                "hashClearCS",    "hashInsertCS", "hashQueryCS",   "contactFinalizeCS",
                                                "edgeInsertCS",   "edgeQueryCS",
                                                "nedoInitCS",     "nedoGradientCS", "nedoGradStatsCS", "nedoGradFoldCS",
-                                               "nedoEncodeCS",   "nedoBlockCS",    "nedoPoolCS",      "nedoScaleCS",
+                                               "nedoEnc1CS",     "nedoDenseCS",    "nedoNormCS",      "nedoMeanCS",
+                                               "nedoWideCS",     "nedoDirectionCS", "nedoPoolCS",     "nedoScaleCS",
                                                "nedoApplyCS",    "nedoEndStepCS"};
 
 float bitsToFloat(uint32_t u)
@@ -611,6 +620,38 @@ uint32_t nextPow2(uint32_t v)
     return p;
 }
 
+/** Network::packed with every weight matrix transposed to [in][out]; biases and norms as they are. */
+std::vector<float> transposedWeights(const lila::nedo::Network& net)
+{
+    std::vector<float> out;
+    auto linear = [&](const lila::nedo::Linear& l) {
+        for (int k = 0; k < l.in; ++k)
+            for (int o = 0; o < l.out; ++o)
+                out.push_back(l.weight[size_t(o) * size_t(l.in) + size_t(k)]);
+        out.insert(out.end(), l.bias.begin(), l.bias.end());
+    };
+    auto norm = [&](const lila::nedo::Norm& n) {
+        out.insert(out.end(), n.gamma.begin(), n.gamma.end());
+        out.insert(out.end(), n.beta.begin(), n.beta.end());
+    };
+    linear(net.encoder1);
+    linear(net.encoder2);
+    for (const lila::nedo::Block& b : net.blocks)
+    {
+        norm(b.norm1);
+        linear(b.projection);
+        norm(b.norm2);
+        linear(b.mlp1);
+        linear(b.mlp2);
+    }
+    norm(net.outputNorm);
+    linear(net.direction1);
+    linear(net.direction2);
+    linear(net.scale1);
+    linear(net.scale2);
+    return out;
+}
+
 bool validGrid(const Sdf& s) { return s.nx >= 2 && s.ny >= 2 && s.nz >= 2 && s.cell > 0.f && s.values.size() >= size_t(s.nx) * s.ny * s.nz; }
 
 /** Session ids past the topology buffers. */
@@ -772,6 +813,13 @@ struct ClothGpu::Impl
             for (int b : {BWeights, BGraphOff, BGraphAdj})
                 upload(r, b, nullptr, 16);
         upload(r, BSpare2, nullptr, 16);
+        upload(r, BScratch, nullptr, size_t(n) * kNedoWidth * 4);
+        upload(r, BWide, nullptr, size_t(n) * 4 * kNedoWidth * 4);
+        if (nedo)
+            upload(r, BWeightsT, transposedWeights(*net));
+        else
+            upload(r, BWeightsT, nullptr, 16);
+        upload(r, BSpare3, nullptr, 16);
     }
 
     void uploadColliders(gpu::Recorder& r)
@@ -867,6 +915,20 @@ struct ClothGpu::Impl
         r.barrier();
     }
 
+    /** Items [0, count) of kernel k in 64-thread groups with a pass number, then a barrier. */
+    void dispatchPass(gpu::Recorder& r, uint64_t scene, Kernel k, uint32_t count, uint32_t pass)
+    {
+        const uint32_t chunk = gpu::Recorder::maxGroups * kGroup;
+        for (uint32_t done = 0; done < count; done += chunk)
+        {
+            const uint32_t c = std::min(chunk, count - done);
+            ClothPush push{scene, done, c, pass, 0};
+            r.dispatch(k, &push, (c + kGroup - 1) / kGroup);
+        }
+        if (count)
+            r.barrier();
+    }
+
     /** count workgroups of kernel k (256-thread reductions), pass selecting its phase, then a barrier. */
     void dispatchGroups(gpu::Recorder& r, uint64_t scene, Kernel k, uint32_t groups, uint32_t pass)
     {
@@ -890,8 +952,18 @@ struct ClothGpu::Impl
         dispatchGroups(r, scene, KNedoGradFold, 1, 0);
         dispatchGroups(r, scene, KNedoGradStats, nedoBlocks, 1);
         dispatchGroups(r, scene, KNedoGradFold, 1, 1);
-        dispatch(r, scene, KNedoEncode, 0, n);
-        dispatch(r, scene, KNedoBlock, 0, n);
+        const uint32_t nw = n * kNedoWidth;
+        dispatch(r, scene, KNedoEnc1, 0, nw);
+        dispatchPass(r, scene, KNedoDense, nw, 0);
+        dispatchPass(r, scene, KNedoNorm, n, 0);
+        dispatch(r, scene, KNedoMean, 0, nw);
+        dispatchPass(r, scene, KNedoDense, nw, 1);
+        dispatchPass(r, scene, KNedoNorm, n, 1);
+        dispatch(r, scene, KNedoWide, 0, n * 4 * kNedoWidth);
+        dispatchPass(r, scene, KNedoDense, nw, 2);
+        dispatchPass(r, scene, KNedoNorm, n, 2);
+        dispatchPass(r, scene, KNedoDense, nw, 3);
+        dispatch(r, scene, KNedoDirection, 0, n);
         dispatchGroups(r, scene, KNedoPool, nedoBlocks * kNedoWidth, 0);
         dispatchGroups(r, scene, KNedoScale, 1, 0);
         dispatch(r, scene, KNedoApply, 0, n);
