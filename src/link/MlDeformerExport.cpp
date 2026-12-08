@@ -31,8 +31,9 @@ fs::path resolveFolder(const std::string& s)
     return p.lexically_normal();
 }
 
-/** Synchronous importAsset; returns the first asset path. */
-std::string importInto(RpcClient& client, const fs::path& file, json mapping, json& log)
+/** Synchronous importAsset; returns the asset of the given class (a skeletal import also makes a skeleton and a physics
+ *  asset, in no set order), or the first one when no class is given. */
+std::string importInto(RpcClient& client, const fs::path& file, json mapping, json& log, const std::string& wantClass = {})
 {
     RpcResult r = client.call("importAsset", importParams(file, mapping), importCallOptions());
     if (!r.ok)
@@ -45,6 +46,11 @@ std::string importInto(RpcClient& client, const fs::path& file, json mapping, js
     const json assets = r.result.value("assets", json::array());
     if (assets.empty() || !assets[0].is_string())
         throw CommandError("exportMLDeformer: Unreal imported nothing from " + file.filename().string());
+    if (!wantClass.empty())
+        for (const json& asset : assets)
+            if (asset.is_string())
+                if (RpcResult info = client.call("assetInfo", {{"path", asset}}); info.ok && info.result.value("class", std::string()) == wantClass)
+                    return asset.get<std::string>();
     return assets[0].get<std::string>();
 }
 /**
@@ -272,7 +278,8 @@ void registerMlDeformerCommands()
             const std::string cp = a.has("contentPath") ? a.get<std::string>("contentPath") : "/Game/MLDeformer/" + name;
             const bool save = a.get<bool>("save");
             json warnings = json::array();
-            const std::string skel = importInto(*client, meshFile, {{"contentPath", cp + "/SK_" + name}, {"kind", "skeletal"}, {"save", save}}, warnings);
+            const std::string skel = importInto(*client, meshFile, {{"contentPath", cp + "/SK_" + name}, {"kind", "skeletal"}, {"save", save}}, warnings,
+                                            "SkeletalMesh");
             RpcResult info = client->call("assetInfo", {{"path", skel}});
             const std::string skeleton = info.ok ? info.result.value("skeleton", std::string()) : std::string();
             json animMapping = {{"contentPath", cp + "/A_" + name + "_" + take}, {"kind", "animation"}, {"save", save}};
