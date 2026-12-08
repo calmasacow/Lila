@@ -7,6 +7,7 @@
 #include <lila/Command.h>
 #include <lila/Extension.h>
 #include <lila/Mesh.h>
+#include <lila/MeshOps.h>
 #include <lila/Profile.h>
 #include <lila/Transform.h>
 
@@ -621,6 +622,75 @@ void registerCommands(ext::Context& ctx)
             return reportOf(g, s.world(), t, o.gravity, t >= total);
         },
         .examples = {"shake('shelf', amplitude=[4, 0, 0], duration=1.5)"},
+    });
+
+    ctx.registerCommand({
+        .name = "drapeSheet",
+        .doc = "Throw a sheet over things: a tarp, tablecloth or dust sheet dropped from above the given meshes and draped "
+               "over them as cloth, kept as a new mesh. Runs Tailor's drape (tailorDrapeMesh) with the NeDO solver by "
+               "default. Returns the sheet and how the drape went.",
+        .positionalDoc = "meshes to cover (default the selection)",
+        .flags = {{"size", "sz", T::Float, nullptr, "Sheet width and depth, cm. Default: 1.5 times the meshes' widest side.", {}, {}, 1.0},
+                  {"height", "ht", T::Float, 15.0, "How far above the meshes it starts, cm.", {}, {}, 0.0},
+                  {"detail", "d", T::Float, 3.0, "Cloth edge length, cm.", {}, {}, 0.5, 50.0},
+                  {"fabric", "fab", T::String, "Canvas", "Tailor fabric preset."},
+                  {"solver", "sv", T::String, "nedo", "nedo or avbd.", {"nedo", "avbd"}},
+                  {"creases", "cr", T::Float, 0.0, "Folds past this many degrees keep their shape. 0 is elastic.", {}, {}, 0.0, 180.0},
+                  {"frames", "f", T::Int, int64_t(300), "Most frames to run; it stops once settled.", {}, {}, 1.0, 5000.0},
+                  {"name", "n", T::String, "Sheet", "Name of the new mesh."}},
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            std::vector<std::string> names = a.objects();
+            if (names.empty())
+                for (NodeId id : g.selection())
+                    if (const Node* n = g.node(id))
+                        names.push_back(n->path());
+            if (names.empty())
+                throw CommandError("drapeSheet: select the meshes to cover");
+            const std::vector<NodeId> meshes = meshesNamed(g, names, "drapeSheet");
+            g.evaluate();
+            glm::dvec3 lo(1e30), hi(-1e30);
+            for (NodeId id : meshes)
+            {
+                const Node* n = g.node(id);
+                const scene::MeshPtr& m = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+                const glm::dmat4& w = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
+                if (!m)
+                    continue;
+                for (lila::geo::Index p = 0; p < m->pointCapacity(); ++p)
+                {
+                    const glm::dvec3 q = glm::dvec3(w * glm::dvec4(m->position(p), 1.0));
+                    lo = glm::min(lo, q);
+                    hi = glm::max(hi, q);
+                }
+            }
+            if (lo.x > hi.x)
+                throw CommandError("drapeSheet: the meshes have no geometry");
+            const double size = a.has("size") ? a.get<double>("size") : 1.5 * std::max(hi.x - lo.x, hi.z - lo.z);
+            const double detail = a.get<double>("detail");
+            lila::geo::PlaneOptions po;
+            po.width = po.depth = size;
+            po.subdivX = po.subdivZ = std::clamp(int(std::ceil(size / detail)), 1, 400);
+            Node* sheet = g.createNode(*scene::types::find("mesh"), a.get<std::string>("name"), scene::kNoNode, true);
+            g.setValue({sheet->id(), scene::MeshNode::kInMesh, -1}, scene::MeshPtr(std::make_shared<lila::geo::Mesh>(lila::geo::makePlane(po))));
+            g.setValue({sheet->id(), scene::Transform::kTranslate},
+                       glm::dvec3(0.5 * (lo.x + hi.x), hi.y + a.get<double>("height"), 0.5 * (lo.z + hi.z)));
+            json colliders = json::array();
+            for (NodeId id : meshes)
+                colliders.push_back(g.node(id)->path());
+            json result = ops::execute("tailorDrapeMesh",
+                                       {{"args", json::array({sheet->path()})},
+                                        {"colliders", colliders},
+                                        {"fabric", a.get<std::string>("fabric")},
+                                        {"frames", a.get<int64_t>("frames")},
+                                        {"detail", 0.0},
+                                        {"solver", a.get<std::string>("solver")},
+                                        {"creases", a.get<double>("creases")}},
+                                       CallSource::Script);
+            result["sheet"] = sheet->path();
+            return result;
+        },
+        .examples = {"drapeSheet(['crate_01', 'crate_02'], fabric='Canvas')", "drapeSheet('table', size=180, creases=15)"},
     });
 
     ctx.registerCommand({
