@@ -208,11 +208,13 @@ DistanceGrid DistanceGrid::fromTriangles(const std::vector<vec3>& points, const 
     return g;
 }
 
+static bool finite(const vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+
 float DistanceGrid::sample(const vec3& p, vec3* gradient) const
 {
     if (gradient)
         *gradient = vec3(0, 1, 0);
-    if (!valid())
+    if (!valid() || !finite(p))
         return 1e30f;
     const vec3 u = (p - origin) / cell;
     const vec3 uc = glm::clamp(u, vec3(0.f), vec3(dims - 1));
@@ -745,13 +747,17 @@ void Deformable::substep()
     {
         tbb::parallel_for(tbb::blocked_range<int>(0, n, 256), [&](const tbb::blocked_range<int>& r) {
             for (int i = r.begin(); i != r.end(); ++i)
-                mGrad[size_t(i)] = mHeld[size_t(i)] ? vec3(0.f) : gradientAt(i);
+            {
+                const vec3 g = mHeld[size_t(i)] ? vec3(0.f) : gradientAt(i);
+                // A non-finite gradient sits the vertex out this iteration rather than poisoning the network's RMS.
+                mGrad[size_t(i)] = finite(g) ? g : vec3(0.f);
+            }
         });
         propose(*mNet, mGraph, mGrad, mHeld, mHistory, mStep, mScratch);
         bool clamped = false;
         for (int i = 0; i < n; ++i)
         {
-            if (mHeld[size_t(i)])
+            if (mHeld[size_t(i)] || !finite(mStep[size_t(i)]))
             {
                 mStep[size_t(i)] = vec3(0.f);
                 continue;
