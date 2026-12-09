@@ -681,6 +681,9 @@ class Trainer:
         if free:
             # No body: the garment falls freely, or hangs from its top edge.
             inst.free = True
+            if self.args.free_horizons:
+                # Long rollouts so the network sees cloth come to rest and stay there.
+                inst.horizon = self.rng.choice([int(h) for h in self.args.free_horizons.split(",")])
             inst.x = g.drape.clone()
             inst.motion = None
             inst.body_now = inst.body.rest_t
@@ -911,6 +914,7 @@ def main():
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--sewing", type=float, default=0.25, help="share of instances sewing panels shut")
     p.add_argument("--solids", type=float, default=0.0, help="share of instances that are soft solids (tets) on a floor")
+    p.add_argument("--free-horizons", default="", help="comma-separated horizons for free instances instead of the curriculum's")
     p.add_argument("--props", type=float, default=0.0, help="share of falling (unhung) free instances dropped onto a box or sphere")
     p.add_argument("--hang-points", type=float, default=0.0, help="share of hanging instances held by 1 to 3 points instead of the whole top edge")
     p.add_argument("--free", type=float, default=0.0, help="share of instances with no body: falling or hanging")
