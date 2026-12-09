@@ -568,6 +568,8 @@ void registerUi(ext::Context& ctx)
                        .icon = "tent", .keywords = {"tarp", "tablecloth", "dust sheet", "cover", "cloth", "drape", "throw"}});
     for (const char* id : {"stagehand.settle", "stagehand.drop", "stagehand.wiggle", "stagehand.shake", "stagehand.drapeSheet", "stagehand.check"})
         menus::addItem(ctx, {.menu = "Level/Physics Tools", .action = id});
+    menus::addItem(ctx, {.id = "stagehand.menu.tailorDrapeSheet", .menu = "Tailor", .action = "stagehand.drapeSheet",
+                         .before = "tailor.menu.tailor.setFabric"});
 
     // Arrangements: one command each, so their menu items get option boxes for items, seed and the rest.
     const struct
@@ -618,7 +620,8 @@ void registerUi(ext::Context& ctx)
                                       {"stagehand.tool.wiggle", "wave-sine", "Wiggle"}, {"stagehand.tool.drop", "arrow-bar-to-down", "Drop"},
                                       {"stagehand.tool.shake", "activity", "Shake"}, {"stagehand.tool.sweep", "brush", "Sweep"}, {},
                                       {"stagehand.settle", "anchor", "Settle", "Settle"}, {"stagehand.drop", "arrow-down", "Drop"}, {"stagehand.wiggle", "dice", "Wiggle"},
-                                      {"stagehand.shake", "activity", "Shake"}, {"stagehand.check", "checklist", "Check"}, {},
+                                      {"stagehand.shake", "activity", "Shake"}, {"stagehand.drapeSheet", "tent", "Drape Sheet"},
+                                      {"stagehand.check", "checklist", "Check"}, {},
                                       {"stagehand.body.dynamic", "", "Dynamic"}, {"stagehand.body.static", "", "Static"}, {"stagehand.body.off", "", "Ignore"},
                                       {"stagehand.body.remove", "", "Default"}},
                             .order = 40, .docs = "stagehand"});

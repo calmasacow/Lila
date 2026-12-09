@@ -783,6 +783,10 @@ void registerUi(ext::Context& ctx)
     }
     menus::addItem(ctx, {.id = "softbody.shatter.destruction", .menu = "Effects/Destruction", .action = "softbody.shatter"});
     menus::addItem(ctx, {.id = "softbody.crush.mesh", .menu = "Mesh", .action = "softbody.crush"});
+    // The Tailor workspace is where cloth and other NeDO simulations are set up, and it doesn't show the Effects menu.
+    menus::addItem(ctx, {.id = "softbody.menu.tailor", .menu = "Tailor", .kind = menus::Kind::Submenu, .label = "Soft Bodies"});
+    for (const auto& it : items)
+        menus::addItem(ctx, {.id = std::string(it.id) + ".tailorMenu", .menu = "Tailor/Soft Bodies", .action = it.id});
 }
 } // namespace softbody
 
