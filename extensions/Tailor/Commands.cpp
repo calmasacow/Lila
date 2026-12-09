@@ -1346,7 +1346,7 @@ void registerCommands(ext::Context& ctx)
                "flat or tangled starts; raise its iterations for a final drape. Returns the solver and iterations.",
         .positionalDoc = "garment",
         .flags = {{"solver", "s", T::String, "nedo", "nedo or avbd.", {"nedo", "avbd"}},
-                  {"iterations", "it", T::Int, json(), "NeDO iterations per step: 4 or 5 to preview, 20 to 30 for a final drape.",
+                  {"iterations", "it", T::Int, int64_t(5), "NeDO iterations per step: 4 or 5 to preview, 20 to 30 for a final drape.",
                    {}, {}, 1.0, 200.0}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();

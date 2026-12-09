@@ -167,6 +167,9 @@ void registerUi(ext::Context& ctx)
         ops::options::setOverride("tailorCreateBlock", std::move(blockBox));
     }
     ops::options::setOverride("tailorBake", {.labels = {{"clothMask", "Cloth Mask"}}});
+    ops::options::setOverride("tailorSetSolver", {.choices = {{"solver", {{"nedo", "NeDO"}, {"avbd", "AVBD"}}}},
+                                                  .docs = "tailor?id=choose-the-solver",
+                                                  .enabledWhen = {{"iterations", {"solver", {"nedo"}}}}});
     actions::add(ctx, {.id = "tailor.live", .label = "Live Drape", .category = "Tailor",
                        .doc = "Keep the selected garment simulating in real time.", .python = "tailorLive('Garment')",
                        .command = "tailorLive", .call = nlohmann::json::object()});
