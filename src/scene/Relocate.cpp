@@ -1826,7 +1826,7 @@ void registerBuiltins()
              // Mesh sources and object-space modifiers and deformers.
              "meshSource", "polyCapsule", "polyCone", "polyCube", "polyCylinder", "polyDisc", "polyIcoSphere", "polyPipe", "polyPlane",
              "polyQuadSphere", "polySphere", "polyTorus", "bevelModifier", "decimateModifier", "mirrorModifier", "solidifyModifier",
-             "subdivisionModifier", "triangulateModifier", "weightedNormalsModifier", "extrudeModifier", "splitRingsModifier", "autoBevelModifier", "materialSlots", "morph",
+             "subdivisionModifier", "triangulateModifier", "weightedNormalsModifier", "outlineModifier", "inkSet", "extrudeModifier", "splitRingsModifier", "autoBevelModifier", "materialSlots", "morph",
              "morphTarget", "correction", "deltaMush", "smoothDeformer", "tension", "textureDeformer", "noiseDeformer", "meshCache"})
         registerNeutral(t);
     registerNeutral("gameExportPreset");
@@ -1855,7 +1855,7 @@ void registerBuiltins()
     registerWorldAttrs("kelvinlet", {.matrices = {"bindMatrix", "geomMatrix"}});
     registerWorldAttrs("softMod", {.matrices = {"bindMatrix", "geomMatrix"}, .points = {"falloffCenter"}});
     registerWorldAttrs("jiggle", {.directions = {"gravity"}});
-    for (const char* t : {"arrayModifier", "booleanModifier", "surfaceFlowModifier", "transferAttributesModifier"})
+    for (const char* t : {"arrayModifier", "booleanModifier", "surfaceFlowModifier", "transferAttributesModifier", "proxyNormalsModifier"})
         registerWorldAttrs(t, {.matrices = {"targetMatrix"}});
     // Curve history: world-space curves in, world-space geometry out; curves of their own (unconnected) move with the scene.
     registerNeutral("curveText");
