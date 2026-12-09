@@ -27,6 +27,8 @@ constexpr float kFrictionVelocity = 0.01f;
 constexpr float kBoundFraction = 0.4f;
 constexpr float kAirDrag = 0.2f;
 constexpr int kRedetectEvery = 3;
+constexpr float kPlasticMinStretch = 0.2f; // elements squashed past this along any axis stop flowing
+constexpr float kPlasticVolume = 4.f;      // plastic flow keeps each rest volume within this factor of its first
 
 mat3 outer(const vec3& a, const vec3& b) { return glm::outerProduct(a, b); }
 
@@ -287,6 +289,7 @@ bool Deformable::reset(const std::vector<vec3>& rest, const std::vector<std::arr
         {
             mTetData[t].dmInv = glm::inverse(Dm);
             mTetData[t].volume = std::abs(det) / 6.f;
+            mTetData[t].restVolume = mTetData[t].volume;
         }
     }
     mShellData.assign(mShells.size(), {});
@@ -794,7 +797,8 @@ void Deformable::plasticFlow()
                 Eigen::Vector3f s = svd.singularValues(), sc = s;
                 for (int k = 0; k < 3; ++k)
                     sc[k] = std::clamp(s[k], 1.f - yield, 1.f + yield);
-                if ((s - sc).cwiseAbs().maxCoeff() < 1e-6f || svd.singularValues().minCoeff() <= 1e-6f)
+                // Inverted or nearly flat elements don't flow: their SVD would bake the inversion into the rest shape.
+                if ((s - sc).cwiseAbs().maxCoeff() < 1e-6f || s.minCoeff() < kPlasticMinStretch || Fe.determinant() <= 0.f)
                     continue;
                 const Eigen::Matrix3f Felastic = svd.matrixU() * sc.asDiagonal() * svd.matrixV().transpose();
                 // The rest shape takes the plastic part: F = Fe Fp, rest' = Fp rest, so F' = Fe.
@@ -803,10 +807,15 @@ void Deformable::plasticFlow()
                 for (int c = 0; c < 3; ++c)
                     for (int rr = 0; rr < 3; ++rr)
                         U[c][rr] = update(rr, c);
-                td.dmInv = td.dmInv * U;
-                const float det = glm::determinant(td.dmInv);
-                if (std::abs(det) > 1e-30f)
-                    td.volume = 1.f / (6.f * std::abs(det));
+                const mat3 dmInv = td.dmInv * U;
+                const float det = glm::determinant(dmInv);
+                if (det * glm::determinant(td.dmInv) <= 0.f)
+                    continue;
+                const float volume = 1.f / (6.f * std::abs(det));
+                if (volume < td.restVolume / kPlasticVolume || volume > td.restVolume * kPlasticVolume)
+                    continue;
+                td.dmInv = dmInv;
+                td.volume = volume;
                 td.plastic += (s - sc).cwiseAbs().sum();
             }
         });

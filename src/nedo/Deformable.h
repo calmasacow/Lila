@@ -128,6 +128,7 @@ private:
     {
         glm::mat3 dmInv{1.f};
         float volume = 0.f;
+        float restVolume = 0.f; // the volume it was made with; plastic flow keeps within kPlasticVolume of it
         float plastic = 0.f;
     };
     struct Shell
