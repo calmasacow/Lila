@@ -9,10 +9,15 @@
 #include "scene/ComponentPick.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
+#include "scene/Ink.h"
+#include "scene/SceneIndex.h"
 #include "scene/MeshNodes.h"
 #include "scene/SoftSelect.h"
 #include "ui/Actions.h"
+#include "ui/ColorPopup.h"
 #include "ui/Controls.h"
+#include "ui/InkPanel.h"
+#include "ui/Panels.h"
 #include "ui/DisplayAids.h"
 #include "ui/GizmoMath.h"
 #include "ui/Icons.h"
@@ -56,6 +61,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTimer>
+#include <QStyle>
 #include <QToolButton>
 #include <QKeyEvent>
 #include <QWidgetAction>
@@ -781,6 +787,36 @@ void ViewportHeader::buildSelectionMasks()
     });
 }
 
+namespace
+{
+/** Turns a click on a menu's tear-off row into the Ink panel. */
+class InkTearOff : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        auto* menu = qobject_cast<QMenu*>(o);
+        if (!menu || (e->type() != QEvent::MouseButtonPress && e->type() != QEvent::MouseButtonRelease))
+            return false;
+        const QStyle* st = menu->style();
+        const int top = st->pixelMetric(QStyle::PM_MenuPanelWidth, nullptr, menu) + st->pixelMetric(QStyle::PM_MenuVMargin, nullptr, menu);
+        const QPoint pos = static_cast<QMouseEvent*>(e)->position().toPoint();
+        if (pos.y() >= top + st->pixelMetric(QStyle::PM_MenuTearoffHeight, nullptr, menu))
+            return false;
+        if (e->type() == QEvent::MouseButtonRelease)
+        {
+            for (int i = 0; i < 32 && QApplication::activePopupWidget(); ++i)
+                QApplication::activePopupWidget()->close();
+            panels::show(inkPanel::kDock);
+        }
+        return true;
+    }
+};
+} // namespace
+
 void ViewportHeader::fillCommandMenu(QMenu* m, const json& items)
 {
     m->setToolTipsVisible(true);
@@ -797,6 +833,14 @@ void ViewportHeader::fillCommandMenu(QMenu* m, const json& items)
         if (id == "jointSize")
         {
             addJointSizeRow(m);
+            continue;
+        }
+        if (id == "viewport.toggleOutline")
+        {
+            QMenu* ink = hdrSubmenu(m, "Ink", [this](QMenu* s) { fillInkMenu(s); });
+            // The tear-off row opens the Ink panel: a menu bar tear-off would drop the width and colour fields.
+            ink->setTearOffEnabled(true);
+            ink->installEventFilter(new InkTearOff(ink));
             continue;
         }
         if (!actions::find(id))
@@ -820,6 +864,68 @@ void ViewportHeader::fillCommandMenu(QMenu* m, const json& items)
     if (m->isEmpty())
         m->addAction("Empty: add commands in Customize Viewport Header")->setEnabled(false);
     optionBox::decorateMenu(m);
+}
+
+void ViewportHeader::fillInkMenu(QMenu* m)
+{
+    m->setToolTipsVisible(true);
+    actionRow(m, "viewport.toggleOutline");
+    scene::Graph& g = scene::Graph::current();
+    std::vector<scene::Node*> sets(scene::sceneIndex::ofType(g, "inkSet").begin(), scene::sceneIndex::ofType(g, "inkSet").end());
+    if (sets.empty())
+    {
+        // With no Line Set the viewport draws a plain outline, set here.
+        m->addSection("Outline");
+        QWidget* holder = nullptr;
+        inkPanel::addPlainOutline(hdrRow(m, "Width", &holder), holder);
+    }
+    else
+    {
+        // Each Line Set: on or off, width and colour here; the rest in the Attribute Editor.
+        m->addSection("Line Sets");
+        std::ranges::sort(sets, {}, [](const scene::Node* n) { return n->name(); });
+        for (const scene::Node* n : sets)
+        {
+            namespace ik = scene::ink;
+            const std::string name = n->name();
+            QWidget* holder = nullptr;
+            QHBoxLayout* row = hdrRow(m, QString(), &holder);
+            auto* on = new QCheckBox(QString::fromStdString(name), holder);
+            on->setChecked(n->as<bool>(ik::kEnabled));
+            on->setToolTip("Draw this Line Set");
+            connect(on, &QCheckBox::toggled, this, [name](bool v) { inkPanel::setAttr(name + ".enabled", v); });
+            row->addWidget(on, 1);
+            QDoubleSpinBox* width = controls::valueField(0.0, 100.0, 1, n->as<int64_t>(ik::kWidthUnits) == 1 ? "cm" : "px", holder);
+            width->setSingleStep(0.5);
+            width->setValue(n->as<double>(ik::kWidth));
+            width->setToolTip("Line width");
+            width->setFixedWidth(72);
+            connect(width, &QDoubleSpinBox::valueChanged, this, [name](double v) { inkPanel::setAttr(name + ".width", v); });
+            row->addWidget(width);
+            row->addWidget(inkPanel::swatch(holder, n->as<glm::dvec3>(ik::kColor), [name](const glm::dvec3& c) {
+                inkPanel::setAttr(name + ".color", json::array({c.r, c.g, c.b}));
+            }));
+            auto* edit = new QToolButton(holder);
+            edit->setIcon(icon("adjustments-horizontal"));
+            edit->setAutoRaise(true);
+            edit->setToolTip("Select it to edit every setting in the Attribute Editor");
+            connect(edit, &QToolButton::clicked, this, [m, name] {
+                m->close();
+                try
+                {
+                    ops::execute("select", {{"args", {name}}}, CallSource::UI);
+                }
+                catch (const CommandError& e)
+                {
+                    log::error("{}", e.what());
+                }
+            });
+            row->addWidget(edit);
+        }
+    }
+    m->addSeparator();
+    actionRow(m, "render.inkSet");
+    actionRow(m, "render.inkBake");
 }
 
 void ViewportHeader::addJointSizeRow(QMenu* m)

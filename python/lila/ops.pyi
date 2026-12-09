@@ -186,8 +186,11 @@ def addModifier(*objects: Any, kind: str | None = None, params: Any | None = Non
     - curveDeform: Bends the mesh along a curve, its forward axis running along it (Curve Warp, Path Deform). It can offset, stretch to fit and roll, with twist and scale ramps, and uses the curve's tilt and radius. Editing or moving the curve updates it.
     - decimate: Reduces the triangle count while keeping the shape, silhouette, UVs and normals. Use it for LODs or to lighten scans and sculpts.
     - extrude: Extrudes faces, or grows strips off edges, as a live modifier. The faces or edges selected when it was added follow later edits under it, and you can still adjust its thickness and offset. Without a selection it extrudes every face.
+    - hairUvs: Hair UVs: uv0 with V from root to tip along the locks of a groom shell and U around the up axis, so hair textures and the toon hair band follow the locks.
     - mirror: Adds a mirrored copy across a plane and welds the seam. Model one half of a symmetrical object and let this build the other.
+    - outline: Outline: turns the mesh into an inverted hull outline, pushed out along smooth normals that never split, faces inside out. Give it an unlit material; in Unreal M_LilaOutline can widen it further.
     - panelLayout: Panel Layout: lines drawn on the mesh's surface with the Layout Pencil. Line sets render as grooves cut into the mesh (Geometry), grooves displaced into a dense mesh (Sculpt), or only feed other systems (Texture, Decal, None). Closed loops of lines bound panels that plates, texture masks and nodes read.
+    - proxyNormals: Proxy Normals: shading normals from a soft stand-in for the mesh (its blurred hull, a sphere, a capsule or another mesh), so stylized hair, faces and foliage shade as one simple volume. Live: follows the mesh and the source.
     - solidify: Gives a surface thickness: an inner shell offset along the normals, joined to the outer one at open borders. Use it to turn planes and open shells into solid panels.
     - splitRings: Subdivides one way as a live modifier. It adds loops across the rings of the edges or faces selected when it was added, curved to the surface. Without a selection it splits the whole mesh.
     - subdivision: Smooths the mesh with Catmull-Clark subdivision. Use it to turn a low-poly cage into a smooth high-poly surface.
@@ -2053,7 +2056,7 @@ def createDisplayLayer(*objects: Any, name: str | None = None, empty: bool | Non
         empty: Make it with no members, whatever is selected. Short form e. Default False.
     """
 
-def createGroom(*objects: Any, guides: str | None = None, count: int | None = None, length: float | None = None, symmetry: str | None = None, strands: bool | None = None, name: str | None = None, width: float | None = None, thickness: float | None = None, profile: str | None = None, widthRamp: str | None = None, twist: float | None = None, sides: int | None = None, c: int | None = None, l: float | None = None, sym: str | None = None, n: str | None = None) -> Any:
+def createGroom(*objects: Any, guides: str | None = None, count: int | None = None, length: float | None = None, symmetry: str | None = None, strands: bool | None = None, name: str | None = None, colliders: Sequence[Any] | None = None, width: float | None = None, thickness: float | None = None, profile: str | None = None, widthRamp: str | None = None, twist: float | None = None, sides: int | None = None, c: int | None = None, l: float | None = None, sym: str | None = None, n: str | None = None, col: Sequence[Any] | None = None) -> Any:
     """A new groom growing from a scalp mesh: a guide curve (empty, or the curve given, or count guides grown from the scalp), the groom node and its locks mesh. Draw locks with groomDraw or the Draw Lock tool, style them with groomAddStyle. Returns {groom, guides, locks} and, with strands, the strands curve.
 
     Args:
@@ -2064,6 +2067,7 @@ def createGroom(*objects: Any, guides: str | None = None, count: int | None = No
         symmetry: Mirror the guides across the world plane: off, x, y or z. Short form sym. One of 'off', 'x', 'y', 'z'. Default 'x'.
         strands: Also a curve showing the groom's strands, interpolated from its locks. Default False.
         name: Base name of the new nodes. Short form n. Default 'Hair'.
+        colliders: More meshes the locks rest on and you draw over, such as a face modelled apart from the skull. With no scalp given, the first selected mesh is the scalp and the other selected meshes are colliders. Short form col.
         width: Lock width, cm, times each lock's width and its points' radius.
         thickness: Thickness as a fraction of width. 1 is round.
         profile: Cross-section of every lock without one of its own. One of 'tube', 'ribbon', 'crescent', 'teardrop', 'custom'.
@@ -2072,7 +2076,7 @@ def createGroom(*objects: Any, guides: str | None = None, count: int | None = No
         sides: Points around each lock.
     """
 
-def createMaterial(*objects: Any, baseColor: Sequence[float] | None = None, metallic: float | None = None, roughness: float | None = None, specular: float | None = None, emissive: Sequence[float] | None = None, emissiveIntensity: float | None = None, opacity: float | None = None, opacityMaskClipValue: float | None = None, blendMode: Any | None = None, twoSided: bool | None = None, uvSet: int | None = None, normalFormat: Any | None = None, flipGreen: bool | None = None, baseColorMap: str | None = None, metallicMap: str | None = None, roughnessMap: str | None = None, normalMap: str | None = None, ambientOcclusionMap: str | None = None, ormMap: str | None = None, packedLayout: Any | None = None, emissiveMap: str | None = None, shadingModel: Any | None = None, painterlyStrength: float | None = None, strokeNormal: float | None = None, strokeScale: float | None = None, strokeLayerRatio: float | None = None, strokeMapping: Any | None = None, strokeMap: str | None = None, paletteCount: int | None = None, paletteShadow: Sequence[float] | None = None, paletteLight: Sequence[float] | None = None, paletteAccent: Sequence[float] | None = None, paletteContrast: float | None = None, paletteSpread: float | None = None, specularTint: float | None = None, boil: bool | None = None, boilFps: float | None = None, toonShadowColor: Sequence[float] | None = None, toonLightTint: Sequence[float] | None = None, toonThreshold: float | None = None, toonSoftness: float | None = None, toonOuterOffset: float | None = None, toonOuterColor: Sequence[float] | None = None, rimColor: Sequence[float] | None = None, rimWidth: float | None = None, rimStrength: float | None = None, foliageBottomColor: Sequence[float] | None = None, foliageTopColor: Sequence[float] | None = None, foliageGradient: float | None = None, foliageBottomShadow: float | None = None, foliageTopHighlight: float | None = None, foliageTranslucency: float | None = None, foliageWrap: float | None = None, subsurfaceColor: Sequence[float] | None = None, subsurfaceAmount: float | None = None, sheenColor: Sequence[float] | None = None, sheenRoughness: float | None = None, clearcoat: float | None = None, clearcoatRoughness: float | None = None, anisotropy: float | None = None, anisotropyRotation: float | None = None, hairShift: float | None = None, irisRadius: float | None = None, irisDepth: float | None = None, limbalRing: float | None = None, bevelRadius: float | None = None, heightMap: str | None = None, normalFromHeight: bool | None = None, heightDepth: float | None = None, heightUvWidth: float | None = None, heightUvHeight: float | None = None, baseColorMapWrapU: Any | None = None, baseColorMapWrapV: Any | None = None, baseColorMapFilter: Any | None = None, baseColorMapColorSpace: Any | None = None, metallicMapWrapU: Any | None = None, metallicMapWrapV: Any | None = None, metallicMapFilter: Any | None = None, metallicMapColorSpace: Any | None = None, roughnessMapWrapU: Any | None = None, roughnessMapWrapV: Any | None = None, roughnessMapFilter: Any | None = None, roughnessMapColorSpace: Any | None = None, normalMapWrapU: Any | None = None, normalMapWrapV: Any | None = None, normalMapFilter: Any | None = None, normalMapColorSpace: Any | None = None, ambientOcclusionMapWrapU: Any | None = None, ambientOcclusionMapWrapV: Any | None = None, ambientOcclusionMapFilter: Any | None = None, ambientOcclusionMapColorSpace: Any | None = None, ormMapWrapU: Any | None = None, ormMapWrapV: Any | None = None, ormMapFilter: Any | None = None, ormMapColorSpace: Any | None = None, emissiveMapWrapU: Any | None = None, emissiveMapWrapV: Any | None = None, emissiveMapFilter: Any | None = None, emissiveMapColorSpace: Any | None = None, baseColorMapOcioSpace: str | None = None, emissiveMapOcioSpace: str | None = None, textureSet: str | None = None, volumeDensity: float | None = None, volumeScatterColor: Sequence[float] | None = None, volumeAbsorptionColor: Sequence[float] | None = None, volumeAnisotropy: float | None = None, volumeEmissionColor: Sequence[float] | None = None, volumeEmissionStrength: float | None = None, volumeVoxelSize: float | None = None, volumeNoise: float | None = None, volumeNoiseScale: float | None = None, volumeNoiseDetail: float | None = None, volumeNoiseRoughness: float | None = None, volumeNoiseCoverage: float | None = None, volumeNoiseOffset: Sequence[float] | None = None, volumeEdgeFade: float | None = None, instanceColor: bool | None = None, instanceColor2: bool | None = None, tintBaseColorMap: bool | None = None, bc: Sequence[float] | None = None) -> Any:
+def createMaterial(*objects: Any, baseColor: Sequence[float] | None = None, metallic: float | None = None, roughness: float | None = None, specular: float | None = None, emissive: Sequence[float] | None = None, emissiveIntensity: float | None = None, opacity: float | None = None, opacityMaskClipValue: float | None = None, blendMode: Any | None = None, twoSided: bool | None = None, uvSet: int | None = None, normalFormat: Any | None = None, flipGreen: bool | None = None, baseColorMap: str | None = None, metallicMap: str | None = None, roughnessMap: str | None = None, normalMap: str | None = None, ambientOcclusionMap: str | None = None, ormMap: str | None = None, packedLayout: Any | None = None, emissiveMap: str | None = None, shadingModel: Any | None = None, painterlyStrength: float | None = None, strokeNormal: float | None = None, strokeScale: float | None = None, strokeLayerRatio: float | None = None, strokeMapping: Any | None = None, strokeMap: str | None = None, paletteCount: int | None = None, paletteShadow: Sequence[float] | None = None, paletteLight: Sequence[float] | None = None, paletteAccent: Sequence[float] | None = None, paletteContrast: float | None = None, paletteSpread: float | None = None, specularTint: float | None = None, boil: bool | None = None, boilFps: float | None = None, toonShadowColor: Sequence[float] | None = None, toonLightTint: Sequence[float] | None = None, toonThreshold: float | None = None, toonSoftness: float | None = None, toonOuterOffset: float | None = None, toonOuterColor: Sequence[float] | None = None, rimColor: Sequence[float] | None = None, rimWidth: float | None = None, rimStrength: float | None = None, toonHairBand: float | None = None, toonBandWidth: float | None = None, toonBandShift: float | None = None, foliageBottomColor: Sequence[float] | None = None, foliageTopColor: Sequence[float] | None = None, foliageGradient: float | None = None, foliageBottomShadow: float | None = None, foliageTopHighlight: float | None = None, foliageTranslucency: float | None = None, foliageWrap: float | None = None, subsurfaceColor: Sequence[float] | None = None, subsurfaceAmount: float | None = None, sheenColor: Sequence[float] | None = None, sheenRoughness: float | None = None, clearcoat: float | None = None, clearcoatRoughness: float | None = None, anisotropy: float | None = None, anisotropyRotation: float | None = None, hairShift: float | None = None, irisRadius: float | None = None, irisDepth: float | None = None, limbalRing: float | None = None, bevelRadius: float | None = None, heightMap: str | None = None, normalFromHeight: bool | None = None, heightDepth: float | None = None, heightUvWidth: float | None = None, heightUvHeight: float | None = None, baseColorMapWrapU: Any | None = None, baseColorMapWrapV: Any | None = None, baseColorMapFilter: Any | None = None, baseColorMapColorSpace: Any | None = None, metallicMapWrapU: Any | None = None, metallicMapWrapV: Any | None = None, metallicMapFilter: Any | None = None, metallicMapColorSpace: Any | None = None, roughnessMapWrapU: Any | None = None, roughnessMapWrapV: Any | None = None, roughnessMapFilter: Any | None = None, roughnessMapColorSpace: Any | None = None, normalMapWrapU: Any | None = None, normalMapWrapV: Any | None = None, normalMapFilter: Any | None = None, normalMapColorSpace: Any | None = None, ambientOcclusionMapWrapU: Any | None = None, ambientOcclusionMapWrapV: Any | None = None, ambientOcclusionMapFilter: Any | None = None, ambientOcclusionMapColorSpace: Any | None = None, ormMapWrapU: Any | None = None, ormMapWrapV: Any | None = None, ormMapFilter: Any | None = None, ormMapColorSpace: Any | None = None, emissiveMapWrapU: Any | None = None, emissiveMapWrapV: Any | None = None, emissiveMapFilter: Any | None = None, emissiveMapColorSpace: Any | None = None, baseColorMapOcioSpace: str | None = None, emissiveMapOcioSpace: str | None = None, textureSet: str | None = None, volumeDensity: float | None = None, volumeScatterColor: Sequence[float] | None = None, volumeAbsorptionColor: Sequence[float] | None = None, volumeAnisotropy: float | None = None, volumeEmissionColor: Sequence[float] | None = None, volumeEmissionStrength: float | None = None, volumeVoxelSize: float | None = None, volumeNoise: float | None = None, volumeNoiseScale: float | None = None, volumeNoiseDetail: float | None = None, volumeNoiseRoughness: float | None = None, volumeNoiseCoverage: float | None = None, volumeNoiseOffset: Sequence[float] | None = None, volumeEdgeFade: float | None = None, instanceColor: bool | None = None, instanceColor2: bool | None = None, tintBaseColorMap: bool | None = None, inkLines: bool | None = None, inkWidth: float | None = None, inkColor: Sequence[float] | None = None, inkColorMix: float | None = None, bc: Sequence[float] | None = None) -> Any:
     """Create a material (Unreal default lit inputs). Faces use it through a slot of the same name. Returns its name.
 
     Args:
@@ -2123,6 +2127,9 @@ def createMaterial(*objects: Any, baseColor: Sequence[float] | None = None, meta
         rimColor: Toon: linear rim light colour.
         rimWidth: Toon: how far the rim reaches in from the silhouette, 0 to 1.
         rimStrength: Toon: rim light brightness. 0 is off.
+        toonHairBand: Toon: brightness of the hair highlight band (angel ring) along strands, which run along V. 0 is off.
+        toonBandWidth: Toon: width of the hair highlight band, 0 to 1.
+        toonBandShift: Toon: slides the hair highlight band toward the roots (negative) or the tips.
         foliageBottomColor: Foliage: linear colour at the bottom of the object.
         foliageTopColor: Foliage: linear colour at the top of the object.
         foliageGradient: Foliage: how much the bottom to top gradient replaces the base colour.
@@ -2196,6 +2203,10 @@ def createMaterial(*objects: Any, baseColor: Sequence[float] | None = None, meta
         instanceColor: Shows the colour instances carry (container liveries, building palettes): it replaces the base colour, or tints the base colour map. Off keeps this material's own colour on coloured instances.
         instanceColor2: Takes the instances' second colour (their color2) instead of the first: the other tone of a two-tone piece, such as a building's trim against its walls.
         tintBaseColorMap: Multiplies the base colour map by the base colour instead of replacing it, so one grey trim sheet takes each material's own colour.
+        inkLines: Ink: draw lines on surfaces with this material. Off leaves them out of every Line Set.
+        inkWidth: Ink: scales the width of lines on this material.
+        inkColor: Ink: line colour on this material, linear, mixed in by inkColorMix.
+        inkColorMix: Ink: how much inkColor replaces the Line Set's colour, 0 to 1.
     """
 
 def createMaterialInstance(*objects: Any) -> Any:
@@ -4481,6 +4492,16 @@ def groomCards(*objects: Any, lod: str | None = None, triangles: int | None = No
         triangles: The triangle budget instead of the preset's. Short form t.
     """
 
+def groomColliders(*objects: Any, add: bool | None = None, remove: bool | None = None, clear: bool | None = None, a: bool | None = None, rm: bool | None = None, cl: bool | None = None) -> Any:
+    """Set the meshes a groom's locks rest on and you draw over besides its scalp, such as a face modelled apart from the skull. Hair still grows only from the scalp. With no meshes it lists them; add and remove change the list instead of replacing it, and clear empties it. Returns the colliders.
+
+    Args:
+        objects: groom meshes...
+        add: Add the meshes to the colliders. Short form a. Default False.
+        remove: Take the meshes out of the colliders. Short form rm. Default False.
+        clear: Remove every collider. Short form cl. Default False.
+    """
+
 def groomDraw(*objects: Any, points: Sequence[Any] | None = None, pressure: Sequence[Any] | None = None, shape: str | None = None, size: float | None = None, period: float | None = None, width: float | None = None, thickness: float | None = None, profile: str | None = None, snapRoot: bool | None = None, pt: Sequence[Any] | None = None, pr: Sequence[Any] | None = None, s: str | None = None, w: float | None = None, th: float | None = None) -> Any:
     """Adds locks along a stroke to a groom's guides. The points go from the root, in world space, and the root snaps to the scalp. Use shape to draw a lock, a braid (three strands), a rope (two) or a ringlet. pressure (0 to 1 per point) sets the width along it. Returns the new guides' ids.
 
@@ -4613,13 +4634,15 @@ def groomSettle(*objects: Any, steps: int | None = None, bend: float | None = No
         lockCollisions: Locks collide with each other. Default True.
     """
 
-def groomShell(*objects: Any, voxelSize: float | None = None, blend: float | None = None, inflate: float | None = None, segments: int | None = None, skipStrays: bool | None = None, projectSteps: int | None = None, gpu: bool | None = None, name: str | None = None, quads: int | None = None, n: str | None = None, q: int | None = None) -> Any:
+def groomShell(*objects: Any, voxelSize: float | None = None, blend: float | None = None, tipBlend: float | None = None, sharpTips: bool | None = None, inflate: float | None = None, segments: int | None = None, skipStrays: bool | None = None, projectSteps: int | None = None, gpu: bool | None = None, name: str | None = None, quads: int | None = None, n: str | None = None, q: int | None = None) -> Any:
     """One watertight mesh over a groom's locks, smooth-unioned so they join into a single surface ready for retopology (quadRemesh). Live: it follows the groom. With quads, also the quad remeshed shell. Returns [mesh, groomShell] and, with quads, quadRemesh's reply last.
 
     Args:
         objects: groom.
         voxelSize: Mesh resolution, cm.
         blend: Smooth union between locks, cm: larger fills the gaps between them.
+        tipBlend: Smooth union at the tips, cm: locks join by Blend at the root, easing to this at the tip so the tips stay apart. Negative keeps Blend.
+        sharpTips: Draw tapered tips back out to a point.
         inflate: Grows every lock, cm.
         segments: Round cones per lock. 0 uses every ring.
         skipStrays: Leave stray strands out.
@@ -5194,6 +5217,58 @@ def inflate(*objects: Any, amount: float | None = None, params: Any | None = Non
         amount: Distance along the normal, cm. Default 1.0.
         params: {param: value} to set on each deformer.
         name: Name for the deformer.
+    """
+
+def inkBake(view: str | None = None, camera: str | None = None, width: int | None = None, height: int | None = None, hidden: bool | None = None, minLength: float | None = None, curves: bool | None = None, svg: str | None = None, *, v: str | None = None, cam: str | None = None, w: int | None = None, h: int | None = None, hd: bool | None = None, ml: float | None = None, c: bool | None = None, s: str | None = None) -> Any:
+    """Bake what Ink's strokes draw from a view into curves (and an SVG): silhouettes, creases, borders and marked edges of the Line Sets with strokes on (or all of them with none), split where surfaces hide them. Curves group per Line Set and can be swept into meshes or sent on. Returns {strokes, groups, svg}.
+
+    Args:
+        view: View to bake from, as captureView names them. Short form v. Default 'active'.
+        camera: Bake from this camera instead. Short form cam.
+        width: SVG width, pixels; also the view's aspect. Short form w. Default 1920.
+        height: SVG height, pixels. Short form h. Default 1080.
+        hidden: Keep the hidden parts too, as their own curves. Short form hd. Default False.
+        minLength: Drop strokes shorter than this, cm. Short form ml. Default 0.0.
+        curves: Make curves. Off writes only the SVG. Short form c. Default True.
+        svg: SVG file to write the strokes to, as they look from the view. Short form s.
+    """
+
+def inkInclude(*objects: Any, set: str | None = None, on: bool | None = None, s: str | None = None, o: bool | None = None) -> Any:
+    """Put objects in a Line Set or take them out, by name in its include and exclude lists. Returns whether each is in it now.
+
+    Args:
+        objects: objects.
+        set: The Line Set. Short form s.
+        on: In (true) or out (false). Short form o. Default True.
+    """
+
+def inkMarkEdges(clear: bool | None = None, *, c: bool | None = None) -> Any:
+    """Mark the selected edges for Ink: Line Sets with strokes and strokeMarked draw them as strokes, and inkBake bakes them. With clear, unmarks them.
+
+    Args:
+        clear: Unmark them. Short form c. Default False.
+    """
+
+def inkObject(*objects: Any, lines: bool | None = None, width: float | None = None, color: Sequence[float] | None = None, colorMix: float | None = None, clear: bool | None = None, l: bool | None = None, w: float | None = None, c: Sequence[float] | None = None, cm: float | None = None, clr: bool | None = None) -> Any:
+    """An object's own ink: no lines, a width scale, or a colour over its Line Sets'. With no flag, returns each object's settings.
+
+    Args:
+        objects: objects.
+        lines: Off draws no lines on it. Short form l.
+        width: Scales its lines' width. Short form w.
+        color: Its lines' colour, linear. Short form c.
+        colorMix: How much color replaces the Line Set's colour, 0 to 1. Setting color alone makes it 1. Short form cm.
+        clear: Remove its overrides. Short form clr. Default False.
+    """
+
+def inkSet(name: str | None = None, preset: str | None = None, include: str | None = None, existing: bool | None = None, *, n: str | None = None, p: str | None = None, inc: str | None = None, e: bool | None = None) -> Any:
+    """Create a Line Set: the lines Ink draws and on which objects. With existing, returns the first one instead if there is one. Presets: Toon, Comic, Technical, Sketch, Painted. Returns its name.
+
+    Args:
+        name: Name; made unique. Short form n.
+        preset: Set its look from a preset. Short form p.
+        include: Objects it draws: names, wildcards or object sets. Empty is every object. Short form inc.
+        existing: Return the first Line Set if there is one, rather than making another. Short form e. Default False.
     """
 
 def insertCurvePoint(*objects: Any, parameter: float | None = None, spline: int | None = None, p: float | None = None) -> Any:
@@ -6453,6 +6528,26 @@ def orientPivot(aim: str | None = None, up: str | None = None, upReference: str 
         orientPivot(mode='manipulator')  # pin the component manipulator's axes instead
     """
 
+def outlineMesh(*objects: Any, width: float | None = None, color: Sequence[float] | None = None, weightSet: str | None = None, fromSurface: float | None = None, darken: float | None = None, w: float | None = None, c: Sequence[float] | None = None, ws: str | None = None, fs: float | None = None, dk: float | None = None) -> Any:
+    """Inverted Hull Outline: a live outline mesh under each mesh, its copy pushed out along smooth normals with the faces inside out and an unlit material, for toon and anime lines that export to any engine. Returns the outline meshes.
+
+    Args:
+        objects: meshes...
+        width: Line width, cm. Short form w. Default 0.25.
+        color: Linear line colour. Short form c. Default [0.02, 0.02, 0.03].
+        weightSet: Colour set whose red scales the width. Short form ws.
+        fromSurface: 0 draws every line in color. 1 draws each material's line in its own base colour, darkened by darken, as anime outlines often are. Short form fs. Default 0.0.
+        darken: fromSurface: what the base colour is multiplied by. Short form dk. Default 0.35.
+    """
+
+def outlineNormals(*objects: Any, colorSet: str | None = None, cs: str | None = None) -> Any:
+    """Write smooth normals that never split at hard edges or seams into a data colour set (rgb = n * 0.5 + 0.5, object space), for inverted hull outlines that stay closed. LilaLink's MF_LilaOutline reads it.
+
+    Args:
+        objects: meshes...
+        colorSet: Colour set to write. Short form cs. Default 'outlineNormal'.
+    """
+
 def panelLayout(*objects: Any, mirror: str | None = None) -> Any:
     """Add a Panel Layout to each mesh: lines drawn on its surface (Layout Pencil, or panelLayoutStroke) that render as grooves and bound panels. Returns the layout names.
 
@@ -7590,6 +7685,27 @@ def projectTextures(all: bool | None = None, match: str | None = None, absolute:
         refresh: Rescan the folder first. Short form r. Default False.
     """
 
+def proxyNormals(*objects: Any, source: str | None = None, smoothness: float | None = None, mix: float | None = None, weightSet: str | None = None, outline: bool | None = None, bake: bool | None = None, s: str | None = None, sm: float | None = None, m: float | None = None, w: str | None = None, o: bool | None = None, b: bool | None = None, **flags: Any) -> Any:
+    """Proxy Normals: shade meshes as one soft volume with normals from their blurred hull, a sphere, a capsule or another mesh (from). Adds a live proxyNormals modifier to each mesh; bake writes the normals into the mesh instead. For stylized hair, anime faces and foliage. Returns the modifiers, or the meshes when baked.
+
+    Args:
+        objects: meshes...
+        source: hull, sphere, capsule or mesh (with from). Short form s. One of 'hull', 'sphere', 'capsule', 'mesh'. Default 'hull'.
+        from: Mesh to take normals from; sets source to mesh. Short form f.
+        smoothness: Hull: blur radius, cm. 0 picks a fifth of the mesh's size. Short form sm. Default 0.0.
+        mix: 0 keeps the mesh's own normals, 1 takes the proxy's. Short form m. Default 1.0.
+        weightSet: Colour set whose red scales mix. Short form w.
+        outline: Also write outline normals (colour set outlineNormal). Short form o. Default False.
+        bake: Write the normals into the mesh instead of adding a modifier. Short form b. Default False.
+    """
+
+def proxyNormalsSource(*objects: Any) -> Any:
+    """Take the proxy normals of proxyNormals modifiers from a mesh: connects its mesh and world matrix and sets their source to mesh.
+
+    Args:
+        objects: modifiers..., source.
+    """
+
 def proxySetInfo(*objects: Any) -> Any:
     """The proxy sets of the targets (every set when none): [{name, display, lodLevel, real, pieces: [{mesh, joint, kind, display}]}].
 
@@ -7673,6 +7789,25 @@ def radiusMeasure(points: Sequence[Any] | None = None, mesh: str | None = None, 
         display: Label shows radius, diameter or both. Short form d. Default 'both'.
         name: Name for the measure node. Short form n.
         skipSelect: Don't select the new node. Short form ss. Default False.
+    """
+
+def randomPanels(*objects: Any, seed: int | None = None, levels: int | None = None, minPanel: float | None = None, splitChance: float | None = None, sharpAngle: float | None = None, outline: bool | None = None, keep: bool | None = None, set: str | None = None, tolerance: float | None = None) -> Any:
+    """Fill a Panel Layout with random rectangular panels: lines along the sharp edges, then cuts across each side between them, again and again down to the smallest panel size. With the layout's mirror on, only the drawn half gets lines. Replaces the layout's lines unless keep is on. Returns the runs made.
+
+    Args:
+        objects: layout or mesh.
+        seed: Change it for another arrangement. Default 0.
+        levels: How many times a side is cut in two, at most. Default 3.
+        minPanel: The smallest panel side, as a share of the side. Default 0.2.
+        splitChance: Chance that a panel above the smallest size is cut again. Default 0.85.
+        sharpAngle: Edges sharper than this (degrees) separate sides and get a line. Default 30.0.
+        outline: Put a line on every sharp edge and open border. Default True.
+        keep: Add to the layout's lines instead of replacing them. Default False.
+        set: Line set for the new lines. Defaults to Panels (made when missing), whose lines divide panels for plates without cutting grooves.
+        tolerance: Join and pick distance in world units (cm). Default 1/200 of the mesh size.
+
+    Examples:
+        randomPanels("Hull", seed=4, minPanel=0.15)
     """
 
 def rangeOfMotion(*objects: Any, angle: float | None = None, axes: str | None = None, sweep: bool | None = None, randomPoses: int | None = None, seed: int | None = None, name: str | None = None, n: str | None = None) -> Any:
@@ -10596,6 +10731,23 @@ def studioRestrictions(*objects: Any, lockedOnly: bool | None = None, lo: bool |
         lockedOnly: Only the restrictions a studio folder locks now. Short form lo. Default False.
     """
 
+def stylizedHair(*objects: Any, output: str | None = None, preset: str | None = None, faces: int | None = None, blend: float | None = None, tipBlend: float | None = None, normals: str | None = None, smoothness: float | None = None, mix: float | None = None, color: Sequence[float] | None = None, outline: float | None = None, o: str | None = None, p: str | None = None, f: int | None = None, b: float | None = None, tb: float | None = None, n: str | None = None, sm: float | None = None, m: float | None = None, c: Sequence[float] | None = None, ol: float | None = None) -> Any:
+    """Stylized Hair Mesh: a groom's locks straight to an anime-style game mesh in one step. Joined unions the locks into one shell (tips kept apart and pointed), optionally quad remeshed; Pieces keeps each lock its own mesh. Either way it gets hair UVs, soft proxy normals so the hair shades as one volume, a toon material with the hair highlight band and, with outline, an inverted hull outline. Everything stays live on the groom. Returns {mesh, shell, outline, material}.
+
+    Args:
+        objects: groom.
+        output: joined (one shell) or pieces (a mesh per lock). Short form o. One of 'joined', 'pieces'. Default 'joined'.
+        preset: anime sets the locks to pointed ribbons; keep leaves them. Short form p. One of 'anime', 'keep'. Default 'anime'.
+        faces: Joined: quad remesh the shell to about this many faces. 0 keeps the shell live. Short form f. Default 0.
+        blend: Joined: how much locks merge at the root, cm. Short form b. Default 0.6.
+        tipBlend: Joined: how much locks merge at the tips, cm. Short form tb. Default 0.08.
+        normals: Proxy normals: hull, sphere or capsule. Short form n. One of 'hull', 'sphere', 'capsule'. Default 'hull'.
+        smoothness: Hull blur radius, cm. 0 picks a fifth of the hair's size. Short form sm. Default 0.0.
+        mix: How much of the proxy normals, 0 to 1. Short form m. Default 1.0.
+        color: Linear hair colour. Short form c. Default [0.35, 0.22, 0.18].
+        outline: Outline width, cm. 0 makes none. Short form ol. Default 0.0.
+    """
+
 def suggestSplitPlanes(*objects: Any, minFaces: int | None = None, mf: int | None = None) -> Any:
     """Planes where the joints a click selects meet on a skinned mesh, fitted to each boundary and facing the child joint. Returns [{origin, normal, radius}] for splitMesh.
 
@@ -12451,6 +12603,9 @@ def unrealSendGroom(*objects: Any, folder: str | None = None, name: str | None =
         interpolationPoints: Binding: points the hair follows on the mesh. Default 100.
         wait: Block until Unreal answers and return its reply. Short form wt. Default False.
     """
+
+def unrealSendInk() -> Any:
+    """Send the scene's Line Sets to Unreal's open level as post process lines: each becomes an instance of M_LilaInk (built on MF_LilaInk, which your own post process materials can use) on an unbound post process volume labelled LilaInk. Objects a Line Set includes by name, and objects with ink off, get a custom stencil the lines read; send them first with unrealPlaceInstances. Unreal draws outlines, contours and creases; strokes and the other line types stay in Lila. Returns what was set."""
 
 def unrealSendPointCloud(*objects: Any, spacing: float | None = None, clip: bool | None = None, folder: str | None = None, s: float | None = None) -> Any:
     """Send a point cloud to Unreal's open level through its LiDAR Point Cloud plugin: cut by its clip boxes, thinned to spacing, written as LAS in the level's coordinates and shown on a LidarPointCloudActor named after the cloud. A georeferenced scene puts the level on its place on the Earth first. Returns what Unreal made.

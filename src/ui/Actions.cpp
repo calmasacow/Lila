@@ -795,6 +795,18 @@ void registerBuiltins()
         "Copies UVs, normals or other attributes from the first selected mesh onto the others.");
     cmd("mesh.softFoliageNormals", "Soft Foliage Normals", "Mesh", "softFoliageNormals", json::object(),
         "Points the normals of leaf cards out from a dome around the mesh (mixed 80% by default), so foliage shades as soft clumps.");
+    add({.id = "mesh.proxyNormals", .label = "Proxy Normals", .category = "Mesh",
+         .doc = "Shades the selected meshes as one soft volume, with normals from their blurred hull, a sphere, a capsule or another mesh. Live.",
+         .python = ops::toPython("proxyNormals", json::object()), .command = "proxyNormals", .call = json::object(),
+         .keywords = {"anime", "toon", "stylized", "hair normals", "face normals", "transfer normals", "normal transfer", "data transfer", "smooth normals", "custom normals", "guilty gear"}});
+    add({.id = "mesh.outlineMesh", .label = "Inverted Hull Outline", .category = "Mesh",
+         .doc = "Adds a live outline mesh under each selected mesh: pushed out along smooth normals, faces inside out, with an unlit material.",
+         .python = ops::toPython("outlineMesh", json::object()), .command = "outlineMesh", .call = json::object(),
+         .keywords = {"outline", "toon", "anime", "ink", "line", "contour", "inverted hull", "backface outline", "solidify outline", "cel"}});
+    add({.id = "mesh.outlineNormals", .label = "Outline Normals", .category = "Mesh",
+         .doc = "Stores smooth normals that never split in the colour set outlineNormal, for engine-side outlines that stay closed.",
+         .python = ops::toPython("outlineNormals", json::object()), .command = "outlineNormals", .call = json::object(),
+         .keywords = {"outline", "smooth normals", "vertex color normals", "toon", "inverted hull"}});
     cmd("mesh.quadRemesh", "Quad Remesh", "Mesh", "quadRemesh", json::object(), "Rebuilds the mesh as evenly sized, flowing quads.");
     cmd("mesh.repair", "Repair Mesh", "Mesh", "meshRepair", json::object(),
         "Fixes coincident points, lamina and zero-area faces, non-manifold geometry and flipped faces. The option box picks the checks.");
@@ -893,6 +905,13 @@ void registerBuiltins()
     cmd("mesh.crease", "Crease Edges", "Mesh", "polyCrease", json::object(),
         "Creases the selected edges so the subdivision preview and Subdivide keep them sharp.");
     cmd("mesh.uncrease", "Uncrease Edges", "Mesh", "polyCrease", {{"value", 0.0}}, "Removes the crease from the selected edges.");
+    cmd("mesh.inkMarkEdges", "Mark Ink Edges", "Mesh", "inkMarkEdges", json::object(),
+        "Marks the selected edges for Ink: Line Sets with strokes draw them, and Bake Ink Strokes bakes them.");
+    cmd("mesh.inkUnmarkEdges", "Unmark Ink Edges", "Mesh", "inkMarkEdges", {{"clear", true}}, "Unmarks the selected Ink edges.");
+    add({.id = "render.inkBake", .label = "Bake Ink Strokes", .category = "Render",
+         .doc = "Bakes the strokes Ink draws from the active view into curves, split where surfaces hide them, and optionally an SVG.",
+         .python = ops::toPython("inkBake", json::object()), .command = "inkBake", .call = json::object(),
+         .keywords = {"ink", "line art", "lineart bake", "freestyle", "svg", "outline to curves", "silhouette curves", "technical drawing", "contour"}});
     cmd("mesh.bevelWeight", "Bevel Weight", "Mesh", "polyBevelWeight", json::object(),
         "Sets the bevel weight of the selected edges; Auto Bevel in weight mode bevels them.");
     cmd("mesh.duplicateFaces", "Duplicate Faces", "Mesh", "polyDuplicateFaces", json::object(),
@@ -1001,8 +1020,27 @@ void registerBuiltins()
     togglePref("viewport.toggleBackfaceCulling", "Backface Culling", vd::kBackfaceCulling, false, "Hides the back faces of shaded meshes.");
     togglePref("viewport.toggleKuwahara", "Painterly Filter", vd::kKuwahara, false,
                "Smooths the shaded view into flat, brushy patches that follow its edges (anisotropic Kuwahara). Viewport preview only.");
-    togglePref("viewport.toggleOutline", "Outlines", vd::kOutline, false,
-               "Draws dark lines where depth or surface direction jumps, like inked edges. Viewport preview only.");
+    actions::add({.id = "render.inkSet", .label = "Add Line Set", .category = "Render",
+                  .run =
+                      [] {
+                          try
+                          {
+                              const std::string name = ops::execute("inkSet", json::object(), CallSource::UI).get<std::string>();
+                              ops::execute("select", {{"args", {name}}}, CallSource::UI);
+                              PrefStore::get().set("general", vd::kOutline, true);
+                          }
+                          catch (const CommandError& e)
+                          {
+                              log::error("{}", e.what());
+                          }
+                      },
+                  .doc = "Adds a Line Set (lines Ink draws: outlines, contours, creases, strokes) and selects it, with Ink on in the viewport.",
+                  .python = "lila.ops.inkSet()",
+                  .keywords = {"ink", "outline", "line art", "lineart", "freestyle", "toon", "cel", "contour", "comic", "sketch", "technical drawing",
+                               "line set", "edges", "npr", "pencil"}});
+    togglePref("viewport.toggleOutline", "Ink", vd::kOutline, false,
+               "Draws the scene's Line Sets: outlines, contours and creases. With no Line Set, draws plain dark outlines. Renders "
+               "draw Line Sets whatever this says.");
     togglePref("viewport.toggleShadows", "Shadows", vd::kShadows, true, "The soft ground shadow under meshes.");
     togglePref("viewport.toggleKeys", "Keys", kShowKeysPref, true,
                "Key hints on screen: the active tool's keys in its readout and corner list, and the layout's keys in the corner.");

@@ -565,7 +565,8 @@ private:
         bool operator==(const SurfaceKey&) const = default;
     };
 
-    brush::ui::BrushControls mControls{[]() -> brush::BrushSettings& { return curveSculptSettings().stroke; }, [] { saveSettings(); }, {}};
+    brush::ui::BrushControls mControls{[]() -> brush::BrushSettings& { return curveSculptSettings().stroke; }, [] { viewportTools::requestRedraw(); },
+                                       [] { saveSettings(); }};
     scene::NodeId mNode = scene::kNoNode;
     brush::Stroke mStroke;
     bool mStroking = false;

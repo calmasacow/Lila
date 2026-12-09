@@ -83,6 +83,9 @@ void stylisedAttrs(std::vector<AttrDef>& a)
     a[kRimColor] = colorAttr("rimColor", glm::dvec3(1.0), "Toon: linear rim light colour.");
     a[kRimWidth] = floatAttr("rimWidth", 0.3, "Toon: how far the rim reaches in from the silhouette, 0 to 1.", 0.0, 1.0);
     a[kRimStrength] = floatAttr("rimStrength", 0.4, "Toon: rim light brightness. 0 is off.", 0.0);
+    a[kToonHairBand] = floatAttr("toonHairBand", 0.0, "Toon: brightness of the hair highlight band (angel ring) along strands, which run along V. 0 is off.", 0.0);
+    a[kToonBandWidth] = floatAttr("toonBandWidth", 0.15, "Toon: width of the hair highlight band, 0 to 1.", 0.0, 1.0);
+    a[kToonBandShift] = floatAttr("toonBandShift", 0.0, "Toon: slides the hair highlight band toward the roots (negative) or the tips.", -1.0, 1.0);
 
     a[kFoliageBottomColor] = colorAttr("foliageBottomColor", glm::dvec3(0.05, 0.12, 0.06), "Foliage: linear colour at the bottom of the object.");
     a[kFoliageTopColor] = colorAttr("foliageTopColor", glm::dvec3(0.35, 0.50, 0.15), "Foliage: linear colour at the top of the object.");
@@ -184,6 +187,8 @@ std::vector<AttrDef> materialAttrs()
     a[kBlendMode] = enumAttr("blendMode", {"opaque", "masked", "translucent"}, "How opacity is used.");
     a[kTwoSided] = {.name = "twoSided", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable,
                     .doc = "Draw back faces too (with flipped normals). One-sided materials cull them, as in Unreal."};
+    a[kCullBackFaces] = {.name = "cullBackFaces", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable,
+                         .doc = "Hide back faces in the viewport even with backface culling off, as an inverted hull outline needs."};
     a[kUvSet] = {.name = "uvSet", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable,
                  .doc = "UV set the textures use (0 or 1).", .minValue = 0.0, .maxValue = 1.0};
     a[kTextureSet] = {.name = "textureSet", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
@@ -224,6 +229,12 @@ std::vector<AttrDef> materialAttrs()
                             .doc = "Multiplies the base colour map by the base colour instead of replacing it, so one grey trim "
                                    "sheet takes each material's own colour.",
                             .niceName = "Tint Base Color Map"};
+    a[kInkLines] = {.name = "inkLines", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
+                    .doc = "Ink: draw lines on surfaces with this material. Off leaves them out of every Line Set."};
+    a[kInkWidth] = floatAttr("inkWidth", 1.0, "Ink: scales the width of lines on this material.", 0.0);
+    a[kInkColor] = colorAttr("inkColor", glm::dvec3(0.0), "Ink: line colour on this material, linear, mixed in by inkColorMix.");
+    a[kInkColor].flags |= AttrColor;
+    a[kInkColorMix] = floatAttr("inkColorMix", 0.0, "Ink: how much inkColor replaces the Line Set's colour, 0 to 1.", 0.0, 1.0);
     materials::instanceAttrs(a);
     stylisedAttrs(a);
     heightAttrs(a);

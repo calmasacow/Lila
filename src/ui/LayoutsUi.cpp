@@ -22,6 +22,7 @@
 #include "ui/ViewportWidget.h"
 
 #include <algorithm>
+#include <QActionGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -57,8 +58,36 @@ using nlohmann::json;
 
 namespace
 {
-/** The layouts that always have a tab; the rest are one click away in the tab strip's + menu. */
+/** The layouts with a tab until the user picks their own; the rest are one click away in the tab strip's + menu. */
 const std::vector<std::string> kTabLayouts = {"Model", "Sculpt", "UV", "Bake", "Texture", "Render", "Rig", "Animate", "Level"};
+constexpr const char* kBarPref = "/layouts/bar";
+
+std::vector<std::string> barLayouts()
+{
+    json saved = PrefStore::get().value("general", kBarPref, json());
+    if (!saved.is_array())
+        return kTabLayouts;
+    std::vector<std::string> names;
+    for (const json& n : saved)
+        if (n.is_string())
+            names.push_back(n.get<std::string>());
+    return names;
+}
+
+bool onBar(const std::string& name)
+{
+    std::vector<std::string> names = barLayouts();
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
+
+void setOnBar(const std::string& name, bool keep)
+{
+    std::vector<std::string> names = barLayouts();
+    std::erase(names, name);
+    if (keep)
+        names.push_back(name);
+    PrefStore::get().set("general", kBarPref, json(names));
+}
 
 std::map<std::string, std::function<QDockWidget*()>>& lazyDocks()
 {
@@ -113,6 +142,36 @@ void LayoutController::ensureDock(const std::string& name)
         it->second();
 }
 
+LayoutTabs::LayoutTabs(QWidget* parent) : QWidget(parent)
+{
+    setObjectName("layoutTabs");
+    setAttribute(Qt::WA_StyledBackground);
+    auto* row = new QHBoxLayout(this);
+    row->setContentsMargins(2, 2, 2, 2);
+    row->setSpacing(2);
+    mCompactButton = new QToolButton(this);
+    mCompactButton->setProperty("layoutCompact", true);
+    mCompactButton->setIcon(icon("layout"));
+    mCompactButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    mCompactButton->setPopupMode(QToolButton::InstantPopup);
+    mCompactButton->hide();
+    row->addWidget(mCompactButton);
+}
+
+std::string LayoutTabs::style()
+{
+    return PrefStore::get().value<std::string>("general", kLayoutBarStylePref, "auto");
+}
+
+void LayoutTabs::setCompact(bool compact)
+{
+    mCompact = compact;
+    for (QToolButton* b : findChildren<QToolButton*>(Qt::FindDirectChildrenOnly))
+        b->setVisible((b == mCompactButton) == compact);
+    layout()->invalidate();
+    adjustSize();
+}
+
 LayoutController::LayoutController(QMainWindow* window, DockSidebars* sidebars, ViewportLayout* viewports, std::function<void()> resetToDefault)
     : QObject(window), mWindow(window), mSidebars(sidebars), mViewports(viewports), mReset(std::move(resetToDefault))
 {
@@ -153,17 +212,21 @@ LayoutController::LayoutController(QMainWindow* window, DockSidebars* sidebars, 
     connect(mMenu, &QMenu::aboutToShow, this, &LayoutController::fillMenu);
     fillMenu();
 
-    mTabs = new QWidget(window);
-    mTabs->setObjectName("layoutTabs");
-    mTabs->setAttribute(Qt::WA_StyledBackground);
-    auto* row = new QHBoxLayout(mTabs);
-    row->setContentsMargins(2, 2, 2, 2);
-    row->setSpacing(2);
+    mTabs = new LayoutTabs(window);
+    QToolButton* compact = mTabs->compactButton();
+    compact->setMenu(mMenu);
+    compact->setToolTip("Layouts: arrange the panels and start each layout's menus. Right-click for the current layout's options");
+    compact->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(compact, &QToolButton::customContextMenuRequested, this, [this, compact](QPoint pos) {
+        if (const std::string cur = layouts::current(); !cur.empty() && layouts::find(cur))
+            tabMenu(cur, compact->mapToGlobal(pos));
+    });
+    auto* row = static_cast<QHBoxLayout*>(mTabs->layout());
     mMore = new QToolButton(mTabs);
     mMore->setIcon(icon("plus"));
     mMore->setPopupMode(QToolButton::InstantPopup);
     mMore->setMenu(mMenu);
-    mMore->setToolTip("More layouts: Effects, Groom, Print, Script, your own. Save and manage layouts");
+    mMore->setToolTip("More layouts: Effects, Groom, Print, Script, your own. Right-click a tab to keep it on the bar or remove it");
     mMore->setProperty("layoutMore", true);
     row->addWidget(mMore);
     refreshSwitcher();
@@ -207,8 +270,10 @@ QDockWidget* LayoutController::dock(const QString& name) const
 
 void LayoutController::fillMenu()
 {
+    qDeleteAll(mMenu->findChildren<QActionGroup*>(Qt::FindDirectChildrenOnly));
     mMenu->clear();
     std::string cur = layouts::current();
+    auto* group = new QActionGroup(mMenu);
     bool builtIns = true;
     for (const layouts::Entry& e : layouts::list())
     {
@@ -220,6 +285,7 @@ void LayoutController::fillMenu()
         QAction* a = mMenu->addAction(displayName(e));
         a->setCheckable(true);
         a->setChecked(e.name == cur);
+        group->addAction(a);
         a->setStatusTip(QString("Apply the %1 layout").arg(QString::fromStdString(e.name)));
         std::string name = e.name;
         connect(a, &QAction::triggered, this, [this, name] { run("applyLayout", {{"name", name}}); });
@@ -243,9 +309,9 @@ void LayoutController::refreshSwitcher()
     refreshLayoutActions();
     if (!mTabs)
         return;
-    // The fixed tabs, then the current layout when it is not one of them, so the applied layout always shows.
+    // The kept tabs, then the current layout when it is not one of them, so the applied layout always shows.
     std::vector<std::string> names;
-    for (const std::string& n : kTabLayouts)
+    for (const std::string& n : barLayouts())
         if (layouts::find(n))
             names.push_back(n);
     const std::string cur = layouts::current();
@@ -267,7 +333,7 @@ void LayoutController::refreshSwitcher()
             b->setCheckable(true);
             b->setProperty("layoutName", QString::fromStdString(n));
             b->setToolTip(QString("%1 layout: arranges the panels and starts the %1 menus. Switching back restores it as you left it. "
-                                  "Right-click to reset or save it.")
+                                  "Right-click to keep it on the bar, remove it, reset or save it.")
                               .arg(QString::fromStdString(n)));
             b->setContextMenuPolicy(Qt::CustomContextMenu);
             connect(b, &QToolButton::customContextMenuRequested, this, [this, b, n](QPoint pos) { tabMenu(n, b->mapToGlobal(pos)); });
@@ -281,6 +347,9 @@ void LayoutController::refreshSwitcher()
     }
     for (QToolButton* b : mTabButtons)
         b->setChecked(b->property("layoutName").toString().toStdString() == cur);
+    mTabs->compactButton()->setText(cur.empty() ? QString("Layouts") : QString::fromStdString(cur));
+    // New tab buttons start visible; the bar's form decides.
+    mTabs->setCompact(mTabs->compact());
 }
 
 void LayoutController::tabMenu(const std::string& name, QPoint at)
@@ -288,6 +357,14 @@ void LayoutController::tabMenu(const std::string& name, QPoint at)
     const QString n = QString::fromStdString(name);
     std::optional<layouts::Entry> e = layouts::find(name);
     QMenu menu(mWindow);
+    QAction* keep = menu.addAction(icon("pin"), "Keep on Bar", this, [this, name](bool on) {
+        setOnBar(name, on);
+        refreshSwitcher();
+    });
+    keep->setCheckable(true);
+    keep->setChecked(onBar(name));
+    keep->setStatusTip("Keep this layout's tab on the bar when another layout is applied");
+    menu.addSeparator();
     menu.addAction(icon("restore"), QString("Reset %1").arg(n), this, [this, name] {
         run("applyLayout", {{"name", name}, {"reset", true}});
         refreshSwitcher();
@@ -729,8 +806,8 @@ void LayoutController::manage()
     dlg.resize(460, 340);
     auto* h = new QHBoxLayout(&dlg);
     auto* tree = new QTreeWidget;
-    tree->setColumnCount(2);
-    tree->setHeaderLabels({"Layout", "Saved in"});
+    tree->setColumnCount(3);
+    tree->setHeaderLabels({"Layout", "Saved in", "On Bar"});
     tree->setRootIsDecorated(false);
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     h->addWidget(tree, 1);
@@ -768,6 +845,8 @@ void LayoutController::manage()
         for (const layouts::Entry& e : entries)
         {
             auto* item = new QTreeWidgetItem({QString::fromStdString(e.name), originLabel(e)});
+            item->setCheckState(2, onBar(e.name) ? Qt::Checked : Qt::Unchecked);
+            item->setToolTip(2, "Keep a tab for this layout on the bar");
             if (e.name == cur)
             {
                 QFont f = item->font(0);
@@ -781,6 +860,11 @@ void LayoutController::manage()
         updateButtons();
     };
     connect(tree, &QTreeWidget::currentItemChanged, &dlg, [&] { updateButtons(); });
+    connect(tree, &QTreeWidget::itemChanged, &dlg, [&](QTreeWidgetItem* item, int column) {
+        const int row = tree->indexOfTopLevelItem(item);
+        if (column == 2 && row >= 0 && row < int(entries.size()) && onBar(entries[row].name) != (item->checkState(2) == Qt::Checked))
+            setOnBar(entries[row].name, item->checkState(2) == Qt::Checked);
+    });
     connect(tree, &QTreeWidget::itemDoubleClicked, &dlg, [&] { applyButton->click(); });
     connect(applyButton, &QPushButton::clicked, &dlg, [&] {
         if (const layouts::Entry* e = selected())

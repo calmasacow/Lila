@@ -224,10 +224,25 @@ void painterlySurface(Stroke st, float3 n, float3 v, float3 baseColor, float met
 
 // ---------------------------------------------------------------- toon
 
+/**
+ * The hair highlight band (angel ring): a hard strand highlight across the strands, which run along V (gStrand), slid
+ * toward the roots or tips by shift. Tinted toward white from the base colour.
+ */
+float3 toonHairBand(float3 n, float3 h, float3 baseColor, float width, float shift)
+{
+    float3 t = normalize(gStrand + n * shift);
+    float th = dot(t, h);
+    float sinTH = sqrt(saturate(1.0 - th * th));
+    float w = max(width, 1e-3) * 0.25;
+    float band = smoothstep(1.0 - w, 1.0 - w * 0.6, sinTH);
+    return lerp(baseColor, float3(1.0), 0.6) * band;
+}
+
 float3 toonShade(float3 n, float3 v, float3 baseColor, Surface s)
 {
     float4 p0 = styleVec(0), p1 = styleVec(1);
-    float3 shadowC = styleVec(2).rgb, lightTint = styleVec(3).rgb, outerC = styleVec(4).rgb, rimC = styleVec(5).rgb;
+    float4 p2 = styleVec(2), p3 = styleVec(3);
+    float3 shadowC = p2.rgb, lightTint = p3.rgb, outerC = styleVec(4).rgb, rimC = styleVec(5).rgb;
     float3 l = keyLight(v);
     float nl = dot(n, l);
     float threshold = p0.z, soft = max(p0.w, 1e-3);
@@ -248,6 +263,8 @@ float3 toonShade(float3 n, float3 v, float3 baseColor, Surface s)
     float rimLine = 1.0 - saturate(p1.y);
     float rim = smoothstep(rimLine, rimLine + 0.06, 1.0 - saturate(dot(n, v)));
     c += rimC * rim * p1.z * (0.3 + 0.7 * lit);
+    if (p2.w > 0.0)
+        c += toonHairBand(n, h, baseColor, p3.w, p1.w) * p2.w * lit * lightTint;
     if (environmentLighting() || flatLighting())
         c *= pc.env.z;
     return c;

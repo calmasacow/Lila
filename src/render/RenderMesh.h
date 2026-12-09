@@ -223,6 +223,7 @@ enum MaterialFlags : uint32_t
     MatNoInstanceColor = 1 << 21, // keeps its own base colour under a placement's instance colour
     MatInstanceColor2 = 1 << 22,  // takes a placement's second instance colour (the other tone of a two-tone piece)
     MatTintBaseMap = 1 << 23,     // the base colour map multiplies the base colour
+    MatCullBack = 1 << 24,        // back faces hidden even with the viewport's backface culling off
 };
 
 enum class ShadingModel : uint32_t
@@ -315,6 +316,9 @@ struct MaterialStyle
     glm::vec3 rimColor{1.0f};
     float rimWidth = 0.3f;
     float rimStrength = 0.4f;
+    float toonHairBand = 0.0f;
+    float toonBandWidth = 0.15f;
+    float toonBandShift = 0.0f;
 
     glm::vec3 foliageBottomColor{0.05f, 0.12f, 0.06f};
     glm::vec3 foliageTopColor{0.35f, 0.50f, 0.15f};
@@ -439,6 +443,11 @@ struct Material
     ExtendedShading ext;
     /** Grunge masks over the shading, drawn on meshes carrying them (RenderMesh::grunge); null for none. */
     std::shared_ptr<const GrungeLook> grunge;
+    /** Ink lines (InkSettings): a key telling this material apart for material edges (0 none), its overrides. */
+    uint32_t inkKey = 0;
+    bool inkOff = false;           // draws no lines
+    float inkWidth = 1.0f;         // scales its lines
+    glm::vec4 inkColor{0.0f};      // linear rgb, a its mix over the Line Set's colour
 };
 
 /**

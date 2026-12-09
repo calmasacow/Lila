@@ -98,6 +98,7 @@ public:
 
 protected:
     bool eventFilter(QObject* obj, QEvent* e) override;
+    void resizeEvent(QResizeEvent* e) override;
 
 private:
     void openSelected(QTreeWidget* list);
@@ -110,12 +111,14 @@ private:
     /** Drops the scene from the recent files pref and the list. */
     void removeRecent(QTreeWidgetItem* item);
     /**
-     * The middle column: the news card, opening on the newest item not yet seen, and under it the showcase entry shown
-     * fewest times, or a placeholder while the feed has none running.
+     * The middle column: two news cards, opening on the page with the newest item not yet seen, and under them the
+     * showcase entry shown fewest times, or a placeholder while the feed has none running.
      */
     void showNews(const std::vector<news::Item>& items);
-    /** Shows the news item at mNewsShown. */
+    /** Shows the page of news items starting at mNewsShown. */
     void showNewsItem();
+    /** Hides the second news card when the column is too short for it, so the changelog is never cut off. */
+    void fitNews();
     QWidget* makeShowcasePlaceholder();
     /** The examples list's width for that many cards across. */
     int examplesWidth(int across) const;
@@ -126,6 +129,8 @@ private:
     QWidget* mNews = nullptr;
     QVBoxLayout* mNewsBand = nullptr;
     QPointer<QWidget> mNewsCard;
+    QPointer<QWidget> mNewsCard2;
+    QVBoxLayout* mMiddle = nullptr;
     QPointer<QWidget> mShowcaseCard;
     std::vector<std::string> mSeenBefore;
     bool mSeenLoaded = false;

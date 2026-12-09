@@ -322,7 +322,7 @@ void collect(QMenu* menu, const QString& path, std::vector<Item>& out, int depth
     Q_EMIT menu->aboutToShow();
     for (QAction* a : menu->actions())
     {
-        if (a->isSeparator() || !a->isVisible() || qobject_cast<QWidgetAction*>(a))
+        if (a->isSeparator() || !a->isVisible() || qobject_cast<QWidgetAction*>(a) || a->property(kNoSearchProperty).toBool())
             continue;
         QString label = plain(a);
         if (label.isEmpty())
@@ -549,6 +549,9 @@ public:
             return out;
         });
         connect(mList, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* row, int column) {
+            // A disabled row can't become current, so running "the current row" would run the one highlighted before it.
+            if (!(row->flags() & Qt::ItemIsEnabled))
+                return;
             mList->setCurrentItem(row);
             Qt::KeyboardModifiers mods = QApplication::keyboardModifiers();
             if (mMode == Mode::Scene)

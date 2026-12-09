@@ -72,6 +72,7 @@ private:
     void buildSelectionMasks();
     void fillCommandMenu(QMenu* m, const nlohmann::json& items);
     void addJointSizeRow(QMenu* m);
+    void fillInkMenu(QMenu* m);
     void fillRendererMenu(QMenu* m);
     void contextMenu(const QPoint& at);
     void buildModes();

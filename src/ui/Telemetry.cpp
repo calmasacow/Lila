@@ -13,6 +13,7 @@
 #include "ops/Command.h"
 #include "render/DriverGuard.h"
 #include "render/Renderer.h"
+#include "ui/SceneDialogs.h"
 #include "ui/Theme.h"
 
 #include <QApplication>
@@ -399,10 +400,16 @@ bool builtInCommand(std::string_view name)
     return def && !def->scripted && (def->owner.empty() || def->owner == "lila");
 }
 
+std::string daysSinceInstall()
+{
+    const int64_t installedAt = PrefStore::get().value<int64_t>("general", kInstalledAtPref, QDateTime::currentSecsSinceEpoch());
+    return daysBucket((QDateTime::currentSecsSinceEpoch() - installedAt) / 86400);
+}
+
 json sessionStartProperties(const Session& s)
 {
     render::Renderer::GpuInfo gpu = render::Renderer::get().gpuInfo();
-    int64_t installedAt = PrefStore::get().value<int64_t>("general", kInstalledAtPref, QDateTime::currentSecsSinceEpoch());
+    const bool showWelcome = PrefStore::get().value<bool>("general", ui::kShowWelcomePref, true);
     return {{"session", s.id},
             {"build", version::buildId()},
             {"os", QSysInfo::prettyProductName().toStdString()},
@@ -414,8 +421,10 @@ json sessionStartProperties(const Session& s)
             {"displays", int(QGuiApplication::screens().size())},
             {"locale", QLocale::system().name().toStdString()},
             {"channel", installChannel(paths::executableDir())},
-            {"days_since_install", daysBucket((QDateTime::currentSecsSinceEpoch() - installedAt) / 86400)},
-            {"extensions", int(extensions::ExtensionManager::get().loaded().size())}};
+            {"days_since_install", daysSinceInstall()},
+            {"extensions", int(extensions::ExtensionManager::get().loaded().size())},
+            {"show_welcome", showWelcome},
+            {"$set", {{"show_welcome", showWelcome}}}};
 }
 
 /** Marks the minute active on any keyboard, mouse, wheel or tablet input. */
@@ -614,6 +623,15 @@ void followPref()
     }
 }
 } // namespace
+
+void welcomeTurnedOff()
+{
+    State& st = state();
+    if (!st.running)
+        return;
+    st.store->enqueue(makeEvent("welcome_disabled", installId(), io::recovery::nowMs(),
+                                {{"days_since_install", daysSinceInstall()}, {"$set", {{"show_welcome", false}}}}));
+}
 
 void start()
 {

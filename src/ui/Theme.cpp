@@ -454,6 +454,7 @@ QString appStyleSheet(const themes::Theme& t)
         {"tooltipText", QString::fromStdString(hex("tooltipText"))},
         {"scroll", QString::fromStdString(hex("scrollbar"))},
         {"menu", QString::fromStdString(hex("menu"))},
+        {"danger", QString::fromStdString(hex("statusError"))},
         {"checkImg", sheetGlyph("check", hex("window"))},
         {"comboImg", sheetGlyph("chevron-down", hex("dimText"))},
     };
@@ -590,9 +591,16 @@ QString appStyleSheet(const themes::Theme& t)
         QWidget#layoutTabs QToolButton:hover { color: $text; background: $hover; }
         QWidget#layoutTabs QToolButton:checked { color: $selText; background: $sel; }
         QWidget#layoutTabs QToolButton[layoutMore="true"] { padding: 4px 6px; }
+        QWidget#layoutTabs QToolButton[layoutCompact="true"] { color: $text; padding: 4px 18px 4px 8px; }
+        QWidget#layoutTabs QToolButton[layoutCompact="true"]::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; right: 4px; }
         QWidget#layoutTabs QToolButton[layoutMore="true"]::menu-indicator { image: none; width: 0; }
+        QWidget#windowButtons QToolButton { background: transparent; border: none; border-radius: 0; padding: 0; }
+        QWidget#windowButtons QToolButton:hover, QToolButton#windowMaximize[ncHover="true"] { background: $hover; }
+        QWidget#windowButtons QToolButton:pressed, QToolButton#windowMaximize[ncPressed="true"] { background: $pressed; }
+        QToolButton#windowClose:hover, QToolButton#windowClose:pressed { background: $danger; }
         QToolButton#topSearch { background: $panel; color: $dim; padding: 4px 10px; text-align: left; }
         QToolButton#topSearch:hover { background: $hover; color: $text; }
+        QToolButton#topSearch[compact="true"] { padding: 4px 0; }
         QToolButton#unrealSend { background: $raised; color: $bright; padding: 4px 26px 4px 10px; font-weight: 500; }
         QToolButton#unrealSend:hover { background: $hover; }
         QToolButton#menuPin { background: $sel; color: $selText; padding: 3px 8px; }
@@ -868,6 +876,23 @@ private:
 void setEmptyHint(QAbstractItemView* view, const QString& text)
 {
     new EmptyHint(view, text);
+}
+
+void roundWindow(QWidget* window, const QColor& edge)
+{
+#ifdef _WIN32
+    const HWND hwnd = HWND(window->winId());
+    const int round = 2; // DWMWCP_ROUND
+    DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
+    const COLORREF border = RGB(edge.red(), edge.green(), edge.blue());
+    DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof(border));
+    // A frameless window gets DWM's shadow only once its frame reaches into the client area.
+    const MARGINS margins{0, 0, 0, 1};
+    DwmExtendFrameIntoClientArea(hwnd, &margins);
+#else
+    (void)window;
+    (void)edge;
+#endif
 }
 
 QColor themeColor(std::string_view token)

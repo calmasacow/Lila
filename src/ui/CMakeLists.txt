@@ -196,6 +196,7 @@ lila_module(lila_ui UI
     StatusOutput.cpp StatusOutput.h OutputTail.h
     SampleScenes.cpp SampleScenes.h
     SceneDialogs.cpp SceneDialogs.h
+    SceneThumbs.cpp SceneThumbs.h
     SourceControlPanel.cpp SourceControlPanel.h
     TearOff.cpp TearOff.h TearOffLogic.h
     MenuColumns.cpp MenuColumns.h
@@ -229,6 +230,8 @@ lila_module(lila_ui UI
     ViewOverlays.cpp ViewOverlays.h
     ViewportRenderers.cpp ViewportRenderers.h
     ViewportDisplay.cpp ViewportDisplay.h
+    InkStrokes.cpp InkStrokes.h
+    InkPanel.cpp InkPanel.h
     RandomColors.cpp
     ViewportHud.cpp ViewportHud.h
     LodDisplay.cpp LodDisplay.h
@@ -244,13 +247,14 @@ lila_module(lila_ui UI
     ViewportTool.cpp ViewportTool.h ViewportToast.cpp ViewportToast.h StepHistory.h SimPreview.cpp SimPreview.h
     ViewportWidget.cpp ViewportWidget.h ViewportWidgetDetail.h ViewportMeshes.cpp ViewportComponents.cpp ViewportViews.cpp ViewportInput.cpp
     CameraBookmarks.cpp CameraBookmarks.h
-    ChoiceTips.cpp ChoiceTips.h)
+    ChoiceTips.cpp ChoiceTips.h
+    WindowFrame.cpp WindowFrame.h)
 
 set_target_properties(lila_ui PROPERTIES AUTOMOC ON)
 target_link_libraries(lila_ui PUBLIC lila_scene lila_io lila_python lila_mcp lila_render lila_editor lila_vcs Qt6::Widgets)
 target_link_libraries(lila_ui PUBLIC lila_term)
 if(WIN32)
-    target_link_libraries(lila_ui PRIVATE dxgi)
+    target_link_libraries(lila_ui PRIVATE dxgi Qt6::GuiPrivate)
 endif()
 target_link_libraries(lila_ui PUBLIC lila_layouts)
 target_link_libraries(lila_ui PUBLIC lila_uv_cmds)

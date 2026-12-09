@@ -415,6 +415,16 @@ void registerMeshEditMeshOpsCommands()
     });
 
     ops::registerCommand({
+        .name = "inkMarkEdges",
+        .doc = "Mark the selected edges for Ink: Line Sets with strokes and strokeMarked draw them as strokes, and inkBake bakes them. "
+               "With clear, unmarks them.",
+        .flags = {{"clear", "c", T::Bool, false, "Unmark them."}},
+        .run = [setEdgeWeight](const Args& a) -> json {
+            return setEdgeWeight("Mark Ink Edges", "inkEdge", a.get<bool>("clear", false) ? 0.0f : 1.0f);
+        },
+    });
+
+    ops::registerCommand({
         .name = "polyBevelWeight",
         .doc = "Set the bevel weight of the selected edges, read by Auto Bevel in weight mode (it bevels edges above its "
                "weightThreshold).",

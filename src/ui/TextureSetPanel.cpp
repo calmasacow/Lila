@@ -330,9 +330,14 @@ json defNodeJson(const std::string& name, const std::string& type, const json& v
 json proceduralSettings(const json& layer)
 {
     json j = {{"name", ""}, {"type", "procedural"}, {"label", "Settings"}, {"inputs", json::array()}, {"params", json::array()}};
+    // A procedural layer added empty has a null graph until something is put in it.
     const json graph = layer.value("graph", json::object());
-    for (const json& in : graph.value("inputs", json::array()))
+    if (!graph.is_object() || !graph.contains("inputs") || !graph["inputs"].is_array())
+        return j;
+    for (const json& in : graph["inputs"])
     {
+        if (!in.is_object())
+            continue;
         if (in.value("kind", "") != "param" && !in.contains("targets"))
             continue;
         json e = {{"id", in.value("name", "")}, {"label", in.value("name", "")}, {"type", in.value("type", "float")}, {"default", in.value("default", json())},

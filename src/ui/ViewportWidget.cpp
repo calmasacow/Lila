@@ -660,6 +660,7 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
         mLodHiddenKey = key;
     }
     drawMeshNodes(s, rv, mLodHidden, underSelection, highlight, aids ? &aidMeshes : nullptr);
+    viewportDisplay::applyInk(s, rv != nullptr, rv ? glm::vec2(float(rv->width), float(rv->height)) : glm::vec2(pixelSize().width(), pixelSize().height()));
     {
         ViewInfo cloudView;
         cloudView.view = s.view;

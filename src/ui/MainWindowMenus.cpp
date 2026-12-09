@@ -162,15 +162,15 @@ void MainWindow::buildMenus()
                                "#Booleans", "mesh.booleanUnion", "mesh.booleanDifference", "mesh.booleanIntersection", "#Construct"});
     addSubmenu("Mesh", "Clay");
     menus::addActions("Mesh/Clay", {"clay.create", "clay.tool", "clay.addShape", "clay.addCut", "clay.group", "", "clay.refresh", "clay.convert"});
-    addSubmenu("Mesh", "Plating");
-    menus::addActions("Mesh/Plating", {"layout.pencil", "layout.plates", "layout.fasteners", "layout.patterns", "", "layout.loosen", "layout.deleteLines", "layout.clear"});
+    addSubmenu("Mesh", "Panels");
+    menus::addActions("Mesh/Panels", {"layout.pencil", "layout.random", "layout.plates", "layout.fasteners", "layout.patterns", "", "layout.loosen", "layout.deleteLines", "layout.clear"});
     menus::addActions("Mesh", {"#Mirror", "mesh.mirror"});
     addSubmenu("Mesh", "Symmetry");
     menus::addActions("Mesh/Symmetry", {"mesh.toggleSymmetry", "mesh.symmetryX", "mesh.symmetryY", "mesh.symmetryZ", "mesh.symmetryRadial", "mesh.symmetryOff", "viewport.toggleSymmetryLine", "",
                                  "mesh.symmetryCheck", "mesh.symmetrizePositive", "mesh.symmetrizeNegative", "mesh.symmetryRebuild", "mesh.symmetrizeRadial",
                                  "mesh.symmetryRepair", "mesh.symmetryRebuildTopological"});
     menus::addActions("Mesh", {"#Tessellation", "mesh.triangulate", "mesh.quadrangulate", "mesh.subdivide", "#Edge Weights",
-                               "mesh.crease", "mesh.uncrease", "mesh.bevelWeight", "#Attributes",
+                               "mesh.crease", "mesh.uncrease", "mesh.bevelWeight", "mesh.inkMarkEdges", "mesh.inkUnmarkEdges", "#Attributes",
                                "mesh.transferAttributes"});
     menus::addActions("Mesh", {"#Cleanup", "mesh.repair", "mesh.selectIssues", "#Nodes", "window.nodeEditor", "nodeEditor.showHistory"});
 
@@ -218,13 +218,13 @@ void MainWindow::buildMenus()
     addSubmenu("Curves/Groom", "Style");
     menus::addActions("Curves/Groom/Style", {"groom.style.split", "groom.style.clump", "groom.style.curl", "groom.style.wave", "groom.style.frizz",
                                              "groom.style.noise", "groom.style.length", "groom.style.cut", "groom.style.flyaways"});
-    menus::addActions("Curves/Groom", {"", "groom.settle", "groom.shell", "", "curve.groomSurface", "curve.groomGuides", "curve.hairCards"});
+    menus::addActions("Curves/Groom", {"", "groom.settle", "groom.colliders", "groom.shell", "groom.stylizedHair", "", "curve.groomSurface", "curve.groomGuides", "curve.hairCards"});
     menus::addActions("Curves", {"#Handles", "curve.handleAuto", "curve.handleVector", "curve.handleAligned", "curve.handleFree", "#Convert",
                                  "curve.toBezier", "curve.toNurbs", "curve.toPoly", "#Display", "curve.toggleComb", "#Unreal", "curve.sendToUnreal"});
 
     menu("Surface", "Surface", Area::MenuBar, syncChecks, "", {"Model", "Texture"});
     menus::addActions("Surface", {"#Normals", "mesh.softenEdges", "mesh.hardenEdges", "mesh.setNormalAngle", "mesh.flip", "mesh.conform",
-                                  "mesh.softFoliageNormals", "#Vertex Colors", "window.vertexColorToolkit", "vcolor.paint", "vcolor.createSet", "vcolor.fill", "vcolor.gradient",
+                                  "mesh.softFoliageNormals", "mesh.proxyNormals", "mesh.outlineNormals", "mesh.outlineMesh", "#Vertex Colors", "window.vertexColorToolkit", "vcolor.paint", "vcolor.createSet", "vcolor.fill", "vcolor.gradient",
                                   "vcolor.invert", "vcolor.levels", "vcolor.blur", "#Bake to Vertex Colors", "vcolor.bakeAO", "vcolor.bakeCavity",
                                   "vcolor.bakeCurvature", "vcolor.bakeHeight", "vcolor.bakeMaterial", "vcolor.masks", "viewport.bakeRandomColors", "#Display", "viewport.vertexColors.off", "viewport.vertexColors.shaded",
                                   "viewport.vertexColors.unlit", "viewport.toggleBackfaceCulling"});
@@ -380,7 +380,7 @@ void MainWindow::buildMenus()
     menu("Render", "Render", Area::MenuBar, syncChecks, "", {"Texture", "Render", "Level", "Animate", "Effects"});
     menus::addActions("Render", {"window.renderToolkit", "#Output", "render.frame", "render.sequence", "render.turntable", "render.openLast", "render.showFolder",
                                  "window.renderSettings", "#Look",
-                                 "render.postProcess", "render.skyAtmosphere", "render.colorManagement", "render.exportGradeLut", "window.scopes", "render.lightRig.threePoint", "render.lightRig.rim", "render.lightRig.product", "viewport.toggleRtShadows", "viewport.togglePostEffects", "viewport.toggleTAA", "viewport.toggleDepthOfField", "viewport.toggleMotionBlur", "camera.pickFocus"});
+                                 "render.postProcess", "render.inkSet", "render.inkBake", "render.skyAtmosphere", "render.colorManagement", "render.exportGradeLut", "window.scopes", "render.lightRig.threePoint", "render.lightRig.rim", "render.lightRig.product", "viewport.toggleRtShadows", "viewport.togglePostEffects", "viewport.toggleTAA", "viewport.toggleDepthOfField", "viewport.toggleMotionBlur", "camera.pickFocus"});
     addSubmenu("Render", "Reflections", syncChecks);
     menus::addActions("Render/Reflections", {"viewport.reflections.off", "viewport.reflections.screenSpace", "viewport.reflections.rayTraced"});
     menus::addActions("Render", {"#Framing", "viewport.toggleResolutionGate",
@@ -618,8 +618,21 @@ void MainWindow::buildStatusBar()
             mWorkspaceLabel->showMenu();
     });
     refreshWorkspaceLabel();
-    mTopBar = new TopBar(menuBar(), mLayouts->tabs(), mWorkspaceLabel, modes::createSwitcher(this), this);
+    auto state = [this](const std::string& id) { return viewportActionState(id, mViewports->active()); };
+    mTopBar = new TopBar(menuBar(), mLayouts->tabs(), mWorkspaceLabel, modes::createSwitcher(this), state, this);
     menuBar()->setCornerWidget(mTopBar, Qt::TopRightCorner);
+
+    auto* items = new iconBars::IconBar(iconBars::kStatusBar, Qt::Horizontal, 16, state, this);
+    items->setObjectName("statusBarItems");
+    items->setHideWhenEmpty(true);
+    statusBar()->addPermanentWidget(items);
+
+    mTitleLabel = new QLabel(this);
+    mTitleLabel->setObjectName("sceneTitle");
+    mTitleLabel->setStyleSheet("color: #9a9a9a;");
+    mTitleLabel->hide();
+    statusBar()->addPermanentWidget(mTitleLabel);
+    refreshTitle();
 
     mSourceLabel = new QLabel(this);
     mSourceLabel->setStyleSheet("color: #9a9a9a;");

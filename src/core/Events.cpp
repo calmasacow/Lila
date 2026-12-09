@@ -58,6 +58,7 @@ constexpr const char* kNames[] = {
     "extensionUnloaded",
     "extensionChanged",
     "appIdle",
+    "startupComplete",
     "shutdown",
 };
 static_assert(std::size(kNames) == size_t(Event::Count));
@@ -106,8 +107,17 @@ size_t unsubscribeOwned(std::string_view owner)
     return n;
 }
 
+static std::atomic<bool> gStartupCompleted{false};
+
+bool startupCompleted()
+{
+    return gStartupCompleted.load();
+}
+
 void send(const EventData& data)
 {
+    if (data.type == Event::StartupComplete)
+        gStartupCompleted = true;
     if (data.type >= Event::Count || !hasSubscribers(data.type))
         return;
     Bus& b = bus();

@@ -51,6 +51,8 @@ public:
 
     /** The dropdown of a button that also runs an action, kept off QToolButton so its own popup logic stays out of the way. */
     QMenu* dropdown = nullptr;
+    /** Opens the dropdown under the button, as a horizontal bar's should, instead of beside it. */
+    bool dropBelow = false;
 
 protected:
     void paintEvent(QPaintEvent* e) override
@@ -115,7 +117,7 @@ private:
     {
         mHold.stop();
         setDown(false);
-        dropdown->popup(mapToGlobal(QPoint(width(), 0)));
+        dropdown->popup(mapToGlobal(dropBelow ? QPoint(0, height()) : QPoint(width(), 0)));
     }
 
     QTimer mHold;
@@ -496,6 +498,7 @@ void IconBar::rebuild()
         }
         auto* button = new BarButton(this);
         button->setIconSize(iconSize);
+        button->dropBelow = mOrientation == Qt::Horizontal;
         const QIcon ic = icon(QString::fromStdString(item->icon));
         if (!item->action.empty())
         {
@@ -535,6 +538,8 @@ void IconBar::rebuild()
     for (Button& b : mButtons)
         b.widget->show();
     mChevron->raise();
+    if (mHideWhenEmpty)
+        setVisible(!mButtons.empty());
     refresh();
     refreshTooltips();
     updateGeometry();
@@ -630,6 +635,13 @@ void IconBar::setWrap(bool wrap)
     setSizePolicy(mOrientation == Qt::Vertical ? QSizePolicy::Preferred : QSizePolicy::Expanding,
                   mOrientation == Qt::Vertical ? QSizePolicy::Expanding : QSizePolicy::Preferred);
     updateGeometry();
+}
+
+void IconBar::setHideWhenEmpty(bool hide)
+{
+    mHideWhenEmpty = hide;
+    if (hide)
+        setVisible(!mButtons.empty());
 }
 
 int IconBar::lines(int length) const

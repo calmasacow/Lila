@@ -842,9 +842,17 @@ void ExtensionManager::loadAutoload()
 
     std::vector<ExtensionInfo> all = available();
     std::vector<std::string> ids;
+    std::string skipped;
     for (const ExtensionInfo& info : all)
         if (info.autoload && !info.loaded)
             ids.push_back(info.name);
+        else if (!info.loaded)
+            skipped += (skipped.empty() ? "" : ", ") + info.name +
+                       (features::extensionStatus(info.name) == features::Status::NotReady ? " (not ready)"
+                        : contains(disabledList(), info.name)                               ? " (turned off)"
+                                                                                            : " (not set to load at startup)");
+    if (!skipped.empty())
+        log::info("extensions not loaded at startup: {}", skipped);
     // Turned on by name but not found: say so rather than dropping it silently.
     for (const std::string& name : autoloadList())
         if (std::none_of(all.begin(), all.end(), [&](const ExtensionInfo& i) { return i.name == name; }))

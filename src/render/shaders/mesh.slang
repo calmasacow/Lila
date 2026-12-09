@@ -1328,6 +1328,8 @@ float4 shadeMesh(VSOut i, bool front, Centers center)
         float rot = styleVec(0).w;
         gStrand = normalize(tangentV * cos(rot) + tangentU * sin(rot));
     }
+    else if (model == kToon)
+        gStrand = tangentV;
     float3 baseColor = pc.base.rgb;
     float opacity = pc.surface.z;
     // A matcap's base colour map is the lit sphere, looked up by the normal in matcapShade.
@@ -1550,6 +1552,24 @@ float4 prepassPS(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     rough = (pc.flags & kTranslucent) != 0 ? 1.0 : saturate(rough);
     // The live bevel's radius rides along for the bevel pass.
     return float4((front ? n : -n) * (2.0 - rough), pc.extra.x);
+}
+
+/** ink.slang's id: instance + 1 in the low 21 bits, the material's ink slot (lightPad bits 20-30) in the high 11. */
+[shader("fragment")]
+uint inkIdPS(VSOut i) : SV_Target
+{
+    if ((pc.flags & kMasked) != 0)
+    {
+        gVtPixel = uint2(i.pos.xy);
+        gUvDx = ddx(i.uv);
+        gUvDy = ddy(i.uv);
+        float opacity = pc.surface.z;
+        if ((pc.flags & kBaseColorMap) != 0)
+            opacity *= sampleMap(kBaseColorSlot, EvaluateAttributeAtCentroid(i.uv)).a;
+        if (opacity < pc.surface.w)
+            discard;
+    }
+    return ((i.instance + 1u) & 0x1FFFFFu) | (((pc.lightPad >> 20) & 0x7FFu) << 21);
 }
 
 struct BgOut

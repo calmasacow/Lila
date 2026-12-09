@@ -9,7 +9,9 @@
 #include "groom/GroomGraph.h"
 #include "groom/GroomLab.h"
 #include "groom/GroomLabBridge.h"
+#include "groom/HairUvs.h"
 #include "groom/GuideData.h"
+#include "geo/Ops.h"
 #include "scene/Anim.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
@@ -152,11 +154,70 @@ LockOptions lockOptionsOf(const Node& n)
     return o;
 }
 
+geo::Mesh collidersMesh(const Node& groom, const glm::dmat4& toSpace)
+{
+    const int meshes = groom.type().attrIndex("colliders"), mats = groom.type().attrIndex("colliderMatrices");
+    if (meshes < 0)
+        return {};
+    std::vector<geo::Mesh> placed;
+    const auto& matrices = groom.elements(mats);
+    for (const auto& [k, v] : groom.elements(meshes))
+    {
+        const MeshPtr* m = std::get_if<MeshPtr>(&v);
+        if (!m || !*m || (*m)->numFaces() == 0)
+            continue;
+        auto mx = std::ranges::find(matrices, k, [](const auto& e) { return e.first; });
+        const glm::dmat4 world = mx != matrices.end() ? std::get<glm::dmat4>(mx->second) : glm::dmat4(1.0);
+        geo::Mesh c = **m;
+        c.compact();
+        const glm::dmat4 to = toSpace * world;
+        for (geo::Index p = 0; p < c.pointCapacity(); ++p)
+            c.setPosition(p, D3(to * glm::dvec4(c.position(p), 1.0)));
+        placed.push_back(std::move(c));
+    }
+    if (placed.empty())
+        return {};
+    std::vector<const geo::Mesh*> ptrs;
+    for (const geo::Mesh& m : placed)
+        ptrs.push_back(&m);
+    return geo::combine(ptrs);
+}
+
+size_t collidersKey(const Node& groom)
+{
+    const int meshes = groom.type().attrIndex("colliders"), mats = groom.type().attrIndex("colliderMatrices");
+    if (meshes < 0 || groom.elements(meshes).empty())
+        return 0;
+    size_t h = 1469598103934665603ull;
+    auto mix = [&](size_t v) { h = (h ^ v) * 1099511628211ull; };
+    for (const auto& [k, v] : groom.elements(meshes))
+        if (const MeshPtr* m = std::get_if<MeshPtr>(&v))
+            mix(size_t(k) * 31 + std::hash<const void*>{}(m->get()));
+    for (const auto& [k, v] : groom.elements(mats))
+        if (const glm::dmat4* m = std::get_if<glm::dmat4>(&v))
+            for (int c = 0; c < 4; ++c)
+                for (int r = 0; r < 4; ++r)
+                    mix(std::hash<double>{}((*m)[c][r]));
+    return h;
+}
+
+geo::Mesh withColliders(const Node& groom, geo::Mesh scalp, const glm::dmat4& scalpToWorld)
+{
+    geo::Mesh extra = collidersMesh(groom, glm::inverse(scalpToWorld));
+    if (extra.empty())
+        return scalp;
+    scalp.compact();
+    const geo::Mesh* both[] = {&scalp, &extra};
+    return geo::combine(both);
+}
+
 ShellOptions shellOptionsOf(const Node& n)
 {
     ShellOptions o;
     o.voxelSize = std::max(0.02, f(n, "voxelSize"));
     o.blend = std::max(0.0, f(n, "blend"));
+    o.tipBlend = f(n, "tipBlend");
+    o.sharpTips = b(n, "sharpTips");
     o.inflate = f(n, "inflate");
     o.segments = int(std::clamp<int64_t>(i(n, "segments"), 0, 256));
     o.skipStrays = b(n, "skipStrays");
@@ -273,6 +334,11 @@ void registerTypes()
     t.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden, .doc = "The scalp."},
         {.name = "meshMatrix", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrHidden, .doc = "The scalp's world matrix."},
+        // Paired by element: colliderMatrices[k] places colliders[k].
+        {.name = "colliders", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden | AttrArray,
+         .doc = "Meshes the locks rest on and you draw over besides the scalp, such as a face modelled apart from the skull. Set them with groomColliders."},
+        {.name = "colliderMatrices", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrHidden | AttrArray,
+         .doc = "Each collider's world matrix, by the same element."},
         {.name = "inCurve", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = kIn | AttrHidden, .doc = "More guides: curves, world space, rooted on the scalp at their first point."},
         {.name = "hierarchy", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable | AttrHidden, .doc = "The guides: a GroomLab guide hierarchy as JSON."},
         {.name = "parts", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable | AttrHidden, .doc = "Parts drawn on the scalp: a GroomLab part set as JSON."},
@@ -330,6 +396,8 @@ void registerTypes()
         {.name = "inCurve", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = kIn | AttrHidden, .doc = "Resolved locks (a groom's outCurve)."},
         fAttr("voxelSize", 0.3, "Mesh resolution, cm.", c, 0.02),
         fAttr("blend", 0.6, "Smooth union between locks, cm: larger fills the gaps between them.", c, 0.0),
+        fAttr("tipBlend", -1.0, "Smooth union at the tips, cm: locks join by Blend at the root, easing to this at the tip so the tips stay apart. Negative keeps Blend.", c),
+        bAttr("sharpTips", true, "Draw tapered tips back out to a point.", c),
         fAttr("inflate", 0.0, "Grows every lock, cm.", c),
         iAttr("segments", 16, "Round cones per lock. 0 uses every ring.", c, 0),
         bAttr("skipStrays", true, "Leave stray strands out.", c),
@@ -340,5 +408,6 @@ void registerTypes()
     };
     sh.create = [] { return std::make_unique<ShellNode>(); };
     types::registerType(std::move(sh));
+    registerHairUvsModifier();
 }
 } // namespace lila::groom

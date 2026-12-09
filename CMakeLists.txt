@@ -17,7 +17,7 @@ endif()
 # Pins the MSVC toolset for dependencies (vcpkg otherwise picks the newest installed Visual Studio).
 set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/triplets")
 
-project(Lila VERSION 0.24.1 LANGUAGES C CXX)
+project(Lila VERSION 0.25.0 LANGUAGES C CXX)
 
 # System packages on Linux may export only NOCONFIG; retain vcpkg's release fallbacks as well.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -83,7 +83,7 @@ if(VCPKG_INSTALLED_DIR)
     endforeach()
     set(Qt6_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/Qt6" CACHE PATH "" FORCE)
 endif()
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Widgets Svg Network)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui GuiPrivate Widgets Svg Network)
 include(LilaDeployQt)
 include(LilaPySide)
 # Q_SIGNALS, Q_SLOTS and Q_EMIT only: the precompiled header puts Qt in every source, where signals, slots and emit are
@@ -140,7 +140,7 @@ add_subdirectory(extensions/OpenWorld)
 add_subdirectory(extensions/Meadowlight)
 add_subdirectory(extensions/Paintbox)
 add_subdirectory(extensions/Seamwork)
-add_subdirectory(extensions/Plating)
+add_subdirectory(extensions/Panels)
 add_subdirectory(extensions/Blockwork)
 add_subdirectory(extensions/Weathering)
 add_subdirectory(extensions/Buildings)
@@ -165,4 +165,5 @@ if(LILA_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
+lila_prune_extension_packages()
 lila_build_speed()

@@ -2,6 +2,7 @@
 #include "splat/SplatNode.h"
 #include "scene/Node.h"
 #include "scene/PostProcess.h"
+#include "scene/Ink.h"
 #include "scene/SkyAtmosphere.h"
 #include "scene/ColorManagement.h"
 #include "media/Media.h"
@@ -252,6 +253,7 @@ void registerBuiltins()
     registerCameraTypes();
     registerLightTypes();
     postProcess::registerTypes();
+    ink::registerTypes();
     skyAtmosphere::registerTypes();
     colorManagement::registerTypes();
     anim::registerTypes();

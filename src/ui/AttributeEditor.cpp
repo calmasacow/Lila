@@ -975,6 +975,44 @@ Registry<attributeEditor::AttrFilter>& attributeEditor::filters()
                       return true;
                   }},
                  kLilaOwner);
+        made.put("lila.inkSet",
+                 {.typeName = "inkSet",
+                  .enabled = [](const scene::Node& n, const std::string& attr) {
+                      const auto on = [&n](const char* a) {
+                          const int i = n.type().attrIndex(a);
+                          return i >= 0 && n.as<bool>(i);
+                      };
+                      const auto number = [&n](const char* a) {
+                          const int i = n.type().attrIndex(a);
+                          return i >= 0 ? n.as<double>(i) : 0.0;
+                      };
+                      const auto choice = [&n](const char* a) {
+                          const int i = n.type().attrIndex(a);
+                          return i >= 0 ? n.as<int64_t>(i) : 0;
+                      };
+                      if (attr == "contourThreshold")
+                          return on("contour");
+                      if (attr == "innerWidth")
+                          return on("crease") || on("materialEdges") || on("intersections");
+                      if (attr == "maxWidth")
+                          return choice("widthUnits") == 1;
+                      if (attr == "taperMin")
+                          return number("taperDistance") > 0.0;
+                      if (attr == "surfaceDarken")
+                          return number("surfaceTint") > 0.0;
+                      if (attr == "wobbleScale")
+                          return number("wobble") > 0.0;
+                      if (attr.starts_with("stroke") && attr != "strokes")
+                          return on("strokes") && (attr != "strokeCreaseAngle" || on("strokeCreases"));
+                      if (attr == "hiddenLines" || attr == "dashLength")
+                          return on("strokes");
+                      if (attr == "hiddenOpacity")
+                          return on("strokes") && choice("hiddenLines") != 0;
+                      if (attr == "gapLength")
+                          return on("strokes") && number("dashLength") > 0.0;
+                      return true;
+                  }},
+                 kLilaOwner);
         return made;
     }();
     return r;

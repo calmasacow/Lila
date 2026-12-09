@@ -40,6 +40,7 @@
 #include "scene/Picker.h"
 #include "scene/Poses.h"
 #include "scene/PostProcess.h"
+#include "scene/Ink.h"
 #include "scene/SkyAtmosphere.h"
 #include "scene/FloatPrecision.h"
 #include "scene/ColorManagement.h"
@@ -241,6 +242,7 @@ void registerTransformCommands();
 void registerMeshEditCommands();
 void registerConformCommands();
 void registerTransferCommands();
+void registerProxyNormalsCommands();
 void registerBooleanCommands();
 void registerSmartJoinCommands();
 void registerObjectCommands();
@@ -258,6 +260,7 @@ void registerCommands()
     registerConformCommands();
     registerComponentQueryCommands();
     registerTransferCommands();
+    registerProxyNormalsCommands();
     registerBooleanCommands();
     registerSmartJoinCommands();
     registerBatchRenameCommands();
@@ -280,6 +283,7 @@ void registerCommands()
     registerCameraCommands();
     registerLightCommands();
     postProcess::registerCommands();
+    ink::registerCommands();
     skyAtmosphere::registerCommands();
     floatPrecision::registerCommands();
     colorManagement::registerCommands();

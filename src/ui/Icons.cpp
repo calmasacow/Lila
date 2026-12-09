@@ -5,6 +5,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QIconEngine>
 #include <QPainter>
@@ -85,7 +86,10 @@ QIcon icon(const QString& name)
         return *it;
     QIcon result;
     QFile f(iconDir() + "/" + name + ".svg");
-    if (!name.isEmpty() && f.open(QIODevice::ReadOnly))
+    // An extension's own icon file, by path, drawn as it is rather than tinted like the Tabler set.
+    if ((name.contains('/') || name.contains('\\')) && QFileInfo(name).isFile())
+        result = QIcon(name);
+    else if (!name.isEmpty() && f.open(QIODevice::ReadOnly))
         result = QIcon(new TablerEngine(f.readAll()));
     cache.insert(name, result);
     return result;

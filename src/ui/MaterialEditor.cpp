@@ -1551,6 +1551,9 @@ void MaterialEditor::rebuild()
         color("Rim Color", kRimColor);
         slider("Rim Width", kRimWidth, 0.0, 1.0);
         slider("Rim Strength", kRimStrength, 0.0, 2.0);
+        slider("Hair Band", kToonHairBand, 0.0, 2.0);
+        slider("Band Width", kToonBandWidth, 0.0, 1.0);
+        slider("Band Shift", kToonBandShift, -1.0, 1.0);
         break;
     case ShadingModel::Foliage:
         color("Bottom Color", kFoliageBottomColor);
@@ -1717,6 +1720,7 @@ void MaterialEditor::rebuild()
     slider("Opacity", kOpacity, 0.0, 1.0);
     slider("Mask Clip", kOpacityMaskClip, 0.0, 1.0);
     check("Two Sided", kTwoSided);
+    check("Cull Back Faces", kCullBackFaces);
     QLabel* uvLabel = label("UV Set");
     auto* uv = new QSpinBox(mBody);
     uv->setRange(0, 1);

@@ -429,7 +429,7 @@ def _call(op, fns=(), **args):
 
 
 def add_action(id, fn, label=None, category="Python", doc="", owner=None, icon="", checked=None):
-    """Register fn as the UI action `id`, so menus, hotkeys, marking menus and shelves can run it. `icon` is a Tabler icon name for menu rows.
+    """Register fn as the UI action `id`, so menus, hotkeys, marking menus and shelves can run it. `icon` is a Tabler icon name or an .svg or .png path, for menu rows.
     Pass checked to make it a toggle. It is a function returning whether it is on, shown as a check in menus and icon bars. For a choice
     of several, add an action per option, each checked when its option is the current one."""
     return _call("action.add", [lambda: fn(), checked], id=id, label=label or id, category=category,
@@ -457,10 +457,12 @@ def add_menu_item(menu, action=None, label=None, kind=None, id="", after="", bef
 
 
 def add_bar_item(bar="toolBox", action=None, icon="", label="", kind=None, actions=None, id="", after="", before="", owner=None):
-    """Add a button to an icon bar, either "toolBox" (the left edge of the window), "outliner", or a bar of your own. kind is
-    "action" (a button running action), "menu" (a dropdown of the action ids in actions) or "separator". In actions, "" is
-    a separator and "#Title" a section. A menu given an action too runs it on a click and opens when held. The icon is a Tabler icon name.
-    Returns the item's id."""
+    """Add a button to an icon bar. The bars are "toolBox" (the left edge of the window), "outliner", "topBar" (the right of
+    the menu bar, before the command search), "statusBar" (the right end of the status bar) or a bar of your own. The item
+    comes back when Lila rebuilds its bar for a layout or mode change, and goes when its extension unloads. kind is "action" (a button running action), "menu" (a
+    dropdown of the action ids in actions) or "separator". In actions, "" is a separator and "#Title" a section. A menu given an
+    action too runs it on a click and opens its menu from the corner mark, when held or on a right-click. The icon is a Tabler icon name or the path of
+    an .svg or .png file. Returns the item's id."""
     kind = kind or ("menu" if actions else "action" if action else "separator")
     return _call("iconBar.addItem", bar=bar, action=action or "", icon=icon, label=label, kind=kind, actions=list(actions or []), id=id,
                  after=after, before=before, owner=_owner(owner))

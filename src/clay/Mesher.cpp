@@ -424,7 +424,7 @@ std::shared_ptr<const geo::Mesh> Mesher::update(const Field& field, const MeshOp
     if (!(h > 0.0))
         throw std::invalid_argument("clay: voxel size must be above 0");
 
-    std::shared_ptr<SampleBackend> backend = options.gpu ? sampleBackend() : nullptr;
+    std::shared_ptr<SampleBackend> backend = options.gpu && !field.cpuOnly() ? sampleBackend() : nullptr;
     // Bricks sampled one way never weld to bricks sampled the other: float and double disagree on signs at the surface.
     const bool sameMeshing = s.field && s.options.voxelSize == h && s.options.projectSteps == options.projectSteps &&
                              s.options.sharp == options.sharp && s.gpu == bool(backend);

@@ -14,10 +14,12 @@ lila_module(lila_geo Scene
     CrossSection.cpp
     FoldEdges.cpp
     Heightfield.cpp
+    InkStrokes.cpp
     Intersect.cpp
     LoopTools.cpp
     Mesh.cpp
     Normals.cpp
+    ProxyNormals.cpp
     ObjIO.cpp
     OpsBasic.cpp
     OpsBevel.cpp
@@ -33,6 +35,7 @@ lila_module(lila_geo Scene
     Slide.cpp
     SmartJoin.cpp
     SplitNgons.cpp
+    SplitRandom.cpp
     SurfaceNets.cpp
     StlIO.cpp
     QuadPairing.cpp

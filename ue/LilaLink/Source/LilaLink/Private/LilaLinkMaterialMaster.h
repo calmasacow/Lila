@@ -24,4 +24,7 @@ bool BuildMaster(UMaterial* Material, TArray<FString>& OutCreated);
 
 /** Points a master's call at the core again after the function was deleted from the project. True when it had lost it. */
 bool RestoreCore(UMaterial* Material, TArray<FString>& OutCreated);
+
+/** Adds the core inputs a master built by an older LilaLink lacks, as parameters at their neutral value. True when it changed. */
+bool UpgradeMaster(UMaterial* Material, TArray<FString>& OutCreated);
 } // namespace LilaLink

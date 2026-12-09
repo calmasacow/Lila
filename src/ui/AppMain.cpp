@@ -13,6 +13,7 @@
 
 #include "core/CrashHandler.h"
 #include "core/Events.h"
+#include "core/Log.h"
 #include "core/MainQueue.h"
 #include "extensions/ExtensionManager.h"
 #include "io/FileTypes.h"
@@ -352,6 +353,11 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
             if (!opts.command.empty())
                 python::run(opts.command, "<command>");
             mcp::Server::get().setReady();
+            // A turn of the event loop later, so dock and bar rebuilds the startup queued have run.
+            QTimer::singleShot(0, &window, [] {
+                log::info("startup complete");
+                events::send({.type = events::Event::StartupComplete});
+            });
         });
         QTimer::singleShot(3000, &window, [] { docs::startAutoUpdate(); });
         QTimer::singleShot(2000, &window, [] { io::fileTypes::applyPrefs(); });

@@ -58,6 +58,7 @@ lila_module(lila_scene Scene
     LastOp.cpp
     Light.cpp Light.h
     PostProcess.cpp PostProcess.h
+    Ink.cpp Ink.h
     SkyAtmosphere.cpp SkyAtmosphere.h
     FloatPrecision.cpp FloatPrecision.h
     ColorManagement.cpp ColorManagement.h
@@ -131,6 +132,7 @@ lila_module(lila_scene Scene
     Take.cpp
     TextureFolders.cpp
     TransferAttributes.cpp
+    ProxyNormalsModifier.cpp
     Transform.cpp
     TransformCommands.cpp
     TransformOps.cpp

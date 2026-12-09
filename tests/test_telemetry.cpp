@@ -302,17 +302,23 @@ TEST_CASE("updater compares versions and reads the manifest")
     CHECK(up::parseManifest(json::array()).version.empty());
 }
 
-TEST_CASE("welcome changelog card reads the newest release section")
+TEST_CASE("welcome changelog card reads the newest release sections")
 {
-    const auto r = ui::news::latestRelease("# Changelog\r\n\r\nIntro.\r\n\r\n## 0.2.0 - 2026-12-01\r\n\r\n"
-                                           "- **Texture painting** in the [Texture Set](texturing.md#sets) dock\r\n"
-                                           "- `polyBridge` keeps snake_case names\r\n\r\n## 0.1.0 - 2026-11-20\r\n- First\r\n");
+    const auto releases = ui::news::latestReleases("# Changelog\r\n\r\nIntro.\r\n\r\n## 0.2.0 - 2026-12-01\r\n\r\n"
+                                                   "- **Texture painting** in the [Texture Set](texturing.md#sets) dock\r\n"
+                                                   "- `polyBridge` keeps snake_case names\r\n\r\n## 0.1.0 - 2026-11-20\r\n- First\r\n"
+                                                   "\r\n## 0.0.1 - 2026-11-01\r\n- Older\r\n",
+                                                   2);
+    REQUIRE(releases.size() == 2);
+    const auto& r = releases[0];
     CHECK(r.version == "0.2.0");
     CHECK(r.date == "2026-12-01");
     REQUIRE(r.changes.size() == 2);
     CHECK(r.changes[0] == "Texture painting in the Texture Set dock");
     CHECK(r.changes[1] == "polyBridge keeps snake_case names");
-    CHECK(ui::news::latestRelease("# Changelog\n").version.empty());
+    CHECK(releases[1].version == "0.1.0");
+    CHECK(releases[1].changes == std::vector<std::string>{"First"});
+    CHECK(ui::news::latestReleases("# Changelog\n", 3).empty());
 }
 
 TEST_CASE("welcome news opens on the newest unseen item and rotates the showcase")

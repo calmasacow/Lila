@@ -29,6 +29,8 @@ using namespace attrdefs;
 
 /** TransferAttributes.cpp. */
 void registerTransferModifier();
+void registerProxyNormalsModifier();
+void registerOutlineModifier();
 void registerBooleanModifier();
 
 namespace
@@ -620,6 +622,8 @@ void registerTypes()
     extrudeModifier::registerTypes();
     splitRingsModifier::registerTypes();
     registerTransferModifier();
+    registerProxyNormalsModifier();
+    registerOutlineModifier();
     registerBooleanModifier();
 }
 

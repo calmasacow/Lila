@@ -1,8 +1,10 @@
 #include "ui/TopBar.h"
 
+#include "core/PrefStore.h"
 #include "link/UnrealLink.h"
 #include "ui/Actions.h"
 #include "ui/Icons.h"
+#include "ui/LayoutsUi.h"
 #include "ui/MenuContext.h"
 #include "ui/MenuSets.h"
 #include "ui/Menus.h"
@@ -16,6 +18,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QResizeEvent>
+#include <QStyle>
 #include <QTimer>
 #include <QToolButton>
 
@@ -56,6 +59,54 @@ QIcon linkDot(bool connected, qreal dpr)
     return QIcon(pm);
 }
 
+enum class Caption
+{
+    Minimize,
+    Maximize,
+    Restore,
+    Close
+};
+
+/** Window button glyphs on one 10 px grid with 1 px strokes, like the system's, so the three read at one weight. */
+QIcon captionIcon(Caption kind, qreal dpr)
+{
+    QIcon result;
+    for (auto [mode, colour] : {std::pair{QIcon::Normal, themeColor("iconNormal")}, std::pair{QIcon::Active, themeColor("brightText")}})
+    {
+        const int size = 16;
+        QPixmap pm(QSize(size, size) * dpr);
+        pm.setDevicePixelRatio(dpr);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing, kind == Caption::Close);
+        // Antialiased diagonals look thinner than straight 1 px lines at the same width.
+        QPen pen(colour, kind == Caption::Close ? 1.3 : 1.0);
+        p.setPen(pen);
+        p.setBrush(Qt::NoBrush);
+        const QRectF box(3.5, 3.5, 9, 9);
+        switch (kind)
+        {
+        case Caption::Minimize:
+            p.drawLine(QPointF(box.left(), 8.5), QPointF(box.right(), 8.5));
+            break;
+        case Caption::Maximize:
+            p.drawRect(box);
+            break;
+        case Caption::Restore:
+            p.drawRect(QRectF(3.5, 5.5, 7, 7));
+            p.drawPolyline(QPolygonF({QPointF(5.5, 5.5), QPointF(5.5, 3.5), QPointF(12.5, 3.5), QPointF(12.5, 10.5), QPointF(10.5, 10.5)}));
+            break;
+        case Caption::Close:
+            p.drawLine(QPointF(3.5, 3.5), QPointF(12.5, 12.5));
+            p.drawLine(QPointF(12.5, 3.5), QPointF(3.5, 12.5));
+            break;
+        }
+        p.end();
+        result.addPixmap(pm, mode);
+    }
+    return result;
+}
+
 void addActionRow(QMenu* menu, const char* id)
 {
     if (const Action* a = actions::find(id))
@@ -64,7 +115,8 @@ void addActionRow(QMenu* menu, const char* id)
 }
 } // namespace
 
-TopBar::TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* modes, QWidget* parent) : QWidget(parent), mBar(bar)
+TopBar::TopBar(QMenuBar* bar, LayoutTabs* layoutTabs, QWidget* folder, QWidget* modes, iconBars::StateFn state, QWidget* parent)
+    : QWidget(parent), mBar(bar)
 {
     setObjectName("topBar");
     auto* row = new QHBoxLayout(this);
@@ -89,6 +141,13 @@ TopBar::TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* mod
     mPin->setToolTip("The menu bar is pinned to this menu set. Click to let it follow what you are doing again.");
     connect(mPin, &QToolButton::clicked, this, [] { menuContext::unpin(); });
     row->addWidget(mPin);
+
+    auto* items = new iconBars::IconBar(iconBars::kTopBar, Qt::Horizontal, 16, std::move(state), this);
+    items->setObjectName("topBarItems");
+    items->setHideWhenEmpty(true);
+    items->installEventFilter(this);
+    mItems = items;
+    row->addWidget(items);
 
     auto* search = mSearch = new QToolButton(this);
     search->setObjectName("topSearch");
@@ -115,6 +174,29 @@ TopBar::TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* mod
     connect(mUnreal, &QToolButton::clicked, this, [] { actions::run(nlohmann::json("unreal.send")); });
     row->addWidget(mUnreal);
 
+    mWindowButtons = new QWidget(this);
+    mWindowButtons->setObjectName("windowButtons");
+    auto* buttons = new QHBoxLayout(mWindowButtons);
+    buttons->setContentsMargins(0, 0, 0, 0);
+    buttons->setSpacing(0);
+    auto addButton = [&](const char* name, Caption glyph, const QString& tip, auto onClick) {
+        auto* b = new QToolButton(mWindowButtons);
+        b->setObjectName(name);
+        b->setIcon(captionIcon(glyph, devicePixelRatioF()));
+        b->setToolTip(tip);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setFixedWidth(46);
+        b->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+        connect(b, &QToolButton::clicked, this, onClick);
+        buttons->addWidget(b);
+        return b;
+    };
+    mMin = addButton("windowMinimize", Caption::Minimize, "Minimize", [this] { window()->showMinimized(); });
+    mMax = addButton("windowMaximize", Caption::Maximize, "Maximize", [this] { window()->isMaximized() ? window()->showNormal() : window()->showMaximized(); });
+    mClose = addButton("windowClose", Caption::Close, "Close", [this] { window()->close(); });
+    mWindowButtons->hide();
+    row->addWidget(mWindowButtons);
+
     // The link has no change signal; its state is a cheap read.
     auto* poll = new QTimer(this);
     poll->setInterval(1500);
@@ -129,6 +211,49 @@ TopBar::TopBar(QMenuBar* bar, QWidget* layoutTabs, QWidget* folder, QWidget* mod
     });
     refreshPin();
     bar->installEventFilter(this);
+    mPrefListener = PrefStore::get().onChanged([self = QPointer<TopBar>(this)](const std::string& file) {
+        if (self && file == "general")
+            self->relayout();
+    });
+}
+
+TopBar::~TopBar()
+{
+    PrefStore::get().removeOnChanged(mPrefListener);
+}
+
+void TopBar::setWindowButtons(bool show)
+{
+    if (mWindowButtons->isVisibleTo(this) == show)
+        return;
+    mWindowButtons->setVisible(show);
+    layout()->setContentsMargins(0, 0, show ? 0 : 6, 0);
+    if (show)
+    {
+        window()->installEventFilter(this);
+        refreshMaximize();
+    }
+    else
+        window()->removeEventFilter(this);
+    relayout();
+}
+
+void TopBar::refreshMaximize()
+{
+    const bool maximized = window()->isMaximized();
+    const qreal dpr = devicePixelRatioF();
+    mMin->setIcon(captionIcon(Caption::Minimize, dpr));
+    mMax->setIcon(captionIcon(maximized ? Caption::Restore : Caption::Maximize, dpr));
+    mClose->setIcon(captionIcon(Caption::Close, dpr));
+    mMax->setToolTip(maximized ? "Restore" : "Maximize");
+}
+
+bool TopBar::isEmptySpace(QPoint at) const
+{
+    if (!rect().contains(at))
+        return false;
+    QWidget* child = childAt(at);
+    return !child || child == mWindowButtons;
 }
 
 void TopBar::refreshPin()
@@ -162,6 +287,12 @@ void TopBar::relayout()
     auto setCompact = [this](bool compact) {
         mSearch->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
         mSearch->setFixedWidth(compact ? 30 : 240);
+        if (mSearch->property("compact").toBool() != compact)
+        {
+            mSearch->setProperty("compact", compact);
+            mSearch->style()->unpolish(mSearch);
+            mSearch->style()->polish(mSearch);
+        }
         if (mFolder)
             mFolder->setVisible(!compact);
         // The mode list stays reachable from Ctrl+T (each mode is an action) when there is no room for it here.
@@ -169,9 +300,15 @@ void TopBar::relayout()
             mModes->setMaximumWidth(compact ? 0 : QWIDGETSIZE_MAX);
         layout()->invalidate();
     };
+    const std::string tabsStyle = LayoutTabs::style();
+    if (mTabs)
+        mTabs->setCompact(tabsStyle == "menu");
     setCompact(false);
     if (layout()->sizeHint().width() + tabsReserve() > room)
         setCompact(true);
+    // Then the layout tabs fold into one menu button, so the menus keep their place on the bar.
+    if (mTabs && tabsStyle == "auto" && layout()->sizeHint().width() + tabsReserve() > room)
+        mTabs->setCompact(true);
     const int width = layout()->sizeHint().width() + tabsReserve();
     if (width == mWidth)
     {
@@ -261,6 +398,11 @@ QSize TopBar::sizeHint() const
 
 bool TopBar::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == window() && event->type() == QEvent::WindowStateChange)
+        refreshMaximize();
+    // Items added or removed change the row's width, which the menu bar only reads when told.
+    if (watched == mItems && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show || event->type() == QEvent::Hide))
+        QTimer::singleShot(0, this, [this] { relayout(); });
     if (watched == mBar && (event->type() == QEvent::Resize || event->type() == QEvent::ActionChanged || event->type() == QEvent::ActionAdded ||
                             event->type() == QEvent::ActionRemoved))
         QTimer::singleShot(0, this, [this] { relayout(); });
