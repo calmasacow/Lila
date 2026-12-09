@@ -747,7 +747,24 @@ class Trainer:
         inst.free = True
         inst.motion = None
         inst.floor = 0.0
-        if self.rng.random() < 0.3:
+        if self.rng.random() < self.args.crush:
+            # On the floor under a plate that comes down and squashes it to 30-70% of its height, then holds.
+            inst.x = inst.x - torch.tensor([0.0, float(inst.x[:, 1].min()), 0.0], device=self.device)
+            lo, hi = inst.x.min(0).values, inst.x.max(0).values
+            half = 0.75 * float((hi - lo)[[0, 2]].max())
+            mid = (0.5 * (lo + hi)).cpu().numpy()
+            gap = self.rng.uniform(0.0, 0.03)
+            corners = np.array([[mid[0] + sx * half, float(hi[1]) + gap + sy * 0.05, mid[2] + sz * half]
+                                for sx in (-1, 1) for sy in (0, 1) for sz in (-1, 1)])
+            faces = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1],
+                              [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]])
+            inst.prop = (torch.as_tensor(corners, dtype=torch.float32, device=self.device),
+                         torch.as_tensor(faces, dtype=torch.int32, device=self.device))
+            inst.prop_speed = self.rng.uniform(0.2, 1.0)
+            inst.prop_travel = gap + self.rng.uniform(0.3, 0.7) * float(hi[1])
+            if self.args.free_horizons:
+                inst.horizon = self.rng.choice([int(h) for h in self.args.free_horizons.split(",")])
+        elif self.rng.random() < 0.3:
             top = g.drape[:, 1] > g.drape[:, 1].max() - 0.005
             inst.held = top
         self.prepare(inst)
@@ -761,7 +778,12 @@ class Trainer:
         inst.y = torch.where(g.movable[:, None], inst.x + H * inst.v + H * H * gvec, inst.x)
         if getattr(inst, "prop", None) is not None:
             pts, faces = inst.prop
-            inst.planes = body_planes(pts, faces, pts, inst.x)
+            speed = getattr(inst, "prop_speed", 0.0)
+            if speed > 0.0:
+                down = lambda k: torch.tensor([0.0, -min(speed * H * k, inst.prop_travel), 0.0], device=self.device)
+                inst.planes = body_planes(pts + down(inst.steps + 1), faces, pts + down(inst.steps), inst.x)
+            else:
+                inst.planes = body_planes(pts, faces, pts, inst.x)
             inst.body_next = inst.body_now
         elif getattr(inst, "free", False):
             up = torch.tensor([0.0, 1.0, 0.0], device=self.device).expand_as(inst.x)
@@ -915,6 +937,7 @@ def main():
     p.add_argument("--sewing", type=float, default=0.25, help="share of instances sewing panels shut")
     p.add_argument("--solids", type=float, default=0.0, help="share of instances that are soft solids (tets) on a floor")
     p.add_argument("--free-horizons", default="", help="comma-separated horizons for free instances instead of the curriculum's")
+    p.add_argument("--crush", type=float, default=0.0, help="share of soft solids squashed by a descending plate")
     p.add_argument("--props", type=float, default=0.0, help="share of falling (unhung) free instances dropped onto a box or sphere")
     p.add_argument("--hang-points", type=float, default=0.0, help="share of hanging instances held by 1 to 3 points instead of the whole top edge")
     p.add_argument("--free", type=float, default=0.0, help="share of instances with no body: falling or hanging")
