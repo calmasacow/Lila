@@ -17,22 +17,14 @@ Everything the NeDO solver weights (`resources/models/nedo.lilanet`) are trained
 - Tailor blocks draped on those mannequins by Lila itself (`tools/nedo/make_garments.py` with `tailorExportSimData`): tops, dresses, trousers, skirts, onesies, jumpsuits, overalls, cloaks, capes, ponchos, tabards, hoods and socks, each with a random Tailor fabric preset and particle distance, in placed and draped states.
 - No HOOD, ContourCraft or VTO-Dataset garment is used.
 
-## Generated shapes
-
-- Soft solids are random boxes of tetrahedra made by `make_solid` in `tools/nedo/train.py`.
-- Some falling garments drop onto boxes and spheres made by `make_prop` in the same file.
-
 ## Code
 
-- The network architecture, the contact energies and the collision detection used while training come from the reference implementation at https://github.com/zhojyu/nedo (Apache-2.0). The trainer imports that checkout for detection and contact kernels; the architecture is ported in `tools/nedo/network.py` and `src/nedo/Network.cpp`.
-- The authors' checkpoint (trained on SMPL/AMASS bodies and HOOD, ContourCraft and VTO-Dataset garments, non-commercial terms) is not committed, and Lila's weights never started from it or learned from it. It was loaded only for private comparison runs, such as scoring with `evaluate.py` and the C++ tests.
+- The trainer is the reference implementation's own (https://github.com/zhojyu/nedo, Apache-2.0, `nedo/train`, released 2026-12-08), run unchanged by `tools/nedo/train_upstream.py`. Before training starts, that script swaps the reference `GarmentDataset` for `tools/nedo/upstream_data.py`, so the reference training data is never read.
+- The network architecture is ported in `tools/nedo/network.py` and `src/nedo/Network.cpp`.
+- The authors' checkpoints (`2026-12-05.pt`, `2026-12-08.pt`, trained on SMPL bodies, VTO-Dataset motion and HOOD and ContourCraft garments) are not committed, and Lila's weights never started from them or learned from them. They were loaded only for private comparison runs, such as the GPU drape gate.
 
 ## Shipped weights
 
-`resources/models/nedo.lilanet` is the checkpoint at 300,000 steps of `tools/nedo/train.py`, trained on the data above only. It ran as a chain of resumed runs on 2026-12-09, each resuming the last one's weights (runs in `X:\LilaData\nedo\runs`):
+`resources/models/nedo.lilanet` is the reference trainer's 500,000-step checkpoint from `train.yaml` as released (seed 317), trained on the data above only. Run: `X:\LilaData\nedo\runs\up2`, 92 minutes on an RTX 5080. The garments are the Tailor blocks, welded at their zero-length seams into closed meshes, with skinning weights taken from the nearest mannequin point and smoothed over the cloth. The bodies are the mannequin in three sizes, and the motion is CMU and ACCAD clips at 30 Hz with every twentieth clip held out.
 
-1. long2, long3 and long4 ran to 30,000 steps with `--optimizer muon --lr 1e-4 --norm next --scale-target 0 --free 0.15 --solids 0.05`.
-2. rotsmoke and long7 ran to 70,000 steps with the same flags plus `--rotate 0.75 --crush 0.5 --props 0.5 --hang-points 0.5 --free-horizons 64,128,256`.
-3. long9 ran to 300,000 steps with long7's flags and the learning rate on a cosine from 1e-4 down over its 230,000 steps.
-
-On the held-out set (`evaluate.py`, 24 instances, 10 iterations) it removes a median 0.899 of the energy, with a median residual ratio of 0.057, and 1 instance diverges. The step count and the test results are recorded in the stage plan.
+The test results and the comparison with the authors' checkpoints are recorded in the stage plan.

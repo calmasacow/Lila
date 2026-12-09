@@ -74,6 +74,18 @@ def manifold(points, tris, pinned):
     return np.asarray(points), tris, np.asarray(pinned, bool)
 
 
+def smooth_weights(weights, faces, rounds=200):
+    """Diffuses skinning weights over the cloth mesh, so loose cloth (skirts, ponchos, trouser crotches) doesn't split
+    between limbs where neighbouring points were nearest to different bones."""
+    edges = torch.cat([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    edges = torch.cat([edges, edges.flip(1)])
+    degree = torch.zeros(len(weights), device=weights.device).index_add_(0, edges[:, 0], torch.ones(len(edges), device=weights.device))
+    for _ in range(rounds):
+        summed = torch.zeros_like(weights).index_add_(0, edges[:, 0], weights[edges[:, 1]])
+        weights = 0.5 * weights + 0.5 * summed / degree.clamp_min(1)[:, None]
+    return weights / weights.sum(1, keepdim=True).clamp_min(1e-12)
+
+
 class Body:
     """A mannequin size, meshed once and posed on the GPU by linear blend skinning to the mocap joints."""
 
@@ -97,6 +109,11 @@ class Body:
     def skin_weights(self, points):
         return torch.as_tensor(bodylib.skin_weights(points.cpu().numpy(), self.joints), dtype=torch.float32,
                                device=self.device)
+
+    def surface_weights(self, points):
+        """Skinning weights for cloth: each point takes those of the nearest body point, so it moves with the skin."""
+        nearest = torch.cat([torch.cdist(chunk, self.rest).argmin(1) for chunk in points.split(4096)])
+        return self.weights[nearest]
 
     def pose(self, points, weights, motion, frames):
         """Points (n x 3) skinned to the given frames of a motion: frames x n x 3."""
@@ -132,7 +149,8 @@ class LilaGarmentDataset:
             rest_t = torch.as_tensor(rest, device=self.device)
             self.garments[Path(entry["file"]).stem] = dict(
                 rest=rest_t, faces=torch.as_tensor(faces, device=self.device),
-                pinned=torch.as_tensor(pinned, device=self.device), body=key, weights=body.skin_weights(rest_t))
+                pinned=torch.as_tensor(pinned, device=self.device), body=key,
+                weights=smooth_weights(body.surface_weights(rest_t), torch.as_tensor(faces, device=self.device)))
         self.names = sorted(self.garments)
         points, clips, names = bodylib.load_mocap(MOCAP)
         self.clips = [points[clips == i] for i in range(len(names)) if i % 20 != 0]
