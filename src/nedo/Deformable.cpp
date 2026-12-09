@@ -936,7 +936,11 @@ bool Deformable::breakApart()
         if (e1 < ns && e2 < ns)
             return common.size() == 2 && !brokenEdge.count(edgeKey(common[0], common[1]));
         if (e1 >= ns && e2 >= ns)
-            return common.size() == 3 && !(brokenTet[size_t(e1 - ns)] && brokenTet[size_t(e2 - ns)]);
+        {
+            const size_t t1 = size_t(e1 - ns), t2 = size_t(e2 - ns);
+            const bool sameChunk = t1 < mTetGroup.size() && t2 < mTetGroup.size() && mTetGroup[t1] == mTetGroup[t2];
+            return common.size() == 3 && (sameChunk || !(brokenTet[t1] && brokenTet[t2]));
+        }
         return common.size() >= 2;
     };
     std::vector<vec3> rest = mRest, x = mX, v = mV, vl = mVLast;
