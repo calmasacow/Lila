@@ -173,6 +173,48 @@ def make_solid(rng, device):
     return g
 
 
+def make_prop(rng, device, under):
+    """A static box or sphere for cloth to drape over: centred under the given points, its top just below them."""
+    lo, hi = under.min(0).values, under.max(0).values
+    centre = (0.5 * (lo + hi)).cpu().numpy()
+    width = float(max(hi[0] - lo[0], hi[2] - lo[2]))
+    top = float(lo[1]) - rng.uniform(0.005, 0.05)
+    if rng.random() < 0.5:
+        hx, hz = (rng.uniform(0.15, 0.6) * width for _ in range(2))
+        corners = np.array([[sx * hx, sy, sz * hz] for sx in (-1, 1) for sy in (0, 1) for sz in (-1, 1)], dtype=np.float64)
+        corners[:, 1] = np.where(corners[:, 1] > 0, top, top - rng.uniform(0.2, 0.5))
+        faces = [[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1],
+                 [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]]
+        pts = corners + np.array([centre[0], 0.0, centre[2]])
+    else:
+        r = rng.uniform(0.15, 0.5) * width
+        nu, nv = 24, 12
+        pts = [[0.0, r, 0.0]]
+        for j in range(1, nv):
+            th = math.pi * j / nv
+            for i in range(nu):
+                ph = 2 * math.pi * i / nu
+                pts.append([r * math.sin(th) * math.cos(ph), r * math.cos(th), r * math.sin(th) * math.sin(ph)])
+        pts.append([0.0, -r, 0.0])
+        faces = [[0, 1 + (i + 1) % nu, 1 + i] for i in range(nu)]
+        for j in range(nv - 2):
+            for i in range(nu):
+                a, b = 1 + j * nu + i, 1 + j * nu + (i + 1) % nu
+                faces += [[a, b, b + nu], [a, b + nu, a + nu]]
+        last = len(pts) - 1
+        faces += [[last, 1 + (nv - 2) * nu + i, 1 + (nv - 2) * nu + (i + 1) % nu] for i in range(nu)]
+        pts = np.asarray(pts) + np.array([centre[0], top - r, centre[2]])
+    # Outward winding: flip any face whose normal points at the centre of mass.
+    pts = np.asarray(pts, dtype=np.float64)
+    faces = np.asarray(faces)
+    mid = pts.mean(0)
+    a, b, c = pts[faces[:, 0]], pts[faces[:, 1]], pts[faces[:, 2]]
+    inward = (np.cross(b - a, c - a) * ((a + b + c) / 3 - mid)).sum(-1) < 0
+    faces[inward] = faces[inward][:, [0, 2, 1]]
+    return (torch.as_tensor(pts, dtype=torch.float32, device=device),
+            torch.as_tensor(faces, dtype=torch.int32, device=device))
+
+
 def reference_model(g, ref):
     """The reference implementation's model, used only for contact detection and its contact kernels; seam partners
     are welded so their contact is filtered out."""
@@ -645,7 +687,17 @@ class Trainer:
             inst.floor = None
             if self.rng.random() < 0.6:
                 top = g.drape[:, 1] > g.drape[:, 1].max() - 0.02
+                if self.rng.random() < self.args.hang_points:
+                    # Hung by one to three points of its top edge (corners, clips), not the whole edge.
+                    ids = torch.nonzero(top).flatten().tolist()
+                    top = torch.zeros_like(top)
+                    for i in self.rng.sample(ids, k=min(len(ids), self.rng.randint(1, 3))):
+                        top[i] = True
                 inst.held = inst.held | top
+            elif self.rng.random() < self.args.props:
+                # Dropped onto a static prop standing on the floor.
+                inst.prop = make_prop(self.rng, self.device, g.drape)
+                inst.floor = float(inst.prop[0][:, 1].min())
         elif sewing:
             inst.x = g.start.clone()
             inst.link_closed = g.start_links["closed"].clone()
@@ -704,7 +756,11 @@ class Trainer:
         inst.x_start = inst.x.clone()
         gvec = GRAVITY.to(self.device)
         inst.y = torch.where(g.movable[:, None], inst.x + H * inst.v + H * H * gvec, inst.x)
-        if getattr(inst, "free", False):
+        if getattr(inst, "prop", None) is not None:
+            pts, faces = inst.prop
+            inst.planes = body_planes(pts, faces, pts, inst.x)
+            inst.body_next = inst.body_now
+        elif getattr(inst, "free", False):
             up = torch.tensor([0.0, 1.0, 0.0], device=self.device).expand_as(inst.x)
             inst.planes = ((inst.x - up).contiguous(), up.contiguous(), torch.zeros_like(inst.x))
             inst.body_next = inst.body_now
@@ -855,6 +911,8 @@ def main():
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--sewing", type=float, default=0.25, help="share of instances sewing panels shut")
     p.add_argument("--solids", type=float, default=0.0, help="share of instances that are soft solids (tets) on a floor")
+    p.add_argument("--props", type=float, default=0.0, help="share of falling (unhung) free instances dropped onto a box or sphere")
+    p.add_argument("--hang-points", type=float, default=0.0, help="share of hanging instances held by 1 to 3 points instead of the whole top edge")
     p.add_argument("--free", type=float, default=0.0, help="share of instances with no body: falling or hanging")
     p.add_argument("--pins", type=float, default=0.1, help="share of instances with a few pinned vertices")
     p.add_argument("--query-radius", type=float, default=0.012)
