@@ -202,7 +202,7 @@ TEST_CASE("perf: gpu nedo vs avbd" * doctest::skip())
             for (const auto& pr : cm.seamPairs)
                 gap = std::max(gap, nedoGap(x[size_t(pr[0])], x[size_t(pr[1])]));
             const char* name = solver == 0 ? "AVBD 2x10" : solver == 1 ? "NeDO 5x5" : "NeDO 5x20";
-            MESSAGE(block << " " << cm.rest3d.size() << " verts, " << name << ": " << ms << " ms/frame, inside body " << inside
+            MESSAGE(std::string(block) << " " << cm.rest3d.size() << " verts, " << std::string(name) << ": " << ms << " ms/frame, inside body " << inside
                           << " after " << std::max(total, 10 + frames) << " frames, max seam gap " << gap * 100.f << " cm");
         }
     }
