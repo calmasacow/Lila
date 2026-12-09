@@ -880,11 +880,24 @@ bool Deformable::breakApart()
     // Broken links between elements: shell edges stretched past tear, and tet faces whose tets on both sides are
     // stretched past fracture, so cracks run through overstretched regions instead of freeing every overstretched tet.
     std::unordered_map<uint64_t, bool> brokenEdge;
+    // Edges inside one pre-fractured chunk (the same group on every triangle round them) never tear.
+    std::unordered_map<uint64_t, int> edgeGroup;
+    if (!mGroup.empty())
+        for (size_t t = 0; t < mShells.size() && t < mGroup.size(); ++t)
+            for (int k = 0; k < 3; ++k)
+            {
+                const uint64_t key = edgeKey(mShells[t][size_t(k)], mShells[t][size_t((k + 1) % 3)]);
+                auto [it, fresh] = edgeGroup.try_emplace(key, mGroup[t]);
+                if (!fresh && it->second != mGroup[t])
+                    it->second = -1;
+            }
     if (mMat.tear > 0.f)
         for (const auto& t : mShells)
             for (int k = 0; k < 3; ++k)
             {
                 const int a = t[size_t(k)], b = t[size_t((k + 1) % 3)];
+                if (auto it = edgeGroup.find(edgeKey(a, b)); it != edgeGroup.end() && it->second >= 0)
+                    continue;
                 const float rest = glm::length(mRest[size_t(a)] - mRest[size_t(b)]);
                 if (rest > 0.f && glm::length(mX[size_t(a)] - mX[size_t(b)]) > mMat.tear * rest)
                     brokenEdge[edgeKey(a, b)] = true;
@@ -938,7 +951,7 @@ bool Deformable::breakApart()
         if (e1 >= ns && e2 >= ns)
         {
             const size_t t1 = size_t(e1 - ns), t2 = size_t(e2 - ns);
-            const bool sameChunk = t1 < mTetGroup.size() && t2 < mTetGroup.size() && mTetGroup[t1] == mTetGroup[t2];
+            const bool sameChunk = size_t(e1) < mGroup.size() && size_t(e2) < mGroup.size() && mGroup[size_t(e1)] == mGroup[size_t(e2)];
             return common.size() == 3 && (sameChunk || !(brokenTet[t1] && brokenTet[t2]));
         }
         return common.size() >= 2;

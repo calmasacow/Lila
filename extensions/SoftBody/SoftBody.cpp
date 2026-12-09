@@ -257,20 +257,22 @@ float latticeFloor(const Args& a, const nedo::TetLattice& lattice, const Source&
 }
 
 /**
- * Splits a lattice into chunks the cracks may run between (Voronoi cells round seeds picked among the tets, denser near
- * the impact), so a hit breaks a mesh into about that many pieces rather than into every overstretched tet.
+ * Splits elements into chunks the cracks or tears may run between (Voronoi cells round seeds picked among the elements,
+ * denser near the impact), so a hit breaks a mesh into about that many pieces rather than at every overstretched element.
  */
-std::vector<int> fractureChunks(const nedo::TetLattice& lattice, const glm::vec3& impact, int chunks, float diagonal)
+template <size_t K>
+std::vector<int> fractureChunks(const std::vector<glm::vec3>& points, const std::vector<std::array<int, K>>& elements,
+                                const glm::vec3& impact, int chunks, float diagonal)
 {
-    const size_t n = lattice.tets.size();
+    const size_t n = elements.size();
     std::vector<glm::vec3> centroid(n);
     std::vector<double> weight(n);
     const float near = 0.2f * diagonal;
     for (size_t t = 0; t < n; ++t)
     {
         glm::vec3 c(0.f);
-        for (int v : lattice.tets[t])
-            c += lattice.points[size_t(v)] * 0.25f;
+        for (int v : elements[t])
+            c += points[size_t(v)] / float(K);
         centroid[t] = c;
         const float d = glm::length(c - impact);
         weight[t] = 1.0 / double(d * d + near * near);
@@ -505,6 +507,7 @@ json runTear(const Args& a, Source& s)
         const json& j = a.flags["impact"];
         impact = glm::vec3(float(j[0].get<double>()), float(j[1].get<double>()), float(j[2].get<double>())) / float(kCmPerM);
     }
+    body.setFractureGroups(fractureChunks(s.points, s.tris, impact, int(a.get<int64_t>("pieces")), glm::length(s.hi - s.lo)));
     const float radius = 0.25f * glm::length(s.hi - s.lo);
     const float speed = float(a.get<double>("speed") / kCmPerM);
     glm::vec3 dir(0.f, 0.f, -1.f);
@@ -593,7 +596,7 @@ json runShatter(const Args& a)
     }
     const glm::vec3 centre = 0.5f * (s.lo + s.hi);
     const glm::vec3 dir = glm::length(centre - impact) > 1e-4f ? glm::normalize(centre - impact) : glm::vec3(0, -1, 0);
-    body.setFractureGroups(fractureChunks(lattice, impact, int(a.get<int64_t>("pieces")), glm::length(s.hi - s.lo)));
+    body.setFractureGroups(fractureChunks(lattice.points, lattice.tets, impact, int(a.get<int64_t>("pieces")), glm::length(s.hi - s.lo)));
     const float radius = 0.15f * glm::length(s.hi - s.lo);
     const float speed = float(a.get<double>("speed") / kCmPerM);
     std::vector<glm::vec3> x = body.positions(), v(x.size(), glm::vec3(0.f));
@@ -740,7 +743,7 @@ void registerCommands(ext::Context& ctx)
                   {"speed", "sp", T::Float, 800.0, "How fast the hit drives in, cm/s.", {}, {}, 0.0},
                   {"strength", "s", T::Float, 0.05, "Stretch it takes before cracking: 0.02 glass, 0.05 ceramic, 0.2 stone.", {}, {}, 0.001, 2.0},
                   {"frames", "f", T::Int, int64_t(90), "Frames to simulate.", {}, {}, 1.0, 2000.0},
-                  {"pieces", "pc", T::Int, int64_t(30), "Closed meshes: about how many pieces it can break into, smaller near the impact.", {}, {}, 1.0, 10000.0},
+                  {"pieces", "pc", T::Int, int64_t(30), "About how many pieces it can break or tear into, smaller near the impact.", {}, {}, 1.0, 10000.0},
                   {"cell", "c", T::Float, nullptr, "Lattice spacing, cm: smaller makes smaller pieces.", {}, {}, 0.1},
                   {"floor", "fl", T::Bool, true, "A ground at y = 0."},
                   {"direction", "dir", T::Vec3, nullptr, "Open meshes: the way the hit pulls the cloth. Default -z."},

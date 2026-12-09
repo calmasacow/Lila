@@ -94,8 +94,11 @@ public:
                const std::vector<std::array<int, 4>>& tets, const Material& material, const Settings& settings,
                std::string* error = nullptr);
     void setPins(std::vector<Pin> pins) { mPins = std::move(pins); }
-    /** Pre-fractured chunks, one id per tet: tets of one chunk never crack apart. Empty lets any tet face crack. */
-    void setFractureGroups(std::vector<int> groupPerTet) { mTetGroup = std::move(groupPerTet); }
+    /**
+     * Pre-fractured chunks, one id per element (shells first, then tets): elements of one chunk never tear or crack
+     * apart. Empty lets any edge tear and any tet face crack.
+     */
+    void setFractureGroups(std::vector<int> groupPerElement) { mGroup = std::move(groupPerElement); }
     void setColliders(std::vector<Collider> colliders) { mColliders = std::move(colliders); }
     /** Moves every vertex, keeping topology; velocities stay unless zeroVelocity. */
     void setPositions(const std::vector<glm::vec3>& x, bool zeroVelocity = true);
@@ -170,7 +173,7 @@ private:
     std::vector<float> mMass, mBound;
     std::vector<uint8_t> mHeld;
     std::vector<int> mOrigin;
-    std::vector<int> mTetGroup;
+    std::vector<int> mGroup;
     std::vector<std::array<int, 4>> mTets;
     std::vector<std::array<int, 3>> mShells;
     std::vector<Tet> mTetData;
