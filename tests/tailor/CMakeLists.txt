@@ -17,7 +17,7 @@ target_link_libraries(lila_tailor_tests PRIVATE LilaScene TBB::tbb glm::glm doct
 set(_tailor_onesie "onesie drapes onto*")
 set(_tailor_hands "gloves and mittens drape*")
 set(_tailor_suits "jumpsuit drapes*,shoes and boots drape*,overalls drape:*")
-# Our NeDO weights let a pulled-out garment settle away from its drape; parked until retrained (stock weights pass it).
+# A pulled-out garment settles a little slower than the limit with our NeDO weights (as with the authors' 2026-12-08 checkpoint); parked.
 set(_tailor_nedo_pull "nedo: a tunic pulled out*")
 add_test(NAME lila_tailor_tests COMMAND lila_tailor_tests "--test-case-exclude=${_tailor_onesie},${_tailor_hands},${_tailor_suits},${_tailor_nedo_pull}")
 add_test(NAME lila_tailor_tests_onesie COMMAND lila_tailor_tests "--test-case=${_tailor_onesie}")
