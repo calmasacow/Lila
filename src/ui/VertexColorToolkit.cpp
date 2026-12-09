@@ -73,11 +73,16 @@ QFormLayout* vcolorForm(QWidget* parent)
     return f;
 }
 
-/** The mesh edits land on, or null while that can't be edited (a modifier editing its input, say). */
+/**
+ * The mesh edits land on, or null while that can't be edited (a modifier editing its input, say) or would have to bake
+ * a procedural source first: looking must never change the scene.
+ */
 const scene::MeshPtr* editableMesh(scene::Graph& g, scene::NodeId id)
 {
     try
     {
+        if (scene::modifiers::editBakes(g, id))
+            return nullptr;
         const auto* m = std::get_if<scene::MeshPtr>(&g.storedValue(scene::modifiers::editPlug(g, id)));
         return m && *m ? m : nullptr;
     }

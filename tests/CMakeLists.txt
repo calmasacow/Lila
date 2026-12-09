@@ -37,6 +37,7 @@ add_executable(lila_tests
     test_fracture.cpp
     test_gate.cpp
     test_autobevel.cpp
+    test_edit_bakes.cpp
     test_measure.cpp
     test_debug_draw.cpp
     test_surface_snap.cpp
