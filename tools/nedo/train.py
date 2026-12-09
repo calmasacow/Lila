@@ -284,6 +284,9 @@ class Pack:
         self.movable = per_vertex(lambda i: i.g.movable)
         self.free = self.movable.float()
         self.held = per_vertex(lambda i: i.held)
+        # Each instance's network frame (identity unless rotated), so world axes, gravity's included, are not special.
+        self.rot = per_vertex(lambda i: getattr(i, "rot", None).expand(len(i.g.mass), 3, 3) if getattr(i, "rot", None) is not None
+                              else torch.eye(3, device=device).expand(len(i.g.mass), 3, 3))
         self.y = per_vertex(lambda i: i.y)
         self.x_start = per_vertex(lambda i: i.x_start)
         self.radius = per_vertex(lambda i: i.g.radius)
@@ -727,6 +730,7 @@ class Trainer:
             inst.body_now = inst.body.pose(inst.body.rest_t, inst.body.weights, inst.motion, [0])[0]
             inst.floor = None
         inst.x = torch.where(g.movable[:, None], inst.x, g.drape if not sewing else inst.x)
+        self.orient(inst)
         self.prepare(inst)
         return inst
 
@@ -767,8 +771,18 @@ class Trainer:
         elif self.rng.random() < 0.3:
             top = g.drape[:, 1] > g.drape[:, 1].max() - 0.005
             inst.held = top
+        self.orient(inst)
         self.prepare(inst)
         return inst
+
+    def orient(self, inst):
+        """A random frame for the network to see this instance in (a share of instances, from --rotate)."""
+        if self.rng.random() < getattr(self.args, "rotate", 0.0):
+            q = [self.rng.gauss(0.0, 1.0) for _ in range(4)]
+            w, x, y, z = (v / math.sqrt(sum(c * c for c in q)) for v in q)
+            inst.rot = torch.tensor([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]], device=self.device)
 
     def prepare(self, inst):
         """Start a time step: inertial target, body planes, contact detection, adaptive initial guess."""
@@ -841,9 +855,12 @@ class Trainer:
             batch = self.rng.sample(range(len(pool)), args.batch)
             P = Pack([pool[k] for k in batch], self.device)
             grad_now = gradient(P.candidate, P)
-            update, raw, log_scale = self.net.forward_packed(
-                gradient=grad_now, last_gradient=P.last_gradient, last_update=P.last_update, log_scale=P.log_scale,
-                pinned=P.held, graph=P.graph, objects=P.objects, counts=P.counts)
+            # The network works in each instance's frame; its history stays in that frame, its update returns to the world.
+            update_r, raw, log_scale = self.net.forward_packed(
+                gradient=torch.einsum("nij,nj->ni", P.rot, grad_now), last_gradient=P.last_gradient,
+                last_update=P.last_update, log_scale=P.log_scale, pinned=P.held, graph=P.graph, objects=P.objects,
+                counts=P.counts)
+            update = torch.einsum("nji,nj->ni", P.rot, update_r)
             proposal = P.candidate + update.detach()
             grad_next = gradient(proposal, P)
             norm_next = torch.zeros(len(batch), device=self.device).index_add_(0, P.objects, grad_next.square().sum(-1)).sqrt()
@@ -894,7 +911,7 @@ class Trainer:
             bad = (~torch.isfinite(moved) | (moved > 0.5)).tolist()
             for b, (inst, sl) in enumerate(P.slices()):
                 k = batch[b]
-                inst.history = History(raw[sl][None].detach(), update[sl][None].detach(), log_scale[b].reshape(1, 1, 3).detach())
+                inst.history = History(raw[sl][None].detach(), update_r[sl][None].detach(), log_scale[b].reshape(1, 1, 3).detach())
                 inst.candidate = proposal[sl]
                 inst.iteration += 1
                 if bad[b]:
@@ -937,6 +954,7 @@ def main():
     p.add_argument("--sewing", type=float, default=0.25, help="share of instances sewing panels shut")
     p.add_argument("--solids", type=float, default=0.0, help="share of instances that are soft solids (tets) on a floor")
     p.add_argument("--free-horizons", default="", help="comma-separated horizons for free instances instead of the curriculum's")
+    p.add_argument("--rotate", type=float, default=0.0, help="share of instances the network sees in a random frame")
     p.add_argument("--crush", type=float, default=0.0, help="share of soft solids squashed by a descending plate")
     p.add_argument("--props", type=float, default=0.0, help="share of falling (unhung) free instances dropped onto a box or sphere")
     p.add_argument("--hang-points", type=float, default=0.0, help="share of hanging instances held by 1 to 3 points instead of the whole top edge")
