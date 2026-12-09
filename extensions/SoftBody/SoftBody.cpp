@@ -123,7 +123,7 @@ const std::vector<Preset>& crushPresets()
          {.youngs = 1e5f, .poisson = 0.2f, .density = 300.f, .stretch = 2e4f, .bend = 2e-3f, .areal = 0.4f, .yield = 0.03f,
           .hardening = 0.1f, .yieldAngle = 0.04f}},
         {"clay", "Soft solids that keep any dent: clay, putty, dough.",
-         {.youngs = 2e4f, .poisson = 0.4f, .density = 1500.f, .yield = 0.02f, .hardening = 0.f}},
+         {.youngs = 1e5f, .poisson = 0.4f, .density = 1500.f, .yield = 0.05f, .hardening = 0.f}},
     };
     return p;
 }
@@ -241,6 +241,20 @@ float cellOf(const Args& a, const Source& s)
     return std::clamp(std::min({size.x, size.y, size.z}) / 6.f, 0.005f, 0.2f);
 }
 
+/**
+ * The ground for a lattice-borne solid: y = 0 lowered by how far the lattice reaches below the mesh, so the mesh itself
+ * (not the lattice padding round it) comes to rest on the ground. Off when the floor flag is.
+ */
+float latticeFloor(const Args& a, const nedo::TetLattice& lattice, const Source& s)
+{
+    if (!a.get<bool>("floor"))
+        return -std::numeric_limits<float>::infinity();
+    float lowest = s.lo.y;
+    for (const glm::vec3& p : lattice.points)
+        lowest = std::min(lowest, p.y);
+    return lowest - s.lo.y;
+}
+
 // ------------------------------------------------------------------------------------------------ softBody
 
 json runSoftBody(const Args& a)
@@ -264,7 +278,7 @@ json runSoftBody(const Args& a)
         if (lattice.tets.empty())
             throw CommandError(std::string(cmd) + ": " + name + " encloses no volume (try a smaller cell, or crushMesh for thin meshes)");
         nedo::Settings set;
-        set.floorY = a.get<bool>("floor") ? 0.f : -std::numeric_limits<float>::infinity();
+        set.floorY = latticeFloor(a, lattice, s);
         set.iterations = int(a.get<int64_t>("iterations"));
         nedo::Material m = mat;
         if (a.has("stiffness"))
@@ -362,9 +376,11 @@ json runCrush(const Args& a)
             lattice = nedo::TetLattice::fill(pts, s.tris, cellOf(a, turned));
         }
         nedo::Settings set;
+        // The ground under the mesh, or under the lattice padding round it, so nothing starts inside the ground.
         set.floorY = lo.y;
+        for (const glm::vec3& p : lattice.points)
+            set.floorY = std::min(set.floorY, p.y);
         set.iterations = int(a.get<int64_t>("iterations"));
-        set.gravity = glm::vec3(0.f);
         set.thickness = std::max(0.002f, 0.01f * glm::length(hi - lo));
         nedo::Deformable body;
         std::string err;
@@ -518,7 +534,7 @@ json runShatter(const Args& a)
     nedo::Material m{.youngs = 5e5f, .poisson = 0.2f, .density = 2500.f, .damping = 1e-3f};
     m.fracture = float(1.0 + a.get<double>("strength"));
     nedo::Settings set;
-    set.floorY = a.get<bool>("floor") ? 0.f : -std::numeric_limits<float>::infinity();
+    set.floorY = latticeFloor(a, lattice, s);
     set.iterations = int(a.get<int64_t>("iterations"));
     nedo::Deformable body;
     std::string err;

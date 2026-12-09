@@ -877,7 +877,8 @@ void Deformable::plasticFlow()
 bool Deformable::breakApart()
 {
     const int n = int(mX.size());
-    // Broken links between elements: shell edges stretched past tear, tet faces of tets stretched past fracture.
+    // Broken links between elements: shell edges stretched past tear, and tet faces whose tets on both sides are
+    // stretched past fracture, so cracks run through overstretched regions instead of freeing every overstretched tet.
     std::unordered_map<uint64_t, bool> brokenEdge;
     if (mMat.tear > 0.f)
         for (const auto& t : mShells)
@@ -935,7 +936,7 @@ bool Deformable::breakApart()
         if (e1 < ns && e2 < ns)
             return common.size() == 2 && !brokenEdge.count(edgeKey(common[0], common[1]));
         if (e1 >= ns && e2 >= ns)
-            return common.size() == 3 && !brokenTet[size_t(e1 - ns)] && !brokenTet[size_t(e2 - ns)];
+            return common.size() == 3 && !(brokenTet[size_t(e1 - ns)] && brokenTet[size_t(e2 - ns)]);
         return common.size() >= 2;
     };
     std::vector<vec3> rest = mRest, x = mX, v = mV, vl = mVLast;
