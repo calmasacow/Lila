@@ -239,6 +239,60 @@ TEST_CASE("nedo vs avbd: two-layer outfit (cloak over tunic, belt)")
     CHECK(n.stats.intersections <= vbd.stats.intersections + 5);
 }
 
+TEST_CASE("nedo: a tunic pulled out by its hem and let go falls back onto the body")
+{
+    if (!weights())
+        return;
+    const BodyScene& b = bodyScene();
+    Garment g;
+    REQUIRE(buildBlock("tunic", g));
+    for (Panel& p : g.panels)
+        p.particleDistance = 0.03f;
+    const ClothMesh cm = buildClothMesh(g);
+    auto pullAndRelease = [&](const SolverSettings& s, float* settledDrift) {
+        ClothSolver solver;
+        solver.reset(cm, g, s);
+        solver.setColliders({&b.sdf});
+        for (int f = 0; f < 60; ++f)
+            solver.step();
+        const std::vector<Vec3> draped = solver.positions();
+        // The front-most point of the lower half, pulled 30 cm up and 40 cm forward over half a second.
+        int grabbed = 0;
+        for (size_t i = 0; i < draped.size(); ++i)
+            if (draped[i][1] < 1.0f && draped[i][2] > draped[size_t(grabbed)][2])
+                grabbed = int(i);
+        const Vec3 from = draped[size_t(grabbed)];
+        for (int f = 0; f < 30; ++f)
+        {
+            const float t = float(f + 1) / 30.f;
+            solver.setPins({{grabbed, {from[0], from[1] + 0.3f * t, from[2] + 0.4f * t}}});
+            solver.step();
+        }
+        solver.setPins({});
+        for (int f = 0; f < 170; ++f)
+            solver.step();
+        const std::vector<Vec3> before = solver.positions();
+        for (int f = 0; f < 10; ++f)
+            solver.step();
+        float back = 0.f;
+        *settledDrift = 0.f;
+        for (size_t i = 0; i < draped.size(); ++i)
+        {
+            back = std::max(back, nedoDist(solver.positions()[i], draped[i]));
+            *settledDrift = std::max(*settledDrift, nedoDist(solver.positions()[i], before[i]));
+        }
+        return back;
+    };
+    float vbdDrift = 0.f, nedoDrift = 0.f;
+    const float vbdBack = pullAndRelease(SolverSettings{}, &vbdDrift);
+    const float nedoBack = pullAndRelease(nedoSettings(), &nedoDrift);
+    MESSAGE("pulled tunic, farthest point from its drape after release: AVBD " << vbdBack * 100.f << " cm, NeDO "
+                                                                                << nedoBack * 100.f << " cm; moved in the last 10 frames: AVBD "
+                                                                                << vbdDrift * 100.f << " cm, NeDO " << nedoDrift * 100.f << " cm");
+    CHECK(nedoBack < std::max(0.1f, vbdBack + 0.05f));
+    CHECK(nedoDrift < std::max(0.03f, vbdDrift + 0.01f));
+}
+
 TEST_CASE("creases: a sheet folded and let go keeps its fold only when it yields")
 {
     // A strip pinned along one half; the other half is lifted to a right angle, held, then let go without gravity.
