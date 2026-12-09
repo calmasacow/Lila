@@ -8,10 +8,12 @@
 
 #include <lila/Nedo.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <memory>
+#include <string>
 
 using namespace tailor;
 
@@ -170,6 +172,7 @@ TEST_CASE("perf: gpu nedo vs avbd" * doctest::skip())
         for (int solver = 0; solver < 3; ++solver)
         {
             SolverSettings s;
+            s.floorY = 0.f;
             if (solver > 0)
             {
                 s.solver = SolverKind::Nedo;
@@ -187,8 +190,20 @@ TEST_CASE("perf: gpu nedo vs avbd" * doctest::skip())
             for (int f = 0; f < frames; ++f)
                 REQUIRE(gpu.step(&err));
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / frames;
+            // Run on to the CPU drape tests' frame counts, then measure what the positions alone show.
+            const int total = std::string(block) == "tunic" ? 90 : std::string(block) == "onesie" ? 200 : 120;
+            for (int f = 10 + frames; f < total; ++f)
+                REQUIRE(gpu.step(&err));
+            const auto& x = gpu.positions();
+            int inside = 0;
+            for (const Vec3& p : x)
+                inside += body.sdf.sample(p) < -0.005f;
+            float gap = 0.f;
+            for (const auto& pr : cm.seamPairs)
+                gap = std::max(gap, nedoGap(x[size_t(pr[0])], x[size_t(pr[1])]));
             const char* name = solver == 0 ? "AVBD 2x10" : solver == 1 ? "NeDO 5x5" : "NeDO 5x20";
-            MESSAGE(block << " " << cm.rest3d.size() << " verts, " << name << ": " << ms << " ms/frame");
+            MESSAGE(block << " " << cm.rest3d.size() << " verts, " << name << ": " << ms << " ms/frame, inside body " << inside
+                          << " after " << std::max(total, 10 + frames) << " frames, max seam gap " << gap * 100.f << " cm");
         }
     }
 }
