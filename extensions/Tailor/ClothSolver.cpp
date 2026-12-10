@@ -52,7 +52,7 @@ constexpr int kRedetectEvery = 3;     // iterations between contact re-detection
 constexpr float kDampingScale = 0.01f; // fabric damping 0.01 becomes a 1e-4 s stiffness-proportional (Rayleigh) term
 
 // NeDO energies, in the paper's units: cubic contact k * pen^3 / (3 r), smoothed Coulomb friction.
-constexpr float kNedoBodyStiffness = 2e3f;
+constexpr float kNedoBodyStiffness = 1e4f;
 constexpr float kNedoClothStiffness = 1e3f;
 constexpr float kNedoFrictionVelocity = 0.01f; // m/s below which friction ramps in smoothly
 constexpr float kNedoSeamStiffness = 1.f;      // seam penalty, times the fabric's warp stiffness

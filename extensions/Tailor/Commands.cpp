@@ -49,17 +49,7 @@ int plugIndex(const Node& n, const char* name)
     return k;
 }
 
-Node* garmentFeeding(Graph& g, const Node& n)
-{
-    if (n.type().isA(kGarmentType))
-        return g.node(n.id());
-    const int in = n.type().attrIndex("inMesh");
-    if (in < 0)
-        return nullptr;
-    const std::optional<PlugRef> src = g.source({n.id(), in});
-    Node* s = src ? g.node(src->node) : nullptr;
-    return s && s->type().isA(kGarmentType) ? s : nullptr;
-}
+Node* garmentFeeding(Graph& g, const Node& n) { return garmentOf(g, n); }
 
 /** The garment named by the first positional argument, else the first selected one. */
 Node& garmentArg(Graph& g, const Args& a, const char* cmd)
@@ -1096,8 +1086,8 @@ json checkGarment(Graph& g, Node& op)
             body = measureCollider(g, *collider, feet);
         }
     const std::vector<PatternIssue> issues = checkPattern(gm, body ? &*body : nullptr);
-    const std::vector<PlugRef> fed = g.destinations({op.id(), plugIndex(op, "outMesh")});
-    const Node* mesh = fed.empty() ? &op : g.node(fed.front().node);
+    const Node* fed = garmentMesh(g, op.id());
+    const Node* mesh = fed ? fed : &op;
     diagnostics::clear("tailor", mesh->id());
     json out = json::array();
     for (const PatternIssue& i : issues)
@@ -1543,8 +1533,7 @@ void registerCommands(ext::Context& ctx)
             std::string name = a.has("name") ? a.get<std::string>("name") : std::string();
             if (name.empty())
             {
-                const std::vector<PlugRef> out = g.destinations({op.id(), plugIndex(op, "outMesh")});
-                const Node* fed = out.empty() ? nullptr : g.node(out.front().node);
+                const Node* fed = garmentMesh(g, op.id());
                 name = (fed ? fed->name() : op.name()) + "_baked";
             }
             const std::optional<PlugRef> src = g.source({op.id(), plugIndex(op, "colliderMesh")});
@@ -2238,8 +2227,7 @@ void registerCommands(ext::Context& ctx)
             std::string path = a.has("contentPath") ? a.get<std::string>("contentPath") : std::string();
             if (path.empty())
             {
-                const std::vector<PlugRef> out = g.destinations({op.id(), plugIndex(op, "outMesh")});
-                const Node* fed = out.empty() ? nullptr : g.node(out.front().node);
+                const Node* fed = garmentMesh(g, op.id());
                 path = "/Game/Tailor/SK_" + (fed ? fed->name() : op.name());
             }
             const std::string as = a.get<std::string>("as");
@@ -3218,8 +3206,7 @@ void registerCommands(ext::Context& ctx)
             Node& op = garmentArg(g, a, "tailorExportAnimation");
             if (!op.as<bool>(plugIndex(op, "animate")))
                 throw CommandError("tailorExportAnimation: " + op.name() + " isn't animated. Turn on its animate attribute");
-            const std::vector<PlugRef> fed = g.destinations({op.id(), plugIndex(op, "outMesh")});
-            const Node* mesh = fed.empty() ? nullptr : g.node(fed.front().node);
+            const Node* mesh = garmentMesh(g, op.id());
             if (!mesh)
                 throw CommandError("tailorExportAnimation: the garment feeds no mesh");
             json call = {{"args", {mesh->path()}}};

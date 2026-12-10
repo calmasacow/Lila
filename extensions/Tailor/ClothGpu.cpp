@@ -139,7 +139,7 @@ static_assert(BufCount == 64);
 static_assert(offsetof(GpuScene, gravity) == 640 && sizeof(GpuScene) == 656);
 
 // NeDO energies, as ClothSolver's (cubic contact k pen^3 / (3 r), friction ramping in below 0.01 m/s).
-constexpr float kNedoBodyStiffness = 2e3f;
+constexpr float kNedoBodyStiffness = 1e4f;
 constexpr float kNedoClothStiffness = 1e3f;
 constexpr float kNedoFrictionVelocity = 0.01f;
 constexpr float kNedoSeamStiffness = 1.f;
