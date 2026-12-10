@@ -5,6 +5,7 @@
 #include "Masonry.h"
 #include "MasonryBake.h"
 #include "MasonryBuilding.h"
+#include "MasonryKit.h"
 #include "MasonryRuin.h"
 #include "MasonryTools.h"
 
@@ -325,6 +326,73 @@ TEST_CASE("masonry plaster slab: flat behind, rounded rim, about the size asked"
     for (const auto& [slot, count] : lila::scene::materials::slotUsage(m))
         slots.insert(slot);
     CHECK(slots.count(kPlasterSlot) == 1);
+}
+
+TEST_CASE("masonry kit: panels, loose stones and slabs, each one piece, the same every time")
+{
+    BuildOptions o;
+    o.roundness = 0.8;
+    o.chips = 0.5;
+    KitOptions kit;
+    kit.panels = 3;
+    kit.bricks = 3;
+    kit.slabs = 2;
+    const std::vector<KitPiece> pieces = makeKit(o, kit);
+    REQUIRE(pieces.size() == 8);
+    const double width = (o.wall.stone.length + o.wall.stone.joint) * 6.0;
+    for (const KitPiece& p : pieces)
+    {
+        CAPTURE(p.kind);
+        REQUIRE(!p.levels.empty());
+        CHECK(p.levels[0].numFaces() > 0);
+        const geo::Bounds bb = p.levels[0].bounds();
+        CHECK(bb.min.y == doctest::Approx(0.0).epsilon(0.02).scale(10.0));
+        CHECK(std::abs(bb.min.x + bb.max.x) < 0.25 * (bb.max.x - bb.min.x) + 1.0);
+        if (p.kind == "panel")
+        {
+            CHECK(p.levels.size() == 3);
+            CHECK(p.stones > 8);
+            CHECK(p.size.x <= width + 1.0);
+            // A panel is one connected wall of stones: a broken outline, not a full rectangle.
+            const Layout full = layoutWall(line({{0, 0, 0}, {p.size.x, 0, 0}}), [&] {
+                WallParams w = o.wall;
+                w.height = p.size.y;
+                return w;
+            }());
+            CHECK(p.stones < int(full.stones.size()));
+            CHECK(p.levels[2].numFaces() < p.levels[0].numFaces());
+            CHECK(geo::colors::has(p.levels[0], kStoneColorSet));
+        }
+        else if (p.kind == "brick")
+        {
+            CHECK(p.levels.size() == 3);
+            CHECK(p.stones == 1);
+        }
+        else
+        {
+            CHECK(p.kind == "slab");
+            CHECK(bb.min.z > -1.5);
+        }
+    }
+    const std::vector<KitPiece> again = makeKit(o, kit);
+    for (size_t k = 0; k < pieces.size(); ++k)
+        CHECK(again[k].levels[0].numFaces() == pieces[k].levels[0].numFaces());
+    kit.seed = 2;
+    CHECK(makeKit(o, kit)[0].stones != pieces[0].stones);
+}
+
+TEST_CASE("masonry kit command: pieces in a row under a group beside the wall")
+{
+    loadMasonry();
+    run("newScene");
+    const json w = run("masonryWall", {{"points", json::array({json::array({0, 0, 0}), json::array({400, 0, 0})})}, {"height", 150.0}, {"roundness", 1.0}});
+    const json kit = run("masonryKit", {{"args", {w["mesh"]}}, {"panels", 2}, {"bricks", 1}, {"slabs", 1}});
+    REQUIRE(kit["pieces"].size() == 4);
+    CHECK(kit["pieces"][0]["kind"] == "panel");
+    CHECK(kit["pieces"][0]["lodTriangles"].size() == 3);
+    const json t = run("getAttr", {{"args", {kit["group"].get<std::string>() + ".translate"}}});
+    CHECK(t[0].get<double>() > 400.0);
+    CHECK_THROWS(run("masonryKit", {{"args", {w["mesh"]}}, {"panels", 0}, {"bricks", 0}, {"slabs", 0}}));
 }
 
 TEST_CASE("masonry ruin brush: strokes knock stones out or hold them up, deterministically")
