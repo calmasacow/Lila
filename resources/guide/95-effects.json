@@ -1,0 +1,23 @@
+{
+  "goals": [
+    {"id": "effects.destruction", "area": "effects", "title": "Destruction", "summary": "Fracture walls, glass and wood, then break them apart.", "keywords": ["destruction", "fracture", "break", "shatter", "explosion", "chaos", "debris"], "layout": "Effects", "docs": "destruction",
+     "steps": [
+       {"action": "destruction.fracture.concrete", "label": "Fracture", "why": "Fracture the mesh into pieces. Glass and wood have their own."},
+       {"action": "destruction.addExplosion", "why": "Add an explosion that blows it apart."},
+       {"action": "destruction.break.concrete", "label": "Break Apart", "why": "Simulate it breaking apart."},
+       {"action": "destruction.showLinks", "why": "Show which pieces hold together."}
+     ]},
+    {"id": "effects.smoke", "area": "effects", "title": "Smoke, fire and explosions", "summary": "Simulate smoke and fire and send them to Unreal as flipbooks or volumes.", "keywords": ["smoke", "fire", "explosion", "vfx", "flipbook", "niagara", "embergen", "vdb", "plume"], "layout": "Effects", "panel": "plumeToolkit", "docs": "plume", "extension": "Plume",
+     "steps": [
+       {"action": "plume.create.smoke", "label": "Smoke Preset", "why": "Start from a preset such as smoke, a campfire or an explosion."},
+       {"action": "plume.addCollider", "why": "Make the smoke flow around a mesh."},
+       {"action": "plume.sendFlipbook", "why": "Send it to Unreal as a flipbook."},
+       {"action": "plume.send", "why": "Or send it as a volume."}
+     ]},
+    {"id": "effects.fog", "area": "effects", "title": "Fog and volumes", "summary": "Add fog volumes for atmosphere and send them to Unreal.", "keywords": ["fog", "volume", "volumetric", "mist", "atmosphere"], "layout": "Effects", "docs": "volumes",
+     "steps": [
+       {"action": "create.fogVolume", "why": "Add a fog volume."},
+       {"action": "unreal.sendVolumes", "why": "Send the volumes to Unreal."}
+     ]}
+  ]
+}

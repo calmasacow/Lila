@@ -242,6 +242,7 @@ lila_module(lila_ui UI
     DisplayAids.cpp DisplayAids.h
     IconBars.cpp IconBars.h Arrange.h
     ToolBox.cpp ToolBox.h
+    Guide.cpp Guide.h GuideDrawer.cpp GuideDrawer.h BorderSweep.cpp BorderSweep.h
     VertexPaintTool.cpp VertexPaintTool.h
     PaintSelect.cpp PaintSelect.h
     ViewportTool.cpp ViewportTool.h ViewportToast.cpp ViewportToast.h StepHistory.h SimPreview.cpp SimPreview.h

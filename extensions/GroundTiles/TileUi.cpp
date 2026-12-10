@@ -1030,7 +1030,8 @@ void registerUi(ext::Context& ctx)
                           return p;
                       },
                       .icon = "mountain",
-                      .open = false});
+                      .open = false,
+                      .docs = "ground-tiles"});
 
     struct Entry
     {
@@ -1074,6 +1075,7 @@ void registerUi(ext::Context& ctx)
                                       {"groundTiles.generate", "grid-pattern", "Generate"}, {"groundTiles.regenerate", "refresh", "Regenerate"}, {},
                                       {"groundTiles.bakePlane", "square", "Bake Plane"}, {"groundTiles.bakeIdMap", "palette", "ID Map"},
                                       {"groundTiles.export", "file-export", "Export"}},
-                            .order = 50});
+                            .order = 50,
+                            .docs = "ground-tiles"});
 }
 } // namespace groundtiles

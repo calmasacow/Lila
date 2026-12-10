@@ -6,6 +6,7 @@
 #include "scene/Components.h"
 #include "ui/Actions.h"
 #include "ui/Arrange.h"
+#include "ui/Controls.h"
 #include "ui/Icons.h"
 #include "ui/Tools.h"
 #include "ui/ViewportTool.h"
@@ -504,6 +505,7 @@ void IconBar::rebuild()
         {
             auto* a = new QAction(ic, labelOf(*item), button);
             button->setDefaultAction(a);
+            button->setProperty(controls::kActionProperty, QString::fromStdString(item->action));
             std::string action = item->action;
             connect(a, &QAction::triggered, this, [this, action] {
                 actions::run(action);
