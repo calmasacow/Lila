@@ -773,7 +773,9 @@ void registerUi(ext::Context& ctx)
         {"softbody.shatter", "Shatter", "shatter", "Break the selection from a hit: solids crack like glass or ceramic, sheets tear.",
          "bolt", {"glass", "brittle", "fracture", "crack", "break", "shatter", "ceramic", "vase", "destruction", "tear", "rip", "cloth", "banner"}},
     };
-    menus::addMenu(ctx, {.id = "Effects", .title = "Effects", .before = "Rig", .sets = {"Effects", "Level", "Animate"}});
+    // Destruction and Soft Bodies share the Effects menu; whichever loads first makes it.
+    if (!menus::menuRegistry().contains("Effects"))
+        menus::addMenu(ctx, {.id = "Effects", .title = "Effects", .before = "Rig", .sets = {"Effects", "Level", "Animate"}});
     menus::addItem(ctx, {.id = "softbody.menu", .menu = "Effects", .kind = menus::Kind::Submenu, .label = "Soft Bodies"});
     for (const auto& it : items)
     {
