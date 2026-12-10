@@ -140,7 +140,9 @@ void TopologyTool::finishStroke(const ViewInfo& view, bool erase)
     }
     if (click)
     {
-        if (mMode == TopoMode::Patch)
+        if (mMode == TopoMode::Pencil)
+            mPickedGuide = pickGuide(mPressPx, view);
+        else if (mMode == TopoMode::Patch)
         {
             if (Index e = pickBorderEdge(mPressPx, view); e != kInvalid)
                 fillLoopAt(e, view);
@@ -198,8 +200,15 @@ void TopologyTool::commitPencil(const retopo::SurfaceStroke& s, const ViewInfo& 
     bool extended = false;
     retopo::Guide* touched = nullptr;
     auto mirror = [&](const glm::dvec3& w) { return mSymmetry ? mSymmetry->reflect(w) : w; };
+    if (!s.closed && redrawGuide(guides, stroke, view))
+    {
+        extended = true;
+        touched = &guides[mPickedGuide];
+    }
     for (bool fromEnd : {false, true})
     {
+        if (extended)
+            break;
         QPointF touch = fromEnd ? mStrokePx.back() : mStrokePx.front();
         for (retopo::Guide& g : guides)
         {
@@ -235,7 +244,10 @@ void TopologyTool::commitPencil(const retopo::SurfaceStroke& s, const ViewInfo& 
             break;
     }
     if (!extended)
+    {
         guides.push_back({.points = stroke, .color = retopo::guidePaletteColor(int(mGuides.size())), .closed = s.closed});
+        mPickedGuide = -1;
+    }
     if (mSymmetry)
     {
         retopo::Guide& g = extended ? *touched : guides.back();
@@ -251,11 +263,181 @@ void TopologyTool::commitPencil(const retopo::SurfaceStroke& s, const ViewInfo& 
             }
         }
     }
-    json list = json::array();
-    for (const retopo::Guide& g : guides)
-        list.push_back({{"points", vecListJson(g.points)}, {"closed", g.closed}, {"color", json::array({g.color.r, g.color.g, g.color.b})}});
-    run("retopoSetGuides", targetCall({{"guides", list}}));
+    run("retopoSetGuides", targetCall({{"guides", guidesJson(guides)}}));
     refresh();
+}
+
+std::optional<TopologyTool::GuideTouch> TopologyTool::touchGuide(QPointF px, const ViewInfo& view, int only) const
+{
+    double best = 12.0;
+    std::optional<GuideTouch> found;
+    for (int gi = 0; gi < int(mGuides.size()); ++gi)
+    {
+        if (only >= 0 && gi != only)
+            continue;
+        const retopo::Guide& g = mGuides[gi];
+        const size_t n = g.points.size();
+        const size_t segs = n < 2 ? 0 : g.closed && n > 2 ? n : n - 1;
+        for (bool mirrored : {false, true})
+        {
+            if (mirrored && !mSymmetry)
+                break;
+            for (size_t i = 0; i < segs; ++i)
+            {
+                glm::dvec3 wa = g.points[i], wb = g.points[(i + 1) % n];
+                if (mirrored)
+                {
+                    wa = mSymmetry->reflect(wa);
+                    wb = mSymmetry->reflect(wb);
+                }
+                if (!visible(wa, view) && !visible(wb, view))
+                    continue;
+                auto a = view.project(wa), b = view.project(wb);
+                if (!a || !b)
+                    continue;
+                const QPointF ab = *b - *a;
+                const double len2 = QPointF::dotProduct(ab, ab);
+                const double t = len2 > 0.0 ? std::clamp(QPointF::dotProduct(px - *a, ab) / len2, 0.0, 1.0) : 0.0;
+                if (double d = distPx(px, *a + ab * t); d < best)
+                {
+                    best = d;
+                    found = GuideTouch{gi, double(i) + t, mirrored};
+                }
+            }
+        }
+    }
+    return found;
+}
+
+bool TopologyTool::redrawGuide(std::vector<retopo::Guide>& guides, std::vector<glm::dvec3>& stroke, const ViewInfo& view) const
+{
+    if (mPickedGuide < 0 || mPickedGuide >= int(guides.size()) || stroke.size() < 2 || mStrokePx.size() < 2)
+        return false;
+    // A stroke that starts and ends at the same spot is a loop of its own, not a redraw.
+    if (distPx(mStrokePx.front(), mStrokePx.back()) < 12.0)
+        return false;
+    std::optional<GuideTouch> a = touchGuide(mStrokePx.front(), view, mPickedGuide), b = touchGuide(mStrokePx.back(), view, mPickedGuide);
+    if (!a && !b)
+        return false;
+    retopo::Guide& g = guides[mPickedGuide];
+    std::vector<glm::dvec3>& pts = g.points;
+    const size_t n = pts.size();
+    if (mSymmetry && (a ? a->mirrored : b->mirrored))
+        for (glm::dvec3& w : stroke)
+            w = mSymmetry->reflect(w);
+    const QPointF touchPx = a ? mStrokePx.front() : mStrokePx.back();
+    if (!a)
+    {
+        std::reverse(stroke.begin(), stroke.end());
+        a = b;
+        b.reset();
+    }
+
+    if (!b)
+    {
+        // From the guide out into open space: the stroke replaces the guide from there on, toward where it heads.
+        if (g.closed)
+            return false;
+        auto nearEnd = [&](const glm::dvec3& w) {
+            auto sp = view.project(a->mirrored && mSymmetry ? mSymmetry->reflect(w) : w);
+            return sp && distPx(*sp, touchPx) < 12.0;
+        };
+        // From an end it continues the guide instead, which the caller does.
+        if (nearEnd(pts.front()) || nearEnd(pts.back()))
+            return false;
+        const size_t seg = std::min(size_t(a->at), n - 2);
+        const glm::dvec3 tangent = pts[seg + 1] - pts[seg];
+        const glm::dvec3 heading = stroke[std::min<size_t>(5, stroke.size() - 1)] - stroke.front();
+        std::vector<glm::dvec3> out;
+        if (glm::dot(heading, tangent) >= 0.0)
+        {
+            for (size_t i = 0; i < n && double(i) < a->at; ++i)
+                out.push_back(pts[i]);
+            out.insert(out.end(), stroke.begin(), stroke.end());
+        }
+        else
+        {
+            out.assign(stroke.rbegin(), stroke.rend());
+            for (size_t i = 0; i < n; ++i)
+                if (double(i) > a->at)
+                    out.push_back(pts[i]);
+        }
+        pts = std::move(out);
+        return pts.size() >= 2;
+    }
+
+    if (g.closed)
+    {
+        // The points strictly between two positions, walking forward round the loop.
+        auto arc = [&](double from, double to) {
+            std::vector<glm::dvec3> out;
+            const double len = std::fmod(to - from + double(n), double(n));
+            for (size_t k = 0; k <= n; ++k)
+            {
+                const double q = std::floor(from) + double(k), rel = q - from;
+                if (rel <= 0.0)
+                    continue;
+                if (rel >= len)
+                    break;
+                out.push_back(pts[size_t(q) % n]);
+            }
+            return out;
+        };
+        auto at = [&](double q) {
+            q = std::fmod(q + double(n), double(n));
+            const size_t i = size_t(q) % n;
+            return glm::mix(pts[i], pts[(i + 1) % n], q - std::floor(q));
+        };
+        // Of the two arcs between the stroke's ends, it replaces the one it was drawn along.
+        const double forward = std::fmod(b->at - a->at + double(n), double(n));
+        const glm::dvec3 mid = stroke[stroke.size() / 2];
+        const bool replaceForward = glm::distance(at(a->at + forward * 0.5), mid) <= glm::distance(at(b->at + (double(n) - forward) * 0.5), mid);
+        std::vector<glm::dvec3> out;
+        if (replaceForward)
+        {
+            out = stroke;
+            std::vector<glm::dvec3> keep = arc(b->at, a->at);
+            out.insert(out.end(), keep.begin(), keep.end());
+        }
+        else
+        {
+            out.assign(stroke.rbegin(), stroke.rend());
+            std::vector<glm::dvec3> keep = arc(a->at, b->at);
+            out.insert(out.end(), keep.begin(), keep.end());
+        }
+        pts = std::move(out);
+        return pts.size() >= 3;
+    }
+
+    if (a->at > b->at)
+    {
+        std::reverse(stroke.begin(), stroke.end());
+        std::swap(a, b);
+    }
+    std::vector<glm::dvec3> out;
+    for (size_t i = 0; i < n && double(i) < a->at; ++i)
+        out.push_back(pts[i]);
+    out.insert(out.end(), stroke.begin(), stroke.end());
+    for (size_t i = 0; i < n; ++i)
+        if (double(i) > b->at)
+            out.push_back(pts[i]);
+    pts = std::move(out);
+    return true;
+}
+
+void TopologyTool::bendGuide(const glm::dvec3& to)
+{
+    if (mDragGuide < 0 || mDragGuide >= int(mGuides.size()) || mGuideReach.size() != mGuideStart.size())
+        return;
+    const glm::dvec3 delta = to - mGuideFrom;
+    std::vector<glm::dvec3>& pts = mGuides[mDragGuide].points;
+    pts.resize(mGuideStart.size());
+    for (size_t i = 0; i < pts.size(); ++i)
+    {
+        const double r = std::min(mGuideReach[i], 1.0);
+        const double w = (1.0 - r * r) * (1.0 - r * r);
+        pts[i] = w > 0.0 ? onSurface(mGuideStart[i] + delta * w) : mGuideStart[i];
+    }
 }
 
 void TopologyTool::commitPatch(const retopo::SurfaceStroke& s, Index a, Index b, const ViewInfo& view)

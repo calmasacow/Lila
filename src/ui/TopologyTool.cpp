@@ -238,6 +238,8 @@ void TopologyTool::refresh()
     {
         mGuidesText = guides;
         mGuides = retopo::retopoGuides(*n);
+        if (mPickedGuide >= int(mGuides.size()))
+            mPickedGuide = -1;
     }
     const std::string& constructs = n->as<std::string>(scene::MeshNode::kRetopoConstructs);
     if (constructs != mConstructsText || mRetopo != mConstructsMesh)
@@ -624,17 +626,10 @@ void TopologyTool::deleteAt(QPointF px, const ViewInfo& view)
     if (mMode == TopoMode::Pencil)
         if (int gi = pickGuide(px, view); gi >= 0)
         {
-            json guides = json::array();
-            for (int i = 0; i < int(mGuides.size()); ++i)
-                if (i != gi)
-                {
-                    json pts = json::array();
-                    for (const glm::dvec3& p : mGuides[i].points)
-                        pts.push_back(vecJson(p));
-                    guides.push_back({{"points", pts}, {"closed", mGuides[i].closed},
-                                      {"color", json::array({mGuides[i].color.r, mGuides[i].color.g, mGuides[i].color.b})}});
-                }
-            run("retopoSetGuides", targetCall({{"guides", guides}}));
+            std::vector<retopo::Guide> guides = mGuides;
+            guides.erase(guides.begin() + gi);
+            mPickedGuide = -1;
+            run("retopoSetGuides", targetCall({{"guides", guidesJson(guides)}}));
             refresh();
             return;
         }
@@ -847,9 +842,38 @@ bool TopologyTool::mousePress(QMouseEvent* e, const ViewInfo& view)
     {
         if (e->button() == Qt::MiddleButton)
         {
-            mDragGuide = pickGuide(e->position(), view);
-            if (mDragGuide < 0 || !surfaceHit(e->position(), view, mGuideFrom))
+            std::optional<GuideTouch> t = touchGuide(e->position(), view, -1);
+            if (!t || t->mirrored || !surfaceHit(e->position(), view, mGuideFrom))
                 return false;
+            mDragGuide = t->guide;
+            mPickedGuide = t->guide;
+            mGuideStart = mGuides[t->guide].points;
+            // A point where it was grabbed, so that spot stays under the cursor.
+            size_t grabIndex = size_t(std::lround(t->at)) % mGuideStart.size();
+            if (const double frac = t->at - std::floor(t->at); frac > 0.05 && frac < 0.95)
+            {
+                const size_t seg = size_t(t->at);
+                grabIndex = seg + 1;
+                mGuideStart.insert(mGuideStart.begin() + grabIndex,
+                                   onSurface(glm::mix(mGuideStart[seg], mGuideStart[(seg + 1) % mGuideStart.size()], frac)));
+            }
+            // Bend: points fall off with their distance along the guide from the grab, out to the brush. Ctrl moves it whole.
+            const size_t n = mGuideStart.size();
+            std::vector<double> along(n, 0.0);
+            for (size_t i = 1; i < n; ++i)
+                along[i] = along[i - 1] + glm::distance(mGuideStart[i - 1], mGuideStart[i]);
+            const double grab = along[grabIndex];
+            const double loop = mGuides[t->guide].closed ? along.back() + glm::distance(mGuideStart.back(), mGuideStart.front()) : 0.0;
+            const double reach = std::max(brushWorld(mGuideFrom, view), 1e-6);
+            mGuideReach.assign(n, 0.0);
+            if (!ctrl)
+                for (size_t i = 0; i < n; ++i)
+                {
+                    double d = std::abs(along[i] - grab);
+                    if (loop > 0.0)
+                        d = std::min(d, loop - d);
+                    mGuideReach[i] = d / reach;
+                }
             mDrag = Drag::GuideMove;
             return true;
         }
@@ -993,7 +1017,10 @@ bool TopologyTool::mouseMove(QMouseEvent* e, const ViewInfo& view)
             previewHandles();
         }
         break;
-    case Drag::GuideMove: break;
+    case Drag::GuideMove:
+        if (surfaceHit(e->position(), view, hit))
+            bendGuide(hit);
+        break;
     default: break;
     }
     viewportTools::requestRedraw();
@@ -1025,20 +1052,13 @@ bool TopologyTool::mouseRelease(QMouseEvent* e, const ViewInfo& view)
     case Drag::GuideMove:
     {
         glm::dvec3 hit;
-        if (mDragGuide >= 0 && mDragGuide < int(mGuides.size()) && surfaceHit(e->position(), view, hit))
+        if (mDragGuide >= 0 && mDragGuide < int(mGuides.size()) && surfaceHit(e->position(), view, hit) && distPx(e->position(), mPressPx) > 1.0)
         {
-            glm::dvec3 delta = hit - mGuideFrom;
-            json guides = json::array();
-            for (int i = 0; i < int(mGuides.size()); ++i)
-            {
-                json pts = json::array();
-                for (const glm::dvec3& p : mGuides[i].points)
-                    pts.push_back(vecJson(i == mDragGuide ? onSurface(p + delta) : p));
-                guides.push_back({{"points", pts}, {"closed", mGuides[i].closed},
-                                  {"color", json::array({mGuides[i].color.r, mGuides[i].color.g, mGuides[i].color.b})}});
-            }
-            run("retopoSetGuides", targetCall({{"guides", guides}}));
+            bendGuide(hit);
+            run("retopoSetGuides", targetCall({{"guides", guidesJson(mGuides)}}));
         }
+        // The bend previews in mGuides; reread them so a cancelled drag leaves nothing behind.
+        mGuidesText.clear();
         mDragGuide = -1;
         break;
     }
@@ -1166,11 +1186,18 @@ bool TopologyTool::keyPress(QKeyEvent* e, const ViewInfo&)
                 mRelax.reset();
                 mMoved.clear();
             }
+            if (mDrag == Drag::GuideMove)
+            {
+                mGuidesText.clear();
+                mDragGuide = -1;
+            }
             mDrag = Drag::None;
             mStroke.clear();
             mStrokePx.clear();
             mPreviewId = 0;
         }
+        else if (mMode == TopoMode::Pencil && mPickedGuide >= 0)
+            mPickedGuide = -1;
         else if (mMode == TopoMode::Handles && mRig.handleCount() > 0)
             clearHandles();
         else if (mMode == TopoMode::Cylinder && mCylinder)
@@ -1463,7 +1490,20 @@ void TopologyTool::drawGuides(OverlayPainter& p, const ViewInfo& view) const
     drawRetopoGuides(
         p, view, mGuides,
         [this](const glm::dvec3& w) { return mSymmetry ? std::vector<glm::dvec3>{mSymmetry->reflect(w)} : std::vector<glm::dvec3>{}; },
-        [&](const glm::dvec3& w) { return visible(w, view); }, mMode == TopoMode::Pencil ? mDragGuide : -1);
+        [&](const glm::dvec3& w) { return visible(w, view); }, mMode == TopoMode::Pencil ? (mDragGuide >= 0 ? mDragGuide : mPickedGuide) : -1);
+    if (mMode == TopoMode::Pencil && mPickedGuide >= 0 && mPickedGuide < int(mGuides.size()))
+    {
+        const retopo::Guide& g = mGuides[mPickedGuide];
+        drawVisiblePolyline(p, view, g.points, g.closed, 1.0f, glm::vec4(1.0f), 0.0f, [&](const glm::dvec3& w) { return visible(w, view); });
+    }
+}
+
+json guidesJson(const std::vector<retopo::Guide>& guides)
+{
+    json list = json::array();
+    for (const retopo::Guide& g : guides)
+        list.push_back({{"points", vecListJson(g.points)}, {"closed", g.closed}, {"color", json::array({g.color.r, g.color.g, g.color.b})}});
+    return list;
 }
 
 void drawRetopoGuides(OverlayPainter& p, const ViewInfo& view, const std::vector<retopo::Guide>& guides,
@@ -1557,7 +1597,14 @@ ToolStatus TopologyTool::status() const
     switch (mMode)
     {
     case TopoMode::Pencil:
-        return {.tool = "Topology", .mode = "pencil", .prompt = "drag to draw a guide", .keys = {{"drag from an end", "continue"}, {"Ctrl-drag", "erase"}, {"MMB-drag", "move guide"}}};
+        return {.tool = "Topology",
+                .mode = "pencil",
+                .prompt = mPickedGuide >= 0 ? "draw over the picked guide to redraw that part" : "drag to draw a guide",
+                .keys = {{"drag from an end", "continue"},
+                         {"click guide", "pick it"},
+                         {"MMB-drag guide", "bend"},
+                         {"Ctrl+MMB-drag", "move whole"},
+                         {"Ctrl-drag", "erase"}}};
     case TopoMode::Patch:
         return {.tool = "Topology",
                 .mode = "patch",
@@ -1655,7 +1702,8 @@ void TopologyTool::draw(render::FrameState& s, OverlayPainter& p, const ViewInfo
     else if (here && (mDrag == Drag::RelaxBrush || mDrag == Drag::BrushSize || (mDrag == Drag::None && shift && !ctrl && mMode != TopoMode::Region) ||
                  (mDrag == Drag::None && (mMode == TopoMode::Relax || mMode == TopoMode::Region || mMode == TopoMode::Strip ||
                                           mMode == TopoMode::Handles)) ||
-                 mDrag == Drag::Paint || (mDrag == Drag::Erase && mMode == TopoMode::Region) || (mDrag == Drag::Stroke && mMode == TopoMode::Strip)))
+                 mDrag == Drag::Paint || (mDrag == Drag::Erase && mMode == TopoMode::Region) || (mDrag == Drag::Stroke && mMode == TopoMode::Strip) ||
+                 (mDrag == Drag::GuideMove && !(mMods & Qt::ControlModifier))))
         drawBrush(p, brushRadius());
     if (mRefBvh.empty())
         drawToolStatus(p, view, {.tool = "Topology", .prompt = "select a reference mesh"});
@@ -1756,7 +1804,7 @@ std::string sessionRetopoName()
 void registerTopologyActions()
 {
     static const char* docs[] = {
-        "Draw guides on the reference to plan the edge flow. Auto regions follow them.",
+        "Draw guides on the reference to plan the edge flow. Auto regions follow them. Click a guide and draw over it to redraw that part, or MMB-drag it to bend it.",
         "Fill a closed shape, or the space between a stroke and the retopo border, with a live quad patch. Click a border to fill its hole.",
         "Sketch a band of quads along a path. The brush sets its width, and its knots stay as handles.",
         "Draw strokes and bridge them into quads. A stroke from a border extrudes it, and one along a border bridges to it.",

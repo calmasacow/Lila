@@ -286,8 +286,23 @@ private:
     mutable std::string mRingKey; // single-ring cylinder previews, by spec
     mutable std::vector<glm::dvec3> mRing;
 
+    /** Where a pencil stroke end lands on a guide: the guide, the position along it (segment + fraction) and whether on its mirror image. */
+    struct GuideTouch
+    {
+        int guide = -1;
+        double at = 0.0;
+        bool mirrored = false;
+    };
+    std::optional<GuideTouch> touchGuide(QPointF px, const ViewInfo& view, int only) const;
+    /** Replaces the part of the picked guide the stroke was drawn over; false when the stroke isn't a redraw of it. */
+    bool redrawGuide(std::vector<retopo::Guide>& guides, std::vector<glm::dvec3>& stroke, const ViewInfo& view) const;
+    void bendGuide(const glm::dvec3& to);
+
     int mDragGuide = -1;
+    int mPickedGuide = -1; // pencil: the guide strokes redraw
     glm::dvec3 mGuideFrom{0.0};
+    std::vector<glm::dvec3> mGuideStart; // the dragged guide before the drag
+    std::vector<double> mGuideReach;     // per point of it: 0 at the grab, 1 at the brush edge and beyond
 
     std::unique_ptr<QObject> mFilter;
 };
@@ -334,6 +349,9 @@ LILA_UI_API void drawVisiblePolyline(OverlayPainter& p, const ViewInfo& view, co
 LILA_UI_API void drawRetopoGuides(OverlayPainter& p, const ViewInfo& view, const std::vector<retopo::Guide>& guides,
                                   const std::function<std::vector<glm::dvec3>(const glm::dvec3&)>& images,
                                   const std::function<bool(const glm::dvec3&)>& visible, int hot = -1);
+
+/** Guides as retopoSetGuides takes them. */
+LILA_UI_API nlohmann::json guidesJson(const std::vector<retopo::Guide>& guides);
 
 /** "Strip", "Patch"... for messages and readouts. */
 LILA_UI_API const char* topoConstructLabel(retopo::ConstructKind k);

@@ -436,6 +436,66 @@ TEST_CASE("topology tool: cylinder rings, pencil guides, auto region and handles
         REQUIRE(after.size() == 1);
         CHECK(after[0].closed);
     }
+    SUBCASE("pencil: a picked guide redraws where it is drawn over, MMB bends it")
+    {
+        meshNode("ref", plane());
+        begin(ui::TopoMode::Pencil);
+        ui::ViewInfo view = topView();
+        drag(path({px(-50, 0), px(50, 0)}), view);
+        scene::Node* topo = scene::Graph::current().find("topo");
+        REQUIRE(topo);
+        // Unpicked, a stroke from the middle of a guide starts a new one.
+        drag(path({px(0, 0), px(0, 30)}), view);
+        REQUIRE(retopo::retopoGuides(*topo).size() == 2);
+        drag(path({px(-10, 30), px(10, 30)}), view, Qt::ControlModifier);
+        REQUIRE(retopo::retopoGuides(*topo).size() == 1);
+
+        drag({px(0, 0)}, view);
+        drag(path({px(-20, 0), px(-10, 20), px(10, 20), px(20, 0)}), view);
+        std::vector<retopo::Guide> g = retopo::retopoGuides(*topo);
+        REQUIRE(g.size() == 1);
+        CHECK(g[0].points.front().x == doctest::Approx(-50.0));
+        CHECK(g[0].points.back().x == doctest::Approx(50.0));
+        for (const glm::dvec3& p : g[0].points)
+            if (std::abs(p.x) < 5.0)
+                CHECK(p.z == doctest::Approx(-20.0).epsilon(0.05));
+
+        // From the middle out into open space: replaces the guide on the side it heads to.
+        drag(path({px(30, 0), px(45, 30)}), view);
+        g = retopo::retopoGuides(*topo);
+        REQUIRE(g.size() == 1);
+        CHECK(g[0].points.front().x == doctest::Approx(-50.0));
+        CHECK(g[0].points.back().x == doctest::Approx(45.0).epsilon(0.05));
+        CHECK(g[0].points.back().z == doctest::Approx(-30.0).epsilon(0.05));
+
+        auto mdrag = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods) {
+            QMouseEvent press(QEvent::MouseButtonPress, from, from, Qt::MiddleButton, Qt::MiddleButton, mods);
+            REQUIRE(tool()->mousePress(&press, view));
+            QMouseEvent move(QEvent::MouseMove, to, to, Qt::NoButton, Qt::MiddleButton, mods);
+            tool()->mouseMove(&move, view);
+            QMouseEvent release(QEvent::MouseButtonRelease, to, to, Qt::MiddleButton, Qt::NoButton, mods);
+            tool()->mouseRelease(&release, view);
+        };
+        // Bend: the brush (5 cm) sets how far along the guide the pull reaches.
+        mdrag(px(-40, 0), px(-40, 10), Qt::NoModifier);
+        g = retopo::retopoGuides(*topo);
+        double lowest = 0.0;
+        for (const glm::dvec3& p : g[0].points)
+        {
+            if (p.x < -25.0)
+                lowest = std::min(lowest, p.z);
+            if (p.x < -46.0 || (p.x > -34.0 && p.x < -25.0))
+                CHECK(p.z == doctest::Approx(0.0));
+        }
+        CHECK(lowest == doctest::Approx(-10.0).epsilon(0.1));
+        // Ctrl moves it whole.
+        const glm::dvec3 front = g[0].points.front();
+        mdrag(px(0, 20), px(0, 25), Qt::ControlModifier);
+        g = retopo::retopoGuides(*topo);
+        CHECK(g[0].points.front().z == doctest::Approx(front.z - 5.0));
+        UndoStack::get().undo();
+        CHECK(retopo::retopoGuides(*topo)[0].points.front().z == doctest::Approx(front.z));
+    }
     SUBCASE("lazy pencil trails the cursor, smoothing keeps the ends")
     {
         meshNode("ref", plane());
