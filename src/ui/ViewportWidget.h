@@ -77,6 +77,16 @@ public:
     nlohmann::json inspect(const std::optional<QRectF>& pick);
     /** The frame the view draws now, tools and their drawers included (overlay text and HUD aside). */
     render::FrameState liveFrame() { return buildFrame(nullptr); }
+    /** How captureView takes the view: its look at another aspect, with the display mode overridden or not. */
+    struct CaptureLook
+    {
+        double aspect = 1.0;
+        std::optional<bool> wireframe, wireOnShaded; // unset keeps the view's own display mode
+        bool components = true; // component editing's cage wire and highlights, in component mode
+        bool selection = true;  // selected objects and components highlighted
+    };
+    /** The scene as this view draws it, for captureView: no tools, gizmos, HUD, preselection or overlays. */
+    render::FrameState captureFrame(const CaptureLook& look);
     void requestFrame();
     void frameSelection(bool all);
     /**
@@ -243,6 +253,8 @@ private:
     /** The selected meshes' symmetry plane edges, in object mode. */
     void drawObjectSymmetryEdges(render::FrameState& s);
     void drawComponents(render::FrameState& s);
+    /** drawComponents for a capture: the cage wire always, the selection highlights only when asked for. */
+    void drawCapturedComponents(render::FrameState& s, bool selection);
     /** What a click at the point would select in the current component mode: the nearest visible component. */
     scene::componentPick::Hover componentAt(QPointF at);
     /** Re-picks under the cursor for the preselection highlight; bursts of moves coalesce into one pick. */
@@ -390,6 +402,8 @@ private:
     bool mLightDragged = false;
     double mSoftStartRadius = 0.0;
     scene::componentPick::Hover mPreselect;
+    /** Set while captureFrame builds a frame. */
+    const CaptureLook* mCapture = nullptr;
     std::vector<uint32_t> mPreselectIsland; // in uv island select, the hovered face's island
     std::optional<QPointF> mPreselectAt; // cursor awaiting a pick
     bool mPreselectQueued = false;

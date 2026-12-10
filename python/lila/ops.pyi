@@ -1549,11 +1549,11 @@ def captureTurntable(view: str | None = None, lookThrough: str | None = None, ya
         pitch: Perspective elevation, degrees (negative looks down).
         width: Pixels (512 for one view, 320 per tile). Short form w.
         height: Pixels (512 for one view, 320 per tile). Short form h.
-        display: shaded, wireframe or wireOnShaded. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded'. Default 'wireOnShaded'.
+        display: shaded, wireframe, wireOnShaded, or viewport to draw as the active view does (view="active" only). Shaded shows no wire or selection. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded', 'viewport'. Default 'wireOnShaded'.
         isolate: Only the selected objects. Default False.
         frameSelection: Frame the selected objects or components instead of everything shown. Short form fs. Default False.
         grid: Ground grid in perspective views. Default True.
-        showSelection: Tint selected components, and outline selected terrains drawn from their heights. Default True.
+        showSelection: With a wireframe display, tint selected components and outline selected terrains drawn from their heights. A shaded capture shows no selection. Default True.
         samples: Jittered frames averaged into the image: 16 or more gives a supersampled still. Default 1.
         label: Write the view's name in the top-left corner. Default True.
         overlays: Draw what the viewport draws over the scene too: locators, curves' draw overrides, Soft Net lines and knots, extension drawers. Short form ov. Default False.
@@ -1574,11 +1574,11 @@ def captureView(view: str | None = None, lookThrough: str | None = None, yaw: fl
         pitch: Perspective elevation, degrees (negative looks down).
         width: Pixels (512 for one view, 320 per tile). Short form w.
         height: Pixels (512 for one view, 320 per tile). Short form h.
-        display: shaded, wireframe or wireOnShaded. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded'. Default 'wireOnShaded'.
+        display: shaded, wireframe, wireOnShaded, or viewport to draw as the active view does (view="active" only). Shaded shows no wire or selection. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded', 'viewport'. Default 'wireOnShaded'.
         isolate: Only the selected objects. Default False.
         frameSelection: Frame the selected objects or components instead of everything shown. Short form fs. Default False.
         grid: Ground grid in perspective views. Default True.
-        showSelection: Tint selected components, and outline selected terrains drawn from their heights. Default True.
+        showSelection: With a wireframe display, tint selected components and outline selected terrains drawn from their heights. A shaded capture shows no selection. Default True.
         samples: Jittered frames averaged into the image: 16 or more gives a supersampled still. Default 1.
         label: Write the view's name in the top-left corner. Default True.
         overlays: Draw what the viewport draws over the scene too: locators, curves' draw overrides, Soft Net lines and knots, extension drawers. Short form ov. Default False.
@@ -5901,11 +5901,11 @@ def measureView(view: str | None = None, lookThrough: str | None = None, yaw: fl
         pitch: Perspective elevation, degrees (negative looks down).
         width: Pixels (512 for one view, 320 per tile). Short form w.
         height: Pixels (512 for one view, 320 per tile). Short form h.
-        display: shaded, wireframe or wireOnShaded. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded'. Default 'wireOnShaded'.
+        display: shaded, wireframe, wireOnShaded, or viewport to draw as the active view does (view="active" only). Shaded shows no wire or selection. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded', 'viewport'. Default 'wireOnShaded'.
         isolate: Only the selected objects. Default False.
         frameSelection: Frame the selected objects or components instead of everything shown. Short form fs. Default False.
         grid: Ground grid in perspective views. Default True.
-        showSelection: Tint selected components, and outline selected terrains drawn from their heights. Default True.
+        showSelection: With a wireframe display, tint selected components and outline selected terrains drawn from their heights. A shaded capture shows no selection. Default True.
         samples: Jittered frames averaged into the image: 16 or more gives a supersampled still. Default 1.
         label: Write the view's name in the top-left corner. Default True.
         overlays: Draw what the viewport draws over the scene too: locators, curves' draw overrides, Soft Net lines and knots, extension drawers. Short form ov. Default False.

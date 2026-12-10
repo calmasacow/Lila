@@ -404,7 +404,13 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
     MeshDrawCache& c = *mMeshDraws;
     const std::vector<scene::Node*>* meshList = nullptr;
     const scene::sceneIndex::Hierarchy* hierarchyOf = nullptr;
-    const MeshSettings set = meshSettings(g, rv, mIsolation, mDisplayEpoch, devicePixelRatioF());
+    MeshSettings set = meshSettings(g, rv, mIsolation, mDisplayEpoch, devicePixelRatioF());
+    if (mCapture && mCapture->wireframe)
+        set.wireframe = *mCapture->wireframe;
+    if (mCapture && mCapture->wireOnShaded)
+        set.wireOnShaded = *mCapture->wireOnShaded;
+    // A capture builds its own draws, so the live view's cache is left as it is.
+    const bool live = !rv && !mCapture;
     {
         LILA_ZONE_N("drawMeshNodes index");
         meshList = &scene::sceneIndex::ofType(g, "mesh");
@@ -416,8 +422,8 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
 
     // A render view draws its own way and keeps nothing.
     MeshDrawCache scratch;
-    MeshDrawCache& cache = rv ? scratch : c;
-    if (!rv && !(set == c.settings))
+    MeshDrawCache& cache = live ? c : scratch;
+    if (live && !(set == c.settings))
     {
         c.settings = set;
         ++c.settingsId;
@@ -456,7 +462,7 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
     }
 
     // Meshes die when the releaser frees what held them, long after the frame that let go of them.
-    if (!rv && release::finished() != cache.sweptAt)
+    if (live && release::finished() != cache.sweptAt)
     {
         cache.sweptAt = release::finished();
         dropExpiredRenderMeshes();
@@ -464,7 +470,7 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
 
     std::unordered_set<scene::NodeId> hilite;
     const bool componentMode = scene::components::mode() != scene::ComponentMode::Object;
-    if (!rv && componentMode)
+    if (!rv && componentMode && (!mCapture || mCapture->components))
         for (scene::NodeId id : hilited(mIsolation))
             hilite.insert(id);
     std::unordered_set<scene::NodeId> selected;
@@ -472,13 +478,13 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
         selected.insert(g.selection().begin(), g.selection().end());
     const viewportDisplay::SelectionOrderColors order = viewportDisplay::selectionOrderColors(g);
     const glm::vec4 snapColor = themeLinear("wireSnapSurface", kSnapSurfaceWireColor);
-    const std::vector<scene::NodeId> snaps = rv ? std::vector<scene::NodeId>() : surfaceSnap::surfaces();
-    const ViewportTool* tool = rv ? nullptr : viewportTools::active();
+    const std::vector<scene::NodeId> snaps = live ? surfaceSnap::surfaces() : std::vector<scene::NodeId>();
+    const ViewportTool* tool = live ? viewportTools::active() : nullptr;
     std::vector<EmittedDraw> from;
     from.reserve(meshes.size());
     bool rebuilt = false;
-    const scene::NodeId pickHover = rv ? scene::kNoNode : viewportTools::hoverHighlight();
-    const bool preselecting = !rv &&mPreselect.mode == scene::ComponentMode::Object && !componentMode && mPreselect.node != scene::kNoNode;
+    const scene::NodeId pickHover = live ? viewportTools::hoverHighlight() : scene::kNoNode;
+    const bool preselecting = live && mPreselect.mode == scene::ComponentMode::Object && !componentMode && mPreselect.node != scene::kNoNode;
 
     prewarmRebuilds(g, cache, meshes, set, hierarchy, iso, lodHidden, hilite);
     for (size_t i = 0; i < meshes.size(); ++i)
@@ -494,7 +500,7 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
             (!set.collisionShown && scene::selectionMask::isCollisionName(n.name())))
             continue;
         const bool hot = hilite.contains(id);
-        if (e.pass != n.evaluatedPass() || e.settings != cache.settingsId || e.hilite != hot || rv ||
+        if (e.pass != n.evaluatedPass() || e.settings != cache.settingsId || e.hilite != hot || !live ||
             (e.heightfield && e.layers != heightfieldDisplay::layersSource(n)) || (e.wireDeferred && selected.contains(id)))
         {
             LILA_ZONE_N("buildFrame rebuild mesh node");
@@ -528,7 +534,7 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
     }
 
     // The same draws as last frame: hand its list over rather than copying every draw again.
-    const bool share = !rv && s.meshes.empty();
+    const bool share = live && s.meshes.empty();
     if (share && !rebuilt && from == c.emittedFrom && snapColor == c.emittedSnapColor)
     {
         s.meshes = c.emitted;

@@ -567,20 +567,30 @@ render::FrameState ViewportWidget::renderFrame(const RenderView& view)
     return buildFrame(&view);
 }
 
+render::FrameState ViewportWidget::captureFrame(const CaptureLook& look)
+{
+    const scene::componentPick::Hover preselect = std::exchange(mPreselect, {});
+    mCapture = &look;
+    render::FrameState s = buildFrame(nullptr);
+    mCapture = nullptr;
+    mPreselect = preselect;
+    return s;
+}
+
 render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
 {
     LILA_ZONE();
     const release::Hold holdReleases;
     const Camera& camera = rv ? rv->camera : shownCamera();
-    const double viewAspect = rv ? double(rv->width) / double(std::max(rv->height, 1)) : aspect();
+    const double viewAspect = rv ? double(rv->width) / double(std::max(rv->height, 1)) : mCapture ? mCapture->aspect : aspect();
     scene::Graph& g = scene::Graph::current();
-    if (!rv && cameraBookmarks::activeView() == this)
+    if (!rv && !mCapture && cameraBookmarks::activeView() == this)
         scene::viewState::setActiveCamera(activeCameraOf(camera, viewAspect));
     g.evaluate();
     const bool inherit = scene::inheritVisibility();
 
     render::FrameState s;
-    if (!rv)
+    if (!rv && !mCapture)
         render::Renderer::get().reuseBuffers(mId, s);
     s.view = camera.view();
     s.proj = camera.proj(viewAspect);
@@ -620,10 +630,10 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
         else if (const scene::Node* cam = mLookThrough != scene::kNoNode ? g.node(mLookThrough) : nullptr; cam && cam->type().isA("camera"))
             viewportDisplay::applyLens(s, scene::camera::lens(*cam));
         viewportDisplay::applyCurveWidths(s, devicePixelRatioF());
-        if (!rv)
+        if (!rv && !mCapture)
             displayAids::apply(s, mHudPanel);
     }
-    if (!rv)
+    if (!rv && !mCapture)
     {
         viewportRenderers::Request req;
         const QSize px = pixelSize();
@@ -640,7 +650,7 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
 
     // Like Maya, everything under a selected transform highlights too, a step dimmer.
     std::unordered_set<scene::NodeId> underSelection;
-    const bool highlight = !rv && viewportDisplay::highlightSelection();
+    const bool highlight = !rv && (!mCapture || mCapture->selection) && viewportDisplay::highlightSelection();
     if (highlight)
     {
         LILA_ZONE_N("buildFrame selection sets");
@@ -649,7 +659,7 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
                 underSelection.insert(d);
     }
 
-    const bool aids = !rv && displayAids::anyDrawn(mHudPanel);
+    const bool aids = !rv && !mCapture && displayAids::anyDrawn(mHudPanel);
     std::vector<displayAids::MeshEntry> aidMeshes;
     {
         // The HUD counts skip the same hidden levels, so they share this frame's set.
@@ -694,6 +704,12 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
     if (rv)
     {
         s.grid = false;
+        return s;
+    }
+    if (mCapture)
+    {
+        if (mCapture->components)
+            drawCapturedComponents(s, mCapture->selection);
         return s;
     }
 
