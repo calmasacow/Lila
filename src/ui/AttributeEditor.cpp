@@ -1053,6 +1053,18 @@ void attributeEditor::revealIssue(uint64_t id)
             gPendingReveal = 0;
 }
 
+void attributeEditor::rebuildAll()
+{
+    for (AttributeEditor* e : gEditors)
+        e->requestRebuild();
+}
+
+void AttributeEditor::requestRebuild()
+{
+    mRebuild = true;
+    scheduleRefresh();
+}
+
 bool attributeEditor::removeSection(const std::string& typeName, const std::string& title)
 {
     return registry().remove(typeName + "/" + title);
