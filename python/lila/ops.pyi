@@ -11818,10 +11818,18 @@ def texSetInputInfo(*objects: Any, label: str | None = None, description: str | 
     """
 
 def texSetLayer(*objects: Any) -> Any:
-    """Change a layer. Pass props as a merge patch over its JSON (texLayerStack shows it). Its keys are name, enabled, channels {channel: {enabled, mode, opacity}}, material {channel: value, or null to drop it}, paint {channel or mask: image}, graph, source, filter, filterValues, anchor, heightBlend {enabled, sharpness, influence}, tiling {scale, rotation, offsetX, offsetY}, masks, kind. Use params {name: value} to set a procedural layer's exposed settings (its graph's param inputs and the node values they target). Returns the layer.
+    """Change a layer. Pass props as a merge patch over its JSON (texLayerStack shows it). Its keys are name, enabled, channels {channel: {enabled, mode, opacity}}, material {channel: value, or null to drop it}, paint {channel or mask: image}, graph, source, filter, filterValues, anchor, state, heightBlend {enabled, sharpness, influence}, tiling {scale, rotation, offsetX, offsetY}, masks, kind. Use params {name: value} to set a procedural layer's exposed settings (its graph's param inputs and the node values they target). Returns the layer.
 
     Args:
         objects: set layer props.
+    """
+
+def texSetLayerState(*objects: Any, driver: str | None = None, d: str | None = None) -> Any:
+    """Make a layer a texture state: it blends in by the set's state_<name> weight (0 to 1) on every channel it writes, so a morph or any attribute can drive it. driver connects a plug to the weight; a morph target's weight names the state after the target, which Unreal then drives from the morph's curve. Exports keep states out of the base maps and write their changed regions into a states atlas. An empty state makes it a plain layer again. Returns {state, weight}.
+
+    Args:
+        objects: set layer [state].
+        driver: A plug to drive the weight, such as a morph target's weight. Short form d.
     """
 
 def texSetMask(*objects: Any) -> Any:
