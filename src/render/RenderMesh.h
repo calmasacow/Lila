@@ -181,7 +181,10 @@ struct UdimTile
  * - a UDIM set (tiles not empty): no texels of its own; the viewport picks the tile from floor(uv).
  * - a GPU image (gpu set): texels the renderer owns and other code updates in place (see GpuImage).
  * - a virtual texture's layer (vt set): pages streamed in as the viewport samples them (see VirtualTexture.h).
+ * - a streamed mip chain (stream set): no texels in memory; the renderer reads the levels the viewport needs from the
+ *   DDS file, within the texture streaming pool.
  */
+struct StreamedTexels;
 struct TextureImage
 {
     int width = 0;
@@ -201,11 +204,23 @@ struct TextureImage
     std::shared_ptr<GpuImage> gpu;
     std::shared_ptr<vt::Texture> vt;
     int vtLayer = 0;
+    std::shared_ptr<const StreamedTexels> stream;
     uint64_t key = nextResourceKey();
 
     bool isUdimSet() const { return !tiles.empty(); }
 };
 using TexturePtr = std::shared_ptr<const TextureImage>;
+
+/**
+ * A DDS mip chain on disk (BC1 to BC5, BC7 or RGBA16F) that a TextureImage streams from: width and height are the
+ * TextureImage's, the full size; levels go down to 1x1.
+ */
+struct StreamedTexels
+{
+    std::filesystem::path file;
+    dds::Format format = dds::Format::BC7;
+    int mipLevels = 1;
+};
 
 enum MaterialFlags : uint32_t
 {

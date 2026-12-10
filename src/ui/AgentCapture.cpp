@@ -1072,7 +1072,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "viewportStats",
-        .doc = "The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, pathSamples, renderer}. pathSamples is how many samples the path-traced view has added up (0 when it is off). "
+        .doc = "The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, streamedTextures, streamedMB, pathSamples, renderer}. pathSamples is how many samples the path-traced view has added up (0 when it is off). "
                "The frames value counts frames drawn so far, so two calls apart give the frame rate. meshUploads counts GPU mesh copies the same way. Unlike measureView it times what the "
                "view really draws, components and highlights included. When an external renderer such as a Hydra delegate draws "
                "the view, rendererStats holds what it reports.",
@@ -1083,7 +1083,8 @@ void registerCommands()
                 throw CommandError("viewportStats: no viewport");
             const render::Renderer::FrameStats st = vp->frameStats();
             json out{{"frames", st.frames}, {"gpuMs", st.gpuMs}, {"aoMs", st.aoMs}, {"cpuMs", st.cpuMs}, {"meshDrawCalls", st.meshDrawCalls},
-                     {"meshUploads", st.meshUploads}, {"pathSamples", st.pathSamples}, {"renderer", viewportRenderers::selected(vp->hudPanel())}};
+                     {"meshUploads", st.meshUploads}, {"streamedTextures", st.streamedTextures},
+                     {"streamedMB", double(st.streamedBytes) / 1048576.0}, {"pathSamples", st.pathSamples}, {"renderer", viewportRenderers::selected(vp->hudPanel())}};
             if (json rs = viewportRenderers::stats(vp->hudPanel()); !rs.is_null())
                 out["rendererStats"] = std::move(rs);
             return out;

@@ -38,6 +38,7 @@ lila_module(lila_render UI
     TexEvalRecord.cpp
     TexEvalPages.cpp
     TextureFormat.cpp
+    TextureStreaming.cpp
     VirtualTexture.cpp
     VulkanContext.cpp)
 
@@ -51,6 +52,7 @@ endif()
 
 lila_add_shaders(lila_render FILES
     shaders/ao.slang
+    shaders/bc_encode.slang
     shaders/ao_apply.slang
     shaders/atmosphere.slang
     shaders/volume.slang

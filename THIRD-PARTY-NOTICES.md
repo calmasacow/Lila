@@ -60,6 +60,7 @@ web-ifc 0.78 and the CDT it bundles are statically linked and unmodified; their 
 | cgltf | MIT | Johannes Kuhlmann | `third_party/cgltf` (licence in `third_party/cgltf/LICENSE`), from https://github.com/jkuhlmann/cgltf at v1.15 |
 | stb_image | MIT OR Unlicense | Sean Barrett | `third_party/stb/stb_image.h` (licence at the end of the file), from https://github.com/nothings/stb, v2.30 |
 | bcdec | MIT OR Unlicense | Sergii Kudlai | `third_party/bcdec/bcdec.h` (licence at the end of the file), from https://github.com/iOrange/bcdec, v0.985 |
+| bc7enc | MIT OR Unlicense | Richard Geldreich, Jr. | `third_party/bc7enc` (licence in `third_party/bc7enc/LICENSE`), from https://github.com/richgel999/bc7enc_rdo at b9438627 |
 | libwebp | BSD-3-Clause | Google Inc. | https://chromium.googlesource.com/webm/libwebp |
 | nanobind | BSD-3-Clause | Wenzel Jakob | https://github.com/wjakob/nanobind |
 | Zstandard | BSD-3-Clause (dual GPL-2.0, BSD chosen) | Meta Platforms, Inc. and affiliates | https://github.com/facebook/zstd |
