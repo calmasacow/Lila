@@ -84,6 +84,8 @@ struct FImportRequest
 	bool bNanite = false;
 	/** nanite was given, so an existing asset is set to it after a reimport too. */
 	bool bNaniteGiven = false;
+	/** Static: Max Lumen Mesh Cards on every LOD's build settings; -1 leaves the engine's 12. */
+	int32 LumenCards = -1;
 	bool bImportAnimations = false;
 	/** Reimport keeps the asset's stored settings unless this is set. */
 	bool bReapplyOptions = false;
@@ -203,6 +205,7 @@ bool ParseRequest(const TSharedPtr<FJsonObject>& Params, FImportRequest& Out, FS
 		return false;
 	}
 	Options->TryGetNumberField(TEXT("lodForCollision"), Out.LodForCollision);
+	Options->TryGetNumberField(TEXT("lumenCards"), Out.LumenCards);
 	Options->TryGetBoolField(TEXT("generateLightmapUVs"), Out.bGenerateLightmapUVs);
 	Out.bNaniteGiven = Options->TryGetBoolField(TEXT("nanite"), Out.bNanite);
 	Options->TryGetBoolField(TEXT("importAnimations"), Out.bImportAnimations);
@@ -944,7 +947,7 @@ void ApplyComponents(const FImportRequest& Request, FImportOutcome& Outcome)
 /**
  * Nanite and the collision LOD set on the asset itself with reapplyOptions: a reimport over an existing static mesh keeps
  * the asset's own settings whatever the pipeline asks, so the requested ones are written here and the mesh rebuilt when
- * they changed.
+ * they changed. Lumen cards are no pipeline setting, so they are written after every import.
  */
 void ApplyStaticSettings(const FImportRequest& Request, FImportOutcome& Outcome)
 {
@@ -956,13 +959,27 @@ void ApplyStaticSettings(const FImportRequest& Request, FImportOutcome& Outcome)
 		return;
 	}
 	bool bChanged = false;
-	if (Request.bNaniteGiven && Mesh->GetNaniteSettings().bEnabled != Request.bNanite)
+	if (Request.LumenCards >= 0)
+	{
+		const int32 Cards = FMath::Clamp(Request.LumenCards, 0, 32);
+		for (int32 Lod = 0; Lod < Mesh->GetNumSourceModels(); ++Lod)
+		{
+			FMeshBuildSettings& Build = Mesh->GetSourceModel(Lod).BuildSettings;
+			if (Build.MaxLumenMeshCards != Cards)
+			{
+				Mesh->Modify();
+				Build.MaxLumenMeshCards = Cards;
+				bChanged = true;
+			}
+		}
+	}
+	if (Request.bReapplyOptions && Request.bNaniteGiven && Mesh->GetNaniteSettings().bEnabled != Request.bNanite)
 	{
 		Mesh->Modify();
 		Mesh->GetNaniteSettings().bEnabled = Request.bNanite;
 		bChanged = true;
 	}
-	if (Request.LodForCollision >= 0)
+	if (Request.bReapplyOptions && Request.LodForCollision >= 0)
 	{
 		const int32 Lod = FMath::Clamp(Request.LodForCollision, 0, FMath::Max(0, Mesh->GetNumSourceModels() - 1));
 		if (Mesh->LODForCollision != Lod)
@@ -1082,7 +1099,8 @@ void FinishImport(const FImportRequest& Request, FImportOutcome& Outcome, const 
 		ApplyLodScreenSizes(Request, Outcome);
 	}
 
-	if (Request.Kind == EKind::Static && Request.bReapplyOptions && (Request.bNaniteGiven || Request.LodForCollision >= 0) && Outcome.Errors.IsEmpty())
+	if (Request.Kind == EKind::Static && ((Request.bReapplyOptions && (Request.bNaniteGiven || Request.LodForCollision >= 0)) || Request.LumenCards >= 0) &&
+		Outcome.Errors.IsEmpty())
 	{
 		ApplyStaticSettings(Request, Outcome);
 	}

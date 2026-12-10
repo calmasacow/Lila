@@ -1323,6 +1323,44 @@ void PlaceFoliage(UWorld* World, const FString& Group, UStaticMesh* Mesh, const 
 	}
 }
 
+/**
+ * The group's affectDistanceField and affectIndirect, when given, on every primitive of its actors. Small pieces with
+ * both off keep Lumen's scene cheaper while a bigger mesh behind them carries the lighting.
+ */
+void ApplyGroupLighting(UWorld* World, const FString& Group, const TSharedPtr<FJsonObject>& Params)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkPlacements::ApplyGroupLighting);
+
+	bool bDistanceField = true, bIndirect = true;
+	const bool bHasDistanceField = Params->TryGetBoolField(TEXT("affectDistanceField"), bDistanceField);
+	const bool bHasIndirect = Params->TryGetBoolField(TEXT("affectIndirect"), bIndirect);
+	if (!bHasDistanceField && !bHasIndirect)
+	{
+		return;
+	}
+	for (AActor* Actor : TaggedActors(World, GroupTag(Group)))
+	{
+		TArray<UPrimitiveComponent*> Primitives;
+		Actor->GetComponents(Primitives);
+		for (UPrimitiveComponent* Primitive : Primitives)
+		{
+			if ((bHasDistanceField && Primitive->bAffectDistanceFieldLighting != bDistanceField) ||
+				(bHasIndirect && Primitive->bAffectDynamicIndirectLighting != bIndirect))
+			{
+				Primitive->Modify();
+			}
+			if (bHasDistanceField)
+			{
+				Primitive->SetAffectDistanceFieldLighting(bDistanceField);
+			}
+			if (bHasIndirect)
+			{
+				Primitive->SetAffectDynamicIndirectLighting(bIndirect);
+			}
+		}
+	}
+}
+
 TSharedPtr<FJsonValue> PlaceInstances(const TSharedPtr<FJsonObject>& Params, FString& OutError)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkPlacements::PlaceInstances);
@@ -1411,6 +1449,7 @@ TSharedPtr<FJsonValue> PlaceInstances(const TSharedPtr<FJsonObject>& Params, FSt
 	{
 		PlaceInstanced(World, Params, Group, Label, Mesh, Mode == TEXT("hism"), bCollide, *Placements, Existing, Spawned, Updated, Removed, Sink);
 	}
+	ApplyGroupLighting(World, Group, Params);
 	StampHash(World, Group, Params);
 	if (HlodPath == TEXT("none"))
 	{
