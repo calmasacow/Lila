@@ -1,4 +1,6 @@
 #include "ui/AgentCapture.h"
+#include "scene/MeshPaging.h"
+#include "scene/NodeBounds.h"
 
 #include "ui/CurveUi.h"
 
@@ -135,8 +137,10 @@ Box worldBounds(const std::vector<scene::NodeId>& nodes, bool selectionOnly)
     for (scene::NodeId id : nodes)
     {
         scene::Node* n = g.node(id);
-        scene::MeshPtr m = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
-        if (!m || m->numPoints() == 0)
+        // A mesh still on disk frames by its stored bounds.
+        const bool paged = scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh);
+        scene::MeshPtr m = paged ? nullptr : n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+        if (!paged && (!m || m->numPoints() == 0))
             continue;
         glm::dmat4 w = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
         const auto& faces = scene::components::selected(id, scene::ComponentMode::Face);
@@ -154,7 +158,9 @@ Box worldBounds(const std::vector<scene::NodeId>& nodes, bool selectionOnly)
         }
         if (selectionOnly && !selected.contains(id))
             continue;
-        geo::Bounds b = m->bounds();
+        const geo::Bounds b = paged ? scene::objectBounds(g, id) : m->bounds();
+        if (!b.valid())
+            continue;
         for (int i = 0; i < 8; ++i)
             box.add(glm::dvec3(w * glm::dvec4(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z, 1.0)));
     }
@@ -387,13 +393,20 @@ Camera cameraFor(const Options& o, double aspect, const Box& subject)
 }
 
 /** Asks for every material map the meshes use and waits for the reads, so the picture has its textures on the first call. */
-void waitForMaterialMaps(scene::Graph& g, const std::vector<scene::NodeId>& nodes)
+void waitForMaterialMaps(scene::Graph& g, const std::vector<scene::NodeId>& nodes, const render::FrameState& s, int heightPx)
 {
     LILA_ZONE();
 
     for (scene::NodeId id : nodes)
-        if (scene::MeshPtr m = g.node(id)->as<scene::MeshPtr>(scene::MeshNode::kOutMesh))
+    {
+        const scene::Node* n = g.node(id);
+        // A mesh still on disk is read only when the capture shows it.
+        if (scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh) &&
+            scene::paging::pixelsAcross(*n, scene::MeshNode::kOutMesh, s.view, s.proj, heightPx) < 1.0)
+            continue;
+        if (scene::MeshPtr m = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh))
             drawMaterials(*m);
+    }
     // The pieces generators draw instanced (slot items, scattered props) carry their own materials.
     for (const auto& [modifier, geometry] : gn::modifierGeometries())
         if (geometry && geometry->instances)
@@ -455,7 +468,7 @@ QImage render(const Options& o, Timing* timing, int repeat)
     const bool randomColors = viewportDisplay::randomColors();
     bool showMaterials = materialsShown() && !viewportDisplay::defaultMaterial() && !randomColors;
     if (showMaterials)
-        waitForMaterialMaps(g, nodes);
+        waitForMaterialMaps(g, nodes, s, h);
     const heightfieldDisplay::Settings terrain = heightfieldDisplay::settings();
     if (terrain.drawsHeightfields() && showMaterials)
     {

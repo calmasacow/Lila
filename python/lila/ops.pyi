@@ -5963,6 +5963,13 @@ def meshInfo(*objects: Any) -> Any:
         objects: object.
     """
 
+def meshPaging(drop: bool | None = None) -> Any:
+    """Meshes left on disk when a scene opened (paging): how many there are, how many are read in, what those take, and how many reads ran. drop lets go of every read-in mesh nothing else holds.
+
+    Args:
+        drop: Drop every read-in mesh nothing else holds back to disk. Default False.
+    """
+
 def meshRepair(*objects: Any, mode: str | None = None, coincident: bool | None = None, zeroLengthEdges: bool | None = None, lamina: bool | None = None, zeroAreaFaces: bool | None = None, nonManifoldEdges: bool | None = None, nonManifoldVertices: bool | None = None, holes: bool | None = None, triangles: bool | None = None, ngons: bool | None = None, concave: bool | None = None, zeroAreaUvs: bool | None = None, flippedNormals: bool | None = None, tolerance: float | None = None, removeLoose: bool | None = None) -> Any:
     """Find or fix broken geometry. mode='select' selects what each enabled check finds and reports the counts. mode='repair' fixes it. It welds coincident points, collapses zero-length edges, drops lamina copies, merges zero-area slivers into a neighbour and splits non-manifold edges and vertices apart. It also fills holes, joins triangles into quads, cuts n-gons and concave faces into quads and triangles, conforms winding, removes loose points and edges.
 

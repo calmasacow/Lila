@@ -31,6 +31,7 @@ lila_module(lila_geo Scene
     PointWeld.cpp
     PrimitiveOrder.cpp
     Primitives.cpp
+    Proxy.cpp
     Reduce.cpp
     Slide.cpp
     SmartJoin.cpp

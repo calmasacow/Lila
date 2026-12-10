@@ -48,8 +48,11 @@ struct Reference
     nlohmann::json links = nlohmann::json::array();
 };
 
-/** Reads any scene file format into the scene document. */
-LILA_SCENE_API nlohmann::json readSceneFile(const std::filesystem::path& path, std::vector<std::string>* warnings);
+/**
+ * Reads any scene file format into the scene document. page leaves a binary scene's heavier meshes in the file as
+ * {"$paged": id} (see decodeBinaryFile), for instantiate to page.
+ */
+LILA_SCENE_API nlohmann::json readSceneFile(const std::filesystem::path& path, std::vector<std::string>* warnings, bool page = false);
 /** The document without its large arrays for a binary file (see decodeBinaryHeader); a text file reads whole. */
 LILA_SCENE_API nlohmann::json readSceneHeader(const std::filesystem::path& path);
 

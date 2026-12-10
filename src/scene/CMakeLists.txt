@@ -82,6 +82,7 @@ lila_module(lila_scene Scene
     MeshBoolean.cpp
     MeshFileCommands.cpp
     MeshNodes.cpp
+    MeshPaging.cpp
     ModifierCommands.cpp
     Morphs.cpp
     MorphTransfer.cpp

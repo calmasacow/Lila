@@ -916,6 +916,15 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         choiceField(viewport, "LOD groups show by default", lodDisplay::kMode,
                {{"The level for their screen size", "screenSize"}, {"A fixed level", "level"}, {"All levels", "all"}}, "screenSize");
         numberField(viewport, "Fixed level", lodDisplay::kLevel, 0.0, 0.0, double(scene::lod::kMaxLevels - 1), 1.0, 0);
+        sectionHeader(viewport, "Large Scenes");
+        toggleField(viewport, "Stream textures", "/texture/streaming", true);
+        toggleField(viewport, "Compress streamed textures", "/texture/compress", true);
+        numberField(viewport, "Texture memory (MB, 0 auto)", "/texture/poolMB", 0.0, 0.0, 262144.0, 256.0, 0);
+        numberField(viewport, "Texture cache on disk (GB)", "/texture/cacheGB", 20.0, 0.5, 4096.0, 1.0, 1);
+        toggleField(viewport, "Compress on the GPU", "/texture/gpuCompress", true);
+        toggleField(viewport, "Read meshes when shown", "/scene/pageMeshes", true);
+        numberField(viewport, "Mesh memory (MB, 0 auto)", "/scene/meshMemoryMB", 0.0, 0.0, 1048576.0, 256.0, 0);
+        numberField(viewport, "Stand-in below (px)", "/viewport/proxyPixels", 250.0, 0.0, 10000.0, 50.0, 0);
         sectionHeader(viewport, "Displacement Preview");
         intChoiceField(viewport, "Height size for paged sets", "/texture/displacementPreviewSize", {{"2048 px", 2048}, {"4096 px", 4096}, {"8192 px", 8192}}, 4096);
         sectionHeader(viewport, "Selection");

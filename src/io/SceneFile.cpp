@@ -18,10 +18,12 @@
 #include "io/References.h"
 #include "io/SceneFormats.h"
 #include "io/SceneHistory.h"
+#include "geo/Proxy.h"
 #include "scene/Anim.h"
 #include "scene/Camera.h"
 #include "scene/Graph.h"
 #include "scene/MeshData.h"
+#include "scene/MeshPaging.h"
 #include "scene/Picker.h"
 #include "scene/Poses.h"
 #include "scene/RenderSettings.h"
@@ -39,6 +41,9 @@
 #include <random>
 
 #include <tbb/parallel_for.h>
+
+#include <mutex>
+#include <unordered_map>
 #include <sstream>
 #include <thread>
 
@@ -64,6 +69,8 @@ void encodeFor(const fs::path& path, json doc, const std::function<void(std::str
 struct State
 {
     fs::path path;
+    /** Set while a save to a binary file gathers the scene: meshes still on disk are copied from it, not read in. */
+    bool passPaged = false;
     bool modified = false;
     bool autosaveDirty = false;
     bool loading = false;
@@ -91,6 +98,40 @@ struct State
     };
     std::map<std::string, UiSection> uiSections;
     json ui = json::object(); // the open scene's "ui" document, unregistered sections included
+};
+
+/** A large mesh's stand-in for far views, saved inside its document: paging reads it alone when the mesh is far away. */
+void addProxy(json& j, const scene::MeshPtr& m)
+{
+    if (!m || m->memoryBytes() < scene::paging::minBytes())
+        return;
+    // Kept per mesh snapshot, so autosaves and saves don't simplify an unchanged mesh again.
+    static std::mutex mutex;
+    static std::unordered_map<const geo::Mesh*, std::pair<std::weak_ptr<const geo::Mesh>, json>> made;
+    {
+        std::scoped_lock lock(mutex);
+        if (auto it = made.find(m.get()); it != made.end() && it->second.first.lock() == m)
+        {
+            if (!it->second.second.is_null())
+                j["proxy"] = it->second.second;
+            return;
+        }
+    }
+    const geo::Mesh proxy = geo::makeProxy(*m);
+    json packed = proxy.numFaces() > 0 ? scene::meshToJsonPacked(proxy) : json();
+    if (!packed.is_null())
+        j["proxy"] = packed;
+    std::scoped_lock lock(mutex);
+    std::erase_if(made, [](const auto& e) { return e.second.first.expired(); });
+    made[m.get()] = {m, std::move(packed)};
+}
+
+/** Meshes still on disk are copied as they lie into a binary file being written, not read in, while one is alive. */
+struct PassPaged
+{
+    explicit PassPaged(bool on);
+    ~PassPaged();
+    bool was;
 };
 
 State& state()
@@ -233,6 +274,7 @@ void writeAtomic(const fs::path& path, const std::function<void(const Sink&)>& f
     }
     if (beforeReplace)
         beforeReplace();
+    releaseSourceFile(path);
     ec = renameRetrying(tmp, path);
     if (ec)
         throw std::runtime_error("can't replace " + path.string() + ": " + ec.message());
@@ -279,6 +321,8 @@ nlohmann::json serializeNodes(Graph& g, const fs::path& dir, bool packed, std::v
     std::erase_if(order, [&](NodeId id) { return g.node(id)->transient() || g.node(id)->referenceId() != 0; }); // saved as the reference plus its edits
     std::vector<const scene::PlugValue*> values;
     std::vector<std::vector<int>> stored(order.size());
+    // Meshes still on disk go out as they lie in the file (encodeBinary copies them), by value index.
+    std::unordered_map<size_t, json> pagedValues;
     for (size_t k = 0; k < order.size(); ++k)
     {
         scene::Node* n = g.node(order[k]);
@@ -290,6 +334,14 @@ nlohmann::json serializeNodes(Graph& g, const fs::path& dir, bool packed, std::v
                 continue;
             if (driven({order[k], i, -1}))
                 continue;
+            if (state().passPaged && a.type == scene::PlugType::Mesh && scene::paging::pagedOut(*n, i))
+                if (scene::paging::PagedPtr rec = scene::paging::record(*n, i))
+                {
+                    stored[k].push_back(i);
+                    pagedValues.emplace(values.size(), json{{"$paged", scene::paging::stash(std::move(rec))}});
+                    values.push_back(nullptr);
+                    continue;
+                }
             if (n->value(i) != a.storedDefault())
             {
                 stored[k].push_back(i);
@@ -302,6 +354,8 @@ nlohmann::json serializeNodes(Graph& g, const fs::path& dir, bool packed, std::v
     std::vector<const scene::PlugValue*> now;
     for (size_t v = 0; v < values.size(); ++v)
     {
+        if (!values[v])
+            continue;
         const scene::MeshPtr* mesh = deferred ? std::get_if<scene::MeshPtr>(values[v]) : nullptr;
         if (mesh && *mesh)
             later[v] = *mesh;
@@ -309,9 +363,16 @@ nlohmann::json serializeNodes(Graph& g, const fs::path& dir, bool packed, std::v
             now.push_back(values[v]);
     }
     std::vector<json> convertedNow = scene::toJsonAll(now, packed);
+    if (state().passPaged)
+        tbb::parallel_for(size_t(0), now.size(), [&](size_t k) {
+            if (const scene::MeshPtr* m = std::get_if<scene::MeshPtr>(now[k]); m && *m)
+                addProxy(convertedNow[k], *m);
+        });
     std::vector<json> converted(values.size());
     for (size_t v = 0, c = 0; v < values.size(); ++v)
-        if (!later[v])
+        if (!values[v])
+            converted[v] = std::move(pagedValues[v]);
+        else if (!later[v])
             converted[v] = std::move(convertedNow[c++]);
 
     json nodes = json::array();
@@ -443,7 +504,10 @@ void fillMeshes(nlohmann::json& doc, std::vector<DeferredMesh>& meshes)
     LILA_ZONE();
 
     std::vector<json> converted(meshes.size());
-    tbb::parallel_for(size_t(0), meshes.size(), [&](size_t k) { converted[k] = scene::meshToJsonPacked(*meshes[k].mesh); });
+    tbb::parallel_for(size_t(0), meshes.size(), [&](size_t k) {
+        converted[k] = scene::meshToJsonPacked(*meshes[k].mesh);
+        addProxy(converted[k], meshes[k].mesh);
+    });
     for (size_t k = 0; k < meshes.size(); ++k)
         doc["nodes"][meshes[k].node]["attrs"][meshes[k].attr] = std::move(converted[k]);
     meshes.clear();
@@ -584,6 +648,8 @@ SceneSnapshot::SceneSnapshot()
     mOrigin = s.origin;
     mModified = s.modified;
     mDir = paths::currentSceneDir();
+    // Meshes still on disk stay there: restoring pages them again from the same file.
+    PassPaged pass(true);
     mDoc = serialize(mDir, true);
 }
 
@@ -612,6 +678,8 @@ void restoreIfCancelled(const std::function<void()>& build)
     try
     {
         build();
+        // The snapshot's paged meshes were never restored.
+        scene::paging::clearStash();
     }
     catch (...)
     {
@@ -693,11 +761,21 @@ void loadUiSection(const std::string& key, const json& section)
         it->second.load(section);
 }
 
+PassPaged::PassPaged(bool on) : was(std::exchange(state().passPaged, on)) {}
+PassPaged::~PassPaged()
+{
+    state().passPaged = was;
+}
+
 void saveCopy(const fs::path& path)
 {
     LILA_ZONE();
 
-    json doc = serialize(path.parent_path(), true);
+    json doc;
+    {
+        PassPaged pass(path.extension() != ".lilaa");
+        doc = serialize(path.parent_path(), true);
+    }
     progress::runOnWorker([&] { writeAtomic(path, [&](const Sink& sink) { encodeFor(path, std::move(doc), sink); }, [] {}); });
 }
 
@@ -718,6 +796,7 @@ void save(const fs::path& path)
     std::vector<DeferredMesh> meshes;
     {
         progress::Scope s("Gathering the scene");
+        PassPaged pass(path.extension() != ".lilaa");
         doc = serializeScene(path.parent_path(), true, &meshes);
     }
     progress::Scope s("Writing " + path.filename().string(), 0.0, progress::None, 2.0);
@@ -759,7 +838,9 @@ void load(const fs::path& path)
     json doc;
     {
         progress::Scope read("Reading " + name, 0.0, progress::None, 3.0);
-        progress::runOnWorker([&] { doc = readSceneFile(path, &warnings); });
+        scene::paging::clearStash();
+        removeStaleSourceFiles(path.parent_path());
+        progress::runOnWorker([&] { doc = readSceneFile(path, &warnings, true); });
     }
     scope.checkCancel();
     for (const std::string& w : warnings)
@@ -876,7 +957,11 @@ void autosave()
     std::string stem = history::stemFor(s.path);
     int keep = std::max(1, PrefStore::get().value<int>("general", "/autosave/keep", 8));
     std::vector<DeferredMesh> meshes;
-    json doc = serializeDeferred(meshes);
+    json doc;
+    {
+        PassPaged pass(true);
+        doc = serializeDeferred(meshes);
+    }
     doc["recovery"] = {{"kind", "autosave"}, {"scene", s.path.generic_string()}};
     // Mesh conversion, encoding and the disk write happen off the main thread.
     std::thread([folder, stem, keep, doc = std::move(doc), meshes = std::move(meshes)]() mutable {
@@ -933,7 +1018,8 @@ void loadVersion(const fs::path& file, const fs::path& scene, bool keepPath, con
     json doc;
     {
         progress::Scope read("Reading " + file.filename().string(), 0.0, progress::None, 3.0);
-        progress::runOnWorker([&] { doc = readSceneFile(file, &warnings); });
+        scene::paging::clearStash();
+        progress::runOnWorker([&] { doc = readSceneFile(file, &warnings, true); });
     }
     scope.checkCancel();
     for (const std::string& w : warnings)
@@ -997,6 +1083,7 @@ fs::path keepUnsaved(const fs::path& scene)
     constexpr int kKeep = 10;
     const fs::path folder = history::autosaveFolder(scene);
     const std::string stem = history::stemFor(scene);
+    PassPaged pass(true);
     json doc = serialize({}, true);
     doc["recovery"] = {{"kind", "unsaved"}, {"scene", scene.generic_string()}};
     std::error_code ec;
@@ -1023,6 +1110,7 @@ fs::path emergencySave()
         if (!s.modified)
             return {};
         fs::path folder = history::autosaveFolder(s.path);
+        PassPaged pass(true);
         json doc = serialize({}, true);
         doc["recovery"] = {{"kind", "emergency"}, {"scene", s.path.generic_string()}};
         std::error_code ec;
@@ -1039,6 +1127,7 @@ fs::path emergencySave()
 
 void registerCommands()
 {
+    scene::paging::setPageWriter([](const scene::MeshPtr& m) { return pageOutMesh(m); });
     using T = ArgType;
     ensureListener();
     refs::registerCommands();

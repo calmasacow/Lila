@@ -26,6 +26,7 @@ struct EvalContext
 };
 
 class Node;
+struct NodePaging;
 
 struct LILA_SCENE_API NodeType
 {
@@ -111,7 +112,13 @@ public:
     bool transient() const { return mTransient; }
     void setTransient(bool on) { mTransient = on; }
 
-    const PlugValue& value(int attr) const { return mValues[attr]; }
+    /** A paged mesh (see MeshPaging.h) is read from disk here the first time. */
+    const PlugValue& value(int attr) const
+    {
+        if (mPaged) [[unlikely]]
+            pageIn(attr);
+        return mValues[attr];
+    }
     /** An array's elements (index, value), by ascending index: connected ones carry what was pulled. Empty for other attrs. */
     LILA_SCENE_API const std::vector<std::pair<int, PlugValue>>& elements(int attr) const;
     /** One element's value, or null when the array has no such element. */
@@ -124,7 +131,7 @@ public:
     }
     /** Locked parts of an attr: bit 0 for a scalar, bits 0-2 for a Vec3's components. See Graph::setLocked. */
     uint8_t lockMask(int attr) const { return size_t(attr) < mLocks.size() ? mLocks[size_t(attr)] : uint8_t(0); }
-    template <class T> const T& as(int attr) const { return std::get<T>(mValues[attr]); }
+    template <class T> const T& as(int attr) const { return std::get<T>(value(attr)); }
     /** Graph::evaluationPass() when this node last computed; 0 before it ever has. */
     uint64_t evaluatedPass() const { return mEvaluatedPass; }
     static constexpr uint32_t kUnknownCost = ~0u;
@@ -170,10 +177,27 @@ public:
     virtual uint32_t traits() const { return 0; }
 
 protected:
-    template <class T> void setOutput(int attr, T v) { mValues[attr] = std::move(v); }
+    template <class T> void setOutput(int attr, T v)
+    {
+        if (mPaged) [[unlikely]]
+            unpage(attr);
+        mValues[attr] = std::move(v);
+    }
 
 private:
     friend class Graph;
+    friend struct PagingAccess;
+
+    LILA_SCENE_API void pageIn(int attr) const;
+    /** The attr stops paging: what is written next is its value. */
+    LILA_SCENE_API void unpage(int attr);
+    /** The slot to write a new value into, no longer paged. */
+    PlugValue& writable(int attr)
+    {
+        if (mPaged) [[unlikely]]
+            unpage(attr);
+        return mValues[attr];
+    }
 
     NodeId mId = kNoNode;
     const Graph* mGraph = nullptr;
@@ -191,5 +215,7 @@ private:
     uint8_t mPlayback = 0;
     uint64_t mEvaluatedPass = 0;
     uint32_t mComputeUs = kUnknownCost;
+    /** Set once one of its attrs pages (MeshPaging.h). */
+    std::shared_ptr<NodePaging> mPaged;
 };
 } // namespace lila::scene

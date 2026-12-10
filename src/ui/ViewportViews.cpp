@@ -601,6 +601,9 @@ void ViewportWidget::drawHud(OverlayPainter& p)
     ctx.flareMs = stats.flareMs;
     ctx.dofMs = stats.dofMs;
     ctx.motionBlurMs = stats.motionBlurMs;
+    ctx.streamedTextures = stats.streamedTextures;
+    ctx.streamedBytes = stats.streamedBytes;
+    ctx.textureReads = stats.streamReads;
     if (!stats.reflectionNote.empty())
         ctx.fallbacks.emplace_back("Reflections:", QString::fromStdString(stats.reflectionNote));
     if (const std::string note = viewportDisplay::colorNote(); !note.empty())
