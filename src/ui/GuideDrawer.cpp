@@ -20,7 +20,6 @@
 #include <QDockWidget>
 #include <QElapsedTimer>
 #include <QFrame>
-#include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -281,7 +280,9 @@ QPointer<BorderSweep> gSweep;
 class Drawer : public QFrame
 {
 public:
-    explicit Drawer(QMainWindow* window) : QFrame(window), mWindow(window)
+    // An owned tool window: the viewport is a native surface that paints over any child widget.
+    explicit Drawer(QMainWindow* window)
+        : QFrame(window, Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint), mWindow(window)
     {
         setObjectName("guideDrawer");
         setAttribute(Qt::WA_StyledBackground);
@@ -376,12 +377,12 @@ public:
             mSearch->setFocus();
             return;
         }
+        setWindowOpacity(0.0);
         show();
         raise();
+        activateWindow();
         // Slides in from the tool box edge as it fades up.
-        auto* fade = new QGraphicsOpacityEffect(this);
-        setGraphicsEffect(fade);
-        auto* anim = new QPropertyAnimation(fade, "opacity", this);
+        auto* anim = new QPropertyAnimation(this, "windowOpacity", this);
         anim->setDuration(150);
         anim->setStartValue(0.0);
         anim->setEndValue(1.0);
@@ -390,7 +391,6 @@ public:
         slide->setEasingCurve(QEasingCurve::OutCubic);
         slide->setStartValue(pos() - QPoint(16, 0));
         slide->setEndValue(pos());
-        connect(anim, &QPropertyAnimation::finished, this, [this] { setGraphicsEffect(nullptr); });
         anim->start(QAbstractAnimation::DeleteWhenStopped);
         slide->start(QAbstractAnimation::DeleteWhenStopped);
         mSearch->setFocus();
@@ -432,7 +432,7 @@ public:
         auto* slide = new QPropertyAnimation(this, "pos", this);
         slide->setDuration(150);
         slide->setEasingCurve(QEasingCurve::OutCubic);
-        slide->setEndValue(QPoint(right, y()));
+        slide->setEndValue(QPoint(mWindow->mapToGlobal(QPoint(right, 0)).x(), y()));
         slide->start(QAbstractAnimation::DeleteWhenStopped);
     }
 
@@ -449,13 +449,13 @@ public:
             column = QRect(0, top, kWidth, bottom - top);
         }
         mColumnLeft = column.left();
-        setGeometry(column.translated(mShift, 0));
+        setGeometry(QRect(mWindow->mapToGlobal(column.topLeft()), column.size()).translated(mShift, 0));
     }
 
 protected:
     bool eventFilter(QObject* o, QEvent* e) override
     {
-        if (o == mWindow && (e->type() == QEvent::Resize || e->type() == QEvent::LayoutRequest) && isVisible())
+        if (o == mWindow && (e->type() == QEvent::Resize || e->type() == QEvent::Move || e->type() == QEvent::LayoutRequest) && isVisible())
             place();
         if (o == mSearch && e->type() == QEvent::KeyPress)
         {
