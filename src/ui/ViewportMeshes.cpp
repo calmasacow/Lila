@@ -380,7 +380,7 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
     }
     else if (!modified)
         e.draws.push_back(std::move(d));
-    else if (!(showsWire || set.modifierEdges || selected))
+    else if (!(showsWire || selected))
     {
         // Laying the cage onto the result costs seconds on a big generated mesh: wait until something shows the wire.
         e.draws.push_back(std::move(d));
@@ -413,7 +413,7 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
         if (set.modifierEdges && wire.added)
             lines(wire.added, render::DrawWire, 1);
         if (!hilite && wire.real)
-            lines(wire.real, showsWire || set.modifierEdges ? render::DrawWire : 0u, 0);
+            lines(wire.real, showsWire ? render::DrawWire : 0u, 0);
     }
 }
 
@@ -737,8 +737,11 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
             continue;
         }
         const bool snap = !snaps.empty() && std::ranges::find(snaps, id) != snaps.end();
+        // Modifier edges show only on the selection; entries keep them so selecting needs no rebuild.
+        const bool modifierEdgesShown = hot || selected.contains(id);
         for (uint32_t k = 0; k < e.draws.size(); ++k)
-            from.push_back({uint32_t(i), k, flags, snap});
+            if (modifierEdgesShown || k >= e.modifierWire.size() || !e.modifierWire[k])
+                from.push_back({uint32_t(i), k, flags, snap});
     }
 
     // A fresh look replaces what this view asked for before: reads it no longer wants are dropped unread.
