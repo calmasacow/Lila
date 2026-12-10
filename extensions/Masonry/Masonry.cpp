@@ -85,6 +85,7 @@ const Input kAge[] = {
     {"wetHeight", Input::Float, 0.0, nullptr, 0, 1e6, 500, "Age", "Damp band above the ground, cm. 0 is a fifth of the height."},
     {"plaster", Input::Float, 0.0, nullptr, 0, 1, 1, "Age", "How much render coat is left on the outer faces, 0 to 1. It peels high up and where damaged."},
     {"plasterThickness", Input::Float, 0.0, nullptr, 0, 1e4, 10, "Age", "Render coat thickness, cm. 0 is a third of a stone height."},
+    {"plasterPatch", Input::Float, 0.0, nullptr, 0, 1e5, 500, "Age", "Size of the coat's patches and holes, cm. 0 is five stone heights."},
     {"ivy", Input::Float, 0.0, nullptr, 0, 1, 1, "Age", "How much ivy climbs from the ground, 0 to 1."},
     {"ivyHeight", Input::Float, 0.7, nullptr, 0, 1, 1, "Age", "How far up the ivy reaches, 0 to 1."},
     {"leaf", Input::Float, 0.0, nullptr, 0, 1e4, 50, "Age", "Ivy leaf size, cm. 0 is two thirds of a typical stone."},
@@ -640,6 +641,7 @@ AgeParams ageFromValues(const json& v)
     a.wetHeight = f("wetHeight");
     a.plaster = f("plaster");
     a.plasterThickness = f("plasterThickness");
+    a.plasterPatch = f("plasterPatch");
     a.ivy = f("ivy");
     a.ivyHeight = f("ivyHeight");
     a.leaf = f("leaf");

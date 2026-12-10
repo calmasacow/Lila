@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <numeric>
 #include <set>
 
 using namespace lila;
@@ -236,13 +237,94 @@ TEST_CASE("masonry dressing: plaster peels and ivy climbs from the ground")
         slots.insert(slot);
     CHECK(slots.count(kPlasterSlot) == 1);
     CHECK(slots.count(kIvySlot) == 1);
-    // Less plaster, fewer tiles.
+    // Less plaster, fewer faces.
     a.ivy = 0.0;
     a.plaster = 0.2;
     const Built thin = realizePlan(plan, RuinParams{}, a, false);
     a.plaster = 1.0;
     const Built full = realizePlan(plan, RuinParams{}, a, false);
     CHECK(thin.dressing.numFaces() < full.dressing.numFaces());
+}
+
+namespace
+{
+/** Pieces of a mesh that share no point. */
+int shells(const geo::Mesh& m)
+{
+    std::vector<int> parent(m.pointCapacity());
+    std::iota(parent.begin(), parent.end(), 0);
+    auto root = [&](int p) {
+        while (parent[size_t(p)] != p)
+            p = parent[size_t(p)] = parent[size_t(parent[size_t(p)])];
+        return p;
+    };
+    for (geo::Index f = 0; f < m.faceCapacity(); ++f)
+        if (m.faceValid(f))
+        {
+            const std::vector<geo::Index> pts = m.facePoints(f);
+            for (size_t k = 1; k < pts.size(); ++k)
+                parent[size_t(root(int(pts[k])))] = root(int(pts[0]));
+        }
+    std::set<int> roots;
+    for (geo::Index f = 0; f < m.faceCapacity(); ++f)
+        if (m.faceValid(f))
+            roots.insert(root(int(m.facePoints(f)[0])));
+    return int(roots.size());
+}
+} // namespace
+
+TEST_CASE("masonry plaster: one coat across the joints, thick, in front of the face")
+{
+    BuildOptions o;
+    o.wall.stone = {40.0, 20.0, 25.0, 1.0};
+    o.wall.thickness = 60.0;
+    o.wall.height = 300.0;
+    const Plan plan = planWalls(std::vector<Footprint>{line({{0, 0, 0}, {600, 0, 0}})}, o);
+    AgeParams a;
+    a.plaster = 1.0;
+    a.plasterThickness = 4.0;
+    const Built b = realizePlan(plan, RuinParams{}, a, false);
+    REQUIRE(b.dressing.numFaces() > 0);
+    // A tile per stone would be a hundred pieces; the coat bridges joints into a few big patches.
+    CHECK(shells(b.dressing) < 12);
+    double front = -1e300, faceZ = -1e300, back = 1e300;
+    for (const Stone& s : b.stones)
+        if (s.face != Face::Inner)
+        {
+            const glm::dvec3 out = -s.frame[2];
+            faceZ = std::max(faceZ, glm::dot(s.center, out) + s.size.z * 0.5);
+        }
+    const glm::dvec3 out = -b.stones.front().frame[2];
+    for (const glm::dvec3& q : b.dressing.positions())
+    {
+        front = std::max(front, glm::dot(q, out));
+        back = std::min(back, glm::dot(q, out));
+    }
+    CHECK(front > faceZ + 2.5);
+    CHECK(front < faceZ + 6.0);
+    // Its back sits inside the stones, never behind the wall.
+    CHECK(back > faceZ - 25.0);
+    // The same coat every time.
+    CHECK(realizePlan(plan, RuinParams{}, a, false).dressing.numFaces() == b.dressing.numFaces());
+}
+
+TEST_CASE("masonry plaster slab: flat behind, rounded rim, about the size asked")
+{
+    const geo::Mesh m = plasterSlab({120.0, 80.0}, 5.0, 3);
+    REQUIRE(m.numFaces() > 20);
+    CHECK(shells(m) == 1);
+    const geo::Bounds bb = m.bounds();
+    CHECK(bb.min.z > -1.5);
+    CHECK(bb.max.z < 6.5);
+    CHECK(bb.max.z > 4.0);
+    CHECK(bb.max.x - bb.min.x > 60.0);
+    CHECK(bb.max.x - bb.min.x < 140.0);
+    CHECK(bb.max.y - bb.min.y > 40.0);
+    CHECK(bb.max.y - bb.min.y < 100.0);
+    std::set<std::string> slots;
+    for (const auto& [slot, count] : lila::scene::materials::slotUsage(m))
+        slots.insert(slot);
+    CHECK(slots.count(kPlasterSlot) == 1);
 }
 
 TEST_CASE("masonry ruin brush: strokes knock stones out or hold them up, deterministically")
