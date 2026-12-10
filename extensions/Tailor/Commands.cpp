@@ -22,6 +22,7 @@
 #include <lila/Uv.h>
 
 #include <algorithm>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <tuple>
@@ -1271,6 +1272,128 @@ void registerCommands(ext::Context& ctx)
             return meshStats(g, op);
         },
         .examples = {"tailorSimulate('Garment', frames=200, wait=True)"},
+    });
+
+    ctx.registerCommand({
+        .name = "tailorExportSimData",
+        .doc = "Write a garment's solver model and drape to a JSON file, for training NeDO weights studio-side with "
+               "tools/nedo.\n\n"
+               "Drapes the garment on the CPU for its frames, then writes the rest shapes, stiffnesses, seams, masses, "
+               "draped positions and the collider's triangles, all in metres. Returns the file, vertex count and frames.",
+        .positionalDoc = "garment",
+        .flags = {{"file", "f", T::String, json(), "JSON file to write."},
+                  {"frames", "fr", T::Int, json(), "Drape frames. Defaults to the garment's own setting.", {}, {}, 0.0, 10000.0}},
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            Node& op = garmentArg(g, a, "tailorExportSimData");
+            const std::string file = a.get<std::string>("file", std::string());
+            if (file.empty())
+                throw CommandError("tailorExportSimData: give file=");
+            GarmentInputs in;
+            try
+            {
+                in = garmentInputs(g, op);
+            }
+            catch (const std::exception& e)
+            {
+                throw CommandError(std::string("tailorExportSimData: ") + e.what());
+            }
+            std::vector<Vec3> bodyPts;
+            std::vector<std::array<int, 3>> bodyTris;
+            if (in.collider != kNoNode)
+            {
+                const PlugValue mv = g.value({in.collider, MeshNode::kOutMesh});
+                const PlugValue wv = g.value({in.collider, Transform::kWorldMatrix});
+                const MeshPtr* m = std::get_if<MeshPtr>(&mv);
+                const glm::dmat4* w = std::get_if<glm::dmat4>(&wv);
+                if (m && *m && w)
+                    colliderTriangles(**m, *w, bodyPts, bodyTris);
+            }
+            Sdf sdf;
+            std::vector<const Sdf*> colliders;
+            if (!bodyTris.empty())
+            {
+                sdf = sdfFromMesh(bodyPts, bodyTris, 0.01f, 0.05f);
+                colliders.push_back(&sdf);
+            }
+            ClothSolver solver;
+            solver.reset(in.cloth, in.garment, in.settings);
+            solver.setColliders(colliders);
+            solver.setPins(resolvePins(in.cloth, in.garment, &bodyPts, &bodyTris));
+            const int64_t frames = a.has("frames") ? a.get<int64_t>("frames") : in.frames;
+            for (int64_t f = 0; f < frames; ++f)
+                solver.step();
+            json out = json::parse(solver.describe());
+            out["garment"] = op.name();
+            out["frames"] = frames;
+            out["rest"] = json::array();
+            for (const Vec3& p : in.cloth.rest3d)
+                out["rest"].push_back(p);
+            out["uv"] = in.cloth.uv;
+            out["collider"] = {{"points", bodyPts}, {"triangles", bodyTris}};
+            std::ofstream f(paths::fromUtf8(file), std::ios::binary);
+            if (!f || !(f << out.dump()))
+                throw CommandError("tailorExportSimData: cannot write " + file);
+            return {{"file", file}, {"vertices", in.cloth.rest3d.size()}, {"frames", frames}};
+        },
+        .examples = {"tailorExportSimData('Garment', file='C:/data/tunic.json')"},
+    });
+
+    ctx.registerCommand({
+        .name = "tailorSetSolver",
+        .doc = "Choose a garment's cloth solver: AVBD, or NeDO, the learned optimizer.\n\n"
+               "NeDO keeps seams, layered garments and stiff trims together at a few iterations a step and recovers from "
+               "flat or tangled starts; raise its iterations for a final drape. Returns the solver and iterations.",
+        .positionalDoc = "garment",
+        .flags = {{"solver", "s", T::String, "nedo", "nedo or avbd.", {"nedo", "avbd"}},
+                  {"iterations", "it", T::Int, int64_t(5), "NeDO iterations per step: 4 or 5 to preview, 20 to 30 for a final drape.",
+                   {}, {}, 1.0, 200.0}},
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            Node& op = garmentArg(g, a, "tailorSetSolver");
+            std::string solver = a.get<std::string>("solver", std::string("nedo"));
+            std::transform(solver.begin(), solver.end(), solver.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            if (solver != "nedo" && solver != "avbd")
+                throw CommandError("tailorSetSolver: solver is nedo or avbd, not '" + solver + "'");
+            g.setValue({op.id(), plugIndex(op, "solver")}, int64_t(solver == "nedo" ? 1 : 0));
+            if (a.has("iterations"))
+                g.setValue({op.id(), plugIndex(op, "nedoIterations")}, std::clamp<int64_t>(a.get<int64_t>("iterations"), 1, 200));
+            return {{"solver", solver}, {"iterations", op.as<int64_t>(plugIndex(op, "nedoIterations"))}};
+        },
+        .examples = {"tailorSetSolver('Garment', solver='nedo', iterations=20)"},
+    });
+
+    ctx.registerCommand({
+        .name = "tailorGrab",
+        .doc = "Pull a live garment by one of its cloth points, as the Grab Cloth tool does: the point goes to target and the "
+               "cloth follows until released. The garment must be live (tailorLive). Returns the point's position.\n\n"
+               "For scripts and agents. In the viewport, use Grab Cloth.",
+        .positionalDoc = "garment",
+        .flags = {{"vertex", "v", T::Int, json(), "Cloth point to hold, as in the garment's simulation mesh.", {}, {}, 0.0},
+                  {"target", "t", T::Vec3, json(), "Where to hold it, cm, in the garment's own space."},
+                  {"release", "r", T::Bool, false, "Let go instead."}},
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            Node& op = garmentArg(g, a, "tailorGrab");
+            const auto live = liveDrape(op.id());
+            if (!live)
+                throw CommandError("tailorGrab: " + op.name() + " is not live. Turn it on with tailorLive first");
+            if (a.get<bool>("release", false))
+            {
+                live->release();
+                return json();
+            }
+            if (!a.has("vertex") || !a.has("target"))
+                throw CommandError("tailorGrab: give vertex and target");
+            const int v = a.get<int>("vertex");
+            const std::vector<Vec3> x = live->positions();
+            if (v < 0 || v >= int(x.size()))
+                throw CommandError("tailorGrab: vertex " + std::to_string(v) + " is not on the cloth");
+            const json& t = a.flags["target"];
+            live->grab(v, {float(t[0].get<double>() / kCmPerM), float(t[1].get<double>() / kCmPerM), float(t[2].get<double>() / kCmPerM)});
+            return {x[size_t(v)][0] * kCmPerM, x[size_t(v)][1] * kCmPerM, x[size_t(v)][2] * kCmPerM};
+        },
+        .examples = {"tailorGrab('Garment', vertex=120, target=[0, 150, 40])", "tailorGrab('Garment', release=True)"},
     });
 
     ctx.registerCommand({

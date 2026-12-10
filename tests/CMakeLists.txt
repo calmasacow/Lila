@@ -38,6 +38,7 @@ add_executable(lila_tests
     test_fracture.cpp
     test_gate.cpp
     test_autobevel.cpp
+    test_edit_bakes.cpp
     test_measure.cpp
     test_debug_draw.cpp
     test_surface_snap.cpp
@@ -179,6 +180,7 @@ add_subdirectory(tex)
 add_subdirectory(anim)
 add_subdirectory(media)
 add_subdirectory(sim)
+add_subdirectory(nedo)
 if(TARGET lila_puppeteer_extension)
     add_subdirectory(puppeteer_anim)
     add_subdirectory(puppeteer)

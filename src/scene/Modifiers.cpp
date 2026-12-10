@@ -431,6 +431,16 @@ std::pair<PlugRef, std::optional<PlugRef>> chainBase(Graph& g, NodeId mesh)
 }
 } // namespace
 
+bool editBakes(Graph& g, NodeId mesh)
+{
+    if (Node* n = g.node(mesh); !n || !n->type().isA("mesh"))
+        return false;
+    if (NodeId root = instancing::root(g, mesh); root != mesh)
+        return editBakes(g, root);
+    auto [base, src] = chainBase(g, mesh);
+    return src && !dynamic_cast<MeshSourceNode*>(g.node(src->node));
+}
+
 PlugRef editPlug(Graph& g, NodeId mesh)
 {
     if (Node* n = g.node(mesh); n && !n->type().isA("mesh"))

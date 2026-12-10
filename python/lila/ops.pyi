@@ -3267,7 +3267,7 @@ def exportGroom(*objects: Any, path: str | None = None, engine: str | None = Non
         groups: One groom group per groupId (the Attribute node's groups). Default False.
     """
 
-def exportMLDeformer(*objects: Any, take: str | None = None, poses: int | None = None, angle: float | None = None, sweep: bool | None = None, seed: int | None = None, folder: str | None = None, contentPath: str | None = None, send: bool | None = None, save: bool | None = None, fo: str | None = None, cp: str | None = None) -> Any:
+def exportMLDeformer(*objects: Any, take: str | None = None, poses: int | None = None, angle: float | None = None, sweep: bool | None = None, seed: int | None = None, folder: str | None = None, contentPath: str | None = None, send: bool | None = None, save: bool | None = None, simulate: str | None = None, stiffness: float | None = None, depth: float | None = None, settle: int | None = None, fo: str | None = None, cp: str | None = None, sim: str | None = None) -> Any:
     """Training data for an Unreal ML Deformer. It uses a range-of-motion take (or the given take). The skinned mesh is a skeletal FBX (its non-linear skinning fitted to linear weights), with the take as an animation FBX and the full deformer stack over it as an Alembic geometry cache. When connected to Unreal it imports all three and creates the ML Deformer asset on them. You start the training in the ML Deformer editor. Returns {files, take, frames, assets}.
 
     Args:
@@ -3281,6 +3281,10 @@ def exportMLDeformer(*objects: Any, take: str | None = None, poses: int | None =
         contentPath: Unreal folder for the assets, like /Game/Characters/Hero/MLDeformer. Short form cp.
         send: Import into the connected Unreal editor and create the ML Deformer asset. Default True.
         save: Save the Unreal assets afterwards. Default True.
+        simulate: none trains on the deformer stack as it is. softBody adds a NeDO soft-body solve over the skinning per pose, so the cache carries the volume and the bulges at folded joints (baked as a meshCache on the mesh). Short form sim. One of 'none', 'softBody'. Default 'none'.
+        stiffness: With softBody: the flesh's stiffness, Pa. Default 20000.0.
+        depth: With softBody: how far under the surface the flesh follows the skinning exactly, cm. Default 2.0.
+        settle: With softBody: solver frames per pose. Default 3.
     """
 
 def exportMeshSequence(*objects: Any, start: float | None = None, end: float | None = None, step: float | None = None, playbackRange: bool | None = None, fps: float | None = None, scale: float | None = None, profile: str | None = None, applyModifiers: bool | None = None, worldSpace: bool | None = None, recenter: str | None = None, normals: bool | None = None, uvs: bool | None = None, colors: bool | None = None, triangulate: bool | None = None, dryRun: bool | None = None, format: str | None = None, folder: str | None = None, pattern: str | None = None, padding: int | None = None, path: str | None = None, st: float | None = None, e: float | None = None, s: float | None = None, pr: bool | None = None, sc: float | None = None, ax: str | None = None, am: bool | None = None, ws: bool | None = None, rc: str | None = None, n: bool | None = None, uv: bool | None = None, vc: bool | None = None, tri: bool | None = None, dr: bool | None = None, f: str | None = None, fo: str | None = None, pt: str | None = None, pad: int | None = None, p: str | None = None) -> Any:

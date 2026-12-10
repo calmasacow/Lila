@@ -21,7 +21,7 @@ lila_module(lila_link Scene
     TileSend.cpp
     UnrealLink.cpp)
 
-target_link_libraries(lila_link PUBLIC lila_scene lila_tex lila_curve_scene PRIVATE lila_gn lila_fbx)
+target_link_libraries(lila_link PUBLIC lila_scene lila_tex lila_curve_scene PRIVATE lila_gn lila_fbx lila_nedo)
 if(WIN32)
     target_link_libraries(lila_link PRIVATE ws2_32)
 endif()

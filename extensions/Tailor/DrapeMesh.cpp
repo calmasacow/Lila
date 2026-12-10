@@ -9,6 +9,7 @@
 #include <lila/Extension.h>
 #include <lila/Graph.h>
 #include <lila/Log.h>
+#include <lila/Nedo.h>
 #include <lila/Mesh.h>
 #include <lila/MeshOps.h>
 #include <lila/Node.h>
@@ -177,7 +178,11 @@ void registerDrapeMesh(ext::Context& ctx)
                    "Simulated edge length, cm: coarser meshes are subdivided toward it for the drape, then their points take the result. 0 drapes the mesh as it is.",
                    {}, {}, 0.0, 100.0},
                   {"keepDetail", "kd", T::Bool, false, "Keep the subdivided mesh the drape ran on instead of the original topology."},
-                  {"selfCollision", "sc", T::Bool, true, "Keep the cloth from passing through itself."}},
+                  {"selfCollision", "sc", T::Bool, true, "Keep the cloth from passing through itself."},
+                  {"solver", "sv", T::String, "avbd", "avbd, or nedo for the learned optimizer (steadier on stiff, layered or tangled sheets).",
+                   {"avbd", "nedo"}},
+                  {"creases", "cr", T::Float, 0.0,
+                   "Folds bent past this many degrees keep their shape, so the sheet remembers its creases. 0 is elastic.", {}, {}, 0.0, 180.0}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             g.evaluate();
@@ -269,6 +274,13 @@ void registerDrapeMesh(ext::Context& ctx)
             s.substeps = 4;
             s.collisionThickness = float(a.get<double>("gap") / kCmPerM);
             s.selfCollision = a.get<bool>("selfCollision");
+            s.creaseYield = float(a.get<double>("creases") * 3.14159265358979 / 180.0);
+            if (a.get<std::string>("solver") == "nedo")
+            {
+                s.solver = SolverKind::Nedo;
+                if (!lila::nedo::shipped())
+                    log::warn("{}: no NeDO weights (resources/models/nedo.lilanet); draping with AVBD", kCmd);
+            }
             int ran = 0;
             bool settled = false, gpu = false;
             std::vector<Vec3> x;
