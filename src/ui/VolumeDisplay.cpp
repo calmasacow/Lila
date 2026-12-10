@@ -1,4 +1,8 @@
 #include "ui/VolumeDisplay.h"
+#include "scene/MeshPaging.h"
+#include "ui/MaterialDraw.h"
+
+#include <tuple>
 
 #include "core/Log.h"
 #include "core/Profile.h"
@@ -153,9 +157,27 @@ void apply(render::FrameState& s)
         }
         return nullptr;
     };
-    for (const scene::Node* n : scene::sceneIndex::ofType(g, "mesh"))
+    // The meshes with a volume material, found again only when the scene is edited, a mesh is read in or a
+    // material changes: scanning every mesh each frame costs a busy scene milliseconds.
+    static std::vector<scene::NodeId> candidates;
+    static std::tuple<const scene::Graph*, uint64_t, uint64_t, uint64_t> scannedAt{};
+    if (const auto key = std::tuple{&g, g.editVersion(), scene::paging::version(), materialsEpoch()}; key != scannedAt)
     {
-        if (!hierarchy.visible(n->id()))
+        scannedAt = key;
+        candidates.clear();
+        for (const scene::Node* n : scene::sceneIndex::ofType(g, "mesh"))
+        {
+            // A mesh still on disk shows its volume once the viewport has read it in.
+            if (scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh))
+                continue;
+            if (const scene::MeshPtr& mesh = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh); mesh && volumeOf(*mesh))
+                candidates.push_back(n->id());
+        }
+    }
+    for (scene::NodeId id : candidates)
+    {
+        const scene::Node* n = g.node(id);
+        if (!n || !hierarchy.visible(id) || scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh))
             continue;
         const scene::MeshPtr mesh = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
         const scene::Node* material = mesh ? volumeOf(*mesh) : nullptr;

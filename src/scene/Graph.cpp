@@ -2055,6 +2055,7 @@ void Graph::setTime(double seconds, bool notify)
         if (n->type().timeDependent)
             markDirty(id);
     mVersion.fetch_add(1, std::memory_order_relaxed);
+    mEditVersion.fetch_add(1, std::memory_order_relaxed);
     if (notify && this == &current())
         events::send({.type = events::Event::TimeChanged, .time = seconds});
 }
@@ -2318,6 +2319,7 @@ void Graph::selectRaw(std::vector<NodeId> ids)
     mSelection = std::move(ids);
     ++mSelectionSerial;
     mVersion.fetch_add(1, std::memory_order_relaxed);
+    mEditVersion.fetch_add(1, std::memory_order_relaxed);
     changed(Change::Selection, kNoNode);
 }
 
@@ -2439,6 +2441,7 @@ ListenerTimes& listenerTimes()
 void Graph::changed(Change c, NodeId id, const PlugRef* plug)
 {
     mVersion.fetch_add(1, std::memory_order_relaxed);
+    mEditVersion.fetch_add(1, std::memory_order_relaxed);
     if (changesVisibility(c, plug ? plug->node : id, plug))
         ++mVisibilityVersion;
     if (c != Change::Selection && !sim::sampling())
