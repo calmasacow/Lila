@@ -36,6 +36,7 @@ lila_module(lila_tex Scene
     Ports.cpp
     Sequence.cpp
     SetOps.cpp
+    States.cpp
     ShadingChannels.cpp
     Snapshots.cpp
     SlangRt.cpp

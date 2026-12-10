@@ -10,6 +10,8 @@
 #include "tex/NodeDef.h"
 #include "tex/Plan.h"
 #include "tex/Ports.h"
+#include "tex/Sequence.h"
+#include "tex/States.h"
 
 #include <algorithm>
 #include <cmath>
@@ -274,6 +276,22 @@ private:
         return out;
     }
 
+    /** A state layer's mask scaled by the state's weight, driven by the set's state attribute; other layers' mask as it is. */
+    Src stateMask(const Layer& l, const Src& mask, glm::dvec2 pos)
+    {
+        if (l.state.empty())
+            return mask;
+        GNode n = topNode(l.id + "_state", "layerMaskBlend", pos);
+        link(mask, n.name, "below");
+        n.values["mode"] = "multiply";
+        n.values["above"] = 1.0;
+        n.values[sequence::kDriversKey] = {{"above", stateAttr(l.state)}};
+        n.values[kStateKey] = l.state;
+        Src out{n.name, "out"};
+        mG.nodes.push_back(std::move(n));
+        return out;
+    }
+
     void compileList(const std::vector<Layer>& list, Heads& heads, const std::string& ptr)
     {
         for (size_t i = 0; i < list.size(); ++i)
@@ -289,6 +307,7 @@ private:
                     const Heads before = heads;
                     compileList(l.children, heads, lp + "/children");
                     const double fx = 260.0 * double(mColumn++);
+                    const Src folderMask = stateMask(l, {l.id, "mask"}, {fx - 65.0, -140.0});
                     for (size_t ci = 0; ci < mSet.channels.size(); ++ci)
                     {
                         const Channel& c = mSet.channels[ci];
@@ -300,7 +319,7 @@ private:
                             heads[c.name] = prior;
                             continue;
                         }
-                        heads[c.name] = blend(l, l.id + "_" + c.name, c, prior, heads[c.name], {l.id, "mask"}, lp, {fx, 140.0 * double(ci)});
+                        heads[c.name] = blend(l, l.id + "_" + c.name, c, prior, heads[c.name], folderMask, lp, {fx, 140.0 * double(ci)});
                     }
                 }
                 else
@@ -319,6 +338,7 @@ private:
                         mask = {hm.name, "out"};
                         mG.nodes.push_back(std::move(hm));
                     }
+                    mask = stateMask(l, mask, {x + 65.0, -140.0});
                     for (size_t ci = 0; ci < mSet.channels.size(); ++ci)
                     {
                         const Channel& c = mSet.channels[ci];
@@ -1171,6 +1191,8 @@ json Layer::toJson() const
         j["filter"] = filter;
         j["filterValues"] = filterValues;
     }
+    if (!state.empty())
+        j["state"] = state;
     if (!anchor.empty())
         j["anchor"] = anchor;
     if (!tiling.identity())
@@ -1231,6 +1253,9 @@ Layer Layer::fromJson(const json& j)
         l.filter = field<std::string>(j, "filter", "");
         l.filterValues = field<json>(j, "filterValues", json::object());
         l.anchor = field<std::string>(j, "anchor", "");
+        l.state = field<std::string>(j, "state", "");
+        if (!l.state.empty() && !gn::validIdentifier(l.state))
+            throw std::invalid_argument("state names are identifiers, not '" + l.state + "'");
         if (!l.anchor.empty() && !gn::validIdentifier(l.anchor))
             throw std::invalid_argument("anchor names are identifiers, not '" + l.anchor + "'");
         if (auto it = j.find("tiling"); it != j.end() && it->is_object())

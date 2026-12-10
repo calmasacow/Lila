@@ -10,6 +10,8 @@
 #include "tex/NodeDef.h"
 #include "tex/PaintStrokes.h"
 #include "tex/SmartMaterial.h"
+#include "tex/States.h"
+#include "scene/Morphs.h"
 #include "tex/TextureSet.h"
 #pragma pop_macro("slots")
 
@@ -82,6 +84,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QTimer>
@@ -1263,6 +1266,14 @@ struct TextureSetPanel::Impl
             a->setToolTip("Anchor " + qs(l.value("anchor", "")));
             h->addWidget(a);
         }
+        if (!l.value("state", "").empty())
+        {
+            auto* a = new QLabel(row);
+            a->setObjectName("stateBadge");
+            a->setPixmap(icon("blend-mode").pixmap(14, 14));
+            a->setToolTip("State " + qs(l.value("state", "")));
+            h->addWidget(a);
+        }
 
         auto* right = new QWidget(row);
         auto* rv = new QVBoxLayout(right);
@@ -2183,7 +2194,86 @@ struct TextureSetPanel::Impl
                 runUi("texAddAnchor", args({id, next}));
         });
         aForm->addRow("Anchor", anchor);
+        addStateRows(aForm, w, id, l.value("state", ""));
         v->addLayout(aForm);
+    }
+
+    /** Morph target weights in the scene as {label, plug}, for a state's driver. */
+    static std::vector<std::pair<QString, std::string>> morphDrivers(scene::Graph& g)
+    {
+        std::vector<std::pair<QString, std::string>> out;
+        for (scene::NodeId nid : g.nodes())
+        {
+            scene::Node* n = g.node(nid);
+            if (!n || !scene::morphs::isTarget(*n))
+                continue;
+            const std::vector<std::string> names = scene::morphs::shapeNames(g, nid);
+            out.push_back({qs(names.empty() ? n->name() : names.front()), n->name() + ".weight"});
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+
+    /** State, Driver and Weight rows: the layer as a texture state blended in by a weight a morph can drive. */
+    void addStateRows(QFormLayout* form, QWidget* w, const std::string& id, const std::string& state)
+    {
+        auto* name = new QLineEdit(qs(state), w);
+        name->setObjectName("stateName");
+        name->setPlaceholderText("None");
+        name->setToolTip("Blends the layer in by a weight, every channel it writes. Exports keep it out of the base maps and pack it into a "
+                         "states atlas for Unreal");
+        QObject::connect(name, &QLineEdit::editingFinished, w, [this, name, id, state] {
+            const std::string next = name->text().trimmed().toStdString();
+            if (next != state)
+                runUi("texSetLayerState", args({id, next}));
+        });
+        form->addRow("State", name);
+
+        scene::Graph& g = scene::Graph::current();
+        scene::Node* setNode = tex::findSet(g, set);
+        const int at = setNode && !state.empty() ? setNode->type().attrIndex(tex::stateAttr(state)) : -1;
+        std::string driver;
+        if (at >= 0)
+            if (std::optional<scene::PlugRef> src = g.source({setNode->id(), at}))
+                driver = g.plugName(*src);
+
+        auto* drive = new QComboBox(w);
+        drive->setObjectName("stateDriver");
+        drive->setToolTip("What drives the weight. A morph target's curve drives it in Unreal too when the state has the target's name");
+        drive->addItem("None", QString());
+        for (const auto& [label, plug] : morphDrivers(g))
+            drive->addItem(icon("mood-smile"), label, qs(plug));
+        if (!driver.empty() && drive->findData(qs(driver)) < 0)
+            drive->addItem(qs(driver), qs(driver));
+        drive->setCurrentIndex(std::max(0, drive->findData(qs(driver))));
+        drive->setEnabled(at >= 0);
+        QObject::connect(drive, &QComboBox::activated, w, [this, drive, id, state, driver, setName = set](int) {
+            const std::string plug = drive->currentData().toString().toStdString();
+            if (plug == driver)
+                return;
+            if (plug.empty())
+                runUi("disconnectAttr", {{"args", {driver, setName + "." + tex::stateAttr(state)}}});
+            else
+                runUi("texSetLayerState", {{"args", {setName, id, state}}, {"driver", plug}});
+        });
+        form->addRow("Driver", drive);
+
+        auto* weight = new controls::SliderField(w);
+        weight->setObjectName("stateWeight");
+        weight->setDecimals(2);
+        weight->setRange(0.0, 1.0);
+        weight->setSingleStep(0.05);
+        weight->setToolTip("How much of the state shows. Set by the driver when there is one");
+        if (at >= 0)
+        {
+            const json value = scene::toJson(g.value({setNode->id(), at}));
+            weight->setValue(value.is_number() ? value.get<double>() : 1.0);
+        }
+        weight->setEnabled(at >= 0 && driver.empty());
+        QObject::connect(weight, &QDoubleSpinBox::valueChanged, w, [this, state, setName = set](double value) {
+            runUi("setAttr", {{"args", {setName + "." + tex::stateAttr(state), value}}});
+        });
+        form->addRow("Weight", weight);
     }
 
     /** A row naming a picture file, picking another on click. */
@@ -2518,6 +2608,33 @@ struct TextureSetPanel::Impl
         filterShelf();
         if (!std::exchange(keepProps, false))
             rebuildProps();
+    }
+
+    bool weightQueued = false;
+
+    /** Puts the Weight row at its state's current value, which a driver may have moved, without rebuilding the panel. */
+    void queueWeightUpdate()
+    {
+        if (weightQueued || !self->findChild<QDoubleSpinBox*>("stateWeight"))
+            return;
+        weightQueued = true;
+        QTimer::singleShot(0, self, [this] {
+            weightQueued = false;
+            auto* weight = self->findChild<QDoubleSpinBox*>("stateWeight");
+            auto* name = self->findChild<QLineEdit*>("stateName");
+            scene::Graph& g = scene::Graph::current();
+            scene::Node* n = tex::findSet(g, set);
+            if (!weight || !name || !n)
+                return;
+            const int at = n->type().attrIndex(tex::stateAttr(name->text().trimmed().toStdString()));
+            if (at < 0)
+                return;
+            const json v = scene::toJson(g.value({n->id(), at}));
+            if (!v.is_number() || weight->hasFocus())
+                return;
+            const QSignalBlocker block(weight);
+            weight->setValue(v.get<double>());
+        });
     }
 
     void scheduleRefresh()
@@ -3093,8 +3210,13 @@ TextureSetPanel::TextureSetPanel(QWidget* parent) : QWidget(parent), d(std::make
         }
         if (c == scene::Change::Value)
         {
-            scene::Node* n = scene::Graph::current().node(id);
+            scene::Graph& g = scene::Graph::current();
+            scene::Node* n = g.node(id);
+            d->queueWeightUpdate();
             if (!n || n->type().name != tex::kTextureSetType)
+                return;
+            // A state's weight changes nothing the panel lists, and rebuilding would drop the Weight slider mid-drag.
+            if (const scene::PlugRef* p = g.changedPlug(); p && p->attr >= 0 && n->type().attrs[size_t(p->attr)].name.starts_with("state_"))
                 return;
         }
         d->scheduleRefresh();

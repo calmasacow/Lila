@@ -12,6 +12,7 @@
 #include "LilaLinkPlacements.h"
 #include "LilaLinkRender.h"
 #include "LilaLinkFlipbook.h"
+#include "LilaLinkTextureStates.h"
 #include "LilaLinkSky.h"
 #include "LilaLinkInk.h"
 #include "LilaLinkPlume.h"
@@ -164,7 +165,7 @@ TSharedPtr<FJsonValue> Hello(const TSharedPtr<FJsonObject>&, FString&)
 		Str(TEXT("stylisedInstances")), Str(TEXT("mlDeformer")), Str(TEXT("splines")), Str(TEXT("placements")), Str(TEXT("landscape")), Str(TEXT("landscapeRegions")), Str(TEXT("terrainWater")), Str(TEXT("waterRoutes")), Str(TEXT("zones")), Str(TEXT("landscapeVolume")),
 		Str(TEXT("masonryMaterials")), Str(TEXT("ivyMaterials")), Str(TEXT("trimMaterials")), Str(TEXT("imposters")), Str(TEXT("components")), Str(TEXT("lights")), Str(TEXT("lightingChannels")),
 		Str(TEXT("geometryCollection")), Str(TEXT("trimDecals")), Str(TEXT("weatheringInteriors")), Str(TEXT("meshDecals")), Str(TEXT("physics")), Str(TEXT("levelInstances")),
-		Str(TEXT("collision")), Str(TEXT("instanceData")), Str(TEXT("instanceColor2")), Str(TEXT("expressionRig")), Str(TEXT("morphPaths")), Str(TEXT("terrainRoads")), Str(TEXT("terrainMaterial")), Str(TEXT("render")), Str(TEXT("seams")), Str(TEXT("panelLines")), Str(TEXT("cliffMaterial")), Str(TEXT("cliffTiles")), Str(TEXT("groom")), Str(TEXT("gaussianSplat")), Str(TEXT("georeference")), Str(TEXT("pointClouds")), Str(TEXT("groundTint")), Str(TEXT("grunge")), Str(TEXT("flipbook")), Str(TEXT("sky")), Str(TEXT("ink")), Str(TEXT("volumes")), Str(TEXT("plume")), Str(TEXT("plumeBox")), Str(TEXT("slots")), Str(TEXT("buildings")), Str(TEXT("buildingInteriors")), Str(TEXT("customHlod")), Str(TEXT("placementHashes")), Str(TEXT("levelInfo")), Str(TEXT("instanceColor")), Str(TEXT("lumenSettings"))});
+		Str(TEXT("collision")), Str(TEXT("instanceData")), Str(TEXT("instanceColor2")), Str(TEXT("expressionRig")), Str(TEXT("morphPaths")), Str(TEXT("terrainRoads")), Str(TEXT("terrainMaterial")), Str(TEXT("render")), Str(TEXT("seams")), Str(TEXT("panelLines")), Str(TEXT("cliffMaterial")), Str(TEXT("cliffTiles")), Str(TEXT("groom")), Str(TEXT("gaussianSplat")), Str(TEXT("georeference")), Str(TEXT("pointClouds")), Str(TEXT("groundTint")), Str(TEXT("grunge")), Str(TEXT("flipbook")), Str(TEXT("textureStates")), Str(TEXT("sky")), Str(TEXT("ink")), Str(TEXT("volumes")), Str(TEXT("plume")), Str(TEXT("plumeBox")), Str(TEXT("slots")), Str(TEXT("buildings")), Str(TEXT("buildingInteriors")), Str(TEXT("customHlod")), Str(TEXT("placementHashes")), Str(TEXT("levelInfo")), Str(TEXT("instanceColor")), Str(TEXT("lumenSettings"))});
 	// Features of the optional plugins that registered methods, such as LilaLinkSettlement's "settlement".
 	TArray<TSharedPtr<FJsonValue>> Features = Out->GetArrayField(TEXT("features"));
 	for (const FString& Feature : LilaLink::ExternalFeatures())
@@ -501,6 +502,7 @@ TMap<FString, FLilaLinkMethod> LilaLink::MakeMethods()
 	LilaLink::AddWeatheringGroundMethods(Methods);
 	LilaLink::AddPanelMethods(Methods);
 	LilaLink::AddFlipbookMethods(Methods);
+	LilaLink::AddTextureStatesMethods(Methods);
 	LilaLink::AddSkyMethods(Methods);
 	LilaLink::AddInkMethods(Methods);
 	LilaLink::AddPlumeMethods(Methods);

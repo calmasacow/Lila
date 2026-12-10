@@ -143,6 +143,11 @@ struct LILA_SCENE_API Layer
     /** Filter: the node type and its values. Its first input takes the composite below, its first output replaces it. */
     std::string filter;
     json filterValues = json::object();
+    /**
+     * Makes the layer a texture state of this name: its mask is scaled by the set's state_<name> weight, which a morph or
+     * any attribute can drive. Exports keep it out of the base maps and pack it into the states atlas. Empty for none.
+     */
+    std::string state;
     /** Names the composite right after this layer, for masks above. */
     std::string anchor;
     /** Mixes the layer in by height as well as mask (needs its height channel on). */

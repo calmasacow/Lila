@@ -19,6 +19,8 @@
 #include "tex/NodeDef.h"
 #include "tex/PaintStrokes.h"
 #include "tex/Ports.h"
+#include "tex/States.h"
+#include "scene/Morphs.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1045,7 +1047,7 @@ void registerLayerCommands()
         .name = "texSetLayer",
         .doc = "Change a layer. Pass props as a merge patch over its JSON (texLayerStack shows it). Its keys are name, enabled, channels {channel: {enabled, mode, "
                "opacity}}, material {channel: value, or null to drop it}, paint {channel or mask: image}, graph, source, filter, filterValues, "
-               "anchor, heightBlend {enabled, sharpness, influence}, tiling {scale, rotation, offsetX, offsetY}, masks, kind. Use params {name: value} "
+               "anchor, state, heightBlend {enabled, sharpness, influence}, tiling {scale, rotation, offsetX, offsetY}, masks, kind. Use params {name: value} "
                "to set a procedural layer's exposed settings (its graph's param inputs and the node values they target). Returns the layer.",
         .positionalDoc = "set layer props",
         .run = [](const Args& a) -> json {
@@ -1085,8 +1087,66 @@ void registerLayerCommands()
             }
             else
                 l = std::move(next);
+            if (!out.value("state", std::string()).empty())
+                ensureStateAttr(*s.set, out["state"].get<std::string>());
             s.commit();
             return out;
+        },
+    });
+
+    ops::registerCommand({
+        .name = "texSetLayerState",
+        .doc = "Make a layer a texture state: it blends in by the set's state_<name> weight (0 to 1) on every channel it writes, so a morph "
+               "or any attribute can drive it. driver connects a plug to the weight; a morph target's weight names the state after "
+               "the target, which Unreal then drives from the morph's curve. Exports keep states out of the base maps and write their "
+               "changed regions into a states atlas. An empty state makes it a plain layer again. Returns {state, weight}.",
+        .positionalDoc = "set layer [state]",
+        .flags = {{"driver", "d", T::String, nullptr, "A plug to drive the weight, such as a morph target's weight."}},
+        .run = [](const Args& a) -> json {
+            const std::string setName = positional(a, 0, "texSetLayerState", "set");
+            const std::string layerId = positional(a, 1, "texSetLayerState", "layer");
+            std::string state = a.positional.size() > 2 && a.positional[2].is_string() ? a.positional[2].get<std::string>() : std::string();
+            const std::string driver = a.get<std::string>("driver", "");
+            scene::Graph& g = scene();
+            if (!driver.empty() && state.empty())
+            {
+                scene::PlugRef plug;
+                try
+                {
+                    plug = g.plug(driver);
+                }
+                catch (const std::exception& e)
+                {
+                    throw CommandError(std::string("texSetLayerState: ") + e.what());
+                }
+                if (scene::Node* n = g.node(plug.node); n && scene::morphs::isTarget(*n))
+                    if (const auto names = scene::morphs::shapeNames(g, n->id()); !names.empty())
+                        state = names.front();
+                if (state.empty())
+                    throw CommandError("texSetLayerState: name the state; only a morph target's weight names it");
+            }
+            if (!state.empty() && !gn::validIdentifier(state))
+                throw CommandError("texSetLayerState: state names are identifiers, not '" + state + "'");
+            std::string old;
+            {
+                Session s = open(a, "texSetLayerState");
+                Layer& l = s.layer(layerId);
+                old = l.state;
+                if (!state.empty())
+                    ensureStateAttr(*s.set, state);
+            }
+            Session s = open(a, "texSetLayerState");
+            s.layer(layerId).state = state;
+            s.commit();
+            if (!old.empty() && old != state && !std::ranges::binary_search(statesIn(readGraph(*s.set)), old))
+                if (s.set->type().attrIndex(stateAttr(old)) >= 0)
+                    ops::execute("deleteAttr", {{"args", {setName + "." + stateAttr(old)}}});
+            if (state.empty())
+                return json{{"state", nullptr}, {"weight", nullptr}};
+            const std::string weight = setName + "." + stateAttr(state);
+            if (!driver.empty())
+                ops::execute("connectAttr", {{"args", {driver, weight}}, {"force", true}});
+            return json{{"state", state}, {"weight", weight}};
         },
     });
 
