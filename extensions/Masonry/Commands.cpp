@@ -407,9 +407,24 @@ json materialInstance(const std::string& name, const std::string& slot, const js
     return in;
 }
 
+/** Lumen settings of a send: cards per asset (-1 picks by kind) and whether single stones light the scene. */
+struct ShipLighting
+{
+    int lumenCards = -1;
+    bool stoneLighting = false;
+};
+
+/** Max Lumen Mesh Cards for one plan asset: a single stone is a simple shape that two cards cover. */
+int lumenCardsFor(const ShipLighting& l, const json& asset)
+{
+    if (l.lumenCards >= 0)
+        return l.lumenCards;
+    return asset.value("kind", std::string()) == "stone" ? 2 : 6;
+}
+
 /** Imports the plan's assets and places its groups, then removes the stale groups. Runs on the link worker. */
 json sendPlan(const json& plan, const std::vector<std::filesystem::path>& files, const json& stale, const json& materials, const json& baked,
-              json materialRequest, bool nanite)
+              json materialRequest, bool nanite, const ShipLighting& lighting)
 {
     LILA_ZONE_N("Masonry to Unreal");
     std::shared_ptr<link::RpcClient> client = link::Link::get().client();
@@ -428,7 +443,7 @@ json sendPlan(const json& plan, const std::vector<std::filesystem::path>& files,
     for (size_t k = 0; k < files.size(); ++k)
     {
         const json& as = plan["assets"][k];
-        json mapping = {{"contentPath", as["contentPath"]}, {"kind", "static"}};
+        json mapping = {{"contentPath", as["contentPath"]}, {"kind", "static"}, {"lumenCards", lumenCardsFor(lighting, as)}};
         if (nanite && (as["kind"] == "stone" || as["kind"] == "chunk" || as["kind"] == "assembly"))
             mapping["nanite"] = true;
         // Generated instances take the slots afterwards, so the import makes no plain materials of its own.
@@ -450,13 +465,19 @@ json sendPlan(const json& plan, const std::vector<std::filesystem::path>& files,
     int64_t placed = 0;
     for (const json& grp : plan["groups"])
     {
-        link::RpcResult r = client->call("placeInstances", {{"group", grp["key"]},
-                                                            {"label", grp["label"]},
-                                                            {"mesh", meshes[grp["asset"].get<size_t>()]},
-                                                            {"mode", grp["mode"]},
-                                                            {"customData", masonryDataSlots()},
-                                                            {"placements", grp["placements"]}},
-                                            link::placementTimeoutMs(grp["placements"].size()));
+        json params = {{"group", grp["key"]},
+                       {"label", grp["label"]},
+                       {"mesh", meshes[grp["asset"].get<size_t>()]},
+                       {"mode", grp["mode"]},
+                       {"customData", masonryDataSlots()},
+                       {"placements", grp["placements"]}};
+        // Single stones are many small pieces in front of the core, which carries the wall's lighting more cheaply.
+        if (grp.value("small", false))
+        {
+            params["affectDistanceField"] = lighting.stoneLighting;
+            params["affectIndirect"] = lighting.stoneLighting;
+        }
+        link::RpcResult r = client->call("placeInstances", params, link::placementTimeoutMs(grp["placements"].size()));
         if (r.ok)
             placed += int64_t(grp["placements"].size());
         else
@@ -1185,6 +1206,12 @@ void registerCommands(ext::Context& ctx)
                    "Nanite Assembly (UE 5.8) through USD.",
                    {"hism", "ism", "merged", "lowPoly", "assembly"}},
                   {"nanite", "na", T::Bool, false, "Build Nanite data for the stone meshes (always on for assembly)."},
+                  {"lumenCards", "lmc", T::Int, int64_t(-1),
+                   "Max Lumen Mesh Cards on every mesh sent. -1 picks per mesh: 2 for single stones, 6 for the rest (Unreal's default is 12).",
+                   {}, {}, -1.0, 32.0},
+                  {"stoneLighting", "sl", T::Bool, false,
+                   "Instanced stones affect distance field and dynamic indirect lighting. Off, the core behind them carries the wall's "
+                   "lighting, which costs Lumen less."},
                   {"textures", "tx", T::Bool, true,
                    "Bake and send textures: the stone atlas (instanced and merged) or each shell's maps (lowPoly, which always bakes)."},
                   {"textureSize", "ts", T::Int, int64_t(2048), "Atlas or shell texture size, texels.", {}, {}, 64.0, 8192.0},
@@ -1420,16 +1447,22 @@ void registerCommands(ext::Context& ctx)
                     materialRequest["parent"] = material;
             }
 
+            ShipLighting lighting;
+            lighting.lumenCards = int(a.get<int64_t>("lumenCards", -1));
+            lighting.stoneLighting = a.get<bool>("stoneLighting", false);
+            if (const json features = link::Link::get().status().value("features", json::array());
+                !features.is_array() || std::ranges::find(features, json("lumenSettings")) == features.end())
+                stats["lumenUnset"] = "this LilaLink sets no Lumen cards or stone lighting. Rebuild the plugin from Lila's ue/LilaLink";
             if (a.get<bool>("wait", false))
             {
-                stats["unreal"] = sendPlan(plan, files, stale, materials, baked, materialRequest, nanite);
+                stats["unreal"] = sendPlan(plan, files, stale, materials, baked, materialRequest, nanite, lighting);
                 return stats;
             }
-            link::Link::get().post([plan = std::move(plan), files, stale, materials, baked, materialRequest, name, nanite] {
+            link::Link::get().post([plan = std::move(plan), files, stale, materials, baked, materialRequest, name, nanite, lighting] {
                 json done;
                 try
                 {
-                    done = sendPlan(plan, files, stale, materials, baked, materialRequest, nanite);
+                    done = sendPlan(plan, files, stale, materials, baked, materialRequest, nanite, lighting);
                 }
                 catch (const std::exception& e)
                 {

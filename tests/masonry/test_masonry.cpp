@@ -420,9 +420,12 @@ TEST_CASE("masonry: the ship plan places every stone once, chunk by chunk, in Un
         if (g["key"] == "abc:core")
         {
             CHECK(g["mode"] == "actors");
+            CHECK_FALSE(g.value("small", false));
             continue;
         }
         CHECK(g["mode"] == "hism");
+        // Single stones are flagged so the send can leave them out of Lumen's distance fields and indirect lighting.
+        CHECK(g.value("small", false));
         CHECK(g["key"].get<std::string>().rfind("abc:", 0) == 0);
         const int asset = g["asset"].get<int>();
         for (const json& p : g["placements"])
