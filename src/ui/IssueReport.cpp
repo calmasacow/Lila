@@ -43,6 +43,7 @@
 #include <QSysInfo>
 #include <QTextBrowser>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -107,11 +108,14 @@ json loadStore()
     return j;
 }
 
+void updateReplyButton(const json& store);
+
 void saveStore(const json& j)
 {
     std::error_code ec;
     fs::create_directories(storeFile().parent_path(), ec);
     std::ofstream(storeFile()) << j.dump(2);
+    updateReplyButton(j);
 }
 
 std::vector<std::string> labelsOf(const json& r)
@@ -303,6 +307,57 @@ std::string statusText(const std::string& state, const std::vector<std::string>&
             return triage;
     return state == "closed" ? "Closed" : "Open";
 }
+
+namespace
+{
+constexpr const char* kReplyButton = "reportReplies";
+
+/** Shows the status bar button while any report has a reply the user hasn't opened in My Reports. */
+void updateReplyButton(const json& store)
+{
+    std::vector<int> unread;
+    bool asked = false;
+    for (const json& r : store["reports"])
+        if (replyCount(r) > r.value("seenReplies", 0))
+        {
+            unread.push_back(r.value("number", 0));
+            asked |= statusText(r.value("state", "open"), labelsOf(r)) == "Needs Info";
+        }
+    QString text, tip;
+    if (unread.size() == 1)
+    {
+        text = QString(asked ? "Question on #%1" : "Reply on #%1").arg(unread.front());
+        tip = QString(asked ? "Lila asked something about your report #%1." : "Lila replied to your report #%1.").arg(unread.front());
+    }
+    else if (!unread.empty())
+    {
+        text = QString("Replies on %1 reports").arg(unread.size());
+        tip = asked ? "Lila replied to your reports and asked something about at least one." : "Lila replied to your reports.";
+    }
+    tip += " Click to read in My Reports.";
+    for (QWidget* top : QApplication::topLevelWidgets())
+        if (auto* button = top->findChild<QToolButton*>(kReplyButton))
+        {
+            button->setText(text);
+            button->setToolTip(tip);
+            button->setVisible(!unread.empty());
+        }
+}
+
+void installReplyButton(QMainWindow* window)
+{
+    auto* button = new QToolButton(window);
+    button->setObjectName(kReplyButton);
+    button->setIcon(icon("mail"));
+    button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    button->setAutoRaise(true);
+    button->setStyleSheet("QToolButton { color: #ffffff; font-weight: bold; }");
+    button->hide();
+    QObject::connect(button, &QToolButton::clicked, window, [window] { showMyReports(window); });
+    window->statusBar()->insertPermanentWidget(0, button);
+    updateReplyButton(loadStore());
+}
+} // namespace
 
 namespace
 {
@@ -1401,8 +1456,10 @@ void startup(QMainWindow* window)
 {
     QPointer<QMainWindow> win(window);
     QTimer::singleShot(0, window, [win] {
-        if (win)
-            reopenDraft(win);
+        if (!win)
+            return;
+        installReplyButton(win);
+        reopenDraft(win);
     });
     QTimer::singleShot(kStartupDelayMs, qApp, [win] {
         json store = loadStore();
