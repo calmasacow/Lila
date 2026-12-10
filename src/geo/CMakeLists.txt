@@ -12,6 +12,7 @@ lila_module(lila_geo Scene
     ComponentPaths.cpp
     Conform.cpp
     CrossSection.cpp
+    Debevel.cpp
     FoldEdges.cpp
     Heightfield.cpp
     InkStrokes.cpp

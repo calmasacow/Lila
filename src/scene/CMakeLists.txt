@@ -10,6 +10,7 @@ lila_module(lila_scene Scene
     Repeat.cpp
     ArrayGroup.cpp ArrayGroup.h
     AutoBevel.cpp
+    Debevel.cpp
     BooleanModifier.cpp
     Booleans.cpp
     BoundingMesh.cpp

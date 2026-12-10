@@ -172,7 +172,7 @@ void MainWindow::buildMenus()
     menus::addActions("Mesh", {"#Tessellation", "mesh.triangulate", "mesh.quadrangulate", "mesh.subdivide", "#Edge Weights",
                                "mesh.crease", "mesh.uncrease", "mesh.bevelWeight", "mesh.inkMarkEdges", "mesh.inkUnmarkEdges", "#Attributes",
                                "mesh.transferAttributes"});
-    menus::addActions("Mesh", {"#Cleanup", "mesh.repair", "mesh.selectIssues", "#Nodes", "window.nodeEditor", "nodeEditor.showHistory"});
+    menus::addActions("Mesh", {"#Cleanup", "mesh.repair", "mesh.selectIssues", "mesh.debevel", "#Nodes", "window.nodeEditor", "nodeEditor.showHistory"});
 
     menu("Topology", "Topology", Area::MenuBar, syncChecks, "topology", {"Model", "Sculpt"});
     menus::addActions("Topology", {"#Session", "retopo.newMesh", "retopo.editExisting", "retopo.pickReference", "retopo.pickMesh",
@@ -239,7 +239,8 @@ void MainWindow::buildMenus()
     menu("Modifiers", "Modifiers", Area::MenuBar, [](QMenu* m) { fillAddModifierMenu(m, false); }, "", {"Model", "Level"});
     menus::addActions("Modifiers", {"#Stack", "window.modifierStack", "modifier.applyAll", "mesh.bakeModifierStack", "modifier.showExportMesh", "#Auto Bevel",
                                     "select.foldEdges", "bevel.editEdges", "bevel.applyEdges", "bevel.cancelEdges", "bevel.measureThin",
-                                    "bevel.clearOverrides", "bevel.showEdges"});
+                                    "bevel.clearOverrides", "bevel.showEdges", "#Debevel", "mesh.debevel", "debevel.editStrips",
+                                    "debevel.applyStrips", "debevel.cancelStrips", "debevel.selectSkipped", "debevel.clearOverrides"});
 
     menu("UV", "UV", Area::MenuBar, {}, "", {"UV", "Texture"});
     menus::addActions("UV", {"window.uvEditor", "uv.auto", "uv.autoSeams", "uv.unwrap", "uv.projectPlanar", "uv.projectBox", "uv.projectSpherical", "uv.hose",

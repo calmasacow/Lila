@@ -184,6 +184,7 @@ def addModifier(*objects: Any, kind: str | None = None, params: Any | None = Non
     - channel: A live channel carved along curves. It sweeps a U channel, V groove, half round or stepped profile along the path curves and cuts it into this mesh, open surfaces such as terrain included. Moving the curve or editing the profile recuts it.
     - curveArray: Repeats the mesh along a curve by count or spacing, fitted to its length, with optional start and end pieces. Copies are placed on the curve's frame or bent along it. They can have random turn, scale and offset. Follows curve edits.
     - curveDeform: Bends the mesh along a curve, its forward axis running along it (Curve Warp, Path Deform). It can offset, stretch to fit and roll, with twist and scale ramps, and uses the curve's tilt and radius. Editing or moving the curve updates it.
+    - debevel: Finds bevels baked into its input (strips of narrow faces between two larger ones, and their corner patches) and collapses them back to sharp edges. Use it under an Auto Bevel to swap an imported mesh's baked bevels for live ones.
     - decimate: Reduces the triangle count while keeping the shape, silhouette, UVs and normals. Use it for LODs or to lighten scans and sculpts.
     - extrude: Extrudes faces, or grows strips off edges, as a live modifier. The faces or edges selected when it was added follow later edits under it, and you can still adjust its thickness and offset. Without a selection it extrudes every face.
     - hairUvs: Hair UVs: uv0 with V from root to tip along the locks of a groom shell and U around the up axis, so hair textures and the toon hair band follow the locks.
@@ -2510,6 +2511,60 @@ def cutKey(*objects: Any, attribute: Any | None = None, time: Any | None = None,
         attribute: Attribute name or list of names (translate keys all three). Short form at.
         time: Seconds, or (start, end) with None for an open end. Default: all keys. Short form t.
         clear: Don't copy to the clipboard. Short form cl. Default False.
+    """
+
+def debevel(*objects: Any, maxWidth: float | None = None, minAngle: float | None = None, tolerance: float | None = None, hardEdges: bool | None = None, rebevel: bool | None = None) -> Any:
+    """Add a debevel modifier at the bottom of each mesh's stack, collapsing its baked bevels to sharp edges, and with rebevel an Auto Bevel right above it that bevels the restored edges at the measured width, segments and profile. Returns [{debevel, autoBevel, strips, skipped}].
+
+    Args:
+        objects: meshes.
+        maxWidth: Widest bevel to remove, cm. Default 2.0.
+        minAngle: Smallest fold to restore, degrees. Default 20.0.
+        tolerance: How much more a strip may turn than its fold, as a fraction. Default 0.5.
+        hardEdges: Mark the restored edges hard. Default True.
+        rebevel: Add an Auto Bevel that bevels the restored edges. Default True.
+    """
+
+def debevelApplyStrips(*objects: Any) -> Any:
+    """Store the selected faces as the faces a debevel modifier removes (as overrides of its rules) and end Edit Strips. Returns {added, removed}.
+
+    Args:
+        objects: modifier or mesh.
+    """
+
+def debevelCancelStrips(*objects: Any) -> Any:
+    """End a debevel modifier's Edit Strips without changing its faces.
+
+    Args:
+        objects: modifier or mesh.
+    """
+
+def debevelClearOverrides(*objects: Any) -> Any:
+    """Drop a debevel modifier's hand-picked faces, going back to its rules.
+
+    Args:
+        objects: modifier or mesh.
+    """
+
+def debevelEditStrips(*objects: Any) -> Any:
+    """Show a debevel modifier's input mesh (it and later modifiers pass through) with the faces it removes selected, so they can be changed with the normal selection tools. Finish with debevelApplyStrips or debevelCancelStrips.
+
+    Args:
+        objects: modifier or mesh.
+    """
+
+def debevelInfo(*objects: Any) -> Any:
+    """What a debevel modifier found: {strips, skipped, faces, skippedFaces, edges, width, segments, profile, lost, editing}. faces and skippedFaces are ids on its input mesh, edges on its output.
+
+    Args:
+        objects: modifier or mesh.
+    """
+
+def debevelSelectSkipped(*objects: Any) -> Any:
+    """While editing a debevel modifier's strips, add the faces of the strips it skipped to the selection. Returns how many.
+
+    Args:
+        objects: modifier or mesh.
     """
 
 def deformAlongCurve(*objects: Any, forwardAxis: str | None = None, upMode: str | None = None, upVector: Sequence[float] | None = None, roll: float | None = None, offset: float | None = None, offsetFraction: float | None = None, stretch: bool | None = None, loop: bool | None = None, endBehavior: str | None = None, envelope: float | None = None, scaleRamp: str | None = None, twist: float | None = None, twistRamp: str | None = None, curve: str | None = None, aimCurve: str | None = None, c: str | None = None) -> Any:

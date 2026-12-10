@@ -412,6 +412,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"mesh.transferShape", "transfer"},
     {"modifier.array", "grid-3x3"},
     {"modifier.autoBevel", "border-corner-rounded"},
+    {"mesh.debevel", "border-corner-square"},
     {"modifier.bevel", "border-corner-rounded"},
     {"modifier.boolean", "layers-subtract"},
     {"modifier.curveArray", "route"},
