@@ -205,7 +205,7 @@ void refresh(bool idle)
         have.positions.resize(count);
         for (size_t i = 0; i < count; ++i)
             have.positions[i] = {float(f->state[3 * i]), float(f->state[3 * i + 1]), float(f->state[3 * i + 2])};
-        g.touch(id);
+        touchResult(g, id);
         changed = true;
     }
     if (changed)

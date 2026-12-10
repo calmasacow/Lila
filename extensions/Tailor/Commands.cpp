@@ -1139,7 +1139,7 @@ json createGarment(const Garment& gm, const std::string& block, const Args& a, c
     if (a.get<bool>("wait"))
     {
         DrapeNow now;
-        g.touch(op->id());
+        touchResult(g, op->id());
         g.evaluate();
     }
     return json::array({mesh->path(), op->path()});
@@ -1257,7 +1257,7 @@ void registerCommands(ext::Context& ctx)
             if (a.get<bool>("wait"))
             {
                 now.emplace();
-                g.touch(op.id());
+                touchResult(g, op.id());
             }
             return meshStats(g, op);
         },

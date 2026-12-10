@@ -65,6 +65,16 @@ inline lila::scene::Node* garmentMesh(lila::scene::Graph& g, lila::scene::NodeId
     return nullptr;
 }
 
+/**
+ * Marks a garment's result changed outside an edit (a drape, live or animation step landing). Cached playback keeps what
+ * each frame computed until the scene changes, and a result landing isn't a scene change, so it is dropped here.
+ */
+inline void touchResult(lila::scene::Graph& g, lila::scene::NodeId garment)
+{
+    g.clearPlaybackCache();
+    g.touch(garment);
+}
+
 /** The world matrix of the first mesh a garment feeds, which places its points. */
 inline glm::dmat4 garmentWorld(lila::scene::Graph& g, lila::scene::NodeId garment)
 {

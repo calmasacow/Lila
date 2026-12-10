@@ -353,7 +353,7 @@ void refreshGarment(NodeId id)
     Graph& g = Graph::current();
     if (!g.node(id))
         return;
-    g.touch(id);
+    touchResult(g, id);
     g.evaluate();
     ui::viewportTools::requestRedraw();
 }
