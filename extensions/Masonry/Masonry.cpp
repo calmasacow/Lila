@@ -59,6 +59,8 @@ const Input kLook[] = {
     {"detail", Input::Int, 0, nullptr, 0, 2, 2, "Look", "0 worn, 1 clean chamfer, 2 plain boxes (fast preview)."},
     {"tile", Input::Float, 100.0, nullptr, 1, 1e7, 1000, "Look", "Cm of stone per UV unit of the tiling texture."},
     {"chips", Input::Float, 0.3, nullptr, 0, 1, 1, "Look", "Chips knocked out of stone edges and corners, 0 to 1. There are more on old, wet and damaged stones."},
+    {"chipSize", Input::Float, 0.0, nullptr, 0, 1, 1, "Look", "Chip size as a share of the stone's smallest side, 0 to 1. 0 sizes them by chips."},
+    {"roundness", Input::Float, 0.0, nullptr, 0, 1, 1, "Look", "How rounded stone edges are, 0 to 1: 0 is the chamfer, 1 soft as clay, with rounded bites for chips. A stylised look."},
     {"seed", Input::Int, 1, nullptr, 0, 2147483647, 0, "Look", "Another seed gives other wander, wear and cut positions."},
 };
 const Input kRuin[] = {
@@ -589,6 +591,8 @@ BuildOptions optionsFromValues(const json& v)
     o.detail = Detail(i("detail"));
     o.tile = f("tile");
     o.chips = f("chips");
+    o.chipSize = f("chipSize");
+    o.roundness = f("roundness");
     return o;
 }
 
