@@ -107,7 +107,8 @@ void addProxy(json& j, const scene::MeshPtr& m)
         return;
     // Kept per mesh snapshot, so autosaves and saves don't simplify an unchanged mesh again.
     static std::mutex mutex;
-    static std::unordered_map<const geo::Mesh*, std::pair<std::weak_ptr<const geo::Mesh>, json>> made;
+    // Never destroyed: a mesh made in an extension has its control block in that DLL, unloaded before static teardown.
+    static auto& made = *new std::unordered_map<const geo::Mesh*, std::pair<std::weak_ptr<const geo::Mesh>, json>>;
     {
         std::scoped_lock lock(mutex);
         if (auto it = made.find(m.get()); it != made.end() && it->second.first.lock() == m)
