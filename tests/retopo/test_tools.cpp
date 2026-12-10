@@ -462,6 +462,13 @@ TEST_CASE("retopo draw resumes on its retopo mesh after save and load")
     CHECK(retopo::retopoDrawReference(g, g.find("topo")->id()) == g.find("body")->id());
     CHECK_THROWS_AS(ops::execute("retopoDrawSetReference", {{"mesh", "topo"}, {"reference", "topo"}}), CommandError);
     CHECK_THROWS_AS(ops::execute("retopoDrawSetReference", {{"mesh", "missing"}, {"reference", "other"}}), CommandError);
+
+    // Swapping the pair's roles drops the old link instead of closing a cycle.
+    ops::execute("retopoDrawSetReference", {{"mesh", "body"}, {"reference", "topo"}, {"create", true}});
+    CHECK(retopo::retopoDrawReference(g, g.find("body")->id()) == g.find("topo")->id());
+    CHECK(retopo::retopoDrawReference(g, g.find("topo")->id()) == scene::kNoNode);
+    UndoStack::get().undo();
+    CHECK(retopo::retopoDrawReference(g, g.find("topo")->id()) == g.find("body")->id());
     g.clear();
     UndoStack::get().clear();
 }

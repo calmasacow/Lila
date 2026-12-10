@@ -501,7 +501,22 @@ Node& retopoDrawTarget(const Args& a, const char* cmd, bool create)
         const bool firstReference = retopoDrawReference(g, n->id()) == scene::kNoNode;
         PlugRef dst{n->id(), MeshNode::kRetopoDrawReference, -1};
         if (auto src = g.source(dst); !src || src->node != ref->id())
-            g.connect({ref->id(), MeshNode::kOutMesh, -1}, dst, true);
+        {
+            // Swapping a pair's roles: the old link runs the other way and would close a cycle.
+            if (retopoDrawReference(g, ref->id()) == n->id())
+            {
+                g.disconnect({ref->id(), MeshNode::kRetopoDrawReference, -1});
+                log::info("{}: {} is no longer drawn on {}", cmd, ref->path(), n->path());
+            }
+            try
+            {
+                g.connect({ref->id(), MeshNode::kOutMesh, -1}, dst, true);
+            }
+            catch (const std::invalid_argument& e)
+            {
+                throw CommandError(std::string(cmd) + ": can't draw " + n->path() + " on " + ref->path() + ": " + e.what());
+            }
+        }
         if (created)
             for (int attr : {int(MeshNode::kSymmetry), int(MeshNode::kRadialCount), int(MeshNode::kRadialAxis), int(MeshNode::kRadialDirection),
                              int(MeshNode::kRadialMirror), int(MeshNode::kRadialPhase)})
