@@ -182,10 +182,38 @@ Lesson fromRecording(const fs::path& recordingDir, const FromRecordingOptions& o
     l.minLila = l.testedWith;
 
     // Boundaries: the start, every marker, and the end when work followed the last marker.
+    // An edit run's checkpoint is rewritten while the run goes on; its last write is where that step ends.
+    std::map<std::string, const replay::Checkpoint*> lastWrite;
+    for (const replay::Checkpoint& c : rec.checkpoints)
+        if (c.reason == "auto")
+            lastWrite[c.file] = &c;
+    auto editsBetween = [&](double from, double to) {
+        if (!rec.commandsBetween(from, to, o.includeAgent).empty())
+            return true;
+        for (const json& e : rec.events)
+        {
+            const double t = e.value("t", 0.0);
+            if (t <= from || t > to || e.value("type", std::string()) != "group")
+                continue;
+            const json kinds = e.value("kinds", json::object());
+            for (const char* k : {"created", "deleted", "value", "connection", "renamed", "reparented"})
+                if (kinds.contains(k))
+                    return true;
+        }
+        return false;
+    };
     std::vector<const replay::Checkpoint*> bounds;
     for (const replay::Checkpoint& c : rec.checkpoints)
-        if (c.reason == "start" || c.reason == "marker" || c.reason == "auto")
+    {
+        if (!(c.reason == "start" || c.reason == "marker" || (c.reason == "auto" && lastWrite[c.file] == &c)))
+            continue;
+        // A boundary with nothing done since the last one (a marker right after an edit run) moves that one instead of
+        // making an empty step, so the marker's note names the run.
+        if (bounds.size() > 1 && !editsBetween(bounds.back()->time, c.time))
+            bounds.back() = &c;
+        else
             bounds.push_back(&c);
+    }
     const replay::Checkpoint* end = nullptr;
     for (const replay::Checkpoint& c : rec.checkpoints)
         if (c.reason == "end")

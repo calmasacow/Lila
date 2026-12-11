@@ -53,6 +53,12 @@ LILA_SCENE_API void note(const std::string& type, json data = json::object());
 /** Writes a periodic checkpoint when one is due. Cheap to call often. */
 LILA_SCENE_API void tick();
 
+/**
+ * The steps recorded so far, for showing while recording: [{title, commands: [names], current}], the last one the step
+ * in progress. Empty when not recording.
+ */
+LILA_SCENE_API json liveSteps();
+
 /** <config>/recordings. */
 LILA_SCENE_API std::filesystem::path recordingsDir();
 

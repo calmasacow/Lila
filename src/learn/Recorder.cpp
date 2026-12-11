@@ -10,6 +10,7 @@
 #include "ops/Undo.h"
 #include "stream/ChangeStream.h"
 
+#include <cctype>
 #include <chrono>
 #include <format>
 #include <fstream>
@@ -44,14 +45,44 @@ struct State
     bool installed = false;
     bool writingCheckpoint = false;
     std::string lastCommand;
-    /** The edit since the last step boundary, as "command|first argument"; empty when there is none. */
+    /** The edit run in progress, as "command|first argument"; empty when there is none. */
     std::string pendingEdit;
+    /** The run's checkpoint, rewritten while the run goes on, so its last write is the scene where the step ends. */
+    std::string pendingFile;
+    /** The scene changed since pendingFile was last written. */
+    bool dirty = false;
+    /** Steps so far for liveSteps(); the last is the one in progress. */
+    json live = json::array();
 };
+
+/** "polyQuadSphere" -> "Poly quad sphere", a step's name until a tool names it. */
+std::string commandTitle(std::string_view command)
+{
+    std::string out;
+    for (char c : command)
+    {
+        if (std::isupper(static_cast<unsigned char>(c)) && !out.empty())
+            out += ' ', out += char(std::tolower(static_cast<unsigned char>(c)));
+        else
+            out += c;
+    }
+    if (!out.empty())
+        out[0] = char(std::toupper(static_cast<unsigned char>(out[0])));
+    return out;
+}
+
 
 State& state()
 {
     static State s;
     return s;
+}
+
+void liveBoundary()
+{
+    json& live = state().live;
+    if (live.empty() || !live.back()["commands"].empty() || live.back().value("interactive", false))
+        live.push_back({{"title", ""}, {"commands", json::array()}});
 }
 
 double now()
@@ -89,10 +120,11 @@ bool worthRecording(const CommandDef* def, std::string_view name)
     return def && def->undoable;
 }
 
-std::string checkpoint(const std::string& reason, json extra = json::object())
+std::string checkpoint(const std::string& reason, json extra = json::object(), std::string rel = {})
 {
     State& s = state();
-    const std::string rel = std::format("checkpoints/{:04}.lila", s.checkpoints++);
+    if (rel.empty())
+        rel = std::format("checkpoints/{:04}.lila", s.checkpoints++);
     s.writingCheckpoint = true;
     try
     {
@@ -161,22 +193,31 @@ std::string editKey(std::string_view name, const json& call)
     return key;
 }
 
-/** Ends the pending edit's step before a different one starts (auto steps). */
-void autoBoundary(std::string_view name, const json& call)
+/** Writes the edit run's checkpoint when the scene changed since it was last written (auto steps). */
+void savePending()
 {
     State& s = state();
-    if (!s.active || !s.options.autoSteps || s.pendingEdit.empty() || io::loading())
+    if (!s.active || !s.options.autoSteps || !s.dirty || s.pendingFile.empty() || io::loading() || UndoStack::get().chunkOpen())
         return;
-    // Undo and redo belong to the step they take back; queries never become edits. A selection starts the next step,
-    // since it picks what that step works on.
-    if (name == "undo" || name == "redo" || name.starts_with("lesson"))
-        return;
-    const CommandDef* def = ops::find(name);
-    const bool selection = name.starts_with("select");
-    if (!def || (!def->undoable && !selection) || editKey(name, call) == s.pendingEdit || UndoStack::get().chunkOpen())
-        return;
-    s.pendingEdit.clear();
-    checkpoint("auto");
+    s.dirty = false;
+    checkpoint("auto", json::object(), s.pendingFile);
+}
+
+/**
+ * An edit with key `key` was just made. A different key from the run in progress starts a new step: the previous run's
+ * checkpoint, last written before this edit ran, is where its step ends.
+ */
+void editMade(const std::string& key)
+{
+    State& s = state();
+    if (key != s.pendingEdit)
+    {
+        if (!s.pendingEdit.empty())
+            liveBoundary();
+        s.pendingEdit = key;
+        s.pendingFile = std::format("checkpoints/{:04}.lila", s.checkpoints++);
+    }
+    s.dirty = true;
 }
 
 void onExecute(const ExecuteEvent& e)
@@ -187,7 +228,10 @@ void onExecute(const ExecuteEvent& e)
     static uint64_t undoBefore = 0;
     if (!e.done)
     {
-        autoBoundary(e.name, e.call);
+        // Before anything runs, the run's checkpoint catches up: if this call is the next edit, it holds the scene
+        // before it.
+        if (!e.name.starts_with("lesson"))
+            savePending();
         undoBefore = UndoStack::get().newestId();
         return;
     }
@@ -208,8 +252,23 @@ void onExecute(const ExecuteEvent& e)
     if (inChunk && s.lastCommand == e.name)
         event["amends"] = true;
     s.lastCommand = std::string(e.name);
-    if (!e.name.starts_with("select") && e.name != "undo" && e.name != "redo" && !event.value("amends", false))
-        s.pendingEdit = editKey(e.name, e.call);
+    // A selection belongs to the step after it, so the run's checkpoint keeps the scene from before it.
+    if (e.name.starts_with("select"))
+        ;
+    else if (e.name == "undo" || e.name == "redo" || event.value("amends", false))
+        s.dirty = !s.pendingEdit.empty();
+    else
+    {
+        editMade(editKey(e.name, e.call));
+        if (!s.live.empty())
+        {
+            json& step = s.live.back();
+            step["commands"].push_back(std::string(e.name));
+            if (step.value("title", std::string()).empty() || !step.value("named", false))
+                step["title"] = commandTitle(e.name);
+        }
+        notify();
+    }
     if (def && def->version != 1)
         event["v"] = def->version;
     write(std::move(event));
@@ -258,12 +317,14 @@ void onStream(const json& m)
     // An open chunk means a command is about to amend the newest step (adjust-last-op takes its result back first).
     if (m.value("source", std::string()) == "interactive" && !UndoStack::get().chunkOpen() && (kinds.contains("value") || kinds.contains("created") || kinds.contains("deleted")))
     {
-        if (!s.pendingEdit.empty() && s.pendingEdit != "interactive" && s.options.autoSteps)
+        editMade("interactive");
+        if (!s.live.empty() && !s.live.back().value("interactive", false))
         {
-            s.pendingEdit.clear();
-            checkpoint("auto");
+            s.live.back()["interactive"] = true;
+            if (s.live.back().value("title", std::string()).empty())
+                s.live.back()["title"] = m.value("command", std::string()).empty() ? std::string("Tool edits") : m.value("command", std::string());
+            notify();
         }
-        s.pendingEdit = "interactive";
     }
     if (!selection.is_null())
         write({{"type", "selection"}, {"paths", selection}});
@@ -321,6 +382,9 @@ bool start(const Options& options, std::string* err)
     s.checkpoints = s.markers = s.commands = s.lines = 0;
     s.lastCommand.clear();
     s.pendingEdit.clear();
+    s.pendingFile.clear();
+    s.dirty = false;
+    s.live = json::array({json{{"title", ""}, {"commands", json::array()}}});
     s.checkpointList = json::array();
     s.commandNames.clear();
     s.active = true;
@@ -338,6 +402,7 @@ fs::path stop()
     if (!s.active)
         return {};
     stream::flush();
+    savePending();
     checkpoint("end");
     write({{"type", "stop"}});
     if (s.subscription)
@@ -383,7 +448,15 @@ int marker(const std::string& noteText)
         return -1;
     stream::flush();
     const int index = s.markers++;
+    savePending();
     s.pendingEdit.clear();
+    s.pendingFile.clear();
+    if (!s.live.empty() && !noteText.empty())
+    {
+        s.live.back()["title"] = noteText;
+        s.live.back()["named"] = true;
+    }
+    liveBoundary();
     checkpoint("marker", {{"marker", index}, {"note", noteText}});
     notify();
     return index;
@@ -396,7 +469,30 @@ void note(const std::string& type, json data)
     if (!data.is_object())
         data = {{"value", data}};
     data["type"] = type;
+    // The tool used names the step, as its menu does.
+    State& s = state();
+    if (type == "action" && data.value("edits", false) && !s.live.empty() && !s.live.back().value("named", false) && data.contains("label"))
+    {
+        s.live.back()["title"] = data["label"];
+        s.live.back()["named"] = true;
+        notify();
+    }
     write(std::move(data));
+}
+
+json liveSteps()
+{
+    State& s = state();
+    if (!s.active)
+        return json::array();
+    json out = json::array();
+    for (size_t i = 0; i < s.live.size(); ++i)
+    {
+        const json& step = s.live[i];
+        out.push_back({{"title", step.value("title", std::string())}, {"commands", step.value("commands", json::array())},
+                       {"current", i + 1 == s.live.size()}});
+    }
+    return out;
 }
 
 void tick()
