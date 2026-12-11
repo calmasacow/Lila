@@ -26,7 +26,7 @@
             }
           ],
           "end": "checkpoints/001.lila",
-          "endTime": 0.0143327,
+          "endTime": 0.0150762,
           "id": "s1",
           "solution": [
             {
@@ -35,11 +35,11 @@
               },
               "command": "polyCube",
               "source": "agent",
-              "time": 0.0067175
+              "time": 0.0075757
             }
           ],
           "start": "checkpoints/000.lila",
-          "startTime": 0.0053148,
+          "startTime": 0.0067831,
           "targets": [
             {
               "accepted": true,
@@ -54,7 +54,7 @@
               "id": "c1",
               "params": {
                 "max": 15,
-                "min": 6,
+                "min": 7,
                 "node": "box"
               },
               "state": "accepted",
@@ -62,7 +62,7 @@
             }
           ],
           "end": "checkpoints/002.lila",
-          "endTime": 0.0291144,
+          "endTime": 0.0237702,
           "id": "s2",
           "solution": [
             {
@@ -76,7 +76,7 @@
               },
               "command": "selectComponents",
               "source": "agent",
-              "time": 0.0156838
+              "time": 0.0163217
             },
             {
               "call": {
@@ -84,11 +84,11 @@
               },
               "command": "polyExtrude",
               "source": "agent",
-              "time": 0.0167663
+              "time": 0.0171198
             }
           ],
           "start": "checkpoints/001.lila",
-          "startTime": 0.0143327,
+          "startTime": 0.0150762,
           "targets": [
             {
               "accepted": true,
@@ -132,7 +132,7 @@
             }
           ],
           "end": "checkpoints/003.lila",
-          "endTime": 0.0362772,
+          "endTime": 0.0323164,
           "id": "s3",
           "solution": [
             {
@@ -143,23 +143,23 @@
               },
               "command": "select",
               "source": "agent",
-              "time": 0.0295239
+              "time": 0.024067
             },
             {
               "call": {},
               "command": "uvAutoSeams",
               "source": "agent",
-              "time": 0.0303376
+              "time": 0.0248978
             },
             {
               "call": {},
               "command": "uvUnwrap",
               "source": "agent",
-              "time": 0.0307756
+              "time": 0.0253958
             }
           ],
           "start": "checkpoints/002.lila",
-          "startTime": 0.0291144,
+          "startTime": 0.0237702,
           "targets": [
             {
               "accepted": true,

@@ -4,35 +4,35 @@
       "file": "checkpoints/0000.lila",
       "line": 1,
       "reason": "start",
-      "t": 0.0053148
+      "t": 0.0067831
     },
     {
       "file": "checkpoints/0001.lila",
       "line": 5,
       "reason": "marker",
-      "t": 0.0143327
+      "t": 0.0150762
     },
     {
       "file": "checkpoints/0002.lila",
       "line": 9,
       "reason": "marker",
-      "t": 0.0291144
+      "t": 0.0237702
     },
     {
       "file": "checkpoints/0003.lila",
       "line": 15,
       "reason": "marker",
-      "t": 0.0362772
+      "t": 0.0323164
     },
     {
       "file": "checkpoints/0004.lila",
       "line": 16,
       "reason": "end",
-      "t": 0.0464119
+      "t": 0.038859
     }
   ],
   "commands": 6,
-  "duration": 0.0467343,
+  "duration": 0.039085,
   "format": 1,
   "kind": "lilaRecording",
   "lila": "0.27.0",
@@ -123,5 +123,5 @@
       "workingResolution"
     ]
   },
-  "started": "2026-12-11T04:53:53Z"
+  "started": "2026-12-11T06:18:15Z"
 }

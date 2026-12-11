@@ -2,6 +2,7 @@
 
 #include "core/Paths.h"
 #include "learn/Authoring.h"
+#include "learn/Ghosts.h"
 #include "learn/Library.h"
 #include "learn/Progress.h"
 #include "learn/Recorder.h"
@@ -95,6 +96,13 @@ TEST_CASE("a recording becomes a lesson that verifies and can be followed")
     CHECK(fs::exists(saved / "recording" / "journal.jsonl"));
     const Lesson back = loadPackage(saved);
     CHECK(back.findStep("s1")->startCheckpoint.starts_with("checkpoints/"));
+    // Ghosts: each step's changed meshes, as wireframes beside its end checkpoint.
+    CHECK(fs::exists(saved / "ghosts"));
+    const std::vector<ghosts::Mesh>& cubeGhost = ghosts::forStep(back, *back.findStep("s1"));
+    REQUIRE(cubeGhost.size() == 1);
+    CHECK(cubeGhost[0].name == "box");
+    CHECK(cubeGhost[0].edges.size() == 24); // a cube's 12 edges as point pairs
+    CHECK(ghosts::forStep(back, *back.findStep("s2")).size() == 1);
 
     const verify::Report report = verify::run(back);
     INFO(report.toJson().dump(2));

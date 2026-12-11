@@ -2,8 +2,10 @@
 
 #include "core/Log.h"
 #include "core/Paths.h"
+#include "core/PrefStore.h"
 #include "learn/Authoring.h"
 #include "learn/Checks.h"
+#include "learn/Ghosts.h"
 #include "learn/LearnCommands.h"
 #include "learn/Library.h"
 #include "learn/Progress.h"
@@ -42,6 +44,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
@@ -169,6 +172,16 @@ public:
             refreshStep();
         });
         header->addWidget(mPause);
+        mGhost = new QToolButton(this);
+        mGhost->setIcon(icon("ghost"));
+        mGhost->setAutoRaise(true);
+        mGhost->setCheckable(true);
+        mGhost->setToolTip("Ghost: draw the step's result over your scene to match it");
+        connect(mGhost, &QToolButton::toggled, this, [](bool on) {
+            PrefStore::get().set("general", apprentice::kGhostPref, on);
+            apprentice::redrawViews();
+        });
+        header->addWidget(mGhost);
         mMore = new QToolButton(this);
         mMore->setIcon(icon("dots"));
         mMore->setAutoRaise(true);
@@ -280,6 +293,11 @@ public:
         for (QWidget* w : std::initializer_list<QWidget*>{mChapter, mCount, mPause, mMore, mBar, mTitle, mText, mNext, mClose, mShow, mDo})
             w->setVisible(on);
         mResume->setVisible(on && st.paused);
+        mGhost->setVisible(on && !learn::ghosts::forStep(*l, *s).empty());
+        {
+            const QSignalBlocker block(mGhost);
+            mGhost->setChecked(PrefStore::get().value<bool>("general", apprentice::kGhostPref, true));
+        }
         clearLayout(mChecks);
         if (!on)
             return;
@@ -393,6 +411,7 @@ private:
     QLabel* mChapter;
     QLabel* mCount;
     QToolButton* mPause;
+    QToolButton* mGhost;
     QToolButton* mMore;
     QProgressBar* mBar;
     QLabel* mTitle;

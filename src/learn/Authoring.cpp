@@ -3,6 +3,7 @@
 #include "core/Paths.h"
 #include "io/SceneFile.h"
 #include "learn/Checks.h"
+#include "learn/Ghosts.h"
 #include "learn/Replay.h"
 
 #include <algorithm>
@@ -254,6 +255,7 @@ bool regenerate(Lesson& l, int from, const fs::path& workDir, std::string* err)
         }
         const fs::path out = workDir / std::format("regen_{:04}.lila", ++counter);
         io::saveCopy(out);
+        ghosts::write(paths::fromUtf8(ghosts::besideCheckpoint(paths::toUtf8(out))));
         s->endCheckpoint = paths::toUtf8(out);
         if (Step* next = stepAt(l, k + 1))
             next->startCheckpoint = s->endCheckpoint;
@@ -330,9 +332,13 @@ fs::path save(const Lesson& lesson, const fs::path& root, const fs::path& record
         throw std::runtime_error("lesson id '" + lesson.id + "' is not valid");
     const fs::path dir = root / paths::fromUtf8(lesson.id);
     const fs::path staged = dir / "checkpoints.new";
+    const fs::path stagedGhosts = dir / "ghosts.new";
     std::error_code ec;
-    fs::remove_all(staged, ec);
-    fs::create_directories(staged, ec);
+    for (const fs::path& d : {staged, stagedGhosts})
+    {
+        fs::remove_all(d, ec);
+        fs::create_directories(d, ec);
+    }
 
     Lesson out = lesson;
     std::map<fs::path, std::string> copied;
@@ -344,8 +350,13 @@ fs::path save(const Lesson& lesson, const fs::path& root, const fs::path& record
         auto it = copied.find(from);
         if (it == copied.end())
         {
-            const std::string name = std::format("{:03}.lila", next++);
+            const int index = next++;
+            const std::string name = std::format("{:03}.lila", index);
             copyFile(from, staged / name);
+            // Ghosts are optional: a lesson without them still saves and runs.
+            const fs::path ghost = lesson.resolve(ghosts::besideCheckpoint(stored));
+            if (std::error_code gec; fs::exists(ghost, gec))
+                copyFile(ghost, stagedGhosts / std::format("{:03}.json", index));
             it = copied.emplace(from, "checkpoints/" + name).first;
         }
         stored = it->second;
@@ -356,10 +367,13 @@ fs::path save(const Lesson& lesson, const fs::path& root, const fs::path& record
             place(s.startCheckpoint);
             place(s.endCheckpoint);
         }
-    fs::remove_all(dir / "checkpoints", ec);
-    fs::rename(staged, dir / "checkpoints", ec);
-    if (ec)
-        throw std::runtime_error("can't write " + paths::toUtf8(dir / "checkpoints") + ": " + ec.message());
+    for (auto [from, to] : {std::pair{staged, dir / "checkpoints"}, std::pair{stagedGhosts, dir / "ghosts"}})
+    {
+        fs::remove_all(to, ec);
+        fs::rename(from, to, ec);
+        if (ec)
+            throw std::runtime_error("can't write " + paths::toUtf8(to) + ": " + ec.message());
+    }
 
     if (!recording.empty() && fs::exists(recording / "journal.jsonl"))
     {

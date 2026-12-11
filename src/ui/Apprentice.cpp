@@ -3,6 +3,7 @@
 #include "core/Log.h"
 #include "core/PrefStore.h"
 #include "learn/Authoring.h"
+#include "learn/Ghosts.h"
 #include "learn/Library.h"
 #include "learn/Progress.h"
 #include "learn/Recorder.h"
@@ -36,7 +37,9 @@
 #include <QToolBar>
 #include <QToolButton>
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
 #include <cstdlib>
 #include <format>
 
@@ -95,6 +98,40 @@ void drawBadge(render::FrameState&, OverlayPainter& p, const ViewInfo& view)
     p.label(at, text);
     // Recording red, with the "REC" text carrying it when colour is off.
     p.smoothDisc(QPointF(16, view.height - 18), 4.5, {0.90f, 0.28f, 0.30f, 1.0f});
+}
+
+bool ghostOn()
+{
+    return PrefStore::get().value<bool>("general", kGhostPref, true);
+}
+
+/** The step's end result as a see-through wireframe, so the learner can see what to match. */
+void drawGhost(render::FrameState&, OverlayPainter& p, const ViewInfo& view)
+{
+    const learn::runner::State& st = learn::runner::state();
+    const learn::Lesson* l = learn::runner::lesson();
+    const learn::Step* s = learn::runner::step();
+    if (!st.active || st.paused || !l || !s || st.passed || !ghostOn())
+        return;
+    const float alpha = float(std::clamp(PrefStore::get().value<double>("general", kGhostOpacityPref, 0.5), 0.05, 1.0));
+    const glm::vec4 color{0.80f, 0.90f, 1.0f, alpha};
+    std::vector<std::optional<QPointF>> screen;
+    // An under-stroke, so the ghost reads over the learner's own light grey mesh too.
+    p.setShadow(true);
+    for (const learn::ghosts::Mesh& m : learn::ghosts::forStep(*l, *s))
+    {
+        screen.assign(m.points.size(), std::nullopt);
+        for (size_t i = 0; i < m.points.size(); ++i)
+            screen[i] = view.project(glm::dvec3(m.points[i]));
+        for (size_t e = 0; e + 1 < m.edges.size(); e += 2)
+        {
+            const auto& a = screen[m.edges[e]];
+            const auto& b = screen[m.edges[e + 1]];
+            if (a && b)
+                p.line(*a, *b, 1.25f, color);
+        }
+    }
+    p.setShadow(false);
 }
 
 void requestBadgeFrame()
@@ -156,6 +193,7 @@ void watchScene(bool on)
 
 void onRunnerEvent(const std::string& event, const json& data)
 {
+    requestBadgeFrame();
     const learn::Lesson* l = learn::runner::lesson();
     const std::string lessonId = l ? l->id : data.value("lesson", std::string());
     if (event == "started")
@@ -322,6 +360,7 @@ void install(QMainWindow* window, std::function<ViewportWidget*()> activeView)
     apprenticePanels::registerPanels();
     addLearnButton(window);
     viewportHooks::addDrawer("apprentice.recordingBadge", drawBadge);
+    viewportHooks::addDrawer("apprentice.ghost", drawGhost);
     actions::addRunListener(onActionRun);
     learn::runner::addListener(onRunnerEvent);
     learn::recorder::onChanged([] { requestBadgeFrame(); });
@@ -377,6 +416,11 @@ void openEditor()
 {
     panels::show(apprenticePanels::kEditorDock);
     apprenticePanels::refreshEditor();
+}
+
+void redrawViews()
+{
+    requestBadgeFrame();
 }
 
 bool learnSweepPending()

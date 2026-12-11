@@ -26,6 +26,9 @@ inline constexpr const char* kFirstLesson = "teddy-bear";
 inline constexpr const char* kHubOpenedPref = "/apprentice/hubOpened";
 /** Startups whose welcome page offered the day-one lesson and closed without it being started. */
 inline constexpr const char* kWelcomeSkipsPref = "/apprentice/welcomeSkips";
+/** Whether the running step's ghost target is drawn, and how strongly (0 to 1). */
+inline constexpr const char* kGhostPref = "/apprentice/ghost";
+inline constexpr const char* kGhostOpacityPref = "/apprentice/ghostOpacity";
 
 LILA_UI_API void install(QMainWindow* window, std::function<ViewportWidget*()> activeView);
 
@@ -33,6 +36,8 @@ LILA_UI_API void install(QMainWindow* window, std::function<ViewportWidget*()> a
 LILA_UI_API bool startLesson(const std::string& id, bool resume = true);
 LILA_UI_API void openHub();
 LILA_UI_API void openEditor();
+/** Asks the active viewport for a frame, after the ghost or badge changed. */
+LILA_UI_API void redrawViews();
 
 /** True while the Learn button's sweep is still due (the hub never opened), so the Guide's sweep waits its turn. */
 LILA_UI_API bool learnSweepPending();

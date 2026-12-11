@@ -5,6 +5,7 @@
 #include "core/Version.h"
 #include "io/SceneFile.h"
 #include "learn/Checks.h"
+#include "learn/Ghosts.h"
 #include "ops/Command.h"
 #include "ops/Undo.h"
 #include "stream/ChangeStream.h"
@@ -99,6 +100,14 @@ std::string checkpoint(const std::string& reason, json extra = json::object())
         s.writingCheckpoint = false;
         log::warn("Apprentice: checkpoint {} not written: {}", rel, e.what());
         return {};
+    }
+    try
+    {
+        ghosts::write(s.dir / paths::fromUtf8(ghosts::besideCheckpoint(rel)));
+    }
+    catch (const std::exception& e)
+    {
+        log::warn("Apprentice: ghost for {} not written: {}", rel, e.what());
     }
     s.writingCheckpoint = false;
     const double t = now();

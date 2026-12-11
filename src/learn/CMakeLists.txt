@@ -1,6 +1,7 @@
 lila_module(lila_learn Scene
     Authoring.cpp Authoring.h
     Checks.cpp Checks.h
+    Ghosts.cpp Ghosts.h
     LearnCommands.cpp LearnCommands.h
     Lesson.cpp Lesson.h
     Library.cpp Library.h
