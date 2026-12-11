@@ -56,7 +56,7 @@ double farthest(const geo::Mesh& a, const geo::Mesh& b)
 geo::Mesh cube10() { return geo::makeCube({.width = 10, .height = 10, .depth = 10}); }
 
 /** An L-shaped profile 1 cm thick with 10 cm legs, extruded 10 cm along z: convex and concave folds and a thin part. */
-geo::Mesh lBracket()
+geo::Mesh debevelBracket()
 {
     const glm::dvec2 profile[6] = {{0, 0}, {10, 0}, {10, 1}, {1, 1}, {1, 10}, {0, 10}};
     std::vector<glm::dvec3> pts;
@@ -136,7 +136,7 @@ TEST_CASE("debevel restores a subdivided cube, whose sides are several coplanar 
 
 TEST_CASE("debevel restores convex and concave folds on a thin bracket")
 {
-    const geo::Mesh bracket = lBracket();
+    const geo::Mesh bracket = debevelBracket();
     for (int segments : {1, 3})
     {
         CAPTURE(segments);

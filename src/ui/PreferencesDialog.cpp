@@ -616,7 +616,7 @@ void builtIn(Registry<prefPages::Page>& r, const char* id, const char* title, co
 }
 
 /** Gives the page's last row a tooltip, which the search also matches. */
-void tip(Page& p, const char* text)
+void pageTip(Page& p, const char* text)
 {
     const int row = p.form->rowCount() - 1;
     for (auto role : {QFormLayout::LabelRole, QFormLayout::FieldRole})
@@ -657,11 +657,11 @@ void addBuiltIns(Registry<prefPages::Page>& r)
     builtIn(r, "general", "General", "general", [](Page& general) {
         sectionHeader(general, "Startup");
         toggleField(general, "Welcome dialog", kShowWelcomePref, true);
-        tip(general, "Examples and recent scenes at startup.");
+        pageTip(general, "Examples and recent scenes at startup.");
         toggleField(general, "Recent scenes without it", kShowRecentPref, true);
-        tip(general, "Shows recent scenes at startup when the welcome dialog is off.");
+        pageTip(general, "Shows recent scenes at startup when the welcome dialog is off.");
         toggleField(general, "News on the welcome dialog", news::kEnabledPref, true);
-        tip(general, "Downloaded from the Lila site.");
+        pageTip(general, "Downloaded from the Lila site.");
         numberField(general, "Recent scenes kept", "/recentFilesMax", 20.0, 1.0, 200.0, 1.0, 0);
         sectionHeader(general, "Scene");
         text(general, "New Scene template", io::sceneTemplate::kPref, "", true);
@@ -669,7 +669,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         choiceField(general, "Save format", "/scene/defaultFormat", {{"Binary (.lila)", "binary"}, {"Text (.lilaa)", "ascii"}}, "binary");
         numberField(general, "Autosave every (s)", "/autosave/intervalSeconds", 30.0, 5.0, 3600.0, 5.0, 0);
         numberField(general, "Keep recovered scenes (days)", "/recovery/keepDays", 30.0, 0.0, 3650.0, 1.0, 0);
-        tip(general, "0 keeps them forever.");
+        pageTip(general, "0 keeps them forever.");
         toggleField(general, "Reload changed references", "/references/autoReload", true);
         {
             auto* edit = new QPushButton("Texture Folders...");
@@ -688,7 +688,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         numberField(general, "Memory budget (MB)", "/undo/memoryMB", 2048.0, 0.0, 1048576.0, 256.0, 0);
         numberField(general, "Held key repeats after (ms)", "/undo/repeatDelayMs", 180.0, 0.0, 2000.0, 10.0, 0);
         numberField(general, "Held key repeats every (ms)", "/undo/repeatIntervalMs", 100.0, 0.0, 2000.0, 10.0, 0);
-        tip(general, "0 turns the repeat off.");
+        pageTip(general, "0 turns the repeat off.");
         sectionHeader(general, "File Types");
         toggleField(general, "Open .lila and .lilaa with Lila", io::fileTypes::kScenesPref, io::fileTypes::scenesByDefault(paths::executableDir()));
         {
@@ -722,9 +722,9 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         }
         sectionHeader(general, "Updates");
         toggleField(general, "Check for Lila updates", updater::kCheckPref, true);
-        tip(general, "At startup.");
+        pageTip(general, "At startup.");
         toggleField(general, "Download docs updates", "/docs/autoUpdate", true);
-        tip(general, "At startup.");
+        pageTip(general, "At startup.");
         sectionHeader(general, "Telemetry");
         toggleField(general, "Send anonymous usage statistics", kTelemetryUsagePref, false);
         {
@@ -762,11 +762,11 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         }
         sectionHeader(general, "Change Stream");
         toggleField(general, "Stream scene changes", "/changeStream/enabled", false);
-        tip(general, "Sends scene changes to other processes, such as a game engine plugin.");
+        pageTip(general, "Sends scene changes to other processes, such as a game engine plugin.");
         const int streamRow = general.form->rowCount();
         numberField(general, "Port", "/changeStream/port", double(stream::kDefaultPort), 1.0, 65535.0, 1.0, 0);
         toggleField(general, "Localhost only", "/changeStream/localOnly", true);
-        tip(general, "Off, anyone who can reach this machine on the port can read the scene.");
+        pageTip(general, "Off, anyone who can reach this machine on the port can read the scene.");
         enableRowsWhen(general, streamRow, "/changeStream/enabled", false);
     });
 
@@ -775,7 +775,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         addWideRow(ui, "Theme", makeThemeEditor(), themes::kThemePref);
         sectionHeader(ui, "Colors");
         toggleField(ui, "Monotone", vd::kMonotone, false);
-        tip(ui, "Greys every color in the app, overriding the choices below.");
+        pageTip(ui, "Greys every color in the app, overriding the choices below.");
         const int colorsRow = ui.form->rowCount();
         toggleField(ui, "View axis indicator in X/Y/Z colors", vd::kViewAxisColors, true);
         toggleField(ui, "Manipulator axes in X/Y/Z colors", vd::kManipulatorAxisColors, true);
@@ -788,15 +788,15 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         toggleField(ui, "Time slider keys in red", vd::kTimeKeyColors, true);
         toggleField(ui, "Graph editor curves in axis colors", vd::kGraphAxisColors, true);
         toggleField(ui, "Animation ghosts tinted", vd::kGhostColors, true);
-        tip(ui, "Ghosts before and after the current frame in their own colors.");
+        pageTip(ui, "Ghosts before and after the current frame in their own colors.");
         toggleField(ui, "Classic component colors", vd::kComponentColors, true);
-        tip(ui, "Blue wire, pink vertices, red hover, yellow selection.");
+        pageTip(ui, "Blue wire, pink vertices, red hover, yellow selection.");
         toggleField(ui, "Window flash in color", kLocateFlashColorsPref, true);
         enableRowsWhen(ui, colorsRow, vd::kMonotone, false, false);
         sectionHeader(ui, "Window");
         QComboBox* scale = intChoiceField(ui, "UI scale", kUiScalePref,
                                           {{"100%", 100}, {"125%", 125}, {"150%", 150}, {"175%", 175}, {"200%", 200}}, 100);
-        tip(ui, "Applies after a restart.");
+        pageTip(ui, "Applies after a restart.");
         // activated, unlike currentIndexChanged, is the user's pick alone: resetting every pref doesn't ask.
         QObject::connect(scale, &QComboBox::activated, scale, [scale] {
             if (scale->currentData().toInt() != runningUiScale() && basicRenderer::askRestart(scale->window(), "The UI scale"))
@@ -805,21 +805,21 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         if (windowFrame::supported())
             toggleField(ui, "System title bar", windowFrame::kSystemTitleBarPref, false);
         toggleField(ui, "Menu bar", "/ui/showMenuBar", true);
-        tip(ui, "The hotbox still has the menus.");
+        pageTip(ui, "The hotbox still has the menus.");
         toggleField(ui, "All menus", menuSets::kAllMenusPref, false);
-        tip(ui, "Off, the menu bar shows the menus for what you are doing.");
+        pageTip(ui, "Off, the menu bar shows the menus for what you are doing.");
         toggleField(ui, "Shelf", "/ui/showShelf", false);
-        tip(ui, "` still opens the floating shelf.");
+        pageTip(ui, "` still opens the floating shelf.");
         choiceField(ui, "Layout bar", kLayoutBarStylePref,
                {{"Tabs, one menu button when short of room", "auto"}, {"Tabs", "tabs"}, {"One menu button", "menu"}}, "auto");
         toggleField(ui, "Open scenes in their saved layout", sceneLayout::kRestorePref, true);
-        tip(ui, "Scenes open in the mode and layout they were saved in.");
+        pageTip(ui, "Scenes open in the mode and layout they were saved in.");
         toggleField(ui, "Tear-offs drop at the cursor", tearoff::kDropAtCursorPref, false);
         sectionHeader(ui, "Input");
         choiceField(ui, "Hotkeys follow", hotkeys::kKeysFollowPref,
                {{"Key labels", "labels"}, {"Key positions (US layout)", "positions"}}, "labels");
         toggleField(ui, "Held key badges", "/viewport/cursorBadges", true);
-        tip(ui, "Badges at the viewport cursor for the keys held down.");
+        pageTip(ui, "Badges at the viewport cursor for the keys held down.");
         choiceField(ui, "Toggle Channel Box (Ctrl+A) switches to", "/ui/channelBoxToggle",
                {{"The tab shown before it", "lastTab"}, {"The attribute editor (Maya)", "attributeEditor"}}, "lastTab");
         sectionHeader(ui, "Marking Menus");
@@ -830,7 +830,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
                 {"Moves the menu up, not the cursor", "moveMenu"}},
                "columnsCursor");
         toggleField(ui, "Moving also wraps", kMarkingMenuMoveWrapsPref, false);
-        tip(ui, "Moving the menu wraps the list too, and moves only as far as that needs.");
+        pageTip(ui, "Moving the menu wraps the list too, and moves only as far as that needs.");
         sectionHeader(ui, "Marking Menu Preview");
         toggleField(ui, "Preview the command under the cursor", commandPreview::kEnabledPref, true);
         const int previewRow = ui.form->rowCount();
@@ -842,13 +842,13 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         toggleField(ui, "Result mesh outside the radius", commandPreview::kResultMeshPref, false);
         numberField(ui, "Edge fade as faces turn away", commandPreview::kEdgeFadePref, commandPreview::kEdgeFadeDefault, 0.0, 1.0, 0.05, 2);
         numberField(ui, "Edge pull toward camera (%)", commandPreview::kPullPref, commandPreview::kPullDefault, 0.0, 50.0, 0.1, 2);
-        tip(ui, "Percent of the mesh size.");
+        pageTip(ui, "Percent of the mesh size.");
         numberField(ui, "Edge fade behind surface (%)", commandPreview::kBehindPref, commandPreview::kBehindDefault, 0.0, 100.0, 0.5, 1);
-        tip(ui, "Edges behind the surface fade out over this percent of the mesh size.");
+        pageTip(ui, "Edges behind the surface fade out over this percent of the mesh size.");
         numberField(ui, "Delay (ms)", commandPreview::kDelayMsPref, commandPreview::kDelayMsDefault, 0.0, 2000.0, 10.0, 0);
-        tip(ui, "How long the cursor rests on an item before its preview.");
+        pageTip(ui, "How long the cursor rests on an item before its preview.");
         numberField(ui, "Most faces selected", commandPreview::kMaxFacesPref, commandPreview::kMaxFacesDefault, 0.0, 1e9, 50000.0, 0);
-        tip(ui, "No preview with more faces selected. 0 for no limit.");
+        pageTip(ui, "No preview with more faces selected. 0 for no limit.");
         numberField(ui, "Skip previews slower than (ms)", commandPreview::kSlowMsPref, commandPreview::kSlowMsDefault, 10.0, 60000.0, 50.0, 0);
         numberField(ui, "Retry a slow preview after (s)", commandPreview::kRetrySecondsPref, commandPreview::kRetrySecondsDefault, 0.0, 86400.0, 10.0, 0);
         enableRowsWhen(ui, previewRow, commandPreview::kEnabledPref, true);
@@ -858,7 +858,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         numberField(ui, "Offset X (px)", "/floatingShelf/offsetX", 250.0, -2000.0, 2000.0, 10.0, 0);
         numberField(ui, "Offset Y (px)", "/floatingShelf/offsetY", 0.0, -2000.0, 2000.0, 10.0, 0);
         toggleField(ui, "Remember last position", "/floatingShelf/rememberPosition", false);
-        tip(ui, "Overrides Opens at.");
+        pageTip(ui, "Overrides Opens at.");
         toggleField(ui, "Close when clicking elsewhere", "/floatingShelf/closeOnClickAway", false);
         toggleField(ui, "Close after running a button", "/floatingShelf/closeAfterRun", false);
         sectionHeader(ui, "Window Flash");
@@ -877,24 +877,24 @@ void addBuiltIns(Registry<prefPages::Page>& r)
             toggleField(ui, d.label, outlinerStates::prefKey(d.id).c_str(), d.icon);
         }
         toggleField(ui, "Badge info issues", issues::kBadgeInfoPref, false);
-        tip(ui, "Warnings and errors always get a badge.");
+        pageTip(ui, "Warnings and errors always get a badge.");
         choiceField(ui, "Color names by their issues", issues::kTintRowsPref,
                {{"Off", "off"}, {"Errors", "error"}, {"Warnings and errors", "warning"}, {"Everything, info too", "info"}}, "off");
         sectionHeader(ui, "File Dialog");
         toggleField(ui, "System file dialog", fileDialog::kNativePref, false);
-        tip(ui, "Uses the system file dialog instead of Lila's.");
+        pageTip(ui, "Uses the system file dialog instead of Lila's.");
         toggleField(ui, "Show hidden files", fileDialog::kShowHiddenPref, false);
         toggleField(ui, "Allow rename and new folder", fileOps::kAllowEditPref, true);
         toggleField(ui, "Allow cut, copy, paste and drag", fileOps::kAllowMovePref, true);
         toggleField(ui, "Allow delete", fileOps::kAllowDeletePref, true);
-        tip(ui, "Deletes to the Recycle Bin, or through source control.");
+        pageTip(ui, "Deletes to the Recycle Bin, or through source control.");
     });
 
     builtIn(r, "viewport", "Viewport", "general", [](Page& viewport) {
         sectionHeader(viewport, "Renderer");
         QComboBox* renderer = choiceField(viewport, "Renderer", render::VulkanContext::kRendererPref,
                                           {{"Automatic", "auto"}, {"Basic: no ray tracing, AO, post effects or volumes", "basic"}}, "auto");
-        tip(viewport, "Applies after a restart.");
+        pageTip(viewport, "Applies after a restart.");
         QObject::connect(renderer, &QComboBox::activated, renderer, [renderer] {
             const bool basic = renderer->currentData().toString() == "basic";
             if (!basicRenderer::needsRestart(basic) || !basicRenderer::askRestart(renderer->window(), "The renderer"))
@@ -933,7 +933,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
             addRow(viewport, "Multisample samples", box, vd::kAaSamples);
         }
         toggleField(viewport, "Temporal smoothing", vd::kTaa, true);
-        tip(viewport, "Smooths shading shimmer.");
+        pageTip(viewport, "Smooths shading shimmer.");
         numberField(viewport, "Still frames averaged", vd::kAccumulate, 16.0, 1.0, 256.0, 1.0, 0);
         sectionHeader(viewport, "Frame Rate");
         intChoiceField(viewport, "Max frame rate", vd::kFrameCap,
@@ -973,18 +973,18 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         // numberField(viewport, "Move smoothing (0 off)", vd::kCameraMoveSmoothing, 0.0, 0.0, 1.0, 0.05, 2);
         sectionHeader(viewport, "Camera");
         numberField(viewport, "Frame Selected zoom", "/viewport/frameSelected/zoomFactor", 3.0, 0.1, 100.0, 0.25, 2);
-        tip(viewport, "2 ends twice as close as a plain fit, below 1 further out.");
+        pageTip(viewport, "2 ends twice as close as a plain fit, below 1 further out.");
         numberField(viewport, "Frame All zoom", "/viewport/frameAll/zoomFactor", 1.0, 0.1, 100.0, 0.25, 2);
-        tip(viewport, "2 ends twice as close as a plain fit, below 1 further out.");
+        pageTip(viewport, "2 ends twice as close as a plain fit, below 1 further out.");
         toggleField(viewport, "Frame Under Cursor zooms in", "/viewport/frameUnderCursor/zoom", true);
         numberField(viewport, "Frame Under Cursor zoom", "/viewport/frameUnderCursor/zoomFactor", 8.0, 0.1, 100.0, 0.25, 2);
         enableRowsWhen(viewport, viewport.form->rowCount() - 1, "/viewport/frameUnderCursor/zoom", true);
         toggleField(viewport, "Tumble around the last stroke", viewportTools::kOrbitStrokePref, true);
-        tip(viewport, "After a brush stroke, the camera tumbles around where it ended.");
+        pageTip(viewport, "After a brush stroke, the camera tumbles around where it ended.");
         toggleField(viewport, "Undoing a stroke moves the tumble point", viewportTools::kOrbitUndoPref, true);
         sectionHeader(viewport, "View Cube");
         numberField(viewport, "Turn time (s)", "/viewport/viewCube/turnTime", 0.15, 0.0, 2.0, 0.05, 2);
-        tip(viewport, "0 snaps.");
+        pageTip(viewport, "0 snaps.");
         toggleField(viewport, "Left-drag tumbles", "/viewport/viewCube/leftDrag", true);
         toggleField(viewport, "Middle-drag tracks", "/viewport/viewCube/middleDrag", true);
         toggleField(viewport, "Right-drag dollies", "/viewport/viewCube/rightDrag", true);
@@ -995,12 +995,12 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         toggleField(viewport, "Poly count", "/viewport/polyCount", true);
         toggleField(viewport, "Panel toolbar", vd::kToolbar, true);
         toggleField(viewport, "Hide unused toolbar items", vd::kHideUnusedItems, true);
-        tip(viewport, "Hides items the scene has no use for, such as X-Ray Joints with no joints.");
+        pageTip(viewport, "Hides items the scene has no use for, such as X-Ray Joints with no joints.");
         toggleField(viewport, "Smooth preview edges", vd::kSmoothSubdivisions, false);
-        tip(viewport, "Smooth preview shows the subdivided edges.");
+        pageTip(viewport, "Smooth preview shows the subdivided edges.");
         toggleField(viewport, "Smooth preview keeps hard edges", vd::kSmoothHardEdges, false);
         toggleField(viewport, "Modifier edges while editing", vd::kModifierEdges, false);
-        tip(viewport, "Draws a modifier's edges faintly while you edit the mesh under it.");
+        pageTip(viewport, "Draws a modifier's edges faintly while you edit the mesh under it.");
         toggleField(viewport, "Hiding a parent hides its children", scene::kInheritVisibilityPref, true);
         sectionHeader(viewport, "Components");
         const vd::ComponentThickness thickness;
@@ -1016,7 +1016,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         toggleField(viewport, "Edges on the plane in red", vd::kSymmetryEdges, true);
         const int symmetryRow = viewport.form->rowCount();
         toggleField(viewport, "Also in object mode", vd::kSymmetryEdgesObjectMode, true);
-        tip(viewport, "Shows the plane's edges on selected objects in object mode too.");
+        pageTip(viewport, "Shows the plane's edges on selected objects in object mode too.");
         numberField(viewport, "Edge thickness (px)", vd::kSymmetryEdgeThickness, thickness.symmetryEdge, 1.0, 16.0, 0.5, 1);
         enableRowsWhen(viewport, symmetryRow, vd::kSymmetryEdges, true);
         sectionHeader(viewport, "Highlight Under Cursor");
@@ -1045,30 +1045,30 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         numberField(viewport, "Fixed level", lodDisplay::kLevel, 0.0, 0.0, double(scene::lod::kMaxLevels - 1), 1.0, 0);
         sectionHeader(viewport, "Deformers");
         toggleField(viewport, "Evaluate on the GPU", "/deformers/gpu", true);
-        tip(viewport, "Exports always use the CPU.");
+        pageTip(viewport, "Exports always use the CPU.");
         numberField(viewport, "GPU from (points)", "/deformers/gpuMinPoints", 20000.0, 0.0, 100000000.0, 1000.0, 0);
-        tip(viewport, "Meshes with fewer points stay on the CPU.");
+        pageTip(viewport, "Meshes with fewer points stay on the CPU.");
         enableRowsWhen(viewport, viewport.form->rowCount() - 1, "/deformers/gpu", true);
         sectionHeader(viewport, "Large Scenes");
         toggleField(viewport, "Camera-relative beyond 1 km", vd::kCameraRelative, true);
-        tip(viewport, "Keeps geometry far from the origin from jittering.");
+        pageTip(viewport, "Keeps geometry far from the origin from jittering.");
         toggleField(viewport, "Stream textures", "/texture/streaming", true);
         toggleField(viewport, "Compress streamed textures", "/texture/compress", true);
         toggleField(viewport, "Compress on the GPU", "/texture/gpuCompress", true);
         numberField(viewport, "Texture memory (MB)", "/texture/poolMB", 0.0, 0.0, 262144.0, 256.0, 0);
-        tip(viewport, "0 picks it from the GPU's memory.");
+        pageTip(viewport, "0 picks it from the GPU's memory.");
         numberField(viewport, "Texture cache on disk (GB)", "/texture/cacheGB", 20.0, 0.5, 4096.0, 1.0, 1);
         intChoiceField(viewport, "Height size for paged sets", "/texture/displacementPreviewSize", {{"2048 px", 2048}, {"4096 px", 4096}, {"8192 px", 8192}}, 4096);
-        tip(viewport, "Resolution of the displacement preview for paged texture sets.");
+        pageTip(viewport, "Resolution of the displacement preview for paged texture sets.");
         toggleField(viewport, "Read meshes when shown", "/scene/pageMeshes", true);
         numberField(viewport, "Mesh memory (MB)", "/scene/meshMemoryMB", 0.0, 0.0, 1048576.0, 256.0, 0);
-        tip(viewport, "0 picks it from the machine's memory.");
+        pageTip(viewport, "0 picks it from the machine's memory.");
         numberField(viewport, "Stand-in below (px)", "/viewport/proxyPixels", 250.0, 0.0, 10000.0, 50.0, 0);
         sectionHeader(viewport, "Debug Drawing");
         toggleField(viewport, "Show debug drawing", "/debugDraw/show", true);
         numberField(viewport, "Default duration (s)", "/debugDraw/defaultDuration", 5.0, 0.0, 3600.0, 1.0, 1);
         numberField(viewport, "Longest duration (s)", "/debugDraw/maxDuration", 3600.0, 1.0, 86400.0, 60.0, 0);
-        tip(viewport, "Longest duration a drawing can ask for without being persistent.");
+        pageTip(viewport, "Longest duration a drawing can ask for without being persistent.");
         numberField(viewport, "Most lines and triangles", "/debugDraw/maxPrimitives", 1000000.0, 1000.0, 50000000.0, 100000.0, 0);
         numberField(viewport, "Most points", "/debugDraw/maxPoints", 100000.0, 10.0, 10000000.0, 10000.0, 0);
         numberField(viewport, "Most text labels", "/debugDraw/maxTexts", 10000.0, 10.0, 1000000.0, 1000.0, 0);
@@ -1077,11 +1077,11 @@ void addBuiltIns(Registry<prefPages::Page>& r)
     builtIn(r, "tools", "Tools", "general", [](Page& tools) {
         sectionHeader(tools, "Selection");
         toggleField(tools, "Marquee selects what it touches", "/select/marqueeTouch", true);
-        tip(tools, "Off, a marquee selects only the edges and faces whose centre it covers.");
+        pageTip(tools, "Off, a marquee selects only the edges and faces whose centre it covers.");
         toggleField(tools, "Camera-based selection", "/select/cameraBased", false);
-        tip(tools, "Component marquees skip what is hidden behind surfaces.");
+        pageTip(tools, "Component marquees skip what is hidden behind surfaces.");
         toggleField(tools, "Backface culling selection", "/select/backfaceCulling", false);
-        tip(tools, "Skips components on faces turned away.");
+        pageTip(tools, "Skips components on faces turned away.");
         toggleField(tools, "Click edges by their center", scene::componentPick::kEdgesByCenter, false);
         toggleField(tools, "Click faces by their center", scene::componentPick::kFacesByCenter, false);
         sectionHeader(tools, "Soft Select");
@@ -1098,7 +1098,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         choiceField(tools, "Scale space (components)", "/manipulator/scaleSpace", {{"World", "world"}, {"Object", "object"}, {"Component", "component"}}, "world");
         numberField(tools, "Rotate snap (degrees)", "/manipulator/rotateStep", 15.0, 0.1, 180.0, 1.0, 1);
         toggleField(tools, "Shift-drag clones and extrudes", "/manipulator/shiftClones", true);
-        tip(tools, "Off, Shift-drag gives fine control. Y does while this is on.");
+        pageTip(tools, "Off, Shift-drag gives fine control. Y does while this is on.");
         sectionHeader(tools, "Whole Gizmo While Dragging");
         toggleField(tools, "Move", "/manipulator/wholeWhileDragging/move", false);
         toggleField(tools, "Rotate", "/manipulator/wholeWhileDragging/rotate", false);
@@ -1189,7 +1189,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
             numberField(animPage, "Ghosts before", gh::kBefore, 2.0, 0.0, 50.0, 1.0, 0);
             numberField(animPage, "Ghosts after", gh::kAfter, 2.0, 0.0, 50.0, 1.0, 0);
             numberField(animPage, "Step", gh::kStep, 1.0, 1.0, 1000.0, 1.0, 0);
-            tip(animPage, "Frames between ghosts, or every Nth key.");
+            pageTip(animPage, "Frames between ghosts, or every Nth key.");
             numberField(animPage, "Opacity", gh::kOpacity, 0.3, 0.0, 1.0, 0.05);
             colorField(animPage, "Before color", gh::kBeforeColor, gh::kDefaultBeforeColor);
             colorField(animPage, "After color", gh::kAfterColor, gh::kDefaultAfterColor);
@@ -1198,9 +1198,9 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         sectionHeader(animPage, "Joints");
         colorField(animPage, "Selected joint color", kJointSelectedColor, kJointDefaultSelectedColor);
         numberField(animPage, "Chain separation", kJointChainSeparation, 1.0, 0.0, 3.0, 0.1);
-        tip(animPage, "How far each ancestor's color steps from the selection's.");
+        pageTip(animPage, "How far each ancestor's color steps from the selection's.");
         toggleField(animPage, "Color branches off the chain", kJointChainBranches, false);
-        tip(animPage, "Colors ancestors' bones that lead to joints off the selected chain.");
+        pageTip(animPage, "Colors ancestors' bones that lead to joints off the selected chain.");
     });
 
     builtIn(r, "naming", "Naming", "naming", [](Page& naming) {
@@ -1208,7 +1208,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         toggleField(naming, "Enforce conventions", "/enabled", false);
         choiceField(naming, "When a name breaks them", "/mode", {{"Fix it", "fix"}, {"Warn", "warn"}, {"Refuse", "block"}}, "fix");
         toggleField(naming, "Unique node names", "/uniqueNames", false);
-        tip(naming, "Off, names only need to be unique among siblings, and paths (Parent|Child) tell the rest apart.");
+        pageTip(naming, "Off, names only need to be unique among siblings, and paths (Parent|Child) tell the rest apart.");
         sectionHeader(naming, "Case");
         choiceField(naming, "Joints", "/rules/joint", {{"snake_case", "snake_case"}, {"PascalCase", "PascalCase"}, {"camelCase", "camelCase"}}, "snake_case");
         choiceField(naming, "Everything else", "/rules/*", {{"PascalCase", "PascalCase"}, {"snake_case", "snake_case"}, {"camelCase", "camelCase"}}, "PascalCase");
@@ -1216,18 +1216,18 @@ void addBuiltIns(Registry<prefPages::Page>& r)
                                              {"Allow underscores in everything else", "*", "PascalCase"}})
         {
             toggleField(naming, label, ("/allowUnderscores/" + std::string(type)).c_str(), true);
-            tip(naming, "PascalCase and camelCase keep the underscores typed in a name: Arm_L, not ArmL.");
+            pageTip(naming, "PascalCase and camelCase keep the underscores typed in a name: Arm_L, not ArmL.");
             showLastRowWhen(naming, [type, fallback] { return namingUnderscores(type, fallback, false); });
         }
         auto anyUnderscores = [] { return namingUnderscores("joint", "snake_case", true) || namingUnderscores("*", "PascalCase", true); };
         toggleField(naming, "Underscores only before suffixes", "/underscoreSuffixesOnly", true);
-        tip(naming, "An underscore must be followed by a listed suffix or a number: Arm_L and Wheel_LF stay, Dog_Leg_B becomes DogLeg_B.");
+        pageTip(naming, "An underscore must be followed by a listed suffix or a number: Arm_L and Wheel_LF stay, Dog_Leg_B becomes DogLeg_B.");
         showLastRowWhen(naming, anyUnderscores);
         sectionHeader(naming, "Prefixes and Suffixes");
         text(naming, "Prefixes", "/prefixes", scene::NamingPolicy::defaults()["prefixes"].get<std::string>());
-        tip(naming, "Comma-separated. Lead the name before an underscore, matched ignoring case and written as listed: sm_rock becomes SM_Rock.");
+        pageTip(naming, "Comma-separated. Lead the name before an underscore, matched ignoring case and written as listed: sm_rock becomes SM_Rock.");
         text(naming, "Suffixes", "/underscoreSuffixes", scene::NamingPolicy::defaults()["underscoreSuffixes"].get<std::string>());
-        tip(naming, "Comma-separated. Matched ignoring case and written as listed, so arm_l becomes Arm_L.");
+        pageTip(naming, "Comma-separated. Matched ignoring case and written as listed, so arm_l becomes Arm_L.");
         showLastRowWhen(naming, [anyUnderscores] { return anyUnderscores() && PrefStore::get().value<bool>("naming", "/underscoreSuffixesOnly", true); });
     });
 
@@ -1257,7 +1257,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         toggleField(script, "Monotone", palette::kMonotonePref, false);
         const int monotoneRow = script.form->rowCount() - 1;
         toggleField(script, "App Monotone overrides it", palette::kFollowAppMonotonePref, false);
-        tip(script, "While the app is Monotone, the script editor is grey too.");
+        pageTip(script, "While the app is Monotone, the script editor is grey too.");
         disableRowWhen(script, monotoneRow, palette::monotoneForcedByApp,
                        "The app is Monotone and \"App Monotone overrides it\" is on, so the script editor stays grey");
 
@@ -1266,24 +1266,24 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         const format::Settings d;
         toggleField(script, "Format on save", fk::onSave, d.onSave);
         toggleField(script, "Organize imports on save", fk::organizeImportsOnSave, d.organizeImportsOnSave);
-        tip(script, "Sorts and groups imports with ruff's isort rules (Ctrl+Alt+O does it on demand).");
+        pageTip(script, "Sorts and groups imports with ruff's isort rules (Ctrl+Alt+O does it on demand).");
         toggleField(script, "Fix all on save", fk::fixAllOnSave, d.fixAllOnSave);
-        tip(script, "Applies ruff's safe fixes, such as removing unused imports.");
+        pageTip(script, "Applies ruff's safe fixes, such as removing unused imports.");
         toggleField(script, "Format on paste", fk::onPaste, d.onPaste);
-        tip(script, "Formats the statements you paste into.");
+        pageTip(script, "Formats the statements you paste into.");
         toggleField(script, "Format on type", fk::onType, d.onType);
-        tip(script, "Formats a statement once it is complete: on Enter at the end of a line, or on typing the bracket or colon that ends it.");
+        pageTip(script, "Formats a statement once it is complete: on Enter at the end of a line, or on typing the bracket or colon that ends it.");
         toggleField(script, "Format on focus loss", fk::onFocusLoss, d.onFocusLoss);
         toggleField(script, "Trim trailing whitespace on save", fk::trimTrailingWhitespace, d.trimTrailingWhitespace);
-        tip(script, "Leaves strings and the caret's line alone.");
+        pageTip(script, "Leaves strings and the caret's line alone.");
         toggleField(script, "Ensure final newline on save", fk::finalNewline, d.finalNewline);
         toggleField(script, "Use project ruff config", fk::useProjectConfig, d.useProjectConfig);
-        tip(script, "A ruff.toml, .ruff.toml or pyproject.toml with [tool.ruff] beside the script or above it overrides the style below.");
+        pageTip(script, "A ruff.toml, .ruff.toml or pyproject.toml with [tool.ruff] beside the script or above it overrides the style below.");
         numberField(script, "Line length", fk::lineLength, d.lineLength, 40, 320, 1, 0);
         choiceField(script, "Quote style", fk::quoteStyle, {{"Double", "double"}, {"Single", "single"}, {"Preserve", "preserve"}},
                d.quoteStyle.toStdString());
         numberField(script, "Indent width", fk::indentWidth, d.indentWidth, 1, 8, 1, 0);
-        tip(script, "Indentation ruff formats with. Tab in the editor always indents by 4.");
+        pageTip(script, "Indentation ruff formats with. Tab in the editor always indents by 4.");
 
         sectionHeader(script, "Scene Scripts");
         choiceField(script, "Scripts set to run on open", "/sceneScriptsOnOpen", {{"Ask first", "ask"}, {"Never run", "never"}}, "ask");

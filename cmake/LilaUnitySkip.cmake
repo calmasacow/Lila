@@ -11,8 +11,10 @@ set(LILA_UNITY_SKIP
     src/core/PrefStore.cpp
     src/fbx/FbxImport.cpp
     src/fbx/ImportCommon.cpp
+    src/geo/Debevel.cpp
     src/gn/NodeLib.cpp
     src/scene/AttrCommands.cpp
+    src/scene/Debevel.cpp
     src/scene/Drivers.cpp
     src/scene/Morphs.cpp
     src/scene/ProxyNormalsModifier.cpp
