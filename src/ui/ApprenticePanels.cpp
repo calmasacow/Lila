@@ -355,7 +355,9 @@ public:
             if (res && !res->pass && !res->detail.empty())
             {
                 // How close, so a learner one face off knows they're nearly there.
-                const QString close = res->score > 0.0 && !res->error ? QString("%1% there. ").arg(int(res->score * 100)) : QString();
+                const QString close = res->score > 0.0 && !res->error && l->presenter("showAccuracy", true)
+                                          ? QString("%1% there. ").arg(int(res->score * 100))
+                                          : QString();
                 text->addWidget(dimLabel(close + qs(res->detail), this));
             }
             row->addLayout(text, 1);
@@ -373,7 +375,9 @@ public:
         mDo->setEnabled(!st.paused && !s->solution.empty());
         for (QWidget* w : std::initializer_list<QWidget*>{mTitle, mText})
             w->setEnabled(!st.paused);
-        mHintButton->setVisible(!s->hints.empty());
+        mHintButton->setVisible(!s->hints.empty() && l->presenter("offerHints", true));
+        mShow->setVisible(l->presenter("offerShowMe", true));
+        mDo->setVisible(l->presenter("offerDoIt", true));
         mHintButton->setEnabled(!st.paused);
         if (mLastStep != s->id)
         {
@@ -716,6 +720,29 @@ public:
         auto* moreMenu = new QMenu(more);
         moreMenu->addAction("Thumbnail From View", [this] { thumbnailFromView(); })
             ->setToolTip("Capture the active view as the image on the lesson's card");
+        QMenu* presenting = moreMenu->addMenu("How It Presents");
+        struct Setting
+        {
+            const char* key;
+            const char* label;
+            bool fallback;
+        };
+        for (const Setting& s : {Setting{"autoAdvance", "Next Step When One Passes", false}, Setting{"offerHints", "Offer Hints", true},
+                                 Setting{"offerShowMe", "Offer Show Me", true}, Setting{"offerDoIt", "Offer Do It for Me", true},
+                                 Setting{"showAccuracy", "Show How Close Checks Are", true}, Setting{"modeLocked", "Learners Can't Switch to Make It Yours", false}})
+        {
+            QAction* a = presenting->addAction(s.label);
+            a->setCheckable(true);
+            const std::string key = s.key;
+            const bool fallback = s.fallback;
+            connect(presenting, &QMenu::aboutToShow, a, [a, key, fallback] {
+                const learn::authoring::Draft* d = learn::authoring::current();
+                a->setEnabled(d != nullptr);
+                const QSignalBlocker block(a);
+                a->setChecked(d ? d->lesson.presenter(key.c_str(), fallback) : fallback);
+            });
+            connect(a, &QAction::toggled, this, [this, key](bool on) { edit({{"presenter", {{key, on}}}}); });
+        }
         moreMenu->addAction("Close Draft", [this] {
             runUi("lessonDraft", {{"close", true}});
             reload();

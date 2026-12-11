@@ -1,6 +1,7 @@
 #include "learn/Runner.h"
 
 #include "core/Log.h"
+#include "core/MainQueue.h"
 #include "core/Paths.h"
 #include "io/SceneFile.h"
 #include "learn/Library.h"
@@ -129,8 +130,9 @@ bool start(const std::string& id, bool resumeIt, std::string* err)
     gState.active = true;
     {
         // The lesson's default mode, unless the learner picked one and the lesson doesn't lock it.
-        std::string m = gLesson.extra.value("mode", std::string("follow"));
-        if (!gLesson.extra.value("modeLocked", false) && !progress::mode(id).empty())
+        const json presenter = gLesson.extra.value("presenter", json::object());
+        std::string m = presenter.is_object() ? presenter.value("mode", gLesson.extra.value("mode", std::string("follow"))) : std::string("follow");
+        if (!gLesson.presenter("modeLocked", gLesson.extra.value("modeLocked", false)) && !progress::mode(id).empty())
             m = progress::mode(id);
         gState.makeItYours = m == "makeItYours";
     }
@@ -233,6 +235,12 @@ const std::vector<checks::Result>& refresh()
         if (!progress::step(gLesson, *s).done)
             markDone(false);
         emit("passed", {{"step", s->id}});
+        // The author can have a passed step move on by itself; the last one stays so the learner sees it finish.
+        if (gLesson.presenter("autoAdvance", false) && flatStep() + 1 < gLesson.stepCount())
+            mainq::post([] {
+                if (gState.active && gState.passed && !gState.paused)
+                    next();
+            });
     }
     return gState.results;
 }
@@ -335,7 +343,7 @@ bool skipToChapter(int chapter, std::string* err)
 
 bool setMakeItYours(bool on)
 {
-    if (!gState.active || gLesson.extra.value("modeLocked", false))
+    if (!gState.active || gLesson.presenter("modeLocked", gLesson.extra.value("modeLocked", false)))
         return false;
     gState.makeItYours = on;
     progress::setMode(gLesson, on ? "makeItYours" : "follow");

@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "core/Events.h"
+#include "core/MainQueue.h"
 #include "core/Paths.h"
 #include "learn/Authoring.h"
 #include "learn/Ghosts.h"
@@ -261,6 +262,16 @@ TEST_CASE("the lesson commands drive recording, editing and running")
     CHECK(run["step"] == "s2");
     run = ops::execute("lessonRun", {{"stop", true}});
     CHECK(run["active"] == false);
+
+    // Auto-advance: a passing step moves on by itself.
+    ops::execute("lessonDraft", {{"open", "cmd-lesson"}});
+    ops::execute("lessonEdit", {{"presenter", {{"autoAdvance", true}}}});
+    ops::execute("lessonSave", json::object());
+    ops::execute("lessonRun", {{"start", "cmd-lesson"}, {"fresh", true}});
+    ops::execute("lessonRun", {{"doIt", true}});
+    mainq::drain();
+    CHECK(ops::execute("lessonRun", json::object())["step"] == "s2");
+    ops::execute("lessonRun", {{"stop", true}});
     CHECK(ops::execute("lessonProgress", {{"args", {"cmd-lesson"}}})["steps"].contains("s1"));
 }
 

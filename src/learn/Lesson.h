@@ -109,6 +109,16 @@ struct LILA_SCENE_API Lesson
     /** builtin, extension, studio or user. */
     std::string source;
 
+    /**
+     * How the lesson presents, set by its author (lesson.json "presenter"): autoAdvance (go on when a step passes),
+     * offerHints, offerShowMe, offerDoIt, showAccuracy, mode ("follow" or "makeItYours") and modeLocked.
+     */
+    bool presenter(const char* key, bool fallback) const
+    {
+        const json p = extra.value("presenter", json::object());
+        return p.is_object() ? p.value(key, fallback) : fallback;
+    }
+
     int stepCount() const;
     /** The step with that id, or null. chapter and index receive its position when given. */
     const Step* findStep(const std::string& id, int* chapter = nullptr, int* index = nullptr) const;
