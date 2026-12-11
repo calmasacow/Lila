@@ -306,6 +306,12 @@ GenResult genStrip(const StripSpec& s, const GenContext& ctx)
         };
         return glm::mix(at(i), at(i + 1), t);
     };
+    struct Frame
+    {
+        glm::dvec3 cross;
+        double half;
+    };
+    std::vector<Frame> frames(count);
     for (size_t i = 0; i < count; ++i)
     {
         const Row& row = rowsAlong[i];
@@ -328,15 +334,44 @@ GenResult genStrip(const StripSpec& s, const GenContext& ctx)
         if (twist != 0.0)
             cross = glm::rotate(cross, glm::radians(twist), normal);
         double half = s.width * 0.5 * knotValue(s.scales, row.param, 1.0);
-        // A mitre keeps the strip's width through a corner.
+        // A mitre keeps the strip's width through a corner, short of a spike at a sharp one.
         if (row.corner)
-            half /= std::max(0.35, glm::dot(tangent, tout));
-        for (int j = 0; j <= rows; ++j)
+            half /= std::max(0.6, glm::dot(tangent, tout));
+        frames[i] = {cross, half};
+    }
+    // Where the path turns tighter than the strip is wide, that side's edge would run backwards and fold the quads over:
+    // the side narrows there until its edge runs forward again.
+    std::array<std::vector<double>, 2> narrow{std::vector<double>(count, 1.0), std::vector<double>(count, 1.0)};
+    const size_t segsAlong = s.closed ? count : count - 1;
+    for (int side = 0; side < 2; ++side)
+    {
+        const double sign = side == 0 ? -1.0 : 1.0;
+        std::vector<double>& k = narrow[side];
+        auto edge = [&](size_t i) { return rowsAlong[i].centre + frames[i].cross * (sign * frames[i].half * k[i]); };
+        for (int pass = 0; pass < 40; ++pass)
         {
-            glm::dvec3 p = row.centre + cross * (-half + 2.0 * half * j / rows);
-            r.positions.push_back(closest(ctx, p));
+            bool changed = false;
+            for (size_t i = 0; i < segsAlong; ++i)
+            {
+                const size_t j = (i + 1) % count;
+                const glm::dvec3 step = rowsAlong[j].centre - rowsAlong[i].centre;
+                if (glm::dot(edge(j) - edge(i), step) < 0.25 * glm::dot(step, step) && (k[i] > 0.05 || k[j] > 0.05))
+                {
+                    k[i] *= 0.8;
+                    k[j] *= 0.8;
+                    changed = true;
+                }
+            }
+            if (!changed)
+                break;
         }
     }
+    for (size_t i = 0; i < count; ++i)
+        for (int j = 0; j <= rows; ++j)
+        {
+            const double offset = -frames[i].half + 2.0 * frames[i].half * j / rows;
+            r.positions.push_back(closest(ctx, rowsAlong[i].centre + frames[i].cross * (offset * narrow[offset < 0.0 ? 0 : 1][i])));
+        }
     r.fixed.assign(r.positions.size(), 0);
     const size_t stride = size_t(rows) + 1;
     auto joinRow = [&](size_t row, const std::array<glm::dvec3, 2>& edge) {
