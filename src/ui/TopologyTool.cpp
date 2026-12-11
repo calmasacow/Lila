@@ -652,7 +652,14 @@ void TopologyTool::deleteAt(QPointF px, const ViewInfo& view)
         return;
     }
     Hit h = pick(px, view);
-    if (h.point != kInvalid)
+    if (h.point != kInvalid && !h.construct && mRetopo)
+        for (Index f : mRetopo->pointFaces(h.point))
+            if (const retopo::ConstructRecord* rec = record(retopo::constructOfFace(*mRetopo, f)); rec && rec->live)
+                h.construct = rec->id;
+    // A live construct goes whole: a strip or patch is one piece until it is frozen.
+    if (const retopo::ConstructRecord* rec = record(h.construct); rec && rec->live)
+        run("retopoConstructDelete", {{"mesh", mRetopoName}, {"ids", {rec->id}}});
+    else if (h.point != kInvalid)
         run("retopoDrawDelete", {{"mesh", mRetopoName}, {"points", {h.point}}});
     else if (h.face != kInvalid)
         run("retopoDrawDelete", {{"mesh", mRetopoName}, {"faces", {h.face}}});
@@ -1077,6 +1084,24 @@ bool TopologyTool::hotkey(const QKeyEvent&, std::string_view action)
     if (action == "edit.undo" && mMode == TopoMode::Handles && mRigFresh && mRig.handleCount() > 0)
     {
         clearHandles();
+        return true;
+    }
+    if (action == "edit.delete")
+    {
+        refresh();
+        if (mMode == TopoMode::Pencil && mPickedGuide >= 0)
+        {
+            std::vector<retopo::Guide> guides = mGuides;
+            guides.erase(guides.begin() + mPickedGuide);
+            mPickedGuide = -1;
+            run("retopoSetGuides", targetCall({{"guides", guidesJson(guides)}}));
+        }
+        else if (const retopo::ConstructRecord* rec = record(mActive); rec && rec->live)
+            run("retopoConstructDelete", {{"mesh", mRetopoName}, {"ids", {rec->id}}});
+        else
+            return false;
+        refresh();
+        viewportTools::requestRedraw();
         return true;
     }
     return false;

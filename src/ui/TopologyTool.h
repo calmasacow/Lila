@@ -50,7 +50,8 @@ LILA_UI_API const char* topoModeAction(TopoMode m);
  *
  *   Shift drag           live relax brush (Shift wheel resizes the brush)
  *   Shift click gap      fill it with a face between the retopo vertices around the cursor
- *   Ctrl Shift click     delete (Ctrl Alt click too) the face, vertex, guide, knot or stroke under the cursor
+ *   Ctrl Shift click     delete (Ctrl Alt click too) the live construct, face, vertex, guide, knot or stroke under the cursor
+ *   Delete               delete the active construct, or the picked pencil guide
  *   Ctrl / Ctrl Alt wheel  over a live construct: its main / second count (sides, divisions, rows, points around);
  *                        the plain wheel always zooms
  *   Enter                freeze the active construct (and finish a cylinder); Esc cancels, then leaves
