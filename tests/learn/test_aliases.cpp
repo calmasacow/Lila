@@ -1,0 +1,55 @@
+#include <doctest/doctest.h>
+
+#include "core/Aliases.h"
+#include "ops/Command.h"
+#include "scene/Graph.h"
+
+using namespace lila;
+using json = nlohmann::json;
+
+TEST_CASE("an old command name runs the renamed command")
+{
+    aliases::add("command", "polyCubeOld", "polyCube", "0.28.0");
+    ops::execute("newScene", json::object());
+    const json made = ops::execute("polyCubeOld", json::object());
+    CHECK(made.is_array());
+    CHECK(ops::find("polyCubeOld") == ops::find("polyCube"));
+    CHECK(aliases::peek("command", "polyCubeOld") == std::optional<std::string>("polyCube"));
+    aliases::remove("command", "polyCubeOld");
+    CHECK(ops::find("polyCubeOld") == nullptr);
+}
+
+TEST_CASE("an old flag name reaches the renamed flag")
+{
+    aliases::add("flag", "polyCube.edgeLength", "width", "0.28.0");
+    ops::execute("newScene", json::object());
+    const std::string cube = ops::execute("polyCube", {{"edgeLength", 3.0}})[0];
+    CHECK(ops::execute("meshInfo", {{"args", {cube}}})["boundsMax"][0].get<double>() == doctest::Approx(1.5));
+    aliases::remove("flag", "polyCube.edgeLength");
+    CHECK_THROWS(ops::execute("polyCube", {{"edgeLength", 3.0}}));
+}
+
+TEST_CASE("an old attr name resolves on getAttr and setAttr")
+{
+    ops::execute("newScene", json::object());
+    const std::string cube = ops::execute("polyCube", json::object())[0];
+    aliases::add("attr", "*.moveX", "translateX", "0.28.0");
+    ops::execute("setAttr", {{"args", {cube + ".moveX", 2.5}}});
+    CHECK(ops::execute("getAttr", {{"args", {cube + ".translateX"}}}).get<double>() == doctest::Approx(2.5));
+    CHECK(ops::execute("getAttr", {{"args", {cube + ".moveX"}}}).get<double>() == doctest::Approx(2.5));
+    aliases::remove("attr", "*.moveX");
+}
+
+TEST_CASE("alias chains resolve to the newest name, and files load")
+{
+    std::vector<std::string> errors;
+    aliases::load({{"aliases", {{{"kind", "action"}, {"old", "a.one"}, {"new", "a.two"}, {"since", "0.1"}},
+                                {{"kind", "action"}, {"old", "a.two"}, {"new", "a.three"}, {"since", "0.2"}},
+                                {{"kind", "action"}, {"old", "bad"}}}}},
+                  &errors);
+    CHECK(errors.size() == 1);
+    CHECK(aliases::peek("action", "a.one") == std::optional<std::string>("a.three"));
+    CHECK(ops::execute("aliases", {{"resolve", {"action", "a.one"}}}) == "a.three");
+    aliases::remove("action", "a.one");
+    aliases::remove("action", "a.two");
+}

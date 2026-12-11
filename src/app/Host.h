@@ -30,6 +30,9 @@ struct Options
     size_t workerIndex = 0;
     /** --change-stream [port]: serve the change stream on 127.0.0.1 during a batch run; -1 when not given. */
     int changeStreamPort = -1;
+    /** --verify-lessons [packages...]: replay and check every built-in and extension lesson, plus those given. */
+    bool verifyLessons = false;
+    std::vector<std::string> verifyLessonPaths;
     /** --version: print it and exit. */
     bool printVersion = false;
     /** -h/--help: print the usage and exit. */

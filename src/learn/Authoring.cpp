@@ -1,0 +1,395 @@
+#include "learn/Authoring.h"
+
+#include "core/Paths.h"
+#include "io/SceneFile.h"
+#include "learn/Checks.h"
+#include "learn/Replay.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <format>
+#include <map>
+#include <optional>
+#include <set>
+
+namespace lila::learn::authoring
+{
+namespace fs = std::filesystem;
+
+namespace
+{
+std::optional<Draft>& draftSlot()
+{
+    static std::optional<Draft> d;
+    return d;
+}
+
+/** model, uv, texture, or empty for commands that don't say (selection, undo). */
+std::string areaOf(const std::string& command)
+{
+    if (command.starts_with("select") || command == "undo" || command == "redo")
+        return {};
+    if (command.starts_with("uv"))
+        return "uv";
+    for (const char* word : {"aterial", "exture", "aint", "bake", "Bake", "ayer", "olor"})
+        if (command.find(word) != std::string::npos)
+            return "texture";
+    return "model";
+}
+
+std::string areaOf(const Step& s)
+{
+    std::map<std::string, int> votes;
+    for (const Call& c : s.solution)
+        if (std::string a = areaOf(c.command); !a.empty())
+            ++votes[a];
+    std::string best;
+    int most = 0;
+    for (const auto& [a, n] : votes)
+        if (n > most)
+            best = a, most = n;
+    return best;
+}
+
+const char* areaTitle(const std::string& area)
+{
+    if (area == "uv")
+        return "UVs";
+    if (area == "texture")
+        return "Texture";
+    return "Model";
+}
+
+/** "polyExtrude" -> "Poly extrude", a fallback step title. */
+std::string commandTitle(const std::string& command)
+{
+    std::string out;
+    for (char c : command)
+    {
+        if (std::isupper(static_cast<unsigned char>(c)) && !out.empty())
+            out += ' ', out += char(std::tolower(static_cast<unsigned char>(c)));
+        else
+            out += c;
+    }
+    if (!out.empty())
+        out[0] = char(std::toupper(static_cast<unsigned char>(out[0])));
+    return out;
+}
+
+void copyFile(const fs::path& from, const fs::path& to)
+{
+    std::error_code ec;
+    fs::create_directories(to.parent_path(), ec);
+    fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
+    if (ec)
+        throw std::runtime_error("can't copy " + paths::toUtf8(from) + ": " + ec.message());
+}
+} // namespace
+
+std::vector<Call> collapseUndos(std::vector<Call> calls)
+{
+    for (const Call& c : calls)
+        if (c.command == "redo")
+            return calls;
+    std::vector<Call> out;
+    for (Call& c : calls)
+    {
+        if (c.command == "undo")
+        {
+            // Selection commands are undoable too, so an undo takes back the newest call of any kind.
+            if (!out.empty())
+                out.pop_back();
+            continue;
+        }
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+Lesson fromRecording(const fs::path& recordingDir, const FromRecordingOptions& o)
+{
+    replay::Recording rec = replay::load(recordingDir);
+    if (rec.checkpoints.empty())
+        throw std::runtime_error("the recording has no checkpoints");
+
+    Lesson l;
+    l.title = o.title.empty() ? "Untitled lesson" : o.title;
+    l.id = o.id.empty() ? idFromTitle(l.title) : o.id;
+    l.testedWith = rec.manifest.value("lila", std::string());
+    l.minLila = l.testedWith;
+
+    // Boundaries: the start, every marker, and the end when work followed the last marker.
+    std::vector<const replay::Checkpoint*> bounds;
+    for (const replay::Checkpoint& c : rec.checkpoints)
+        if (c.reason == "start" || c.reason == "marker")
+            bounds.push_back(&c);
+    const replay::Checkpoint* end = nullptr;
+    for (const replay::Checkpoint& c : rec.checkpoints)
+        if (c.reason == "end")
+            end = &c;
+    if (end && !bounds.empty() && !rec.commandsBetween(bounds.back()->time, end->time, o.includeAgent).empty())
+        bounds.push_back(end);
+    if (bounds.size() < 2)
+        throw std::runtime_error("the recording has no step: drop a marker after each step while recording");
+
+    Chapter chapter{"ch1", l.title, {}, json::object()};
+    for (size_t i = 1; i < bounds.size(); ++i)
+    {
+        const replay::Checkpoint& a = *bounds[i - 1];
+        const replay::Checkpoint& b = *bounds[i];
+        Step s;
+        s.id = std::format("s{}", i);
+        s.solution = collapseUndos(rec.commandsBetween(a.time, b.time, o.includeAgent));
+        s.title = !b.note.empty() ? b.note : !s.solution.empty() ? commandTitle(s.solution.back().command) : std::format("Step {}", i);
+        s.startCheckpoint = paths::toUtf8(rec.dir / paths::fromUtf8(a.file));
+        s.endCheckpoint = paths::toUtf8(rec.dir / paths::fromUtf8(b.file));
+        s.startTime = a.time;
+        s.endTime = b.time;
+
+        std::set<std::string> seen;
+        for (const json& e : rec.events)
+        {
+            const double t = e.value("t", 0.0);
+            if (t <= a.time || t > b.time)
+                continue;
+            const std::string type = e.value("type", std::string());
+            if ((type == "action" || type == "tool") && e.contains("id"))
+            {
+                const std::string id = e.value("id", std::string());
+                if (!id.empty() && seen.insert("action:" + id).second)
+                    s.targets.push_back({"action", id, e.value("label", std::string()), false});
+            }
+        }
+        // Scripted takes have no UI actions; the commands still give Show me something to point at.
+        if (s.targets.empty())
+            for (const Call& c : s.solution)
+                if (!c.command.starts_with("select") && seen.insert("command:" + c.command).second)
+                    s.targets.push_back({"command", c.command, {}, false});
+
+        s.checks = checks::suggest(a.summary, b.summary, s.solution);
+        chapter.steps.push_back(std::move(s));
+    }
+    l.chapters.push_back(std::move(chapter));
+    l.minutes = std::max(1, int(std::round(rec.duration / 60.0)));
+    if (o.autoChapter)
+        autoChapter(l);
+    return l;
+}
+
+void autoChapter(Lesson& l)
+{
+    std::vector<Step> steps;
+    for (Chapter& c : l.chapters)
+        for (Step& s : c.steps)
+            steps.push_back(std::move(s));
+    l.chapters.clear();
+    std::string area;
+    double lastEnd = 0.0;
+    for (Step& s : steps)
+    {
+        std::string a = areaOf(s);
+        if (a.empty())
+            a = area.empty() ? "model" : area;
+        const bool gap = !l.chapters.empty() && s.startTime - lastEnd >= 120.0;
+        if (l.chapters.empty() || a != area || gap)
+        {
+            Chapter c;
+            c.id = std::format("ch{}", l.chapters.size() + 1);
+            c.title = areaTitle(a);
+            l.chapters.push_back(std::move(c));
+            area = a;
+        }
+        lastEnd = s.endTime;
+        l.chapters.back().steps.push_back(std::move(s));
+    }
+}
+
+int flatIndex(const Lesson& l, const std::string& stepId)
+{
+    int i = 0;
+    for (const Chapter& c : l.chapters)
+        for (const Step& s : c.steps)
+        {
+            if (s.id == stepId)
+                return i;
+            ++i;
+        }
+    return -1;
+}
+
+Step* stepAt(Lesson& l, int flat)
+{
+    int i = 0;
+    for (Chapter& c : l.chapters)
+        for (Step& s : c.steps)
+            if (i++ == flat)
+                return &s;
+    return nullptr;
+}
+
+bool regenerate(Lesson& l, int from, const fs::path& workDir, std::string* err)
+{
+    std::error_code ec;
+    fs::create_directories(workDir, ec);
+    static int counter = 0;
+    for (int k = from; Step* s = stepAt(l, k); ++k)
+    {
+        try
+        {
+            replay::openCheckpoint(l.resolve(s->startCheckpoint));
+        }
+        catch (const std::exception& e)
+        {
+            if (err)
+                *err = std::format("step '{}': {}", s->title, e.what());
+            return false;
+        }
+        std::string why;
+        if (!replay::run(s->solution, nullptr, &why))
+        {
+            if (err)
+                *err = std::format("step '{}' no longer replays: {}", s->title, why);
+            return false;
+        }
+        const fs::path out = workDir / std::format("regen_{:04}.lila", ++counter);
+        io::saveCopy(out);
+        s->endCheckpoint = paths::toUtf8(out);
+        if (Step* next = stepAt(l, k + 1))
+            next->startCheckpoint = s->endCheckpoint;
+    }
+    return true;
+}
+
+bool trim(Lesson& l, const std::string& stepId, std::vector<int> indices, const fs::path& workDir, std::string* err)
+{
+    const int k = flatIndex(l, stepId);
+    Step* s = stepAt(l, k);
+    if (!s)
+    {
+        if (err)
+            *err = "no step " + stepId;
+        return false;
+    }
+    std::ranges::sort(indices, std::greater<>());
+    for (int i : indices)
+        if (i >= 0 && i < int(s->solution.size()))
+            s->solution.erase(s->solution.begin() + i);
+    return regenerate(l, k, workDir, err);
+}
+
+bool replaceStep(Lesson& l, const std::string& stepId, const fs::path& recordingDir, const fs::path& workDir, std::string* err)
+{
+    const int k = flatIndex(l, stepId);
+    Step* s = stepAt(l, k);
+    if (!s)
+    {
+        if (err)
+            *err = "no step " + stepId;
+        return false;
+    }
+    replay::Recording rec;
+    try
+    {
+        rec = replay::load(recordingDir);
+    }
+    catch (const std::exception& e)
+    {
+        if (err)
+            *err = e.what();
+        return false;
+    }
+    if (rec.checkpoints.empty())
+    {
+        if (err)
+            *err = "the re-recording has no checkpoints";
+        return false;
+    }
+    const replay::Checkpoint& first = rec.checkpoints.front();
+    const replay::Checkpoint& last = rec.checkpoints.back();
+    s->solution = collapseUndos(rec.commandsBetween(first.time, last.time, true));
+    s->endCheckpoint = paths::toUtf8(rec.dir / paths::fromUtf8(last.file));
+    // Keep the author's accepted checks; refresh the suggestions from the new take.
+    std::erase_if(s->checks, [](const Check& c) { return c.state == "suggested"; });
+    for (Check& c : checks::suggest(first.summary, last.summary, s->solution))
+    {
+        c.id = "r" + c.id;
+        s->checks.push_back(std::move(c));
+    }
+    if (Step* next = stepAt(l, k + 1))
+    {
+        next->startCheckpoint = s->endCheckpoint;
+        return regenerate(l, k + 1, workDir, err);
+    }
+    return true;
+}
+
+fs::path save(const Lesson& lesson, const fs::path& root, const fs::path& recording)
+{
+    if (!validId(lesson.id))
+        throw std::runtime_error("lesson id '" + lesson.id + "' is not valid");
+    const fs::path dir = root / paths::fromUtf8(lesson.id);
+    const fs::path staged = dir / "checkpoints.new";
+    std::error_code ec;
+    fs::remove_all(staged, ec);
+    fs::create_directories(staged, ec);
+
+    Lesson out = lesson;
+    std::map<fs::path, std::string> copied;
+    int next = 0;
+    auto place = [&](std::string& stored) {
+        if (stored.empty())
+            return;
+        const fs::path from = lesson.resolve(stored);
+        auto it = copied.find(from);
+        if (it == copied.end())
+        {
+            const std::string name = std::format("{:03}.lila", next++);
+            copyFile(from, staged / name);
+            it = copied.emplace(from, "checkpoints/" + name).first;
+        }
+        stored = it->second;
+    };
+    for (Chapter& c : out.chapters)
+        for (Step& s : c.steps)
+        {
+            place(s.startCheckpoint);
+            place(s.endCheckpoint);
+        }
+    fs::remove_all(dir / "checkpoints", ec);
+    fs::rename(staged, dir / "checkpoints", ec);
+    if (ec)
+        throw std::runtime_error("can't write " + paths::toUtf8(dir / "checkpoints") + ": " + ec.message());
+
+    if (!recording.empty() && fs::exists(recording / "journal.jsonl"))
+    {
+        copyFile(recording / "journal.jsonl", dir / "recording" / "journal.jsonl");
+        if (fs::exists(recording / "recording.json"))
+            copyFile(recording / "recording.json", dir / "recording" / "recording.json");
+    }
+    else if (!lesson.root.empty() && lesson.root != dir && fs::exists(lesson.root / "recording"))
+        fs::copy(lesson.root / "recording", dir / "recording", fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+    if (!lesson.thumbnail.empty() && !lesson.root.empty() && lesson.root != dir && fs::exists(lesson.resolve(lesson.thumbnail)))
+        copyFile(lesson.resolve(lesson.thumbnail), dir / paths::fromUtf8(lesson.thumbnail));
+
+    out.root = dir;
+    writePackage(out, dir);
+    return dir;
+}
+
+Draft* current()
+{
+    return draftSlot() ? &*draftSlot() : nullptr;
+}
+
+Draft& setCurrent(Draft d)
+{
+    draftSlot() = std::move(d);
+    return *draftSlot();
+}
+
+void clearCurrent()
+{
+    draftSlot().reset();
+}
+} // namespace lila::learn::authoring

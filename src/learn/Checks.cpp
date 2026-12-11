@@ -1,0 +1,464 @@
+#include "learn/Checks.h"
+
+#include "geo/Mesh.h"
+#include "ops/Command.h"
+#include "scene/Graph.h"
+#include "scene/MeshNodes.h"
+#include "scene/Node.h"
+#include "uv/Metrics.h"
+#include "uv/Uv.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <set>
+
+namespace lila::learn::checks
+{
+using namespace lila::scene;
+
+namespace
+{
+std::vector<Node*> meshes()
+{
+    Graph& g = Graph::current();
+    std::vector<Node*> out;
+    for (NodeId id : g.nodes())
+        if (Node* n = g.node(id); n && n->type().isA("mesh"))
+            out.push_back(n);
+    return out;
+}
+
+MeshPtr meshOf(Node* n)
+{
+    try
+    {
+        return n->as<MeshPtr>(MeshNode::kOutMesh);
+    }
+    catch (const std::exception&)
+    {
+        return nullptr;
+    }
+}
+
+/** The named mesh when it exists, else every mesh. */
+std::vector<Node*> candidates(const json& params)
+{
+    const std::string name = params.value("node", std::string());
+    if (!name.empty())
+        if (Node* n = Graph::current().find(name); n && n->type().isA("mesh"))
+            return {n};
+    return meshes();
+}
+
+std::string uvSetOf(const json& params)
+{
+    const std::string s = params.value("uvSet", std::string());
+    return s.empty() ? uv::currentUvSet() : s;
+}
+
+bool hasUvLayer(const geo::Mesh& m, const std::string& set)
+{
+    const geo::Attribute* a = m.cornerAttrs().find(set);
+    if (!a)
+        return false;
+    // A layer of all-zero uvs is no unwrap at all.
+    if (a->type() != geo::AttrType::Float2)
+        return false;
+    for (const glm::vec2& v : a->values<glm::vec2>())
+        if (v.x != 0.0f || v.y != 0.0f)
+            return true;
+    return false;
+}
+
+/** Runs one test per candidate mesh; the passing one, else the best score. */
+template <class Fn> Result best(const Check& c, Fn&& test)
+{
+    Result r;
+    r.id = c.id;
+    std::vector<Node*> nodes = candidates(c.params);
+    if (nodes.empty())
+    {
+        r.detail = "no mesh in the scene";
+        return r;
+    }
+    Graph::current().evaluate();
+    bool any = false;
+    for (Node* n : nodes)
+    {
+        MeshPtr m = meshOf(n);
+        if (!m)
+            continue;
+        Result t = test(*m);
+        t.id = c.id;
+        t.node = n->name();
+        if (!any || t.pass > r.pass || (t.pass == r.pass && t.score > r.score))
+            r = t;
+        any = true;
+        if (r.pass)
+            break;
+    }
+    if (!any)
+        r.detail = "no mesh with geometry";
+    return r;
+}
+
+double closeness(double value, double lo, double hi)
+{
+    if (value >= lo && value <= hi)
+        return 1.0;
+    const double span = std::max(1.0, hi - lo);
+    const double off = value < lo ? lo - value : value - hi;
+    return std::clamp(1.0 - off / (span + std::max(std::abs(lo), std::abs(hi))), 0.0, 0.99);
+}
+
+bool jsonClose(const json& a, const json& b, double tol)
+{
+    if (a.is_number() && b.is_number())
+        return std::abs(a.get<double>() - b.get<double>()) <= tol;
+    if (a.is_array() && b.is_array())
+    {
+        if (a.size() != b.size())
+            return false;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (!jsonClose(a[i], b[i], tol))
+                return false;
+        return true;
+    }
+    if (a.is_boolean() && b.is_number())
+        return (a.get<bool>() ? 1.0 : 0.0) == b.get<double>();
+    if (a.is_number() && b.is_boolean())
+        return jsonClose(b, a, tol);
+    return a == b;
+}
+
+Result failed(const Check& c, std::string why)
+{
+    Result r;
+    r.id = c.id;
+    r.error = true;
+    r.detail = std::move(why);
+    return r;
+}
+
+std::string fmtNum(double v)
+{
+    std::string s = std::format("{:.3f}", v);
+    while (!s.empty() && s.back() == '0')
+        s.pop_back();
+    if (!s.empty() && s.back() == '.')
+        s.pop_back();
+    return s;
+}
+} // namespace
+
+std::vector<std::string> types()
+{
+    return {"meshExists", "faceCount", "hasUVs", "uvStretch", "uvOverlap", "materialAssigned", "attribute", "nodeExists"};
+}
+
+std::string label(const Check& c)
+{
+    const json& p = c.params;
+    const std::string node = p.value("node", std::string());
+    const std::string on = node.empty() ? std::string() : " on " + node;
+    if (c.type == "meshExists")
+        return node.empty() ? "A mesh exists" : "Mesh " + node + " exists";
+    if (c.type == "faceCount")
+        return std::format("Face count {} to {}{}", p.value("min", 0), p.value("max", 0), on);
+    if (c.type == "hasUVs")
+        return "Has UVs" + on;
+    if (c.type == "uvStretch")
+        return std::format("UV stretch under {}{}", fmtNum(p.value("max", 0.25)), on);
+    if (c.type == "uvOverlap")
+        return p.value("maxFaces", 0) == 0 ? "No overlapping UVs" + on : std::format("At most {} overlapping UV faces{}", p.value("maxFaces", 0), on);
+    if (c.type == "materialAssigned")
+    {
+        const std::string mat = p.value("material", std::string());
+        return (mat.empty() ? std::string("A material is assigned") : "Material " + mat + " is assigned") + on;
+    }
+    if (c.type == "attribute")
+        return p.value("plug", std::string("?")) + " is " + p.value("value", json()).dump();
+    if (c.type == "nodeExists")
+        return "A " + p.value("type", std::string("?")) + " exists";
+    return c.type;
+}
+
+Result evaluate(const Check& c)
+{
+    const json& p = c.params;
+    try
+    {
+        if (c.type == "meshExists")
+        {
+            Result r;
+            r.id = c.id;
+            const std::string node = p.value("node", std::string());
+            if (!node.empty())
+            {
+                Node* n = Graph::current().find(node);
+                r.pass = n && n->type().isA("mesh");
+                // A learner's mesh under another name still counts when it is the only kind of thing asked for.
+                if (!r.pass && !meshes().empty())
+                {
+                    r.pass = true;
+                    r.node = meshes().front()->name();
+                }
+                r.detail = r.pass ? "found" : "no mesh yet";
+            }
+            else
+            {
+                const int want = p.value("min", 1);
+                const int have = int(meshes().size());
+                r.pass = have >= want;
+                r.detail = std::format("{} of {} meshes", have, want);
+                r.score = want > 0 ? std::min(1.0, double(have) / want) : 1.0;
+            }
+            if (r.pass)
+                r.score = 1.0;
+            return r;
+        }
+        if (c.type == "faceCount")
+        {
+            const int lo = p.value("min", 0), hi = p.value("max", 1 << 30);
+            return best(c, [&](const geo::Mesh& m) {
+                Result r;
+                const int f = int(m.numFaces());
+                r.pass = f >= lo && f <= hi;
+                r.score = closeness(f, lo, hi);
+                r.detail = std::format("{} faces, wanted {} to {}", f, lo, hi);
+                return r;
+            });
+        }
+        if (c.type == "hasUVs")
+        {
+            const std::string set = uvSetOf(p);
+            return best(c, [&](const geo::Mesh& m) {
+                Result r;
+                r.pass = hasUvLayer(m, set);
+                r.score = r.pass ? 1.0 : 0.0;
+                r.detail = r.pass ? "has UVs" : "no UVs in " + set;
+                return r;
+            });
+        }
+        if (c.type == "uvStretch")
+        {
+            const std::string set = uvSetOf(p);
+            const double maxStretch = p.value("max", 0.25);
+            return best(c, [&](const geo::Mesh& m) {
+                Result r;
+                if (!hasUvLayer(m, set))
+                {
+                    r.detail = "no UVs";
+                    return r;
+                }
+                const auto d = uv::faceDistortion(m, set);
+                const uv::DistortionSummary s = uv::summarize(m, d);
+                r.pass = s.meanAngle <= maxStretch && s.folded == 0;
+                r.score = r.pass ? 1.0 : std::clamp(maxStretch / std::max(1e-6, s.meanAngle), 0.0, 0.99);
+                r.detail = std::format("stretch {}, wanted under {}{}", fmtNum(s.meanAngle), fmtNum(maxStretch),
+                                       s.folded ? std::format(", {} flipped faces", s.folded) : std::string());
+                return r;
+            });
+        }
+        if (c.type == "uvOverlap")
+        {
+            const std::string set = uvSetOf(p);
+            const size_t allowed = size_t(std::max(0, p.value("maxFaces", 0)));
+            return best(c, [&](const geo::Mesh& m) {
+                Result r;
+                if (!hasUvLayer(m, set))
+                {
+                    r.detail = "no UVs";
+                    return r;
+                }
+                std::vector<uint8_t> flags;
+                const size_t n = uv::overlappingFaces(m, set, flags);
+                r.pass = n <= allowed;
+                r.score = r.pass ? 1.0 : std::clamp(1.0 - double(n - allowed) / std::max<double>(1, m.numFaces()), 0.0, 0.99);
+                r.detail = std::format("{} overlapping faces", n);
+                return r;
+            });
+        }
+        if (c.type == "materialAssigned")
+        {
+            const std::string want = p.value("material", std::string());
+            Result r;
+            r.id = c.id;
+            std::vector<Node*> nodes = candidates(p);
+            if (nodes.empty())
+            {
+                r.detail = "no mesh in the scene";
+                return r;
+            }
+            for (Node* n : nodes)
+            {
+                const json slots = ops::execute("listMaterials", {{"args", {n->path()}}});
+                for (const json& o : slots)
+                    for (const json& s : o.value("slots", json::array()))
+                        if (s.value("material", false) && (want.empty() || s.value("slot", std::string()) == want))
+                        {
+                            r.pass = true;
+                            r.score = 1.0;
+                            r.node = n->name();
+                            r.detail = "material " + s.value("slot", std::string());
+                            return r;
+                        }
+            }
+            r.detail = want.empty() ? "no material assigned" : want + " not assigned";
+            return r;
+        }
+        if (c.type == "attribute")
+        {
+            Result r;
+            r.id = c.id;
+            const std::string plug = p.value("plug", std::string());
+            if (plug.empty())
+                return failed(c, "attribute check without a plug");
+            json value;
+            try
+            {
+                value = ops::execute("getAttr", {{"args", {plug}}});
+            }
+            catch (const std::exception&)
+            {
+                r.detail = plug + " not found";
+                return r;
+            }
+            r.pass = jsonClose(value, p.value("value", json()), p.value("tolerance", 1e-3));
+            r.score = r.pass ? 1.0 : 0.0;
+            r.detail = plug + " is " + value.dump();
+            return r;
+        }
+        if (c.type == "nodeExists")
+        {
+            Result r;
+            r.id = c.id;
+            const std::string type = p.value("type", std::string());
+            const int want = p.value("min", 1);
+            int have = 0;
+            Graph& g = Graph::current();
+            for (NodeId id : g.nodes())
+                if (Node* n = g.node(id); n && n->type().isA(type))
+                    ++have;
+            r.pass = have >= want;
+            r.score = r.pass ? 1.0 : (want > 0 ? double(have) / want : 0.0);
+            r.detail = std::format("{} {}", have, type);
+            return r;
+        }
+        return failed(c, "unknown check type '" + c.type + "'");
+    }
+    catch (const std::exception& e)
+    {
+        return failed(c, e.what());
+    }
+}
+
+std::vector<Result> evaluate(const Step& step)
+{
+    std::vector<Result> out;
+    for (const Check& c : step.checks)
+        if (c.state == "accepted")
+            out.push_back(evaluate(c));
+    return out;
+}
+
+bool allPass(const std::vector<Result>& results)
+{
+    return std::ranges::all_of(results, [](const Result& r) { return r.pass; });
+}
+
+json summarize()
+{
+    json out = {{"meshes", json::object()}};
+    Graph& g = Graph::current();
+    g.evaluate();
+    const std::string set = uv::currentUvSet();
+    for (Node* n : meshes())
+    {
+        MeshPtr m = meshOf(n);
+        json e = {{"faces", m ? int(m->numFaces()) : 0}, {"uvs", m && hasUvLayer(*m, set)}};
+        if (m && hasUvLayer(*m, set))
+        {
+            std::vector<uint8_t> flags;
+            e["overlaps"] = uv::overlappingFaces(*m, set, flags);
+            e["stretch"] = uv::summarize(*m, uv::faceDistortion(*m, set)).meanAngle;
+        }
+        json mats = json::array();
+        try
+        {
+            for (const json& o : ops::execute("listMaterials", {{"args", {n->path()}}}))
+                for (const json& s : o.value("slots", json::array()))
+                    if (s.value("material", false))
+                        mats.push_back(s.value("slot", std::string()));
+        }
+        catch (const std::exception&)
+        {
+        }
+        e["materials"] = mats;
+        out["meshes"][n->name()] = e;
+    }
+    return out;
+}
+
+std::vector<Check> suggest(const json& before, const json& after, const std::vector<Call>& calls)
+{
+    std::vector<Check> out;
+    int next = 1;
+    auto add = [&](std::string type, json params) {
+        Check c;
+        c.id = std::format("c{}", next++);
+        c.type = std::move(type);
+        c.params = std::move(params);
+        c.state = "suggested";
+        out.push_back(std::move(c));
+    };
+    const json bm = before.is_object() ? before.value("meshes", json::object()) : json::object();
+    const json am = after.is_object() ? after.value("meshes", json::object()) : json::object();
+
+    std::set<std::string> uvTouched, matTouched;
+    bool anyUvCommand = false, anyMaterialCommand = false;
+    for (const Call& c : calls)
+    {
+        anyUvCommand = anyUvCommand || c.command.starts_with("uv");
+        anyMaterialCommand = anyMaterialCommand || c.command.find("aterial") != std::string::npos;
+    }
+
+    for (auto& [name, a] : am.items())
+    {
+        const bool created = !bm.contains(name);
+        const json b = created ? json::object() : bm[name];
+        const int faces = a.value("faces", 0);
+        if (created)
+            add("meshExists", {{"node", name}});
+        if (created || b.value("faces", -1) != faces)
+        {
+            // A third either side: room for the learner's own take without accepting something else entirely.
+            const int lo = std::max(1, int(std::floor(faces * 0.67)));
+            const int hi = std::max(lo, int(std::ceil(faces * 1.5)));
+            add("faceCount", {{"node", name}, {"min", lo}, {"max", hi}});
+        }
+        if (a.value("uvs", false) && (anyUvCommand || !b.value("uvs", false)) && uvTouched.insert(name).second)
+        {
+            add("hasUVs", {{"node", name}});
+            const double stretch = a.value("stretch", 0.0);
+            add("uvStretch", {{"node", name}, {"max", std::max(0.1, std::ceil(stretch * 2.0 * 100.0) / 100.0)}});
+            add("uvOverlap", {{"node", name}, {"maxFaces", a.value("overlaps", 0)}});
+        }
+        const json mats = a.value("materials", json::array());
+        if (!mats.empty() && (anyMaterialCommand || mats != b.value("materials", json::array())) && matTouched.insert(name).second)
+            add("materialAssigned", {{"node", name}, {"material", mats.front()}});
+    }
+
+    std::set<std::string> plugs;
+    for (const Call& c : calls)
+    {
+        if (c.command != "setAttr")
+            continue;
+        const json args = c.call.value("args", json::array());
+        if (args.size() >= 2 && args[0].is_string() && plugs.insert(args[0].get<std::string>()).second)
+            add("attribute", {{"plug", args[0]}, {"value", args[1]}, {"tolerance", 1e-3}});
+    }
+    return out;
+}
+} // namespace lila::learn::checks

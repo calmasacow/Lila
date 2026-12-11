@@ -1,0 +1,220 @@
+#include <doctest/doctest.h>
+
+#include "core/Paths.h"
+#include "learn/Authoring.h"
+#include "learn/Library.h"
+#include "learn/Progress.h"
+#include "learn/Recorder.h"
+#include "learn/Replay.h"
+#include "learn/Runner.h"
+#include "learn/Verify.h"
+#include "ops/Command.h"
+#include "scene/Graph.h"
+
+#include <filesystem>
+
+using namespace lila;
+namespace paths = lila::paths;
+using namespace lila::learn;
+namespace fs = std::filesystem;
+
+namespace
+{
+json ui(const char* name, json call = json::object())
+{
+    return ops::execute(name, call, CallSource::UI);
+}
+
+/** A cube, an extrude and an unwrap, with a marker after each: the take the pipeline tests cut into a lesson. */
+fs::path recordTake(const fs::path& dir)
+{
+    fs::remove_all(dir);
+    ops::execute("newScene", json::object());
+    std::string err;
+    REQUIRE(recorder::start({dir, 0.0}, &err));
+    const std::string cube = ui("polyCube", {{"name", "box"}})[0];
+    recorder::marker("Make a cube");
+    ui("selectComponents", {{"args", {cube}}, {"faces", {0}}});
+    ui("polyExtrude", {{"thickness", 0.5}});
+    // An undo straight after a mistake, which the lesson should not keep.
+    ui("polyExtrude", {{"thickness", 0.5}});
+    ui("undo");
+    recorder::marker("Extrude the top");
+    ui("select", {{"args", {cube}}});
+    ui("uvAutoSeams");
+    ui("uvUnwrap");
+    recorder::marker("Unwrap it");
+    const fs::path out = recorder::stop();
+    CHECK(out == dir);
+    return dir;
+}
+
+void acceptAll(Lesson& l)
+{
+    for (Chapter& c : l.chapters)
+        for (Step& s : c.steps)
+        {
+            for (Check& ch : s.checks)
+                ch.state = "accepted";
+            for (Target& t : s.targets)
+                t.accepted = true;
+        }
+}
+} // namespace
+
+TEST_CASE("a recording becomes a lesson that verifies and can be followed")
+{
+    const fs::path root = fs::temp_directory_path() / "lila_learn_pipeline";
+    const fs::path rec = recordTake(root / "take");
+
+    replay::Recording r = replay::load(rec);
+    CHECK(r.checkpoints.size() == 5); // start, three markers, end
+    CHECK(r.commandsBetween(0, 1e9).size() >= 6);
+
+    authoring::FromRecordingOptions o;
+    o.title = "Test Cube";
+    Lesson l = authoring::fromRecording(rec, o);
+    CHECK(l.id == "test-cube");
+    REQUIRE(l.stepCount() == 3);
+    const Step* extrude = l.findStep("s2");
+    REQUIRE(extrude);
+    CHECK(extrude->title == "Extrude the top");
+    // selectComponents, one polyExtrude: the undone extrude and its undo are gone.
+    CHECK(extrude->solution.size() == 2);
+    CHECK(std::ranges::count_if(extrude->solution, [](const Call& c) { return c.command == "polyExtrude"; }) == 1);
+    CHECK(std::ranges::any_of(extrude->checks, [](const Check& c) { return c.type == "faceCount"; }));
+    const Step* unwrap = l.findStep("s3");
+    CHECK(std::ranges::any_of(unwrap->checks, [](const Check& c) { return c.type == "uvOverlap"; }));
+    // Auto-chaptering put the unwrap in its own UV chapter.
+    CHECK(l.chapters.size() == 2);
+    CHECK(l.chapters.back().title == "UVs");
+
+    acceptAll(l);
+    const fs::path saved = authoring::save(l, root / "lessons", rec);
+    CHECK(fs::exists(saved / "checkpoints"));
+    CHECK(fs::exists(saved / "recording" / "journal.jsonl"));
+    const Lesson back = loadPackage(saved);
+    CHECK(back.findStep("s1")->startCheckpoint.starts_with("checkpoints/"));
+
+    const verify::Report report = verify::run(back);
+    INFO(report.toJson().dump(2));
+    CHECK(report.ok());
+    CHECK(report.passed == 3);
+
+    // Follow it as a learner.
+    library::addSource({"user", root / "lessons", "test"});
+    progress::reload();
+    std::vector<std::string> events;
+    const int listener = runner::addListener([&](const std::string& e, const json&) { events.push_back(e); });
+    std::string err;
+    REQUIRE(runner::start("test-cube", false, &err));
+    CHECK(scene::Graph::current().find("box") == nullptr); // the first step starts from the empty start checkpoint
+    CHECK_FALSE(runner::state().passed);
+    CHECK_FALSE(runner::next());
+    REQUIRE(runner::doItForMe(&err));
+    CHECK(runner::state().passed);
+    CHECK(runner::next());
+    CHECK(runner::step()->id == "s2");
+    CHECK(runner::closeEnough());
+    CHECK(runner::step()->id == "s3");
+    CHECK(progress::step(back, *back.findStep("s2")).closeEnough);
+    REQUIRE(runner::skipToChapter(0, &err));
+    CHECK(runner::step()->id == "s1");
+    REQUIRE(runner::goToStep("s3", true, &err));
+    REQUIRE(runner::doItForMe(&err));
+    CHECK(runner::state().passed);
+    CHECK(std::ranges::count(events, std::string("finished")) == 1);
+    CHECK(std::ranges::count(events, std::string("chapterDone")) == 2);
+
+    // Resume lands in the learner's own scene at the saved step.
+    runner::pause();
+    runner::stop();
+    CHECK(fs::exists(progress::scenePath("test-cube")));
+    REQUIRE(runner::start("test-cube", true, &err));
+    CHECK(runner::step()->id == "s3");
+    CHECK(scene::Graph::current().find("box") != nullptr);
+    runner::stop();
+    runner::removeListener(listener);
+    library::removeSourcesOwned("test");
+}
+
+TEST_CASE("trimming a step replays the steps after it")
+{
+    const fs::path root = fs::temp_directory_path() / "lila_learn_trim";
+    const fs::path rec = recordTake(root / "take");
+    Lesson l = authoring::fromRecording(rec, {"trim-test", "Trim", false, false});
+    const std::string before = l.findStep("s3")->startCheckpoint;
+    std::string err;
+    // Dropping the face selection makes polyExtrude extrude nothing selected; it either fails loudly or the replay goes on.
+    const bool ok = authoring::trim(l, "s2", {1}, root / "work", &err);
+    if (ok)
+        CHECK(l.findStep("s3")->startCheckpoint != before);
+    else
+        CHECK_FALSE(err.empty());
+}
+
+TEST_CASE("health finds missing commands and flags, and aliases make them yellow")
+{
+    Lesson l;
+    l.id = "health-test";
+    Chapter c{"ch1", "Model", {}, json::object()};
+    Step s;
+    s.id = "s1";
+    s.solution = {{"noSuchCommand", json::object(), 0, "ui"}, {"polyCube", {{"noSuchFlag", 1}}, 0, "ui"}};
+    c.steps.push_back(s);
+    l.chapters.push_back(c);
+    verify::Report r = verify::health(l);
+    CHECK(r.health == "red");
+    CHECK(r.problems.size() == 2);
+
+    ops::execute("aliases", {{"add", {"command", "noSuchCommand", "polyCube", "0.28.0"}}});
+    l.chapters[0].steps[0].solution.pop_back();
+    r = verify::health(l);
+    CHECK(r.health == "yellow");
+}
+
+TEST_CASE("the lesson commands drive recording, editing and running")
+{
+    const fs::path root = fs::temp_directory_path() / "lila_learn_commands";
+    fs::remove_all(root);
+    ops::execute("newScene", json::object());
+    ops::execute("lessonRecord", {{"start", true}, {"dir", paths::toUtf8(root / "take")}, {"interval", 0.0}});
+    const std::string cube = ui("polyCube")[0];
+    ops::execute("lessonRecord", {{"marker", "Cube"}});
+    ui("setAttr", {{"args", {cube + ".translateX", 2.0}}});
+    ops::execute("lessonRecord", {{"marker", "Wider"}});
+    const json status = ops::execute("lessonRecord", {{"stop", true}});
+    CHECK(status["recording"] == false);
+
+    json draft = ops::execute("lessonFromRecording", {{"title", "Cmd Lesson"}});
+    CHECK(draft["id"] == "cmd-lesson");
+    const json step2 = draft["chapters"][0]["steps"][1];
+    std::string attrCheck;
+    for (const json& c : step2["checks"])
+        if (c["type"] == "attribute")
+            attrCheck = c["id"];
+    REQUIRE_FALSE(attrCheck.empty());
+    ops::execute("lessonEdit", {{"step", "s2"}, {"text", "Set {attr:" + cube + ".translateX} to 2."}, {"check", attrCheck}, {"checkState", "accepted"}});
+    ops::execute("lessonEdit", {{"step", "s1"}, {"addCheck", {{"type", "meshExists"}, {"params", json::object()}}}});
+    ops::execute("lessonEdit", {{"step", "s2"}, {"splitChapter", true}, {"chapterTitle", "Shape"}});
+    draft = ops::execute("lessonDraft", json::object());
+    CHECK(draft["chapters"].size() == 2);
+    CHECK(draft["chapters"][1]["title"] == "Shape");
+
+    const json saved = ops::execute("lessonSave", json::object());
+    CHECK(fs::exists(paths::fromUtf8(saved["dir"].get<std::string>()) / "lesson.json"));
+    const json listed = ops::execute("lessons", json::object());
+    CHECK(std::ranges::any_of(listed, [](const json& l) { return l["id"] == "cmd-lesson"; }));
+    CHECK(ops::execute("lessonVerify", {{"args", {"cmd-lesson"}}})["ok"] == true);
+
+    json run = ops::execute("lessonRun", {{"start", "cmd-lesson"}, {"fresh", true}});
+    CHECK(run["step"] == "s1");
+    CHECK(run["passed"] == false);
+    run = ops::execute("lessonRun", {{"doIt", true}});
+    CHECK(run["passed"] == true);
+    run = ops::execute("lessonRun", {{"next", true}});
+    CHECK(run["step"] == "s2");
+    run = ops::execute("lessonRun", {{"stop", true}});
+    CHECK(run["active"] == false);
+    CHECK(ops::execute("lessonProgress", {{"args", {"cmd-lesson"}}})["steps"].contains("s1"));
+}

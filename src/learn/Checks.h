@@ -1,0 +1,52 @@
+#pragma once
+
+#include "core/Export.h"
+#include "learn/Lesson.h"
+
+#include <string>
+#include <vector>
+
+/**
+ * Checks: what ticks a step. Each type reads its params; "node" names a mesh, and when it is empty or names nothing in
+ * the learner's scene every mesh is tried and the best one counts, since learners name and order things their own way.
+ *
+ *   meshExists        {node?, min=1}                       at least min meshes (or the named one)
+ *   faceCount         {node?, min, max}                    faces within [min, max]
+ *   hasUVs            {node?, uvSet?}                      a uv set with area in it
+ *   uvStretch         {node?, uvSet?, max=0.25}            area-weighted mean angle distortion at most max
+ *   uvOverlap         {node?, uvSet?, maxFaces=0}          overlapping faces at most maxFaces
+ *   materialAssigned  {node?, material?}                   a material (that one) on some faces
+ *   attribute         {plug, value, tolerance=1e-3}        getAttr(plug) equals value (numbers within tolerance)
+ *   nodeExists        {type, min=1}                        nodes of a type
+ */
+namespace lila::learn::checks
+{
+struct Result
+{
+    std::string id;
+    bool pass = false;
+    /** 0 to 1, how close; 1 when passed. */
+    double score = 0.0;
+    std::string detail; // "faces 412, wanted 300 to 600"
+    std::string node;   // the node that passed, or the best try
+    bool error = false; // the check couldn't run (unknown type, bad params)
+};
+
+LILA_SCENE_API std::vector<std::string> types();
+/** A short label for the author and learner: "Face count 300 to 600". */
+LILA_SCENE_API std::string label(const Check& check);
+
+LILA_SCENE_API Result evaluate(const Check& check);
+/** The step's accepted checks. */
+LILA_SCENE_API std::vector<Result> evaluate(const Step& step);
+LILA_SCENE_API bool allPass(const std::vector<Result>& results);
+
+/** The scene's meshes, materials and counts, as the recorder stores at each marker: {meshes: {name: {...}}}. */
+LILA_SCENE_API json summarize();
+
+/**
+ * Checks for a step from what it changed: before and after summaries and the commands it ran. All come back in state
+ * "suggested", for the author to accept or reject.
+ */
+LILA_SCENE_API std::vector<Check> suggest(const json& before, const json& after, const std::vector<Call>& calls);
+} // namespace lila::learn::checks
