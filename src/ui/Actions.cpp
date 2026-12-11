@@ -24,6 +24,7 @@
 #include "ui/SceneLights.h"
 #include "ui/ViewportDisplay.h"
 #include "ui/ViewportTool.h"
+#include "ui/ViewportToast.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -39,6 +40,8 @@
 #include <cctype>
 #include <map>
 #include <string_view>
+#include <unordered_set>
+#include <utility>
 
 namespace lila::ui::actions
 {
@@ -541,11 +544,78 @@ void openRandomColorsOptions()
     dialog->activateWindow();
     flashLocate(dialog);
 }
+
+/**
+ * A command that makes and selects nodes of a kind the viewport's Show toggles hide (geometry with Show Geometry off)
+ * says so in a toast, with the key that turns it back on: the new object is in the outliner but nowhere in the view.
+ */
+void warnWhenCreatedHidden()
+{
+    namespace sm = scene::selectionMask;
+    static bool installed = false;
+    if (std::exchange(installed, true))
+        return;
+    static std::vector<scene::NodeId> created;
+    static bool loaded = false;
+    static int listener = -1;
+    static scene::Graph* listening = nullptr;
+    ops::addExecuteListener([](const ExecuteEvent& e) {
+        if (!e.done)
+        {
+            if (listening && listener >= 0 && listening == &scene::Graph::current())
+                listening->removeListener(listener);
+            created.clear();
+            loaded = false;
+            listening = &scene::Graph::current();
+            listener = listening->addListener(
+                [](scene::Change c, scene::NodeId id) {
+                    if (c != scene::Change::Created)
+                        return;
+                    // Scene loads, imports and undo replays create inside a batch: what they bring back hidden was hidden on purpose.
+                    if (scene::Graph::current().batching())
+                        loaded = true;
+                    else
+                        created.push_back(id);
+                },
+                true);
+            return;
+        }
+        // A command that swaps the scene (opening a file) leaves the graph it started on behind, and maybe deleted.
+        const bool sameGraph = listening == &scene::Graph::current();
+        if (sameGraph && listener >= 0)
+            listening->removeListener(listener);
+        listener = -1;
+        listening = nullptr;
+        if (!e.ok || !sameGraph || loaded || created.empty())
+            return;
+        // Only what the command left selected, as a new primitive is.
+        scene::Graph& g = scene::Graph::current();
+        const std::unordered_set<scene::NodeId> selected(g.selection().begin(), g.selection().end());
+        std::vector<sm::Kind> hidden;
+        for (scene::NodeId id : created)
+            if (const scene::Node* n = g.node(id); n && (selected.contains(id) || selected.contains(g.parent(id))))
+                if (sm::Kind k = sm::kindOf(*n); k != sm::Kind::Other && !sm::shown(k) && std::find(hidden.begin(), hidden.end(), k) == hidden.end())
+                    hidden.push_back(k);
+        created.clear();
+        for (sm::Kind k : hidden)
+        {
+            const std::string action = std::string("viewport.show.") + sm::name(k);
+            const Action* a = find(action);
+            const QString label = a ? QString::fromStdString(a->label) : QString();
+            const QString key = Hotkeys::get().keyFor(action);
+            const QString how = key.isEmpty() ? QString("Turn on %1 to see it.").arg(label) : QString("Press %1 to show it.").arg(key);
+            const QString text = QString("%1 is off, so what you just made is hidden. %2").arg(label, how);
+            log::info("{}", text.toStdString());
+            viewportToast::showActive(text, 6000, viewportToast::Kind::Warning, QString("hiddenKind.") + sm::name(k));
+        }
+    });
+}
 } // namespace
 
 void registerBuiltins()
 {
     viewportKeys::registerBuiltins();
+    warnWhenCreatedHidden();
     auto cmd = [](std::string id, std::string label, std::string category, const char* command, json call, std::string doc) {
         std::string py = ops::toPython(command, call);
         add({.id = std::move(id), .label = std::move(label), .category = std::move(category), .doc = std::move(doc), .python = py,
