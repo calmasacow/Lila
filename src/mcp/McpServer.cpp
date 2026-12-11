@@ -1,6 +1,7 @@
 #include "ops/Command.h"
 #include "mcp/McpServer.h"
 
+#include "core/Aliases.h"
 #include "core/ExtensionContext.h"
 #include "core/Log.h"
 #include "core/MainQueue.h"
@@ -125,6 +126,9 @@ struct Server::Impl
             {
                 std::scoped_lock lock(toolsMutex);
                 auto it = tools.find(name);
+                if (it == tools.end())
+                    if (std::optional<std::string> now = aliases::resolve("mcpTool", name))
+                        it = tools.find(*now);
                 if (it == tools.end())
                     return rpcError(id, -32602, "unknown tool " + name);
                 tool = it->second;

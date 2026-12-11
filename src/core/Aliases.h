@@ -20,9 +20,11 @@
  *   panel    "outliner"
  *   nodeType "polyCube"
  *   attr     "nodeType.attr", or "*.attr" for an attr renamed on every type that has it
+ *   mcpTool  "run_command"
+ *   pref     "file:/key" ("general:/viewport/fov"): a pref read that finds nothing under the new key reads the old one
  *
- * Lookups in ops::find, flag parsing, actions::find and Graph::plug fall through here. Each hit logs once per session
- * with the new name.
+ * Lookups in ops::find, flag parsing, actions::find, panels::show, scene::types::find, Graph::plug, MCP tool calls and
+ * PrefStore::value fall through here. Each hit logs once per session with the new name.
  */
 namespace lila::aliases
 {
@@ -54,6 +56,8 @@ LILA_FOUNDATION_API std::optional<std::string> peek(std::string_view kind, std::
 LILA_FOUNDATION_API const Deprecation* deprecation(std::string_view kind, std::string_view name);
 
 LILA_FOUNDATION_API std::vector<Alias> all();
+/** The old names that now mean newName, for lookups keyed by the new name (prefs). */
+LILA_FOUNDATION_API std::vector<std::string> oldNamesOf(std::string_view kind, std::string_view newName);
 LILA_FOUNDATION_API void remove(std::string_view kind, std::string_view oldName);
 
 /**

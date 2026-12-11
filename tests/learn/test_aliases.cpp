@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "core/Aliases.h"
+#include "core/PrefStore.h"
 #include "learn/Compat.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
@@ -53,6 +54,17 @@ TEST_CASE("alias chains resolve to the newest name, and files load")
     CHECK(ops::execute("aliases", {{"resolve", {"action", "a.one"}}}) == "a.three");
     aliases::remove("action", "a.one");
     aliases::remove("action", "a.two");
+}
+
+TEST_CASE("a renamed pref reads the value stored under its old key")
+{
+    PrefStore::get().set("general", "/apprenticeTest/oldKey", 7);
+    CHECK(PrefStore::get().value<int>("general", "/apprenticeTest/newKey", 0) == 0);
+    aliases::add("pref", "general:/apprenticeTest/oldKey", "general:/apprenticeTest/newKey", "0.28.0");
+    PrefStore::get().set("general", "/apprenticeTest/unrelated", 1); // any set clears the memo
+    CHECK(PrefStore::get().value<int>("general", "/apprenticeTest/newKey2", 0) == 0);
+    CHECK(PrefStore::get().value<int>("general", "/apprenticeTest/newKey", 0) == 7);
+    aliases::remove("pref", "general:/apprenticeTest/oldKey");
 }
 
 TEST_CASE("the registry check fails a name that went without an alias")

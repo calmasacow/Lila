@@ -111,6 +111,17 @@ std::vector<Alias> all()
     return out;
 }
 
+std::vector<std::string> oldNamesOf(std::string_view kind, std::string_view newName)
+{
+    State& s = state();
+    std::scoped_lock lock(s.mutex);
+    std::vector<std::string> out;
+    for (const auto& [key, a] : s.aliases)
+        if (a.kind == kind && a.newName == newName)
+            out.push_back(a.oldName);
+    return out;
+}
+
 void remove(std::string_view kind, std::string_view oldName)
 {
     State& s = state();
