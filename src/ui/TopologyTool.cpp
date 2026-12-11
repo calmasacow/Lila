@@ -153,6 +153,12 @@ void TopologyTool::setBrushRadius(double px)
 double TopologyTool::edgeLength() { return std::max(0.0, PrefStore::get().value<double>("general", kEdgePref, 0.0)); }
 void TopologyTool::setEdgeLength(double cm) { PrefStore::get().set("general", kEdgePref, std::max(0.0, cm)); }
 double TopologyTool::pencilLazyRadius() { return std::clamp(PrefStore::get().value<double>("general", kLazyPref, 10.0), 0.0, 200.0); }
+double TopologyTool::pencilWidth() { return std::clamp(PrefStore::get().value<double>("general", "/topology/pencil/width", 0.0), 0.0, 400.0); }
+void TopologyTool::setPencilWidth(double px)
+{
+    // Dragged or wheeled below a few pixels, the pencil goes back to drawing lines.
+    PrefStore::get().set("general", "/topology/pencil/width", px < 3.0 ? 0.0 : std::min(px, 400.0));
+}
 double TopologyTool::pencilSmoothing() { return std::clamp(PrefStore::get().value<double>("general", "/topology/pencil/smoothing", 0.3), 0.0, 1.0); }
 bool TopologyTool::qualityOverlay() { return PrefStore::get().value<bool>("general", kQualityPref, false); }
 void TopologyTool::setQualityOverlay(bool on)
@@ -793,7 +799,7 @@ bool TopologyTool::mousePress(QMouseEvent* e, const ViewInfo& view)
     if (tools::brushRadiusDrag(e, false))
     {
         mDrag = Drag::BrushSize;
-        mBrushStart = e->button() == Qt::MiddleButton ? 4.0 : brushRadius();
+        mBrushStart = e->button() == Qt::MiddleButton ? 4.0 : mMode == TopoMode::Pencil ? pencilWidth() * 0.5 : brushRadius();
         return true;
     }
     if (e->type() == QEvent::MouseButtonDblClick && e->button() == Qt::LeftButton && !shift && !ctrl)
@@ -975,7 +981,12 @@ bool TopologyTool::mouseMove(QMouseEvent* e, const ViewInfo& view)
     }
     if (mDrag == Drag::BrushSize)
     {
-        setBrushRadius(mBrushStart + (e->position().x() - mPressPx.x()));
+        // The pencil's size is the width of the bands it draws; every other mode sizes the shared brush.
+        const double radius = mBrushStart + (e->position().x() - mPressPx.x());
+        if (mMode == TopoMode::Pencil)
+            setPencilWidth(2.0 * radius);
+        else
+            setBrushRadius(radius);
         return true;
     }
     glm::dvec3 hit;
@@ -1156,7 +1167,11 @@ bool TopologyTool::wheel(QWheelEvent* e, const ViewInfo& view)
         }
         if (ctrl)
             return false;
-        setBrushRadius(brushRadius() * std::pow(1.1, notches));
+        if (mMode == TopoMode::Pencil)
+            setPencilWidth(std::max(pencilWidth(), 4.0) * std::pow(1.1, notches));
+        else
+            setBrushRadius(brushRadius() * std::pow(1.1, notches));
+        viewportTools::requestRedraw();
         return true;
     }
     // Ctrl: counts (Ctrl+Alt the second count), or a handle's scale (Ctrl+Alt its turn).
@@ -1544,34 +1559,85 @@ json guidesJson(const std::vector<retopo::Guide>& guides)
 {
     json list = json::array();
     for (const retopo::Guide& g : guides)
-        list.push_back({{"points", vecListJson(g.points)}, {"closed", g.closed}, {"color", json::array({g.color.r, g.color.g, g.color.b})}});
+    {
+        json item = {{"points", vecListJson(g.points)}, {"closed", g.closed}, {"color", json::array({g.color.r, g.color.g, g.color.b})}};
+        if (g.width > 0.0)
+            item["width"] = g.width;
+        list.push_back(std::move(item));
+    }
     return list;
 }
+
+namespace
+{
+/** A guide drawn as a band width wide (world units) across the view, in quads between screen-space offsets of its line. */
+void drawGuideBand(OverlayPainter& p, const ViewInfo& view, const std::vector<glm::dvec3>& pts, bool closed, double width,
+                   const glm::vec4& color, const std::function<bool(const glm::dvec3&)>& visible)
+{
+    const size_t n = pts.size();
+    if (n < 2)
+        return;
+    std::vector<std::optional<QPointF>> sp(n);
+    for (size_t i = 0; i < n; ++i)
+        if (visible(pts[i]))
+            sp[i] = view.project(pts[i]);
+    std::vector<QPointF> left(n), right(n);
+    std::vector<uint8_t> ok(n, 0);
+    for (size_t i = 0; i < n; ++i)
+    {
+        if (!sp[i])
+            continue;
+        const size_t a = closed ? (i + n - 1) % n : (i > 0 ? i - 1 : i), b = closed ? (i + 1) % n : std::min(i + 1, n - 1);
+        const QPointF from = sp[a] ? *sp[a] : *sp[i], to = sp[b] ? *sp[b] : *sp[i];
+        const QPointF d = to - from;
+        const double len = std::hypot(d.x(), d.y());
+        if (len < 1e-6)
+            continue;
+        const double half = 0.5 * width / std::max(view.unitsPerPixel(pts[i]), 1e-9);
+        const QPointF nrm(-d.y() / len * half, d.x() / len * half);
+        left[i] = *sp[i] + nrm;
+        right[i] = *sp[i] - nrm;
+        ok[i] = 1;
+    }
+    for (size_t i = 0; i < (closed ? n : n - 1); ++i)
+    {
+        const size_t j = (i + 1) % n;
+        if (ok[i] && ok[j])
+            p.fill({left[i], left[j], right[j], right[i]}, color);
+    }
+}
+} // namespace
 
 void drawRetopoGuides(OverlayPainter& p, const ViewInfo& view, const std::vector<retopo::Guide>& guides,
                       const std::function<std::vector<glm::dvec3>(const glm::dvec3&)>& images, const std::function<bool(const glm::dvec3&)>& visible,
                       int hot)
 {
     const bool mono = viewportDisplay::monotone();
+    const float opacity = float(std::clamp(PrefStore::get().value<double>("general", "/topology/pencil/opacity", 1.0), 0.0, 1.0));
     for (size_t i = 0; i < guides.size(); ++i)
     {
         const retopo::Guide& g = guides[i];
-        glm::vec4 c = mono ? glm::vec4(0.85f, 0.85f, 0.85f, 1.0f) : glm::vec4(g.color, 1.0f);
+        glm::vec4 c = mono ? glm::vec4(0.85f, 0.85f, 0.85f, opacity) : glm::vec4(g.color, opacity);
         // Monotone tells guides apart by dash length instead of hue.
         float dash = mono ? float(4 + (i % 4) * 4) : 0.0f;
-        float width = hot == int(i) ? 3.5f : 2.5f;
-        drawVisiblePolyline(p, view, g.points, g.closed, width, c, dash, visible);
-        std::vector<std::vector<glm::dvec3>> mirrored;
+        std::vector<std::vector<glm::dvec3>> lines{g.points};
         for (const glm::dvec3& w : g.points)
         {
             std::vector<glm::dvec3> im = images(w);
-            mirrored.resize(std::max(mirrored.size(), im.size()));
+            lines.resize(std::max(lines.size(), im.size() + 1));
             for (size_t k = 0; k < im.size(); ++k)
-                mirrored[k].push_back(im[k]);
+                lines[k + 1].push_back(im[k]);
         }
-        for (const std::vector<glm::dvec3>& m : mirrored)
-            if (m.size() == g.points.size())
-                drawVisiblePolyline(p, view, m, g.closed, width, c, dash, visible);
+        // A band keeps a thin centre line, so where it runs still reads where bands overlap.
+        const float width = g.width > 0.0 ? (hot == int(i) ? 2.5f : 1.0f) : (hot == int(i) ? 3.5f : 2.5f);
+        for (const std::vector<glm::dvec3>& line : lines)
+        {
+            if (line.size() != g.points.size())
+                continue;
+            if (g.width > 0.0)
+                drawGuideBand(p, view, line, g.closed, g.width, glm::vec4(c.r, c.g, c.b, (mono ? 0.3f : 0.45f) * opacity), visible);
+            drawVisiblePolyline(p, view, line, g.closed, width, c, dash, visible);
+        }
     }
 }
 
@@ -1712,7 +1778,14 @@ void TopologyTool::draw(render::FrameState& s, OverlayPainter& p, const ViewInfo
     drawQuality(p, view);
 
     if (here && !mStrokePx.empty() && (mDrag == Drag::Stroke || mDrag == Drag::Erase) && mMode != TopoMode::Region)
+    {
+        if (const double band = pencilWidth(); mMode == TopoMode::Pencil && mDrag == Drag::Stroke && band > 0.0)
+            p.polyline(mStrokePx, float(band), glm::vec4(kHotColor.r, kHotColor.g, kHotColor.b, 0.35f));
         p.polyline(mStrokePx, mDrag == Drag::Erase ? 1.5f : 2.0f, kHotColor);
+    }
+    if (here && mMode == TopoMode::Pencil && pencilWidth() > 0.0 && (mDrag == Drag::None || mDrag == Drag::Stroke) &&
+        !(mMods & (Qt::ShiftModifier | Qt::ControlModifier)))
+        drawBrush(p, pencilWidth() * 0.5);
     if (here && mMode == TopoMode::Strip && !(mMods & (Qt::ShiftModifier | Qt::ControlModifier)) && (mDrag == Drag::None || mDrag == Drag::Stroke))
         drawStripPreview(p, view);
     if (here && mDrag == Drag::None && mMode == TopoMode::Cap && mRetopo)
@@ -1748,6 +1821,8 @@ void TopologyTool::draw(render::FrameState& s, OverlayPainter& p, const ViewInfo
         p.fill(poly, glm::vec4(kHotColor.r, kHotColor.g, kHotColor.b, 0.25f));
         p.polyline(poly, 2.0f, kHotColor, true);
     }
+    else if (here && mMode == TopoMode::Pencil && (mDrag == Drag::BrushSize || (mDrag == Drag::None && shift && !ctrl)))
+        drawBrush(p, pencilWidth() * 0.5);
     else if (here && (mDrag == Drag::RelaxBrush || mDrag == Drag::BrushSize || (mDrag == Drag::None && shift && !ctrl && mMode != TopoMode::Region) ||
                  (mDrag == Drag::None && (mMode == TopoMode::Relax || mMode == TopoMode::Region || mMode == TopoMode::Strip ||
                                           mMode == TopoMode::Handles)) ||

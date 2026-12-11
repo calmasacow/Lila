@@ -496,6 +496,27 @@ TEST_CASE("topology tool: cylinder rings, pencil guides, auto region and handles
         UndoStack::get().undo();
         CHECK(retopo::retopoGuides(*topo)[0].points.front().z == doctest::Approx(front.z));
     }
+    SUBCASE("pencil width draws bands that keep their width when redrawn")
+    {
+        meshNode("ref", plane());
+        PrefStore::get().set("general", "/topology/pencil/width", 20.0);
+        begin(ui::TopoMode::Pencil);
+        ui::ViewInfo view = topView();
+        drag(path({px(-50, 0), px(50, 0)}), view);
+        scene::Node* topo = scene::Graph::current().find("topo");
+        REQUIRE(topo);
+        REQUIRE(retopo::retopoGuides(*topo).size() == 1);
+        CHECK(retopo::retopoGuides(*topo)[0].width == doctest::Approx(20.0));
+        drag({px(0, 0)}, view);
+        drag(path({px(-20, 0), px(0, 10), px(20, 0)}), view);
+        CHECK(retopo::retopoGuides(*topo)[0].width == doctest::Approx(20.0));
+        // Shift-wheel with the Pencil sizes its bands, not the shared brush.
+        const double brush = ui::TopologyTool::brushRadius();
+        toolWheel(px(0, 40), 1, view, Qt::ShiftModifier);
+        CHECK(ui::TopologyTool::pencilWidth() == doctest::Approx(22.0));
+        CHECK(ui::TopologyTool::brushRadius() == doctest::Approx(brush));
+        PrefStore::get().set("general", "/topology/pencil/width", 0.0);
+    }
     SUBCASE("lazy pencil trails the cursor, smoothing keeps the ends")
     {
         meshNode("ref", plane());

@@ -121,7 +121,7 @@ void TopologyTool::finishStroke(const ViewInfo& view, bool erase)
     if (erase)
     {
         // Erase: drop every guide the stroke crosses.
-        json guides = json::array();
+        std::vector<retopo::Guide> kept;
         bool removed = false;
         for (const retopo::Guide& g : mGuides)
         {
@@ -132,10 +132,13 @@ void TopologyTool::finishStroke(const ViewInfo& view, bool erase)
                         hit = segmentDistPx(*sp, mStrokePx[i], mStrokePx[i + 1]) < 8.0;
             removed |= hit;
             if (!hit)
-                guides.push_back({{"points", vecListJson(g.points)}, {"closed", g.closed}, {"color", json::array({g.color.r, g.color.g, g.color.b})}});
+                kept.push_back(g);
         }
         if (removed)
-            run("retopoSetGuides", targetCall({{"guides", guides}}));
+        {
+            mPickedGuide = -1;
+            run("retopoSetGuides", targetCall({{"guides", guidesJson(kept)}}));
+        }
         return;
     }
     if (click)
@@ -245,7 +248,10 @@ void TopologyTool::commitPencil(const retopo::SurfaceStroke& s, const ViewInfo& 
     }
     if (!extended)
     {
-        guides.push_back({.points = stroke, .color = retopo::guidePaletteColor(int(mGuides.size())), .closed = s.closed});
+        guides.push_back({.points = stroke,
+                          .color = retopo::guidePaletteColor(int(mGuides.size())),
+                          .closed = s.closed,
+                          .width = pencilWidth() * view.unitsPerPixel(stroke.front())});
         mPickedGuide = -1;
     }
     if (mSymmetry)

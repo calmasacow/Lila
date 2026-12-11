@@ -287,8 +287,12 @@ TopologyToolkit::TopologyToolkit(QWidget* parent) : QWidget(parent)
                                           "Edge length new constructs aim for. 0 matches the retopo mesh's own", settingsBox));
     form->addRow("Strip Rows", prefField("/topology/stripRows", 1, 1, 50, 0, {}, true, "Quads across a new strip", settingsBox));
     form->addRow("Cylinder Points", prefField("/topology/cylinderPoints", 8, 3, 512, 0, {}, true, "Points around a new cylinder's rings", settingsBox));
+    form->addRow("Pencil Width", prefField("/topology/pencil/width", 0.0, 0.0, 400.0, 0, "px", true,
+                                           "Pencil: new guides are drawn as bands this wide, to block out loop flow (Shift-wheel or B-drag with the Pencil). 0 draws a line", settingsBox));
+    form->addRow("Guide Opacity", prefField("/topology/pencil/opacity", 1.0, 0.0, 1.0, 2, {}, true,
+                                            "Pencil: how solid guides draw, so the reference shows through them", settingsBox));
     form->addRow("Lazy Radius", prefField("/topology/pencil/lazy", 10.0, 0.0, 200.0, 0, "px", true,
-                                          "Pencil: the line trails the cursor by this much, steadying it. 0 draws at the cursor", settingsBox));
+                                          "Lines you draw trail the cursor by this much, steadying them. 0 draws at the cursor", settingsBox));
     form->addRow("Smoothing", prefField("/topology/pencil/smoothing", 0.3, 0.0, 1.0, 2, {}, true,
                                         "Pencil: how much a finished stroke is smoothed", settingsBox));
     form->addRow("Even Size", prefField("/topology/relax/evenSize", 0.5, 0.0, 1.0, 2, {}, true,
@@ -427,6 +431,7 @@ QDoubleSpinBox* TopologyToolkit::prefField(const char* key, double def, double l
             PrefStore::get().set("general", key, int(std::lround(v)));
         else
             PrefStore::get().set("general", key, v);
+        viewportTools::requestRedraw();
     });
     return s;
 }

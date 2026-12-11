@@ -379,6 +379,7 @@ std::vector<Guide> retopoGuides(const Node& retopo)
             continue;
         }
         guide.closed = g.value("closed", false);
+        guide.width = g.value("width", 0.0) * std::cbrt(std::abs(glm::determinant(glm::dmat3(world))));
         out.push_back(std::move(guide));
     }
     return out;
@@ -426,7 +427,7 @@ void registerTopologyCommands()
         .doc = "Topology: replace the retopo mesh's guides, the planning lines the Pencil draws. Guides never export. Quad "
                "remeshing a region follows the ones inside it. Returns the mesh name.",
         .flags = {meshFlag,
-                  {"guides", "", T::List, json::array(), "Each a dict: points (world [x, y, z] list), color ([r, g, b] sRGB 0-1), closed."},
+                  {"guides", "", T::List, json::array(), "Each a dict: points (world [x, y, z] list), color ([r, g, b] sRGB 0-1), closed, width (world units; 0 or missing draws a line)."},
                   referenceFlag,
                   createFlag},
         .run = [](const Args& a) -> json {
@@ -451,6 +452,8 @@ void registerTopologyCommands()
                 json item = {{"points", local}, {"closed", guide.value("closed", false)}};
                 if (guide.contains("color"))
                     item["color"] = guide["color"];
+                if (double w = guide.value("width", 0.0); w > 0.0)
+                    item["width"] = w * std::cbrt(std::abs(glm::determinant(glm::dmat3(toLocal))));
                 out.push_back(item);
             }
             std::string text = out.empty() ? std::string() : out.dump();

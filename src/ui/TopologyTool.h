@@ -102,8 +102,11 @@ public:
     /** Edge length new constructs aim for, cm; 0 takes the retopo mesh's mean edge length (or the brush). */
     static double edgeLength();
     static void setEdgeLength(double cm);
-    /** Pencil: how far, in pixels, the line trails the cursor; 0 draws at the cursor. */
+    /** How far, in pixels, a sketched line trails the cursor in every drawing mode; 0 draws at the cursor. */
     static double pencilLazyRadius();
+    /** Pencil: how wide new guides are drawn, pixels at the stroke's start; 0 draws a line. */
+    static double pencilWidth();
+    static void setPencilWidth(double px);
     /** Pencil: 0 keeps the stroke as drawn, 1 smooths it most once it is finished. */
     static double pencilSmoothing();
     static bool qualityOverlay();
