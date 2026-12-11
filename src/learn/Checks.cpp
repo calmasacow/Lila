@@ -434,8 +434,16 @@ std::vector<Check> suggest(const json& before, const json& after, const std::vec
         if (created || b.value("faces", -1) != faces)
         {
             // A third either side: room for the learner's own take without accepting something else entirely.
-            const int lo = std::max(1, int(std::floor(faces * 0.67)));
-            const int hi = std::max(lo, int(std::ceil(faces * 1.5)));
+            int lo = std::max(1, int(std::floor(faces * 0.67)));
+            int hi = std::max(lo, int(std::ceil(faces * 1.5)));
+            // The count before the step must not pass, or the step ticks before the learner does anything.
+            if (const int had = b.value("faces", -1); had >= 0)
+            {
+                if (faces > had)
+                    lo = std::max(lo, had + 1);
+                else if (faces < had)
+                    hi = std::min(hi, had - 1);
+            }
             add("faceCount", {{"node", name}, {"min", lo}, {"max", hi}});
         }
         // Primitives arrive with UVs, so UV checks only follow a step that worked on UVs.

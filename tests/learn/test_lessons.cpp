@@ -150,4 +150,11 @@ TEST_CASE("suggested checks follow what a step changed")
     CHECK(has("materialAssigned"));
     CHECK(has("attribute"));
     CHECK(std::ranges::all_of(s, [](const Check& c) { return c.state == "suggested"; }));
+
+    // An extrude from 6 to 10 faces: the range starts above 6, so the untouched cube doesn't pass.
+    const json grown = {{"meshes", {{"cube1", {{"faces", 10}}}}}};
+    const json had = {{"meshes", {{"cube1", {{"faces", 6}}}}}};
+    for (const Check& c : checks::suggest(had, grown, {}))
+        if (c.type == "faceCount")
+            CHECK(c.params["min"].get<int>() == 7);
 }
