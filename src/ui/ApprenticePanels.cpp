@@ -842,7 +842,8 @@ private:
 
     void edit(json call)
     {
-        if (mFilling)
+        // Fields can report an edit while the panel is built or emptied, with no draft to apply it to.
+        if (mFilling || !learn::authoring::current())
             return;
         if (runUi("lessonEdit", call))
             reload();
@@ -885,7 +886,7 @@ private:
         mTextCommit->setSingleShot(true);
         mTextCommit->setInterval(600);
         connect(mTextCommit, &QTimer::timeout, this, [this] {
-            if (!mFilling)
+            if (!mFilling && step())
                 runUi("lessonEdit", {{"step", mStepId}, {"text", mStepText->toPlainText().toStdString()}});
             mPreview->setText(richStepText(mStepText->toPlainText().toStdString()));
         });
@@ -925,7 +926,7 @@ private:
         mHintsCommit->setSingleShot(true);
         mHintsCommit->setInterval(600);
         connect(mHintsCommit, &QTimer::timeout, this, [this] {
-            if (mFilling)
+            if (mFilling || !step())
                 return;
             json hints = json::array();
             for (const QString& line : mHints->toPlainText().split('\n'))

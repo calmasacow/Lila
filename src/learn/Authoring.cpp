@@ -202,6 +202,14 @@ Lesson fromRecording(const fs::path& recordingDir, const FromRecordingOptions& o
                     s.targets.push_back({"action", id, e.value("label", std::string()), false});
             }
         }
+        // Without a note, the last tool used names the step as the menu does ("Extrude" rather than "Poly extrude").
+        if (b.note.empty())
+            for (auto t = s.targets.rbegin(); t != s.targets.rend(); ++t)
+                if (!t->label.empty())
+                {
+                    s.title = t->label;
+                    break;
+                }
         // Scripted takes have no UI actions; the commands still give Show me something to point at.
         if (s.targets.empty())
             for (const Call& c : s.solution)
