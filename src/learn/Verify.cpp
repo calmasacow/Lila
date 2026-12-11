@@ -128,7 +128,20 @@ Report health(const Lesson& l)
         {
             const std::string where = "step " + s.id;
             for (const Call& call : s.solution)
-                checkCommand(r, where, call.command, &call.call);
+            {
+                std::string name = call.command;
+                try
+                {
+                    const json upgraded = ops::upgradeCall(name, call.call.is_null() ? json::object() : call.call, call.version);
+                    if (call.version != (ops::find(name) ? ops::find(name)->version : call.version))
+                        r.warnings.push_back(std::format("{}: {} call upgraded from version {}", where, name, call.version));
+                    checkCommand(r, where, call.command, &upgraded);
+                }
+                catch (const std::exception& e)
+                {
+                    r.problems.push_back(where + ": " + e.what());
+                }
+            }
             for (const Target& t : s.targets)
             {
                 if (!t.accepted)

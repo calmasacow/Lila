@@ -34,7 +34,9 @@ std::vector<Call> Recording::commandsBetween(double from, double to, bool includ
         const std::string source = e.value("source", std::string());
         if (!includeAgent && source == "agent")
             continue;
-        out.push_back({e.value("command", std::string()), e.value("call", json::object()), t, source});
+        Call c{e.value("command", std::string()), e.value("call", json::object()), t, source};
+        c.version = e.value("v", 1);
+        out.push_back(std::move(c));
     }
     return out;
 }
@@ -98,7 +100,9 @@ bool run(const std::vector<Call>& calls, int* failedAt, std::string* err)
     {
         try
         {
-            ops::execute(calls[i].command, calls[i].call.is_null() ? json::object() : calls[i].call, CallSource::Script);
+            std::string name = calls[i].command;
+            const json call = ops::upgradeCall(name, calls[i].call.is_null() ? json::object() : calls[i].call, calls[i].version);
+            ops::execute(name, call, CallSource::Script);
         }
         catch (const std::exception& e)
         {

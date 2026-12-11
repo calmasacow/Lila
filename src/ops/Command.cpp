@@ -187,6 +187,32 @@ void unregisterCommand(std::string_view name)
     registry().remove(name);
 }
 
+json upgradeCall(std::string& name, json call, int fromVersion)
+{
+    const CommandDef* def = find(name);
+    if (!def)
+        throw CommandError("unknown command '" + name + "'");
+    name = def->name;
+    if (fromVersion > def->version)
+        throw CommandError(name + ": the call was saved by a newer Lila (version " + std::to_string(fromVersion) + ", this one has " +
+                           std::to_string(def->version) + ")");
+    for (int v = std::max(1, fromVersion); v < def->version; ++v)
+    {
+        const size_t i = size_t(v - 1);
+        if (i >= def->upgraders.size() || !def->upgraders[i])
+            throw CommandError(name + ": no upgrader from call version " + std::to_string(v) + " to " + std::to_string(v + 1));
+        try
+        {
+            call = def->upgraders[i](std::move(call));
+        }
+        catch (const std::exception& e)
+        {
+            throw CommandError(name + ": upgrading a version " + std::to_string(v) + " call failed: " + e.what());
+        }
+    }
+    return call;
+}
+
 const CommandDef* find(std::string_view name)
 {
     if (const CommandDef* def = registry().find(name))

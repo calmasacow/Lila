@@ -50,6 +50,7 @@ struct LILA_SCENE_API Call
     json call = json::object();
     double time = 0.0; // seconds into the recording
     std::string source; // ui, script or agent
+    int version = 1;    // the command's call version when recorded
     json toJson() const;
     static Call fromJson(const json& j);
 };

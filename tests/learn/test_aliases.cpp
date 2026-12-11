@@ -3,6 +3,7 @@
 #include "core/Aliases.h"
 #include "core/PrefStore.h"
 #include "learn/Compat.h"
+#include "learn/Replay.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
 
@@ -54,6 +55,35 @@ TEST_CASE("alias chains resolve to the newest name, and files load")
     CHECK(ops::execute("aliases", {{"resolve", {"action", "a.one"}}}) == "a.three");
     aliases::remove("action", "a.one");
     aliases::remove("action", "a.two");
+}
+
+TEST_CASE("a saved call from an older command version is upgraded before it runs")
+{
+    ops::registerCommand({
+        .name = "testVersioned",
+        .doc = "Returns its size.",
+        .flags = {{"size", "", ArgType::Float, 1.0, "Size."}},
+        .undoable = false,
+        .run = [](const Args& a) -> json { return a.get<double>("size"); },
+        .version = 2,
+        .upgraders = {[](json call) {
+            if (call.contains("edge"))
+            {
+                call["size"] = call["edge"];
+                call.erase("edge");
+            }
+            return call;
+        }},
+    });
+    std::string name = "testVersioned";
+    const json up = ops::upgradeCall(name, {{"edge", 4.0}}, 1);
+    CHECK(up["size"] == 4.0);
+    CHECK(ops::execute(name, up).get<double>() == 4.0);
+    CHECK_THROWS(ops::upgradeCall(name, json::object(), 3));
+    learn::Call saved{"testVersioned", {{"edge", 5.0}}, 0, "ui"};
+    saved.version = 1;
+    CHECK(learn::replay::run({saved}));
+    ops::unregisterCommand("testVersioned");
 }
 
 TEST_CASE("a renamed pref reads the value stored under its old key")

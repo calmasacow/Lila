@@ -164,7 +164,10 @@ void onExecute(const ExecuteEvent& e)
     if (!alwaysKept && UndoStack::get().newestId() == undoBefore)
         return;
     const std::string source = ops::agentCalling() ? "agent" : e.source == CallSource::UI ? "ui" : "script";
-    write({{"type", "command"}, {"command", std::string(e.name)}, {"call", e.call.is_null() ? json::object() : e.call}, {"source", source}});
+    json event = {{"type", "command"}, {"command", std::string(e.name)}, {"call", e.call.is_null() ? json::object() : e.call}, {"source", source}};
+    if (def && def->version != 1)
+        event["v"] = def->version;
+    write(std::move(event));
     s.commandNames.insert(std::string(e.name));
     ++s.commands;
     tick();

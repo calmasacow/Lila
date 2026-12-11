@@ -175,6 +175,8 @@ json Call::toJson() const
     json j = {{"command", command}, {"call", call}, {"time", time}};
     if (!source.empty())
         j["source"] = source;
+    if (version != 1)
+        j["v"] = version;
     return j;
 }
 
@@ -185,6 +187,7 @@ Call Call::fromJson(const json& j)
     c.call = j.value("call", json::object());
     c.time = j.value("time", 0.0);
     c.source = str(j, "source");
+    c.version = j.value("v", 1);
     return c;
 }
 
