@@ -110,23 +110,26 @@ FrameState quadFrame(const std::shared_ptr<RenderMesh>& mesh, const TexturePtr& 
     return s;
 }
 
-/** Draws until the streamed bytes settle (no change over 30 frames), or a timeout; the bytes then. */
+/** Draws until no reads are pending and the streamed bytes settle (no change over 30 frames), or a timeout; the bytes then. */
 uint64_t settle(Renderer& r, ViewportId vp, const FrameState& s)
 {
     uint64_t last = ~0ull;
     int still = 0;
     const auto t0 = std::chrono::steady_clock::now();
-    while (still < 30 && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(30))
+    const auto limit = std::chrono::seconds(90);
+    while (still < 30 && std::chrono::steady_clock::now() - t0 < limit)
     {
         const uint64_t frames = r.stats(vp).frames;
         r.submit(vp, s);
-        while (r.stats(vp).frames == frames && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(30))
+        while (r.stats(vp).frames == frames && std::chrono::steady_clock::now() - t0 < limit)
         {
             pumpMessages();
             Sleep(1);
         }
-        const uint64_t bytes = r.stats(vp).streamedBytes;
-        still = bytes == last ? still + 1 : 0;
+        const Renderer::FrameStats stats = r.stats(vp);
+        const uint64_t bytes = stats.streamedBytes;
+        // Under load a read can take longer than 30 frames, so bytes alone can look settled while levels are still coming.
+        still = bytes == last && stats.streamReads == 0 ? still + 1 : 0;
         last = bytes;
     }
     return last;
@@ -167,7 +170,8 @@ TEST_CASE("streaming: a far texture keeps coarse levels and finer ones load as i
 
     r.removeViewport(vp);
     DestroyWindow(hwnd);
-    fs::remove(file);
+    std::error_code ec; // the loader may still hold the file open
+    fs::remove(file, ec);
 }
 #endif
 
