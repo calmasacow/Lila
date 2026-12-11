@@ -87,6 +87,8 @@ json fullJson(const Lesson& l)
 void registerCommands()
 {
     recorder::install();
+    // Closing Lila mid-lesson saves the learner's scene for Resume, like Pause.
+    events::subscribe(events::Event::Shutdown, [](const events::EventData&) { runner::stop(); }, "apprentice");
     // An extension's lessons ship in its lessons folder and go with it.
     events::subscribe(events::Event::ExtensionLoaded, [](const events::EventData& e) {
         std::error_code ec;

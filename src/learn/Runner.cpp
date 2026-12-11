@@ -99,6 +99,8 @@ void markDone(bool closeEnoughFlag)
     if (Step* s = current())
     {
         progress::markStep(gLesson, *s, closeEnoughFlag);
+        // Resume opens this scene, so a learner who quits without pausing comes back to their own work.
+        saveLearnerScene();
         reportCompletion();
     }
 }
