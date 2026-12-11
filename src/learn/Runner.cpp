@@ -10,6 +10,7 @@
 #include "ops/Undo.h"
 
 #include <map>
+#include <thread>
 
 namespace lila::learn::runner
 {
@@ -222,12 +223,16 @@ int flatStep()
     return n + gState.step;
 }
 
-const std::vector<checks::Result>& refresh()
+namespace
+{
+uint64_t gGeneration = 0;
+
+void apply(std::vector<checks::Result> results)
 {
     Step* s = current();
-    if (!s || gState.paused)
-        return gState.results;
-    gState.results = checks::evaluate(*s, gState.makeItYours, &gLesson);
+    if (!s)
+        return;
+    gState.results = std::move(results);
     const bool was = gState.passed;
     gState.passed = gState.results.empty() || checks::allPass(gState.results);
     if (gState.passed && !was && !gState.results.empty())
@@ -242,7 +247,56 @@ const std::vector<checks::Result>& refresh()
                     next();
             });
     }
+    emit("checked", {{"step", s->id}});
+}
+} // namespace
+
+const std::vector<checks::Result>& refresh()
+{
+    Step* s = current();
+    if (!s || gState.paused)
+        return gState.results;
+    ++gGeneration;
+    apply(checks::evaluate(*s, gState.makeItYours, &gLesson));
     return gState.results;
+}
+
+void refreshLater()
+{
+    Step* s = current();
+    if (!s || gState.paused)
+        return;
+    std::vector<checks::Result> results;
+    std::vector<std::pair<size_t, std::function<checks::Result()>>> jobs;
+    for (const Check& c : s->checks)
+    {
+        if (c.state != "accepted" || (gState.makeItYours && !checks::structural(c)))
+            continue;
+        if (std::function<checks::Result()> job = checks::deferred(c, &gLesson, s))
+        {
+            jobs.emplace_back(results.size(), std::move(job));
+            results.push_back({});
+        }
+        else
+            results.push_back(checks::evaluate(c));
+    }
+    const uint64_t generation = ++gGeneration;
+    if (jobs.empty())
+    {
+        apply(std::move(results));
+        return;
+    }
+    const std::string stepId = s->id;
+    // Results from an older edit or another step are dropped: only the newest run lands.
+    std::thread([jobs = std::move(jobs), results = std::move(results), generation, stepId]() mutable {
+        for (auto& [index, job] : jobs)
+            results[index] = job();
+        mainq::post([results = std::move(results), generation, stepId]() mutable {
+            if (generation != gGeneration || !current() || current()->id != stepId || gState.paused)
+                return;
+            apply(std::move(results));
+        });
+    }).detach();
 }
 
 bool next()

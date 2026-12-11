@@ -433,7 +433,7 @@ void install(QMainWindow* window, std::function<ViewportWidget*()> activeView, s
     gCheckDebounce->setInterval(350);
     QObject::connect(gCheckDebounce, &QTimer::timeout, window, [] {
         if (learn::runner::state().active)
-            learn::runner::refresh();
+            learn::runner::refreshLater();
         apprenticePanels::refreshStep();
     });
 

@@ -239,30 +239,47 @@ double percentile95(const std::vector<glm::dvec3>& from, const std::vector<glm::
     return d[k];
 }
 
-Result shapeCheck(const Check& c, const Lesson* lesson, const Step* step)
+struct ShapeTarget
 {
-    Result r;
-    r.id = c.id;
+    std::vector<glm::dvec3> samples;
+    PointGrid grid;
+    double diag = 1.0;
+};
+
+struct ShapeCandidate
+{
+    std::string name;
+    MeshPtr mesh;
+    glm::dmat4 world{1.0};
+};
+
+glm::dvec3 centroidOf(const std::vector<glm::dvec3>& v)
+{
+    glm::dvec3 s(0.0);
+    for (const glm::dvec3& p : v)
+        s += p;
+    return v.empty() ? s : s / double(v.size());
+}
+
+/**
+ * Main-thread half of a shape check: the step's ghost of the mesh (read and sampled once, then cached) and the learner's
+ * candidate meshes as immutable snapshots. False, with `done` set, when there is nothing to compare.
+ */
+bool prepareShape(const Check& c, const Lesson* lesson, const Step* step, std::shared_ptr<const ShapeTarget>& target,
+                  std::vector<ShapeCandidate>& cands, Result& done)
+{
+    done = Result{};
+    done.id = c.id;
     if (!lesson || !step)
-        return failed(c, "a shape check needs its lesson's ghosts");
+    {
+        done = failed(c, "a shape check needs its lesson's ghosts");
+        return false;
+    }
     const std::string name = c.params.value("node", std::string());
     const bool anywhere = c.params.value("anywhere", true);
     const double tolShare = c.params.value("tolerance", 0.05);
-    auto centroid = [](const std::vector<glm::dvec3>& v) {
-        glm::dvec3 s(0.0);
-        for (const glm::dvec3& p : v)
-            s += p;
-        return v.empty() ? s : s / double(v.size());
-    };
 
-    // The target side is the same on every run of the step's checks: read and sampled once.
-    struct Target
-    {
-        std::vector<glm::dvec3> samples;
-        PointGrid grid;
-        double diag = 1.0;
-    };
-    static std::map<std::string, Target> cache;
+    static std::map<std::string, std::shared_ptr<const ShapeTarget>> cache;
     const std::string ghostFile = paths::toUtf8(lesson->resolve(ghosts::besideCheckpoint(step->endCheckpoint)));
     std::error_code tec;
     const auto stamp = std::filesystem::last_write_time(paths::fromUtf8(ghostFile), tec).time_since_epoch().count();
@@ -270,82 +287,102 @@ Result shapeCheck(const Check& c, const Lesson* lesson, const Step* step)
     auto cached = cache.find(cacheKey);
     if (cached == cache.end())
     {
-        std::vector<ghosts::Mesh> target;
+        std::vector<ghosts::Mesh> meshes;
         try
         {
-            target = ghosts::read(paths::fromUtf8(ghostFile));
+            meshes = ghosts::read(paths::fromUtf8(ghostFile));
         }
         catch (const std::exception&)
         {
-            return failed(c, "the lesson has no ghost for this step");
+            done = failed(c, "the lesson has no ghost for this step");
+            return false;
         }
-        auto it = std::ranges::find_if(target, [&](const ghosts::Mesh& m) { return m.name == name; });
-        if (it == target.end())
-            return failed(c, "the step's ghost has no mesh " + name);
-        Target t;
+        auto it = std::ranges::find_if(meshes, [&](const ghosts::Mesh& m) { return m.name == name; });
+        if (it == meshes.end())
+        {
+            done = failed(c, "the step's ghost has no mesh " + name);
+            return false;
+        }
+        auto t = std::make_shared<ShapeTarget>();
         std::vector<glm::dvec3> want(it->points.begin(), it->points.end());
         glm::dvec3 lo(1e300), hi(-1e300);
         for (const glm::dvec3& p : want)
             lo = glm::min(lo, p), hi = glm::max(hi, p);
-        t.diag = std::max(1e-6, glm::length(hi - lo));
-        t.samples = sampleEdges(want, it->edges, t.diag / 100.0);
+        t->diag = std::max(1e-6, glm::length(hi - lo));
+        t->samples = sampleEdges(want, it->edges, t->diag / 100.0);
         if (anywhere)
         {
-            const glm::dvec3 cw = centroid(t.samples);
-            for (glm::dvec3& p : t.samples)
+            const glm::dvec3 cw = centroidOf(t->samples);
+            for (glm::dvec3& p : t->samples)
                 p -= cw;
         }
-        t.grid.build(t.samples, tolShare * t.diag);
+        t->grid.build(t->samples, tolShare * t->diag);
         if (cache.size() > 16)
             cache.clear();
         cached = cache.emplace(cacheKey, std::move(t)).first;
     }
-    const std::vector<glm::dvec3>& wantSamples = cached->second.samples;
-    const double diag = cached->second.diag;
-    const double tol = tolShare * diag;
+    target = cached->second;
+
     std::vector<Node*> nodes = candidates(c.params);
     if (nodes.empty())
     {
-        r.detail = "no mesh in the scene";
-        return r;
+        done.detail = "no mesh in the scene";
+        return false;
     }
     Graph::current().evaluate();
-    bool any = false;
+    cands.clear();
     for (Node* n : nodes)
+        if (MeshPtr m = meshOf(n))
+            cands.push_back({n->name(), m, n->as<glm::dmat4>(Transform::kWorldMatrix)});
+    if (cands.empty())
     {
-        MeshPtr m = meshOf(n);
-        if (!m)
-            continue;
-        const glm::dmat4 world = n->as<glm::dmat4>(Transform::kWorldMatrix);
-        std::vector<glm::dvec3> pts(m->pointCapacity(), glm::dvec3(0.0));
-        for (geo::Index p = 0; p < m->pointCapacity(); ++p)
-            if (m->pointValid(p))
-                pts[p] = glm::dvec3(world * glm::dvec4(m->position(p), 1.0));
-        std::vector<uint32_t> edges;
-        for (geo::Index e = 0; e < m->edgeCapacity(); ++e)
-            if (m->edgeValid(e))
-                edges.push_back(m->edgePoint(e, 0)), edges.push_back(m->edgePoint(e, 1));
+        done.detail = "no mesh with geometry";
+        return false;
+    }
+    return true;
+}
+
+/** The comparison itself, on snapshots only, so it can run on any thread. */
+Result computeShape(const Check& c, const ShapeTarget& target, const std::vector<ShapeCandidate>& cands)
+{
+    const bool anywhere = c.params.value("anywhere", true);
+    const double diag = target.diag;
+    const double tol = c.params.value("tolerance", 0.05) * diag;
+    Result r;
+    r.id = c.id;
+    bool any = false;
+    for (const ShapeCandidate& cand : cands)
+    {
+        const geo::Mesh& m = *cand.mesh;
+        std::vector<glm::dvec3> pts(m.pointCapacity(), glm::dvec3(0.0));
         std::vector<glm::dvec3> used;
-        for (geo::Index p = 0; p < m->pointCapacity(); ++p)
-            if (m->pointValid(p))
+        for (geo::Index p = 0; p < m.pointCapacity(); ++p)
+            if (m.pointValid(p))
+            {
+                pts[p] = glm::dvec3(cand.world * glm::dvec4(m.position(p), 1.0));
                 used.push_back(pts[p]);
+            }
+        std::vector<uint32_t> edges;
+        for (geo::Index e = 0; e < m.edgeCapacity(); ++e)
+            if (m.edgeValid(e))
+                edges.push_back(m.edgePoint(e, 0)), edges.push_back(m.edgePoint(e, 1));
         std::vector<glm::dvec3> have = sampleEdges(pts, edges, diag / 100.0);
         // sampleEdges starts from every point slot; keep the live ones and the edge samples.
         have.erase(have.begin(), have.begin() + std::ptrdiff_t(pts.size()));
         have.insert(have.end(), used.begin(), used.end());
         if (anywhere)
         {
-            const glm::dvec3 ch = centroid(have);
+            const glm::dvec3 ch = centroidOf(have);
             for (glm::dvec3& p : have)
                 p -= ch;
         }
         const double cap = 4.0 * tol;
         PointGrid haveGrid;
         haveGrid.build(have, tol);
-        const double off = std::max(percentile95(have, wantSamples, cached->second.grid, cap), percentile95(wantSamples, have, haveGrid, cap));
+        const double off = std::max(percentile95(have, target.samples, target.grid, cap), percentile95(target.samples, have, haveGrid, cap));
         Result t;
         t.id = c.id;
-        t.node = n->name();
+        t.node = cand.name;
         t.pass = off <= tol;
         t.score = t.pass ? 1.0 : std::clamp(1.0 - (off - tol) / (cap - tol), 0.0, 0.99);
         t.detail = std::format("off by {}% of its size, allowed {}%", int(std::round(100.0 * off / diag)),
@@ -356,9 +393,17 @@ Result shapeCheck(const Check& c, const Lesson* lesson, const Step* step)
         if (r.pass)
             break;
     }
-    if (!any)
-        r.detail = "no mesh with geometry";
     return r;
+}
+
+Result shapeCheck(const Check& c, const Lesson* lesson, const Step* step)
+{
+    std::shared_ptr<const ShapeTarget> target;
+    std::vector<ShapeCandidate> cands;
+    Result done;
+    if (!prepareShape(c, lesson, step, target, cands, done))
+        return done;
+    return computeShape(c, *target, cands);
 }
 } // namespace
 
@@ -637,6 +682,18 @@ std::vector<Result> evaluate(const Step& step, bool structuralOnly, const Lesson
         if (c.state == "accepted" && (!structuralOnly || structural(c)))
             out.push_back(c.type == "shape" ? shapeCheck(c, lesson, &step) : evaluate(c));
     return out;
+}
+
+std::function<Result()> deferred(const Check& c, const Lesson* lesson, const Step* step)
+{
+    if (c.type != "shape")
+        return {};
+    std::shared_ptr<const ShapeTarget> target;
+    auto cands = std::make_shared<std::vector<ShapeCandidate>>();
+    Result done;
+    if (!prepareShape(c, lesson, step, target, *cands, done))
+        return [done] { return done; };
+    return [c, target, cands] { return computeShape(c, *target, *cands); };
 }
 
 bool allPass(const std::vector<Result>& results)

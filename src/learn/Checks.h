@@ -3,6 +3,7 @@
 #include "core/Export.h"
 #include "learn/Lesson.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,11 @@ LILA_SCENE_API bool structural(const Check& check);
 /** The step's accepted checks; only the structural ones for Make It Yours. Shape checks need the step's lesson. */
 LILA_SCENE_API std::vector<Result> evaluate(const Step& step, bool structuralOnly = false, const Lesson* lesson = nullptr);
 LILA_SCENE_API bool allPass(const std::vector<Result>& results);
+/**
+ * For a check too heavy to run on the main thread while the learner works (shape): prepares it here and returns the rest
+ * as a function that runs on any thread. Empty for checks that are cheap enough to run in place.
+ */
+LILA_SCENE_API std::function<Result()> deferred(const Check& check, const Lesson* lesson, const Step* step);
 
 /** The scene's meshes, materials and counts, as the recorder stores at each marker: {meshes: {name: {...}}}. */
 LILA_SCENE_API json summarize();

@@ -10,8 +10,8 @@
 
 /**
  * The learner's side: one lesson at a time, never modal and never locking the UI. The step panel, Python and MCP all
- * drive this. Events reach listeners as (name, data): started, step, passed, chapterDone, finished, paused, resumed,
- * stopped.
+ * drive this. Events reach listeners as (name, data): started, step, passed, checked, chapterDone, finished, paused,
+ * resumed, stopped.
  */
 namespace lila::learn::runner
 {
@@ -45,6 +45,11 @@ LILA_SCENE_API int flatStep();
 
 /** Runs the step's checks; marks it done the first time they pass. */
 LILA_SCENE_API const std::vector<checks::Result>& refresh();
+/**
+ * refresh() with the heavy checks (shape) on a worker thread, for re-checking while the learner works. The results land
+ * on the main thread with a "checked" event; a newer edit's run replaces an older one's.
+ */
+LILA_SCENE_API void refreshLater();
 /** To the next step; false when the step hasn't passed (use closeEnough) or there is none. */
 LILA_SCENE_API bool next();
 LILA_SCENE_API bool back();

@@ -14,7 +14,9 @@
 #include "ops/Command.h"
 #include "scene/Graph.h"
 
+#include <chrono>
 #include <filesystem>
+#include <thread>
 #include <fstream>
 
 using namespace lila;
@@ -409,4 +411,24 @@ TEST_CASE("the shape check compares the learner's mesh with the step's ghost, wh
     ops::execute("polySphere", {{"name", "box"}});
     CHECK_FALSE(passes());
     CHECK(checks::evaluate(*shape).error); // without its lesson it can't run
+
+    // Off the main thread: the shape result lands with a "checked" event.
+    authoring::save(back, root / "lessons", rec);
+    library::addSource({"user", root / "lessons", "shape"});
+    std::string err;
+    REQUIRE(runner::start("shape-test", false, &err));
+    int checked = 0;
+    const int listener = runner::addListener([&](const std::string& e, const json&) { checked += e == "checked" ? 1 : 0; });
+    ops::execute("polyCube", {{"name", "box"}});
+    runner::refreshLater();
+    for (int i = 0; i < 500 && checked == 0; ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        mainq::drain();
+    }
+    CHECK(checked == 1);
+    CHECK(runner::state().passed);
+    runner::removeListener(listener);
+    runner::stop();
+    library::removeSourcesOwned("shape");
 }
