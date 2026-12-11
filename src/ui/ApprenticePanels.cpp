@@ -238,8 +238,17 @@ public:
         main->addWidget(mClose);
         outer->addLayout(main);
 
+        mHint = dimLabel({}, this);
+        mHint->setTextFormat(Qt::RichText);
+        mHint->setVisible(false);
+        outer->addWidget(mHint);
+
         auto* help = new QHBoxLayout;
         help->setSpacing(6);
+        mHintButton = pushButton("Hint", this);
+        mHintButton->setToolTip("A nudge in the right direction, one at a time");
+        connect(mHintButton, &QToolButton::clicked, this, [this] { nextHint(); });
+        help->addWidget(mHintButton);
         mShow = pushButton("Show Me", this);
         mShow->setIcon(icon("hand-finger"));
         mShow->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -304,6 +313,11 @@ public:
         }
         clearLayout(mChecks);
         if (!on)
+        {
+            mHint->setVisible(false);
+            mHintButton->setVisible(false);
+        }
+        if (!on)
             return;
         mChapter->setText(qs(l->chapters[st.chapter].title));
         const int index = learn::runner::flatStep();
@@ -358,10 +372,14 @@ public:
         mDo->setEnabled(!st.paused && !s->solution.empty());
         for (QWidget* w : std::initializer_list<QWidget*>{mTitle, mText})
             w->setEnabled(!st.paused);
+        mHintButton->setVisible(!s->hints.empty());
+        mHintButton->setEnabled(!st.paused);
         if (mLastStep != s->id)
         {
             mLastStep = s->id;
             mShowIndex = 0;
+            mHintIndex = 0;
+            mHint->setVisible(false);
         }
     }
 
@@ -378,6 +396,18 @@ private:
         if (targets.empty())
             return;
         showTarget(*targets[size_t(mShowIndex++) % targets.size()]);
+    }
+
+    void nextHint()
+    {
+        const learn::Step* s = learn::runner::step();
+        if (!s || s->hints.empty())
+            return;
+        const size_t i = size_t(mHintIndex) % s->hints.size();
+        mHint->setText(richStepText(s->hints[i]));
+        mHint->setVisible(true);
+        ++mHintIndex;
+        mHintButton->setText(s->hints.size() > 1 ? QString("Hint %1 of %2").arg(i + 1).arg(s->hints.size()) : QString("Hint"));
     }
 
     void fillMore(QMenu* m)
@@ -441,8 +471,11 @@ private:
     QToolButton* mDo;
     QPushButton* mResume;
     QWidget* mEmpty;
+    QLabel* mHint;
+    QToolButton* mHintButton;
     std::string mLastStep;
     int mShowIndex = 0;
+    int mHintIndex = 0;
     int mListener = 0;
 };
 
@@ -883,6 +916,25 @@ private:
         controls::setRole(mPreview, "dim");
         mStepLayout->addWidget(mPreview);
 
+        mStepLayout->addWidget(heading("Hints", holder));
+        mHints = new QPlainTextEdit(holder);
+        mHints->setPlaceholderText("One hint per line, shown one at a time when the learner asks. Tokens work here too.");
+        mHints->setFixedHeight(54);
+        mHintsCommit = new QTimer(this);
+        mHintsCommit->setSingleShot(true);
+        mHintsCommit->setInterval(600);
+        connect(mHintsCommit, &QTimer::timeout, this, [this] {
+            if (mFilling)
+                return;
+            json hints = json::array();
+            for (const QString& line : mHints->toPlainText().split('\n'))
+                if (!line.trimmed().isEmpty())
+                    hints.push_back(line.trimmed().toStdString());
+            runUi("lessonEdit", {{"step", mStepId}, {"hints", hints}});
+        });
+        connect(mHints, &QPlainTextEdit::textChanged, this, [this] { mHintsCommit->start(); });
+        mStepLayout->addWidget(mHints);
+
         mStepLayout->addWidget(heading("Show Me points at", holder));
         mTargets = new QListWidget(holder);
         mTargets->setMaximumHeight(110);
@@ -980,6 +1032,13 @@ private:
         mStepTitle->setText(s ? qs(s->title) : QString());
         mStepText->setPlainText(s ? qs(s->text) : QString());
         mPreview->setText(s ? richStepText(s->text) : QString());
+        {
+            QStringList hints;
+            if (s)
+                for (const std::string& h : s->hints)
+                    hints << qs(h);
+            mHints->setPlainText(hints.join('\n'));
+        }
         mTargets->clear();
         mSolution->clear();
         clearLayout(mChecks);
@@ -1176,6 +1235,8 @@ private:
     QTimer* mTextCommit;
     QLineEdit* mInsert;
     QLabel* mPreview;
+    QPlainTextEdit* mHints;
+    QTimer* mHintsCommit;
     QListWidget* mTargets;
     QVBoxLayout* mChecks;
     QListWidget* mSolution;
