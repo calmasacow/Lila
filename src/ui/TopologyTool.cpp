@@ -173,6 +173,22 @@ retopo::LiveRelaxOptions TopologyTool::relaxOptions()
 
 // Scene cache
 
+void TopologyTool::updateSymmetryLine()
+{
+    const glm::dvec4 key = mSymmetry ? glm::dvec4(mSymmetry->normal, mSymmetry->offset) : glm::dvec4(0.0);
+    if (mSymLineRef == mRefMesh && mSymLineWorld == mRefWorld && mSymLineKey == key)
+        return;
+    mSymLineRef = mRefMesh;
+    mSymLineWorld = mRefWorld;
+    mSymLineKey = key;
+    mSymLine.clear();
+    if (!mSymmetry || mRefWorldMesh.numFaces() == 0)
+        return;
+    const geo::SectionMesh section{&mRefWorldMesh, glm::dmat4(1.0)};
+    for (geo::SectionChain& c : geo::sectionChains(std::span(&section, 1), mSymmetry->normal * mSymmetry->offset, mSymmetry->normal))
+        mSymLine.push_back(std::move(c));
+}
+
 void TopologyTool::refresh()
 {
     LILA_ZONE();
@@ -233,6 +249,7 @@ void TopologyTool::refresh()
         glm::dvec3 nw = glm::normalize(glm::transpose(glm::inverse(glm::dmat3(mRetopoWorld))) * nl);
         mSymmetry = geo::SymmetryPlane{nw, glm::dot(nw, o)};
     }
+    updateSymmetryLine();
     const std::string& guides = n->as<std::string>(scene::MeshNode::kRetopoGuides);
     if (guides != mGuidesText)
     {
@@ -1683,6 +1700,13 @@ void TopologyTool::draw(render::FrameState& s, OverlayPainter& p, const ViewInfo
         mMods = QGuiApplication::queryKeyboardModifiers();
     const bool here = view.camera == mCursorView;
     drawRetopo(s, p, view, here);
+    if (mSymmetry)
+    {
+        // Where the symmetry plane cuts the reference: the middle that mirrored work meets at.
+        const glm::vec4 red = viewportDisplay::monotone() ? glm::vec4(0.9f, 0.9f, 0.9f, 0.8f) : glm::vec4(1.0f, 0.2f, 0.15f, 0.9f);
+        for (const geo::SectionChain& c : mSymLine)
+            drawSurfacePolyline(p, view, c.points, c.closed, 1.5f, red, viewportDisplay::monotone() ? 6.0f : 0.0f);
+    }
     drawGuides(p, view);
     drawConstructs(s, p, view, here);
     drawQuality(p, view);

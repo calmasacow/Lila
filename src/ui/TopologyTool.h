@@ -3,6 +3,7 @@
 #include "core/Export.h"
 
 #include "geo/Bvh.h"
+#include "geo/CrossSection.h"
 #include "geo/Symmetry.h"
 #include "retopo/Handles.h"
 #include "retopo/LiveRelax.h"
@@ -137,6 +138,8 @@ private:
 
     // Scene cache.
     void refresh();
+    /** Recuts mSymLine when the reference or the symmetry plane changed. */
+    void updateSymmetryLine();
     scene::Node* retopoNode() const;
     bool surfaceHit(QPointF px, const ViewInfo& view, glm::dvec3& out) const;
     glm::dvec3 onSurface(const glm::dvec3& p) const;
@@ -236,6 +239,10 @@ private:
     glm::dmat4 mRetopoWorld{1.0};
     double mDrawOffset = 0.0; // the retopo mesh's drawOffset, cm
     std::optional<geo::SymmetryPlane> mSymmetry; // world space
+    std::vector<geo::SectionChain> mSymLine;    // the symmetry plane's cut through the reference
+    scene::MeshPtr mSymLineRef;
+    glm::dmat4 mSymLineWorld{1.0};
+    glm::dvec4 mSymLineKey{0.0};
     std::vector<retopo::Guide> mGuides;
     std::string mGuidesText, mConstructsText;
     scene::MeshPtr mConstructsMesh;
