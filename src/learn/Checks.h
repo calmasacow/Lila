@@ -39,6 +39,8 @@ struct Result
 };
 
 LILA_SCENE_API std::vector<std::string> types();
+/** A check type as people read it: "faceCount" -> "Face count". */
+LILA_SCENE_API std::string typeLabel(const std::string& type);
 /** A short label for the author and learner: "Face count 300 to 600". */
 LILA_SCENE_API std::string label(const Check& check);
 

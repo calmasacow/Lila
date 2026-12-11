@@ -362,6 +362,17 @@ Result shapeCheck(const Check& c, const Lesson* lesson, const Step* step)
 }
 } // namespace
 
+std::string typeLabel(const std::string& type)
+{
+    static const std::map<std::string, std::string> names = {
+        {"meshExists", "Mesh exists"},         {"faceCount", "Face count"},         {"hasUVs", "Has UVs"},
+        {"uvStretch", "UV stretch"},           {"uvOverlap", "UV overlap"},         {"texelDensity", "Texel density"},
+        {"materialAssigned", "Material assigned"}, {"attribute", "Attribute value"}, {"nodeExists", "Node of a type exists"},
+        {"validation", "Validation passes"},   {"shape", "Shape matches"}};
+    auto it = names.find(type);
+    return it == names.end() ? type : it->second;
+}
+
 std::string label(const Check& c)
 {
     const json& p = c.params;

@@ -938,7 +938,7 @@ private:
 
         mStepLayout->addWidget(heading("Show Me points at", holder));
         mTargets = new QListWidget(holder);
-        mTargets->setMaximumHeight(110);
+        mTargets->setMaximumHeight(72);
         connect(mTargets, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
             if (!mFilling)
                 edit({{"step", mStepId}, {"target", item->data(Qt::UserRole).toString().toStdString()}, {"targetAccepted", item->checkState() == Qt::Checked}});
@@ -949,6 +949,16 @@ private:
         mChecks = new QVBoxLayout;
         mChecks->setSpacing(4);
         mStepLayout->addLayout(mChecks);
+        auto* addCheck = pushButton("Add Check", holder, "overflow");
+        addCheck->setPopupMode(QToolButton::InstantPopup);
+        addCheck->setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }");
+        auto* addMenu = new QMenu(addCheck);
+        for (const std::string& type : learn::checks::types())
+        {
+            addMenu->addAction(qs(learn::checks::typeLabel(type)), [this, type] { edit({{"step", mStepId}, {"addCheck", {{"type", type}, {"params", defaultParams(type)}}}}); });
+        }
+        addCheck->setMenu(addMenu);
+        mStepLayout->addWidget(addCheck, 0, Qt::AlignLeft);
 
         mStepLayout->addWidget(heading("Solution", holder));
         mReplayNote = dimLabel("Part of this step was done with interactive tools, which leave no command to replay. Do It for Me "
@@ -1148,7 +1158,49 @@ private:
             });
             h->addWidget(field);
         }
+        // Names the check reads (a mesh, a plug, a material) as text fields.
+        for (const char* key : {"node", "plug", "material", "type"})
+        {
+            if (!c.params.contains(key) || !c.params[key].is_string())
+                continue;
+            auto* field = new QLineEdit(qs(c.params[key].get<std::string>()), row);
+            field->setPlaceholderText(key);
+            field->setToolTip(QString("The check's %1").arg(key));
+            field->setMaximumWidth(140);
+            const std::string k = key;
+            connect(field, &QLineEdit::editingFinished, this, [this, id, k, field] {
+                edit({{"step", mStepId}, {"check", id}, {"checkParams", {{k, field->text().toStdString()}}}});
+            });
+            h->addWidget(field);
+        }
         return row;
+    }
+
+    /** A new check's starting params: something to tune rather than a blank. */
+    json defaultParams(const std::string& type)
+    {
+        std::string mesh;
+        if (learn::Step* s = step())
+            for (const learn::Check& c : s->checks)
+                if (c.params.contains("node") && c.params["node"].is_string())
+                    mesh = c.params["node"];
+        if (type == "faceCount")
+            return {{"node", mesh}, {"min", 1}, {"max", 100000}};
+        if (type == "uvStretch")
+            return {{"node", mesh}, {"max", 0.25}};
+        if (type == "uvOverlap")
+            return {{"node", mesh}, {"maxFaces", 0}};
+        if (type == "texelDensity")
+            return {{"node", mesh}, {"min", 5.0}, {"max", 20.0}, {"resolution", 1024}};
+        if (type == "attribute")
+            return {{"plug", mesh.empty() ? std::string() : mesh + ".translateX"}, {"value", 0.0}, {"tolerance", 0.001}};
+        if (type == "nodeExists")
+            return {{"type", "mesh"}, {"min", 1}};
+        if (type == "shape")
+            return {{"node", mesh}, {"tolerance", 0.05}, {"anywhere", true}};
+        if (type == "validation")
+            return json::object();
+        return {{"node", mesh}};
     }
 
     void treeMenu(const QPoint& at)
