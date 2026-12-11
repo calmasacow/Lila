@@ -3,6 +3,7 @@
 #include "particles/ParticlePresets.h"
 #include "ops/Command.h"
 #include "ui/Actions.h"
+#include "ui/FlurryToolkit.h"
 #include "ui/Menus.h"
 
 #include <map>
@@ -13,7 +14,9 @@ namespace
 {
 const std::vector<std::string> kWords = {"particles", "particle", "flurry", "vfx", "niagara", "emitter", "simulation", "pops"};
 
-const char* iconOf(const std::string& preset)
+} // namespace
+
+const char* presetIcon(const std::string& preset)
 {
     static const std::map<std::string, const char*> icons = {{"tears", "droplet"},  {"sweatFlick", "droplet"}, {"sparks", "sparkles"},
                                                               {"dustKick", "grain"},  {"rain", "cloud-rain"},   {"snow", "cloud-snow"},
@@ -21,10 +24,10 @@ const char* iconOf(const std::string& preset)
     auto it = icons.find(preset);
     return it == icons.end() ? "sparkles" : it->second;
 }
-} // namespace
 
 void registerUi()
 {
+    flurryToolkit::registerPanel();
     std::vector<std::string> presetIds;
     for (const particles::Preset& p : particles::presets())
     {
@@ -35,7 +38,7 @@ void registerUi()
                       .run = [preset = p.id] { ops::execute("particleCreate", {{"preset", preset}}, CallSource::UI); },
                       .doc = p.doc + " Uses the selected mesh as the emitter, and a second selected mesh as the collider.",
                       .python = "particleCreate(preset='" + p.id + "')",
-                      .icon = iconOf(p.id),
+                      .icon = presetIcon(p.id),
                       .keywords = kWords});
         presetIds.push_back(id);
     }
@@ -69,6 +72,8 @@ void registerUi()
             else
                 menus::addItem({.id = menu + "/" + action, .menu = menu, .action = action});
         };
+        item("window.flurryToolkit");
+        item("");
         for (const std::string& a : presetIds)
             item(a);
         item("");

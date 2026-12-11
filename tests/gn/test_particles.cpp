@@ -5,6 +5,7 @@
 #include "gn/Field.h"
 #include "gn/Gn.h"
 #include "gn/GeometryIO.h"
+#include "gn/Stateful.h"
 #include "geo/Mesh.h"
 #include "geo/Primitives.h"
 #include "particles/ParticleCache.h"
@@ -236,6 +237,21 @@ TEST_CASE("particles: age and kill removes particles past their lifetime and rec
     d.emitter = onePoint();
     d.step(4);
     CHECK(d.count() == 30);
+
+    // Children that die spawn nothing more by default, so splashes of splashes can't multiply.
+    Sim e({{"E", "ParticleEmit", {{"source", "points"}, {"rate", 0.0}, {"burst", 10}, {"burstFrame", 1}, {"lifetime", 0.1}, {"speed", 0.0}}},
+           {"K", "ParticleAgeKill", json::object()},
+           {"X", "ParticleSpawnOnEvent", {{"event", "death"}, {"count", 6}, {"lifetime", 0.1}, {"lifetimeRandom", 0.0}}}},
+          {emitterLink()});
+    e.emitter = onePoint();
+    size_t most = 0;
+    for (int k = 0; k < 24; ++k)
+    {
+        e.step();
+        most = std::max(most, e.count());
+    }
+    CHECK(most == 60);
+    CHECK(e.count() == 0);
 }
 
 TEST_CASE("particles: a fast emitter leaves an even stream through the step")
@@ -555,3 +571,26 @@ TEST_CASE("particles: perf per node with a million particles" * doctest::skip())
         MESSAGE(chain.back().type << ": " << ms(t0) / 3.0 << " ms per step");
     }
 }
+
+TEST_CASE("particles: caching a simulation to disk saves its particles and plays them back")
+{
+    sceneAt24();
+    run("playbackOptions", {{"minTime", 1.0 / 24.0}, {"maxTime", 1.0}, {"fps", 24.0}});
+    json made = pa::createPreset("sparks", "", "");
+    const std::string emitter = made["emitter"].get<std::string>();
+    const scene::NodeId mod = scene::Graph::current().find(made["modifier"].get<std::string>())->id();
+    run("currentTime", args({12.0 / 24.0}));
+    run("meshInfo", args({emitter}));
+    const size_t live = gn::modifierGeometry(mod)->points->numPoints();
+    REQUIRE(live > 0);
+    const std::string dir = run("particleCache", args({emitter})).get<std::string>();
+    CHECK(std::filesystem::exists(std::filesystem::path(dir) / "frame_000012.lnb"));
+    run("currentTime", args({12.0 / 24.0}));
+    run("meshInfo", args({emitter}));
+    gn::GeometryPtr g = gn::modifierGeometry(mod);
+    REQUIRE(g);
+    REQUIRE(g->points);
+    CHECK(size_t(g->points->numPoints()) == live);
+    run("particleClearCache", args({emitter}));
+}
+

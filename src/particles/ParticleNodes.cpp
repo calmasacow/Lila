@@ -211,6 +211,8 @@ void recordDeaths(Work& w, Cloud& cl, std::span<const uint8_t> keep)
     std::vector<double>& ids = w.detail[detail::kDeathId];
     std::vector<double>& col = w.detail[detail::kDeathColor];
     std::vector<double>& scl = w.detail[detail::kDeathScale];
+    std::vector<double>& gens = w.detail[detail::kDeathGeneration];
+    std::span<const int32_t> generation = w.mesh.pointAttrs().get<int32_t>(attr::kGeneration);
     for (size_t k = 0; k < cl.size(); ++k)
         if (!keep[k])
         {
@@ -219,12 +221,13 @@ void recordDeaths(Work& w, Cloud& cl, std::span<const uint8_t> keep)
             ids.push_back(cl.id[k]);
             col.insert(col.end(), {cl.Cd[k].x, cl.Cd[k].y, cl.Cd[k].z});
             scl.push_back(cl.pscale[k]);
+            gens.push_back(k < generation.size() ? generation[k] : 0);
         }
 }
 
 void clearDeaths(Work& w)
 {
-    for (const char* key : {detail::kDeathPos, detail::kDeathVel, detail::kDeathId, detail::kDeathColor, detail::kDeathScale})
+    for (const char* key : {detail::kDeathPos, detail::kDeathVel, detail::kDeathId, detail::kDeathColor, detail::kDeathScale, detail::kDeathGeneration})
         w.detail.erase(key);
 }
 
@@ -1167,7 +1170,11 @@ void spawnOnEventNode()
                                in("inherit", T::Float, 0.2, "Share of the parent's velocity added."),
                                bounded(in("sizeScale", T::Float, 0.4, "Child radius as a share of the parent's."), 0.0),
                                bounded(in("lifetime", T::Float, 0.6), 0.0), bounded(in("lifetimeRandom", T::Float, 0.3), 0.0, 1.0),
-                               bounded(in("age", T::Float, 1.0, "Age event: seconds."), 0.0), in("seed", T::Int, 0)},
+                               bounded(in("age", T::Float, 1.0, "Age event: seconds."), 0.0),
+                               bounded(in("generations", T::Int, 1,
+                                          "How many generations spawn: 1 lets only emitted particles spawn, 2 their children as well."),
+                                       1, 8),
+                               in("seed", T::Int, 0)},
                     .outputs = {geoOut()}},
         .exec =
             [](ExecContext& c) {
@@ -1183,7 +1190,10 @@ void spawnOnEventNode()
                     glm::vec3 color;
                     float scale;
                     int32_t id;
+                    int32_t generation = 0;
                 };
+                std::span<const int32_t> generation = w.mesh.pointAttrs().get<int32_t>(attr::kGeneration);
+                auto genOf = [&](size_t k) { return k < generation.size() ? generation[k] : 0; };
                 std::vector<Parent> parents;
                 if (event == "death")
                 {
@@ -1192,12 +1202,13 @@ void spawnOnEventNode()
                     const std::vector<double>& ids = w.detail[detail::kDeathId];
                     const std::vector<double>& col = w.detail[detail::kDeathColor];
                     const std::vector<double>& scl = w.detail[detail::kDeathScale];
+                    const std::vector<double>& gens = w.detail[detail::kDeathGeneration];
                     for (size_t k = 0; k < ids.size() && k * 3 + 2 < pos.size() && k * 3 + 2 < vel.size(); ++k)
                     {
                         const D3 v(vel[k * 3], vel[k * 3 + 1], vel[k * 3 + 2]);
                         parents.push_back({D3(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]), v, glm::length(v) > 0 ? glm::normalize(v) : D3(0, 1, 0),
                                            k * 3 + 2 < col.size() ? glm::vec3(col[k * 3], col[k * 3 + 1], col[k * 3 + 2]) : glm::vec3(1.0f),
-                                           k < scl.size() ? float(scl[k]) : 1.0f, int32_t(ids[k])});
+                                           k < scl.size() ? float(scl[k]) : 1.0f, int32_t(ids[k]), k < gens.size() ? int32_t(gens[k]) : 0});
                     }
                 }
                 else if (event == "collision")
@@ -1207,7 +1218,7 @@ void spawnOnEventNode()
                     std::span<const glm::vec3> hitN = w.mesh.pointAttrs().get<glm::vec3>(attr::kHitNormal);
                     for (size_t k = 0; k < hit.size() && k < hitP.size() && k < hitN.size(); ++k)
                         if (hit[k])
-                            parents.push_back({D3(hitP[k]) + D3(hitN[k]) * 1e-3, D3(cl.v[k]), D3(hitN[k]), cl.Cd[k], cl.pscale[k], cl.id[k]});
+                            parents.push_back({D3(hitP[k]) + D3(hitN[k]) * 1e-3, D3(cl.v[k]), D3(hitN[k]), cl.Cd[k], cl.pscale[k], cl.id[k], genOf(k)});
                 }
                 else
                 {
@@ -1215,8 +1226,11 @@ void spawnOnEventNode()
                     for (size_t k = 0; k < cl.size(); ++k)
                         if (cl.age[k] >= age && cl.age[k] - float(dt) < age)
                             parents.push_back({cl.P[k], D3(cl.v[k]), glm::length(cl.v[k]) > 0 ? glm::normalize(D3(cl.v[k])) : D3(0, 1, 0),
-                                               cl.Cd[k], cl.pscale[k], cl.id[k]});
+                                               cl.Cd[k], cl.pscale[k], cl.id[k], genOf(k)});
                 }
+                // Children of children only up to the limit, so splashes of splashes can't multiply without end.
+                const int64_t maxGeneration = c.i("generations");
+                std::erase_if(parents, [&](const Parent& p) { return p.generation >= maxGeneration; });
                 const uint32_t seed = uint32_t(c.i("seed"));
                 const int64_t count = c.i("count");
                 const double countRandom = c.f("countRandom");
@@ -1233,6 +1247,8 @@ void spawnOnEventNode()
                 for (size_t p = 0; p < parents.size(); ++p)
                     for (int64_t i = 0; i < made[p]; ++i)
                         w.mesh.addPoint(parents[p].p);
+                cl.rebind();
+                std::span<int32_t> childGen = w.mesh.pointAttrs().getOrAdd<int32_t>(attr::kGeneration);
                 cl.rebind();
                 const double speed = c.f("speed"), spread = c.f("spread") * kDegToRad, inherit = c.f("inherit"), sizeScale = c.f("sizeScale");
                 const double life = c.f("lifetime"), lifeRand = c.f("lifetimeRandom");
@@ -1255,6 +1271,7 @@ void spawnOnEventNode()
                         cl.mass[at] = float(sizeScale * sizeScale * sizeScale);
                         cl.Cd[at] = par.color;
                         cl.alpha[at] = 1.0f;
+                        childGen[at] = par.generation + 1;
                     }
                 }
                 w.set(detail::kNextId, double(nextId));

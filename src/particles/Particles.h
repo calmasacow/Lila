@@ -42,7 +42,8 @@ inline constexpr std::string_view kHitTime = "hitTime";   // float, seconds
 inline constexpr std::string_view kHitCount = "hitCount"; // int
 inline constexpr std::string_view kStickTri = "stickTri"; // int, triangle of the collider's triangulation
 inline constexpr std::string_view kStickBary = "stickBary"; // float3
-inline constexpr std::string_view kSlideV = "slideV";     // float3, velocity along the surface while stuck
+inline constexpr std::string_view kSlideV = "slideV";
+inline constexpr std::string_view kGeneration = "generation"; // int, 0 for emitted particles, parent + 1 for Spawn on Event children     // float3, velocity along the surface while stuck
 } // namespace attr
 
 enum class State : int32_t
@@ -60,6 +61,7 @@ inline constexpr const char* kDeathVel = "particles.death.v";
 inline constexpr const char* kDeathId = "particles.death.id";
 inline constexpr const char* kDeathColor = "particles.death.Cd";
 inline constexpr const char* kDeathScale = "particles.death.pscale";
+inline constexpr const char* kDeathGeneration = "particles.death.generation";
 } // namespace detail
 
 /** One row of the attribute map between Lila and the formats particles leave in. */

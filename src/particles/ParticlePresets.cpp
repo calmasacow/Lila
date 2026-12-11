@@ -1,6 +1,10 @@
 #include "particles/ParticlePresets.h"
 
 #include "core/Profile.h"
+#include "gn/Gn.h"
+#include "gn/Bake.h"
+#include "gn/NodeLib.h"
+#include "scene/Modifiers.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
 
@@ -133,6 +137,91 @@ const std::vector<PresetDef>& defs()
 }
 } // namespace
 
+
+const gn::GNode* Simulation::first(std::string_view type) const
+{
+    for (const gn::GNode& n : graph.nodes)
+        if (n.type == type)
+            return &n;
+    return nullptr;
+}
+
+json Simulation::value(std::string_view type, std::string_view input) const
+{
+    const gn::GNode* n = first(type);
+    if (!n)
+        return nullptr;
+    if (auto it = n->values.find(input); it != n->values.end())
+        return *it;
+    if (const gn::NodeDecl* d = gn::findDecl(type))
+    {
+        if (const gn::PropDecl* p = d->prop(input))
+            return p->defaultValue;
+        const gn::Sockets s = d->socketsFor(graph, *n);
+        if (int k = s.inputIndex(input); k >= 0)
+            return s.inputs[size_t(k)].defaultValue;
+    }
+    return nullptr;
+}
+
+std::optional<Simulation> findSimulation(scene::Graph& g, scene::NodeId node)
+{
+    scene::NodeId mesh = node;
+    if (const scene::Node* n = g.node(node); n && scene::modifiers::isModifier(*n))
+        mesh = scene::modifiers::meshOf(g, node);
+    if (!g.node(mesh))
+        return std::nullopt;
+    const std::vector<scene::NodeId> stack = scene::modifiers::stack(g, mesh);
+    for (auto it = stack.rbegin(); it != stack.rend(); ++it)
+    {
+        const scene::Node* mod = g.node(*it);
+        scene::Node* group = mod ? gn::groupOfModifier(g, *mod) : nullptr;
+        if (!group)
+            continue;
+        Simulation s;
+        s.mesh = mesh;
+        s.modifier = *it;
+        s.group = group->name();
+        s.graph = gn::readGroup(*group);
+        if (s.first("ParticleEmit"))
+            return s;
+    }
+    return std::nullopt;
+}
+
+namespace
+{
+Simulation simulationArg(const Args& a, const char* cmd)
+{
+    std::vector<std::string> objs = a.objects();
+    scene::Graph& g = scene::Graph::current();
+    scene::Node* n = objs.empty() ? nullptr : g.find(objs.front());
+    if (!n)
+        throw CommandError(std::string(cmd) + ": give the mesh running the particle simulation, or select it");
+    std::optional<Simulation> s = findSimulation(g, n->id());
+    if (!s)
+        throw CommandError(std::string(cmd) + ": " + n->name() + " runs no particle simulation");
+    return *s;
+}
+
+/** Puts a node of `type` right after the Simulation zone's output, so everything that read the zone reads it. */
+std::string insertAfterZone(const Simulation& s, const char* type)
+{
+    const gn::GNode* out = s.first("SimulationOutput");
+    if (!out)
+        throw CommandError("the particle group has no Simulation zone");
+    const std::string node = call("gnAddNode", json::array({s.group, type})).get<std::string>();
+    for (const gn::GLink& l : s.graph.links)
+        if (l.fromNode == out->name && l.fromSocket == "geometry")
+        {
+            call("gnDisconnect", json::array({s.group, l.toNode + "." + l.toSocket}));
+            call("gnConnect", json::array({s.group, node + ".geometry", l.toNode + "." + l.toSocket}));
+        }
+    call("gnConnect", json::array({s.group, out->name + ".geometry", node + ".geometry"}));
+    return node;
+}
+} // namespace
+
 std::vector<Preset> presets()
 {
     std::vector<Preset> out;
@@ -250,6 +339,77 @@ void registerPresetCommands()
         .run = [](const Args& a) -> json {
             std::vector<std::string> objs = a.objects();
             return createPreset(a.get<std::string>("preset"), objs.empty() ? std::string() : objs[0], objs.size() > 1 ? objs[1] : std::string());
+        },
+    });
+
+    ops::registerCommand({
+        .name = "particleSetCollider",
+        .doc = "Make a particle simulation collide with another mesh instead of its emitter. Collide and Stick and Slide read it.",
+        .positionalDoc = "mesh collider",
+        .run = [](const Args& a) -> json {
+            Simulation s = simulationArg(a, "particleSetCollider");
+            std::vector<std::string> objs = a.objects();
+            if (objs.size() < 2)
+                throw CommandError("particleSetCollider: give the simulation's mesh and the collider");
+            std::string info;
+            for (const gn::GNode& n : s.graph.nodes)
+                if (n.type == "ObjectInfo")
+                    info = n.name;
+            if (info.empty())
+            {
+                info = call("gnAddNode", json::array({s.group, "ObjectInfo"})).get<std::string>();
+                call("gnSetValue", json::array({s.group, info + ".relativeTo", "owner"}));
+            }
+            call("gnSetValue", json::array({s.group, info + ".object", objs[1]}));
+            for (const gn::GNode& n : s.graph.nodes)
+                if (n.type == "ParticleCollide" || n.type == "ParticleStickSlide")
+                    call("gnConnect", json::array({s.group, info + ".geometry", n.name + ".collider"}));
+            return objs[1];
+        },
+    });
+    ops::registerCommand({
+        .name = "particleCache",
+        .doc = "Save a particle simulation to disk, one file per frame, and play it from there. Edits upstream no longer change it until "
+               "particleClearCache. Returns the folder.",
+        .positionalDoc = "mesh",
+        .flags = {{"start", "", ArgType::Int, nullptr, "First frame. Defaults to the playback range's."},
+                  {"end", "", ArgType::Int, nullptr, "Last frame. Defaults to the playback range's."}},
+        .undoable = false,
+        .run = [](const Args& a) -> json {
+            Simulation s = simulationArg(a, "particleCache");
+            const gn::GNode* bake = s.first("Bake");
+            std::string node = bake ? bake->name : insertAfterZone(s, "Bake");
+            call("gnSetValue", json::array({s.group, node + ".mode", "animation"}));
+            json flags = {{"modifier", scene::Graph::current().path(s.modifier)}};
+            if (a.has("start"))
+                flags["start"] = a.get<int64_t>("start");
+            if (a.has("end"))
+                flags["end"] = a.get<int64_t>("end");
+            return call("gnBake", json::array({s.group, node}), flags);
+        },
+    });
+    ops::registerCommand({
+        .name = "particleAddDisplay",
+        .doc = "Give a particle simulation a Particle Display node after its Simulation zone, for its viewport drawing settings. Returns the node.",
+        .positionalDoc = "mesh",
+        .run = [](const Args& a) -> json {
+            Simulation s = simulationArg(a, "particleAddDisplay");
+            if (const gn::GNode* d = s.first("ParticleDisplay"))
+                return d->name;
+            return insertAfterZone(s, "ParticleDisplay");
+        },
+    });
+    ops::registerCommand({
+        .name = "particleClearCache",
+        .doc = "Drop a particle simulation's disk cache, so it simulates again.",
+        .positionalDoc = "mesh",
+        .undoable = false,
+        .run = [](const Args& a) -> json {
+            Simulation s = simulationArg(a, "particleClearCache");
+            const gn::GNode* bake = s.first("Bake");
+            if (bake && gn::isBaked(*bake))
+                call("gnDeleteBake", json::array({s.group, bake->name}));
+            return nullptr;
         },
     });
 }

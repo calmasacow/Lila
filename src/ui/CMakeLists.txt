@@ -48,6 +48,7 @@ lila_module(lila_ui UI
     SceneSettingsPanel.cpp SceneSettingsPanel.h
     ParticleDisplay.cpp ParticleDisplay.h
     ParticleUi.cpp ParticleUi.h
+    FlurryToolkit.cpp FlurryToolkit.h
     PointCloudDisplay.cpp PointCloudDisplay.h
     SplatDisplay.cpp SplatDisplay.h
     OffsetsPanel.cpp OffsetsPanel.h
