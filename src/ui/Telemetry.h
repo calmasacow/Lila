@@ -134,6 +134,11 @@ private:
 LILA_UI_API void start();
 /** Records the user turning the welcome screen off, with how long after installing; nothing when usage statistics are off. */
 LILA_UI_API void welcomeTurnedOff();
+/**
+ * An Apprentice event (lesson_offered, lesson_started, lesson_chapter_done, lesson_finished, lesson_setup_skipped) with its
+ * properties; nothing when usage statistics are off.
+ */
+LILA_UI_API void lessonEvent(std::string_view name, json properties);
 /** Ends the session on a clean exit and sends the queue, waiting up to a couple of seconds; what doesn't go stays queued. */
 LILA_UI_API void stop();
 /** Shows what is queued and what this session will send, as JSON. */

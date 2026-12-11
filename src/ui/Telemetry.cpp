@@ -633,6 +633,15 @@ void welcomeTurnedOff()
                                 {{"days_since_install", daysSinceInstall()}, {"$set", {{"show_welcome", false}}}}));
 }
 
+void lessonEvent(std::string_view name, json properties)
+{
+    State& st = state();
+    if (!st.running)
+        return;
+    properties["days_since_install"] = daysSinceInstall();
+    st.store->enqueue(makeEvent(name, installId(), io::recovery::nowMs(), std::move(properties)));
+}
+
 void start()
 {
     State& st = state();

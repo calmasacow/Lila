@@ -2,6 +2,7 @@
 
 #include "core/PrefStore.h"
 #include "ui/Actions.h"
+#include "ui/Apprentice.h"
 #include "ui/BorderSweep.h"
 #include "ui/Controls.h"
 #include "ui/DocsUi.h"
@@ -1031,7 +1032,8 @@ void install(QMainWindow* window)
         {
             static InputClock* clock = new InputClock;
             gSweep = new BorderSweep(gButton, {.delayMs = 2000, .durationMs = 1300, .radius = 4, .repeatMs = 2500, .hold = [] {
-                                                   return clock->busy() || (gDrawer && gDrawer->isVisible()) || !gButton || !gButton->isVisible();
+                                                   return clock->busy() || (gDrawer && gDrawer->isVisible()) || !gButton || !gButton->isVisible() ||
+                                                          apprentice::learnSweepPending();
                                                }});
         }
     }

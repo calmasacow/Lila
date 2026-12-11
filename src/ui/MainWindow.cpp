@@ -1,4 +1,5 @@
 #include "ui/SceneSettingsPanel.h"
+#include "ui/Apprentice.h"
 #include "ui/GuideDrawer.h"
 #include "ui/InkPanel.h"
 #include "ui/ConnectPopover.h"
@@ -26,6 +27,7 @@ MainWindow::MainWindow()
     setCentralWidget(mViewports);
     toolBox::install(this, [this](const std::string& id) { return viewportActionState(id, mViewports->active()); });
     guideDrawer::install(this);
+    apprentice::install(this, [this] { return mViewports->active(); });
 
     registerPanels();
     for (panels::Panel* p : panels::registry().allInOrder())
