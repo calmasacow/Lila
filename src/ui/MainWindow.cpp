@@ -27,7 +27,7 @@ MainWindow::MainWindow()
     setCentralWidget(mViewports);
     toolBox::install(this, [this](const std::string& id) { return viewportActionState(id, mViewports->active()); });
     guideDrawer::install(this);
-    apprentice::install(this, [this] { return mViewports->active(); });
+    apprentice::install(this, [this] { return mViewports->active(); }, [this] { return confirmDiscard(); });
 
     registerPanels();
     for (panels::Panel* p : panels::registry().allInOrder())

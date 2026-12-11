@@ -50,6 +50,7 @@ namespace lila::ui::apprentice
 namespace
 {
 QPointer<QMainWindow> gWindow;
+std::function<bool()> gMayReplaceScene;
 std::function<ViewportWidget*()> gActiveView;
 QPointer<QToolButton> gLearnButton;
 QPointer<BorderSweep> gSweep;
@@ -400,9 +401,10 @@ void registerActions()
 }
 } // namespace
 
-void install(QMainWindow* window, std::function<ViewportWidget*()> activeView)
+void install(QMainWindow* window, std::function<ViewportWidget*()> activeView, std::function<bool()> mayReplaceScene)
 {
     gWindow = window;
+    gMayReplaceScene = std::move(mayReplaceScene);
     gActiveView = std::move(activeView);
     learn::tokens::setResolver(tokenText);
     learn::verify::setActionResolver([](const std::string& id) { return actions::find(id) != nullptr; });
@@ -447,8 +449,11 @@ void install(QMainWindow* window, std::function<ViewportWidget*()> activeView)
     gTick->start();
 }
 
-bool startLesson(const std::string& id, bool resume)
+bool startLesson(const std::string& id, bool resume, bool confirm)
 {
+    // A running lesson saves the learner's scene when it stops, so only other work needs the save prompt.
+    if (confirm && !learn::runner::state().active && gMayReplaceScene && !gMayReplaceScene())
+        return false;
     std::string err;
     try
     {

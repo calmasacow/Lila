@@ -1387,7 +1387,7 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
             connect(lesson, &QPushButton::clicked, this, [this, taken] {
                 if (mHooks.mayReplaceScene && !mHooks.mayReplaceScene())
                     return;
-                *taken = apprentice::startLesson(apprentice::kFirstLesson, true);
+                *taken = apprentice::startLesson(apprentice::kFirstLesson, true, false);
                 reject();
             });
             connect(this, &QDialog::finished, this, [taken] {
@@ -1449,7 +1449,7 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         if (QWidget* learn = lesson ? nullptr : makeLearnStrip(this, examplesWidth(1), [this](const std::string& id, bool resume) {
                 if (mHooks.mayReplaceScene && !mHooks.mayReplaceScene())
                     return;
-                apprentice::startLesson(id, resume);
+                apprentice::startLesson(id, resume, false);
                 reject();
             }))
         {

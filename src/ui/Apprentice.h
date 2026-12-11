@@ -30,10 +30,14 @@ inline constexpr const char* kWelcomeSkipsPref = "/apprentice/welcomeSkips";
 inline constexpr const char* kGhostPref = "/apprentice/ghost";
 inline constexpr const char* kGhostOpacityPref = "/apprentice/ghostOpacity";
 
-LILA_UI_API void install(QMainWindow* window, std::function<ViewportWidget*()> activeView);
+/** mayReplaceScene asks to save unsaved changes before a lesson replaces the scene; false keeps the scene. */
+LILA_UI_API void install(QMainWindow* window, std::function<ViewportWidget*()> activeView, std::function<bool()> mayReplaceScene = {});
 
-/** Starts or resumes a lesson and shows the step panel. False, with the reason logged, when it can't. */
-LILA_UI_API bool startLesson(const std::string& id, bool resume = true);
+/**
+ * Starts or resumes a lesson and shows the step panel. confirm asks to save unsaved work first (pass false when the
+ * caller already asked). False, with the reason logged, when it can't or the user kept their scene.
+ */
+LILA_UI_API bool startLesson(const std::string& id, bool resume = true, bool confirm = true);
 LILA_UI_API void openHub();
 LILA_UI_API void openEditor();
 /** Asks the active viewport for a frame, after the ghost or badge changed. */
