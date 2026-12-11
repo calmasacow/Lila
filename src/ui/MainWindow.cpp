@@ -1,3 +1,4 @@
+#include "ui/ParticleUi.h"
 #include "ui/SceneSettingsPanel.h"
 #include "ui/GuideDrawer.h"
 #include "ui/InkPanel.h"
@@ -55,6 +56,7 @@ MainWindow::MainWindow()
     connect(mLayoutTimer, &QTimer::timeout, this, &MainWindow::saveLayout);
 
     registerActions();
+    particleUi::registerUi();
     optionBox::install();
     mLayouts = new LayoutController(this, mSidebars, mViewports, [this] { resetLayout(); });
     buildMenus();
