@@ -89,6 +89,43 @@ void copyFile(const fs::path& from, const fs::path& to)
     if (ec)
         throw std::runtime_error("can't copy " + paths::toUtf8(from) + ": " + ec.message());
 }
+/**
+ * Marks a step that changed the scene in ways its commands don't cover: edits from interactive tools (a sculpt or paint
+ * stroke) or from a command the recorder left out. Replaying its commands would not get to its end.
+ */
+void markReplayable(Step& s, const replay::Recording& rec, double from, double to, bool includeAgent)
+{
+    std::set<std::string> ran = {"undo", "redo"};
+    for (const Call& c : rec.commandsBetween(from, to, true))
+        if (includeAgent || c.source != "agent")
+            ran.insert(c.command);
+    std::string why;
+    for (const json& e : rec.events)
+    {
+        const double t = e.value("t", 0.0);
+        if (t <= from || t > to || e.value("type", std::string()) != "group")
+            continue;
+        const json kinds = e.value("kinds", json::object());
+        bool edits = false;
+        for (const char* k : {"created", "deleted", "value", "connection", "renamed", "reparented"})
+            edits = edits || kinds.contains(k);
+        if (!edits)
+            continue;
+        const std::string command = e.value("command", std::string());
+        if (e.value("source", std::string()) == "interactive" || !ran.contains(command))
+        {
+            why = command.empty() ? "an interactive edit" : command;
+            break;
+        }
+    }
+    s.extra.erase("replay");
+    s.extra.erase("replayNote");
+    if (!why.empty())
+    {
+        s.extra["replay"] = false;
+        s.extra["replayNote"] = why;
+    }
+}
 } // namespace
 
 std::vector<Call> collapseUndos(std::vector<Call> calls)
@@ -172,6 +209,7 @@ Lesson fromRecording(const fs::path& recordingDir, const FromRecordingOptions& o
                     s.targets.push_back({"command", c.command, {}, false});
 
         s.checks = checks::suggest(a.summary, b.summary, s.solution);
+        markReplayable(s, rec, a.time, b.time, o.includeAgent);
         chapter.steps.push_back(std::move(s));
     }
     l.chapters.push_back(std::move(chapter));
@@ -249,6 +287,13 @@ bool regenerate(Lesson& l, int from, const fs::path& workDir, std::string* err)
                 *err = std::format("step '{}': {}", s->title, e.what());
             return false;
         }
+        // Interactive edits (strokes) have no commands, so a step that has them can't be rebuilt from a changed start.
+        if (!s->replayable())
+        {
+            if (err)
+                *err = std::format("step '{}' was done with interactive tools and can't be replayed. Re-record it instead.", s->title);
+            return false;
+        }
         std::string why;
         if (!replay::run(s->solution, nullptr, &why))
         {
@@ -313,6 +358,7 @@ bool replaceStep(Lesson& l, const std::string& stepId, const fs::path& recording
     const replay::Checkpoint& first = rec.checkpoints.front();
     const replay::Checkpoint& last = rec.checkpoints.back();
     s->solution = collapseUndos(rec.commandsBetween(first.time, last.time, true));
+    markReplayable(*s, rec, first.time, last.time, true);
     s->endCheckpoint = paths::toUtf8(rec.dir / paths::fromUtf8(last.file));
     // Keep the author's accepted checks; refresh the suggestions from the new take.
     std::erase_if(s->checks, [](const Check& c) { return c.state == "suggested"; });

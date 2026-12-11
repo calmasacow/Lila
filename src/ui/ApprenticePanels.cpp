@@ -898,6 +898,10 @@ private:
         mStepLayout->addLayout(mChecks);
 
         mStepLayout->addWidget(heading("Solution", holder));
+        mReplayNote = dimLabel("Part of this step was done with interactive tools, which leave no command to replay. Do It for Me "
+                               "opens the step's finished scene instead, and Verify checks that scene.",
+                               holder);
+        mStepLayout->addWidget(mReplayNote);
         mSolution = new QListWidget(holder);
         mSolution->setMaximumHeight(140);
         mStepLayout->addWidget(mSolution);
@@ -996,6 +1000,7 @@ private:
         }
         if (s->targets.empty())
             new QListWidgetItem("Nothing recorded to point at", mTargets);
+        mReplayNote->setVisible(!s->replayable());
         for (const learn::Call& c : s->solution)
         {
             auto* item = new QListWidgetItem(qs(ops::toPython(c.command, c.call)), mSolution);
@@ -1174,6 +1179,7 @@ private:
     QListWidget* mTargets;
     QVBoxLayout* mChecks;
     QListWidget* mSolution;
+    QLabel* mReplayNote;
     QToolButton* mRerecord;
     QToolButton* mPlayButton;
     QSlider* mScrub;

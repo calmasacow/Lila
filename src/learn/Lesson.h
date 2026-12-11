@@ -70,6 +70,11 @@ struct Step
     std::string endCheckpoint;
     double startTime = 0.0; // in the recording, for Watch
     double endTime = 0.0;
+    /**
+     * False when part of the step was done with interactive tools (sculpting, painting) that leave no command to replay:
+     * Do it for me and verification then use the step's end checkpoint. Stored as "replay" in extra.
+     */
+    bool replayable() const { return extra.value("replay", true); }
     /** Keys this version doesn't know, kept on save. */
     json extra = json::object();
 };

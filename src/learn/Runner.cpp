@@ -288,8 +288,9 @@ bool doItForMe(std::string* err)
     if (!s)
         return false;
     bool replayed = false;
-    std::string why;
+    std::string why = s->replayable() ? std::string() : "it was done with interactive tools";
     const uint64_t before = UndoStack::get().newestId();
+    if (s->replayable())
     {
         UndoChunk chunk("Do it for me");
         replayed = replay::run(s->solution, nullptr, &why);

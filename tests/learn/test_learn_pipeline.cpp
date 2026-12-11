@@ -289,3 +289,46 @@ TEST_CASE("an extension's lessons folder is read when it loads and dropped when 
     events::send({.type = events::Event::ExtensionUnloaded, .path = ext, .name = "FakeExtension"});
     CHECK(library::find("test-cube") == nullptr);
 }
+
+TEST_CASE("a step with edits no command made checks on its end scene and Do it for me opens it")
+{
+    // Stands in for a sculpt or paint stroke: it changes the scene without a recordable command.
+    ops::registerCommand({.name = "testStroke",
+                          .doc = "Moves a node without leaving a recordable call.",
+                          .positionalDoc = "node",
+                          .undoable = false,
+                          .run = [](const Args& a) -> json {
+                              ops::execute("setAttr", {{"args", {a.positional[0].get<std::string>() + ".translateX", 3.0}}});
+                              return nullptr;
+                          }});
+    const fs::path root = fs::temp_directory_path() / "lila_learn_stroke";
+    fs::remove_all(root);
+    ops::execute("newScene", json::object());
+    std::string err;
+    REQUIRE(recorder::start({root / "take", 0.0}, &err));
+    ui("polyCube", {{"name", "ball"}});
+    recorder::marker("Cube");
+    ui("testStroke", {{"args", {"ball"}}});
+    recorder::marker("Stroke");
+    recorder::stop();
+    Lesson l = authoring::fromRecording(root / "take", {"stroke-test", "Stroke", false, false});
+    CHECK(l.findStep("s1")->replayable());
+    REQUIRE_FALSE(l.findStep("s2")->replayable());
+    l.findStep("s2")->checks.push_back({"x", "attribute", {{"plug", "ball.translateX"}, {"value", 3.0}}, "accepted"});
+    const fs::path saved = authoring::save(l, root / "lessons", root / "take");
+    const Lesson back = loadPackage(saved);
+    CHECK_FALSE(back.findStep("s2")->replayable());
+    const verify::Report r = verify::run(back);
+    INFO(r.toJson().dump(2));
+    CHECK(r.ok());
+
+    library::addSource({"user", root / "lessons", "stroke"});
+    REQUIRE(runner::start("stroke-test", false, &err));
+    REQUIRE(runner::goToStep("s2", true, &err));
+    CHECK_FALSE(runner::state().passed);
+    REQUIRE(runner::doItForMe(&err));
+    CHECK(runner::state().passed);
+    runner::stop();
+    library::removeSourcesOwned("stroke");
+    ops::unregisterCommand("testStroke");
+}

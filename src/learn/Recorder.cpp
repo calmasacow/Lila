@@ -199,7 +199,7 @@ void onStream(const json& m)
         else if (kind == "selection")
             selection = c.value("paths", json::array());
     }
-    json g = {{"type", "group"}, {"command", m.value("command", std::string())}, {"kinds", kinds}};
+    json g = {{"type", "group"}, {"command", m.value("command", std::string())}, {"source", m.value("source", std::string())}, {"kinds", kinds}};
     if (!created.empty())
         g["created"] = created;
     if (!deleted.empty())

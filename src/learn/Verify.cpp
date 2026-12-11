@@ -177,6 +177,30 @@ Report run(const Lesson& l)
         for (const Step& s : c.steps)
         {
             const std::string where = "step " + s.id + " (" + s.title + ")";
+            if (!s.replayable())
+            {
+                // Checked on the author's own end scene: nothing to replay, but the checks must still fit it.
+                try
+                {
+                    replay::openCheckpoint(l.resolve(s.endCheckpoint));
+                }
+                catch (const std::exception& e)
+                {
+                    r.problems.push_back(where + ": " + e.what());
+                    continue;
+                }
+                r.warnings.push_back(where + ": checked on its end scene (" + s.extra.value("replayNote", std::string("interactive edits")) +
+                                     " has no command to replay)");
+                bool ok = true;
+                for (const checks::Result& res : checks::evaluate(s))
+                    if (!res.pass)
+                    {
+                        ok = false;
+                        r.problems.push_back(where + ": check " + res.id + " fails on the step's own end: " + res.detail);
+                    }
+                r.passed += ok ? 1 : 0;
+                continue;
+            }
             try
             {
                 replay::openCheckpoint(l.resolve(s.startCheckpoint));
