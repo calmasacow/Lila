@@ -218,3 +218,29 @@ TEST_CASE("the lesson commands drive recording, editing and running")
     CHECK(run["active"] == false);
     CHECK(ops::execute("lessonProgress", {{"args", {"cmd-lesson"}}})["steps"].contains("s1"));
 }
+
+TEST_CASE("re-recording a step replaces its solution and replays the steps after it")
+{
+    const fs::path root = fs::temp_directory_path() / "lila_learn_rerecord";
+    const fs::path rec = recordTake(root / "take");
+    learn::authoring::Draft& d = learn::authoring::setCurrent({authoring::fromRecording(rec, {"rerecord-test", "Rerecord", false, false}), rec, root / "work"});
+    const std::string oldEnd = d.lesson.findStep("s2")->endCheckpoint;
+
+    ops::execute("lessonRerecord", {{"start", true}, {"step", "s2"}});
+    // The re-take starts from step 2's start: the cube, before any extrude.
+    CHECK(ops::execute("meshInfo", {{"args", {"box"}}})["faces"] == 6);
+    ui("selectComponents", {{"args", {"box"}}, {"faces", {0, 1}}});
+    ui("polyExtrude", {{"thickness", 0.25}});
+    const json kept = ops::execute("lessonRerecord", {{"stop", true}});
+    CHECK(kept["kept"] == true);
+
+    learn::Lesson& l = learn::authoring::current()->lesson;
+    const Step* s2 = l.findStep("s2");
+    CHECK(s2->endCheckpoint != oldEnd);
+    CHECK(std::ranges::count_if(s2->solution, [](const Call& c) { return c.command == "polyExtrude"; }) == 1);
+    CHECK(l.findStep("s3")->startCheckpoint == s2->endCheckpoint);
+    // Step 3 was replayed on the new take, so its end has the wider extrude's faces.
+    replay::openCheckpoint(l.resolve(l.findStep("s3")->endCheckpoint));
+    CHECK(ops::execute("meshInfo", {{"args", {"box"}}})["faces"].get<int>() > 10);
+    authoring::clearCurrent();
+}

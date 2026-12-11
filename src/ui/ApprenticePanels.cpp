@@ -11,6 +11,7 @@
 #include "learn/Replay.h"
 #include "learn/Runner.h"
 #include "learn/Tokens.h"
+#include "learn/Verify.h"
 #include "ops/Command.h"
 #include "ui/Actions.h"
 #include "ui/Apprentice.h"
@@ -259,9 +260,15 @@ public:
         outer->addWidget(mEmpty);
         outer->addStretch(1);
 
-        learn::runner::addListener([this](const std::string&, const json&) { QTimer::singleShot(0, this, [this] { refresh(); }); });
+        QPointer<StepPanel> self = this;
+        mListener = learn::runner::addListener([self](const std::string&, const json&) {
+            if (self)
+                QTimer::singleShot(0, self, [self] { self->refresh(); });
+        });
         refresh();
     }
+
+    ~StepPanel() override { learn::runner::removeListener(mListener); }
 
     void refresh()
     {
@@ -399,6 +406,7 @@ private:
     QWidget* mEmpty;
     std::string mLastStep;
     int mShowIndex = 0;
+    int mListener = 0;
 };
 
 // ----------------------------------------------------------------------------------------------------------------- hub
@@ -448,14 +456,18 @@ public:
         outer->addLayout(footer);
 
         mLibraryListener = learn::library::onChanged([this] { QTimer::singleShot(0, this, [this] { rebuild(); }); });
-        learn::runner::addListener([this](const std::string& e, const json&) {
+        mRunnerListener = learn::runner::addListener([this](const std::string& e, const json&) {
             if (e == "started" || e == "stopped" || e == "finished" || e == "chapterDone" || e == "passed" || e == "step")
                 QTimer::singleShot(0, this, [this] { rebuild(); });
         });
         rebuild();
     }
 
-    ~HubPanel() override { learn::library::removeOnChanged(mLibraryListener); }
+    ~HubPanel() override
+    {
+        learn::library::removeOnChanged(mLibraryListener);
+        learn::runner::removeListener(mRunnerListener);
+    }
 
     void rebuild()
     {
@@ -524,6 +536,17 @@ private:
         if (!l.author.empty())
             meta << QString("By %1").arg(qs(l.author));
         v->addWidget(dimLabel(meta.join(QString::fromUtf8("  ·  ")), c));
+        const learn::verify::Report health = learn::verify::health(l);
+        if (health.health == "red")
+        {
+            auto* warn = new QLabel("Some steps use tools this Lila doesn't have, so Do It for Me may not work on them.", c);
+            warn->setWordWrap(true);
+            QStringList problems;
+            for (const std::string& p : health.problems)
+                problems << qs(p);
+            warn->setToolTip(problems.join("\n"));
+            v->addWidget(warn);
+        }
 
         auto* row = new QHBoxLayout;
         const bool running = learn::runner::state().active && learn::runner::state().lesson == l.id;
@@ -558,6 +581,7 @@ private:
 
     QGridLayout* mGrid;
     int mLibraryListener = 0;
+    int mRunnerListener = 0;
 };
 
 // -------------------------------------------------------------------------------------------------------------- editor
@@ -666,9 +690,11 @@ public:
         mPlay = new QTimer(this);
         mPlay->setInterval(100);
         connect(mPlay, &QTimer::timeout, this, [this] { playTick(); });
-        learn::recorder::onChanged([this] { QTimer::singleShot(0, this, [this] { updateRerecord(); }); });
+        mRecorderListener = learn::recorder::onChanged([this] { QTimer::singleShot(0, this, [this] { updateRerecord(); }); });
         reload();
     }
+
+    ~EditorPanel() override { learn::recorder::removeOnChanged(mRecorderListener); }
 
     void reload()
     {
@@ -1095,6 +1121,7 @@ private:
     double mT = 0.0;
     std::string mStepId;
     bool mFilling = false;
+    int mRecorderListener = 0;
 };
 } // namespace
 
