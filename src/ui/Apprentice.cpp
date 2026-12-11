@@ -94,9 +94,9 @@ void drawBadge(render::FrameState&, OverlayPainter& p, const ViewInfo& view)
     const int markers = learn::recorder::markerCount();
     QString text = QString("REC  %1:%2").arg(secs / 60, 2, 10, QChar('0')).arg(secs % 60, 2, 10, QChar('0'));
     text += markers == 1 ? QString("   1 marker") : QString("   %1 markers").arg(markers);
-    const QString key = Hotkeys::get().keyFor("help.apprentice.marker");
-    if (!key.isEmpty())
-        text += QString("   %1 drops a marker").arg(key);
+    const QString stopKey = Hotkeys::get().keyFor("help.apprentice.record");
+    if (!stopKey.isEmpty())
+        text += QString("   %1 stops").arg(stopKey);
     const QPointF at(26, view.height - 14);
     p.label(at, text);
     // Recording red, with the "REC" text carrying it when colour is off.
@@ -328,6 +328,7 @@ void registerActions()
                           if (!learn::recorder::active())
                           {
                               ops::execute("lessonRecord", {{"start", true}}, CallSource::UI);
+                              panels::show(apprenticePanels::kRecordingDock);
                               return;
                           }
                           ops::execute("lessonRecord", {{"stop", true}}, CallSource::UI);
@@ -360,6 +361,18 @@ void registerActions()
                   .icon = "flag",
                   .keywords = {"marker", "step", "lesson"}});
     actions::setEnabledWhen("help.apprentice.marker", [] { return learn::recorder::active(); });
+    actions::add({.id = "help.apprentice.stopRecording",
+                  .label = "Stop Recording",
+                  .category = "Help",
+                  .run = [] {
+                      if (learn::recorder::active())
+                          actions::run("help.apprentice.record");
+                  },
+                  .doc = "Stop recording the lesson and open the take in the Lesson Editor.",
+                  .python = "lila.lessons.stop()",
+                  .icon = "player-stop",
+                  .keywords = {"stop", "record", "lesson"}});
+    actions::setEnabledWhen("help.apprentice.stopRecording", [] { return learn::recorder::active(); });
     actions::add({.id = "help.apprentice.markersOnly",
                   .label = "Steps From Markers Only",
                   .category = "Help",
@@ -406,7 +419,7 @@ void registerActions()
     menus::addItem({.menu = "Help", .kind = menus::Kind::Submenu, .label = "Apprentice", .after = "Help/help.guide"});
     menus::addActions("Help/Apprentice", {"help.apprentice", "help.apprentice.step", "help.apprentice.next", "help.apprentice.hint",
                                           "help.apprentice.showMe", "help.apprentice.doIt", "", "help.apprentice.record",
-                                          "help.apprentice.marker", "help.apprentice.markersOnly", "help.apprentice.editor"});
+                                          "help.apprentice.stopRecording", "help.apprentice.marker", "help.apprentice.markersOnly", "help.apprentice.editor"});
 }
 } // namespace
 

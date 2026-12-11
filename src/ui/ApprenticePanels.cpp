@@ -485,6 +485,100 @@ private:
     int mListener = 0;
 };
 
+// ----------------------------------------------------------------------------------------------------------- recording
+
+/** While recording: the steps so far, the one in progress, and Stop. */
+class RecordingPanel : public QWidget
+{
+public:
+    explicit RecordingPanel(QWidget* parent) : QWidget(parent)
+    {
+        auto* outer = new QVBoxLayout(this);
+        outer->setContentsMargins(10, 8, 10, 10);
+        outer->setSpacing(8);
+        auto* row = new QHBoxLayout;
+        row->setSpacing(6);
+        mStatus = new QLabel(this);
+        row->addWidget(mStatus, 1);
+        mMarker = pushButton("Drop Marker", this);
+        mMarker->setToolTip(qs(actions::tooltip("help.apprentice.marker")));
+        connect(mMarker, &QToolButton::clicked, this, [] { actions::run("help.apprentice.marker"); });
+        row->addWidget(mMarker);
+        mStop = new QPushButton(this);
+        mStop->setDefault(true);
+        connect(mStop, &QPushButton::clicked, this, [] { actions::run("help.apprentice.record"); });
+        row->addWidget(mStop);
+        outer->addLayout(row);
+        mSteps = new QListWidget(this);
+        mSteps->setSelectionMode(QAbstractItemView::NoSelection);
+        mSteps->setFocusPolicy(Qt::NoFocus);
+        outer->addWidget(mSteps, 1);
+        mHint = dimLabel({}, this);
+        outer->addWidget(mHint);
+
+        mListener = learn::recorder::onChanged([this] { QTimer::singleShot(0, this, [this] { refresh(); }); });
+        auto* clock = new QTimer(this);
+        clock->setInterval(1000);
+        connect(clock, &QTimer::timeout, this, [this] { updateStatus(); });
+        clock->start();
+        refresh();
+    }
+
+    ~RecordingPanel() override { learn::recorder::removeOnChanged(mListener); }
+
+private:
+    void updateStatus()
+    {
+        if (!learn::recorder::active())
+        {
+            mStatus->setText("Not recording");
+            return;
+        }
+        const int secs = int(learn::recorder::elapsed());
+        mStatus->setText(QString("Recording  %1:%2").arg(secs / 60).arg(secs % 60, 2, 10, QChar('0')));
+    }
+
+    void refresh()
+    {
+        const bool on = learn::recorder::active();
+        updateStatus();
+        mStop->setText(on ? "Stop Recording" : "Record Lesson");
+        mMarker->setVisible(on);
+        const bool markersOnly = !PrefStore::get().value<bool>("general", "/apprentice/autoSteps", true);
+        mHint->setText(!on ? QString("Steps you record show here as you work.")
+                           : markersOnly ? QString("Steps end where you drop a marker.")
+                                         : QString("Each edit becomes a step. Drop a marker to end one that spans several edits."));
+        mSteps->clear();
+        const json steps = learn::recorder::liveSteps();
+        int n = 0;
+        for (const json& s : steps)
+        {
+            const bool current = s.value("current", false);
+            const json commands = s.value("commands", json::array());
+            QString title = qs(s.value("title", std::string()));
+            if (title.isEmpty())
+                title = current ? QString("Waiting for your next edit") : QString("(no edits)");
+            auto* item = new QListWidgetItem(QString("%1.  %2").arg(++n).arg(title), mSteps);
+            item->setToolTip(commands.empty() ? QString() : QString("%1 command%2").arg(commands.size()).arg(commands.size() == 1 ? "" : "s"));
+            if (current)
+            {
+                QFont f = item->font();
+                f.setItalic(true);
+                item->setFont(f);
+                item->setForeground(themeColor("dimText"));
+            }
+        }
+        mSteps->scrollToBottom();
+    }
+
+    QLabel* mStatus;
+    QToolButton* mMarker;
+    QPushButton* mStop;
+    QListWidget* mSteps;
+    QLabel* mHint;
+    int mListener = 0;
+};
+
 // ----------------------------------------------------------------------------------------------------------------- hub
 
 class HubPanel : public QWidget
@@ -512,9 +606,12 @@ public:
 
         auto* footer = new QHBoxLayout;
         footer->setSpacing(4);
-        footer->addWidget(dimLabel("Make your own:", this));
-        auto* record = pushButton("Record Lesson", this, "overflow");
+        auto* own = dimLabel("Make your own:", this);
+        own->setWordWrap(false);
+        footer->addWidget(own);
+        auto* record = pushButton(learn::recorder::active() ? "Stop Recording" : "Record Lesson", this, "overflow");
         connect(record, &QToolButton::clicked, this, [] { actions::run("help.apprentice.record"); });
+        mRecorderListener = learn::recorder::onChanged([record] { record->setText(learn::recorder::active() ? "Stop Recording" : "Record Lesson"); });
         auto* editor = pushButton("Lesson Editor", this, "overflow");
         connect(editor, &QToolButton::clicked, this, [] { apprentice::openEditor(); });
         auto* takes = pushButton("Open a Take", this, "overflow");
@@ -566,6 +663,7 @@ public:
 
     ~HubPanel() override
     {
+        learn::recorder::removeOnChanged(mRecorderListener);
         learn::library::removeOnChanged(mLibraryListener);
         learn::runner::removeListener(mRunnerListener);
     }
@@ -686,6 +784,7 @@ private:
     QGridLayout* mGrid;
     int mLibraryListener = 0;
     int mRunnerListener = 0;
+    int mRecorderListener = 0;
 };
 
 // -------------------------------------------------------------------------------------------------------------- editor
@@ -1479,6 +1578,13 @@ void registerPanels()
                  .icon = "list-check",
                  .open = false,
                  .docs = "apprentice"});
+    panels::add({.id = kRecordingDock,
+                 .title = "Recording",
+                 .create = [](QWidget* p) -> QWidget* { return new RecordingPanel(p); },
+                 .area = Qt::RightDockWidgetArea,
+                 .icon = "player-record",
+                 .open = false,
+                 .docs = "apprentice?id=record-a-lesson"});
     panels::add({.id = kHubDock,
                  .title = "Learn",
                  .create = [](QWidget* p) -> QWidget* {

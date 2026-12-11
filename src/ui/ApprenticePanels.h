@@ -12,6 +12,7 @@ namespace lila::ui::apprenticePanels
 inline constexpr const char* kStepDock = "apprenticeStep";
 inline constexpr const char* kHubDock = "apprenticeHub";
 inline constexpr const char* kEditorDock = "apprenticeEditor";
+inline constexpr const char* kRecordingDock = "apprenticeRecording";
 
 void registerPanels();
 /** Redraws the step panel from the running lesson. */
