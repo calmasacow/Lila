@@ -5649,7 +5649,7 @@ def lessonDraft(open: str | None = None, close: bool | None = None) -> Any:
         close: Drop the draft. Default False.
     """
 
-def lessonEdit(step: str | None = None, title: str | None = None, text: str | None = None, hints: Sequence[Any] | None = None, check: str | None = None, checkState: str | None = None, checkParams: Any | None = None, addCheck: Any | None = None, target: str | None = None, targetAccepted: bool | None = None, addTarget: Any | None = None, trim: Sequence[Any] | None = None, splitChapter: bool | None = None, mergeChapter: bool | None = None, chapterTitle: str | None = None, autoChapter: bool | None = None, lessonTitle: str | None = None, lessonId: str | None = None, summary: str | None = None, minutes: int | None = None, author: str | None = None, licence: str | None = None) -> Any:
+def lessonEdit(step: str | None = None, title: str | None = None, text: str | None = None, hints: Sequence[Any] | None = None, check: str | None = None, checkState: str | None = None, checkParams: Any | None = None, addCheck: Any | None = None, target: str | None = None, targetAccepted: bool | None = None, addTarget: Any | None = None, trim: Sequence[Any] | None = None, splitChapter: bool | None = None, mergeChapter: bool | None = None, chapterTitle: str | None = None, autoChapter: bool | None = None, lessonTitle: str | None = None, lessonId: str | None = None, summary: str | None = None, minutes: int | None = None, author: str | None = None, licence: str | None = None, thumbnail: str | None = None) -> Any:
     """Edit the lesson draft. Flags named lesson... and the summary, minutes, author and licence apply to the whole lesson. The others apply to the step named by `step`.
 
     Args:
@@ -5675,6 +5675,7 @@ def lessonEdit(step: str | None = None, title: str | None = None, text: str | No
         minutes: About how long the lesson takes.
         author: Who made it.
         licence: Its licence, such as CC-BY-4.0.
+        thumbnail: An image file for the lesson's card. Saving copies it into the package.
     """
 
 def lessonFromRecording(*objects: Any, id: str | None = None, title: str | None = None, includeAgent: bool | None = None, autoChapter: bool | None = None) -> Any:

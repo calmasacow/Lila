@@ -670,6 +670,19 @@ public:
         save->setToolTip("Save the lesson to your lessons folder");
         connect(save, &QPushButton::clicked, this, [this] { saveLesson(false); });
         top->addWidget(save);
+        auto* more = new QToolButton(this);
+        more->setIcon(icon("dots"));
+        more->setAutoRaise(true);
+        more->setPopupMode(QToolButton::InstantPopup);
+        more->setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }");
+        auto* moreMenu = new QMenu(more);
+        moreMenu->addAction("Thumbnail From View", [this] { thumbnailFromView(); })
+            ->setToolTip("Capture the active view as the image on the lesson's card");
+        moreMenu->addAction("Close Draft", [this] {
+            runUi("lessonDraft", {{"close", true}});
+            reload();
+        });
+        more->setMenu(moreMenu);
         if (!learn::library::sourceTreeDir().empty())
         {
             auto* builtin = pushButton("Save as Built-in", this);
@@ -677,6 +690,7 @@ public:
             connect(builtin, &QToolButton::clicked, this, [this] { saveLesson(true); });
             top->addWidget(builtin);
         }
+        top->addWidget(more);
         outer->addLayout(top);
         mSummary = new QLineEdit(this);
         mSummary->setPlaceholderText("One line on what the learner makes");
@@ -798,6 +812,19 @@ private:
             return;
         if (runUi("lessonEdit", call))
             reload();
+    }
+
+    void thumbnailFromView()
+    {
+        learn::authoring::Draft* d = learn::authoring::current();
+        if (!d)
+            return;
+        std::error_code ec;
+        fs::create_directories(d->work, ec);
+        const fs::path file = d->work / "thumbnail.png";
+        if (runUi("captureView", {{"path", paths::toUtf8(file)}, {"width", 512}, {"height", 288}, {"label", false}}) &&
+            runUi("lessonEdit", {{"thumbnail", paths::toUtf8(file)}}))
+            mStatus->setText("Thumbnail captured. Save to keep it.");
     }
 
     void saveLesson(bool builtin)

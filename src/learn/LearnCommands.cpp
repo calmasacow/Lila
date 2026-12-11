@@ -336,7 +336,8 @@ void registerCommands()
                   {"summary", "", T::String, nullptr, "The lesson's one-line summary."},
                   {"minutes", "", T::Int, nullptr, "About how long the lesson takes."},
                   {"author", "", T::String, nullptr, "Who made it."},
-                  {"licence", "", T::String, nullptr, "Its licence, such as CC-BY-4.0."}},
+                  {"licence", "", T::String, nullptr, "Its licence, such as CC-BY-4.0."},
+                  {"thumbnail", "", T::String, nullptr, "An image file for the lesson's card. Saving copies it into the package."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             authoring::Draft& d = draftOrThrow("lessonEdit");
@@ -358,6 +359,13 @@ void registerCommands()
                 l.author = a.get<std::string>("author");
             if (a.has("licence"))
                 l.licence = a.get<std::string>("licence");
+            if (a.has("thumbnail"))
+            {
+                const fs::path p = paths::fromUtf8(a.get<std::string>("thumbnail"));
+                if (!fs::exists(p))
+                    throw CommandError("lessonEdit: no image at " + paths::toUtf8(p));
+                l.thumbnail = paths::toUtf8(fs::absolute(p));
+            }
             if (a.get<bool>("autoChapter"))
                 authoring::autoChapter(l);
             if (!a.has("step"))
