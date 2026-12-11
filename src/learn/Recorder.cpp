@@ -6,6 +6,7 @@
 #include "io/SceneFile.h"
 #include "learn/Checks.h"
 #include "ops/Command.h"
+#include "ops/Undo.h"
 #include "stream/ChangeStream.h"
 
 #include <chrono>
@@ -138,10 +139,20 @@ void writeManifest()
 void onExecute(const ExecuteEvent& e)
 {
     State& s = state();
-    if (!s.active || !e.done || !e.ok || s.writingCheckpoint)
+    static uint64_t undoBefore = 0;
+    if (!e.done)
+    {
+        undoBefore = UndoStack::get().newestId();
+        return;
+    }
+    if (!s.active || !e.ok || s.writingCheckpoint)
         return;
     const CommandDef* def = ops::find(e.name);
     if (!worthRecording(def, e.name))
+        return;
+    // Panels refresh by calling undoable commands as queries; only a call that left an undo step changed anything.
+    const bool alwaysKept = e.name.starts_with("select") || e.name == "newScene" || e.name == "openScene" || e.name == "undo" || e.name == "redo";
+    if (!alwaysKept && UndoStack::get().newestId() == undoBefore)
         return;
     const std::string source = ops::agentCalling() ? "agent" : e.source == CallSource::UI ? "ui" : "script";
     write({{"type", "command"}, {"command", std::string(e.name)}, {"call", e.call.is_null() ? json::object() : e.call}, {"source", source}});
@@ -220,9 +231,11 @@ bool start(const Options& options, std::string* err)
     fs::path dir = options.dir;
     if (dir.empty())
     {
-        dir = recordingsDir() / std::format("{:%Y-%m-%d_%H%M%S}", wall);
+        // Named by local time, as the author remembers when they recorded.
+        const auto local = std::chrono::zoned_time(std::chrono::current_zone(), wall).get_local_time();
+        dir = recordingsDir() / std::format("{:%Y-%m-%d_%H%M%S}", local);
         for (int n = 2; fs::exists(dir); ++n)
-            dir = recordingsDir() / std::format("{:%Y-%m-%d_%H%M%S}-{}", wall, n);
+            dir = recordingsDir() / std::format("{:%Y-%m-%d_%H%M%S}-{}", local, n);
     }
     std::error_code ec;
     fs::create_directories(dir / "checkpoints", ec);

@@ -438,7 +438,8 @@ std::vector<Check> suggest(const json& before, const json& after, const std::vec
             const int hi = std::max(lo, int(std::ceil(faces * 1.5)));
             add("faceCount", {{"node", name}, {"min", lo}, {"max", hi}});
         }
-        if (a.value("uvs", false) && (anyUvCommand || !b.value("uvs", false)) && uvTouched.insert(name).second)
+        // Primitives arrive with UVs, so UV checks only follow a step that worked on UVs.
+        if (a.value("uvs", false) && anyUvCommand && uvTouched.insert(name).second)
         {
             add("hasUVs", {{"node", name}});
             const double stretch = a.value("stretch", 0.0);
