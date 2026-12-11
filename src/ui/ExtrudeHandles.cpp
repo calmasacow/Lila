@@ -417,4 +417,12 @@ void ExtrudeHandles::cancel()
     }
     lo::endDrag(false);
 }
+
+bool ExtrudeHandles::finish()
+{
+    if (dragging() || !extrudeLive() || extruded().empty())
+        return false;
+    lo::clear();
+    return true;
+}
 } // namespace lila::ui

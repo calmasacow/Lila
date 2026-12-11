@@ -7,6 +7,7 @@
 #include "scene/Node.h"
 #include "scene/SceneCommands.h"
 #include "ui/AdjustLastOp.h"
+#include "ui/ExtrudeHandles.h"
 #include "ui/SpinScrub.h"
 
 #include <QAbstractSpinBox>
@@ -58,6 +59,19 @@ bool showsText(QWidget* root, const QString& part)
     return false;
 }
 
+void installOnce()
+{
+    static bool installed = false;
+    if (std::exchange(installed, true))
+        return;
+    mainq::init();
+    ops::registerBuiltins();
+    scene::types::registerBuiltins();
+    scene::registerCommands();
+    scene::lastOp::install();
+    ui::installSpinScrub(qApp);
+}
+
 double thickness()
 {
     const scene::lastOp::Op* op = scene::lastOp::current();
@@ -68,16 +82,7 @@ double thickness()
 
 TEST_CASE("scrubbing an Adjust Last Op field re-runs the op instead of finding the undo stack busy")
 {
-    static bool installed = false;
-    if (!std::exchange(installed, true))
-    {
-        mainq::init();
-        ops::registerBuiltins();
-        scene::types::registerBuiltins();
-        scene::registerCommands();
-        scene::lastOp::install();
-        ui::installSpinScrub(qApp);
-    }
+    installOnce();
     ops::execute("newScene", json::object());
     UndoStack::get().clear();
     const std::string cube = ops::execute("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
@@ -113,4 +118,23 @@ TEST_CASE("scrubbing an Adjust Last Op field re-runs the op instead of finding t
     CHECK(thickness() != doctest::Approx(before));
     CHECK_FALSE(UndoStack::get().chunkOpen());
     CHECK_FALSE(showsText(&editor, "busy"));
+}
+
+TEST_CASE("Escape after an extrude keeps it and ends its handles")
+{
+    installOnce();
+    ops::execute("newScene", json::object());
+    UndoStack::get().clear();
+    const std::string cube = ops::execute("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    ops::execute("selectComponents", {{"args", {cube}}, {"faces", {0}}});
+    ops::execute("polyExtrude", {{"thickness", 20.0}}, CallSource::UI);
+
+    ui::ExtrudeHandles handles;
+    REQUIRE(handles.active());
+    const size_t steps = UndoStack::get().undoCount();
+    CHECK(handles.finish());
+    CHECK_FALSE(handles.active());
+    CHECK_FALSE(scene::lastOp::reachable());
+    CHECK(UndoStack::get().undoCount() == steps);
+    CHECK_FALSE(handles.finish());
 }

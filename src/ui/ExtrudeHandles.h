@@ -39,6 +39,8 @@ public:
     void warped(QPointF offset) { mDrag.warp += offset; }
     void end();
     void cancel();
+    /** Ends adjusting a live polyExtrude, keeping its result: the handles and the adjust-last-op panel go away. */
+    bool finish();
     bool dragging() const { return mDrag.handle != Handle::None; }
 
 private:
