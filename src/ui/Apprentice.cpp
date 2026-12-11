@@ -1,6 +1,5 @@
 #include "ui/Apprentice.h"
 
-#include "core/Achievements.h"
 #include "core/Log.h"
 #include "core/PrefStore.h"
 #include "learn/Authoring.h"
@@ -12,6 +11,7 @@
 #include "learn/Verify.h"
 #include "ops/Command.h"
 #include "stream/ChangeStream.h"
+#include "ui/AchievementRules.h"
 #include "ui/Actions.h"
 #include "ui/ApprenticePanels.h"
 #include "ui/BorderSweep.h"
@@ -166,12 +166,12 @@ void onRunnerEvent(const std::string& event, const json& data)
     else if (event == "chapterDone")
     {
         telemetry::lessonEvent("lesson_chapter_done", {{"lesson", lessonId}, {"chapter", data.value("id", std::string())}});
-        achievements::unlock("FIRST_CHAPTER");
+        achievementRules::lessonChapterDone();
     }
     else if (event == "finished")
     {
         telemetry::lessonEvent("lesson_finished", {{"lesson", lessonId}});
-        achievements::unlock("GRADUATE");
+        achievementRules::lessonFinished();
     }
     else if (event == "stopped")
     {
