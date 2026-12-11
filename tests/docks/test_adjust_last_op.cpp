@@ -8,7 +8,10 @@
 #include "scene/SceneCommands.h"
 #include "ui/AdjustLastOp.h"
 #include "ui/ExtrudeHandles.h"
+#include "ui/ViewInfo.h"
 #include "ui/SpinScrub.h"
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <QAbstractSpinBox>
 #include <QApplication>
@@ -137,4 +140,35 @@ TEST_CASE("Escape after an extrude keeps it and ends its handles")
     CHECK_FALSE(scene::lastOp::reachable());
     CHECK(UndoStack::get().undoCount() == steps);
     CHECK_FALSE(handles.finish());
+}
+
+TEST_CASE("Extrude handles show when the extruded faces go all the way round")
+{
+    installOnce();
+    ops::execute("newScene", json::object());
+    UndoStack::get().clear();
+    const std::string cube = ops::execute("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    ops::execute("selectComponents", {{"args", {cube}}, {"faces", {0, 1, 2, 3, 4, 5}}});
+    ops::execute("polyExtrude", {{"thickness", 20.0}}, CallSource::UI);
+
+    ui::ViewInfo view;
+    view.width = 400;
+    view.height = 400;
+    view.eye = {300, 200, 400};
+    view.view = glm::lookAt(view.eye, glm::dvec3(0.0), glm::dvec3(0, 1, 0));
+    view.proj = glm::perspective(glm::radians(45.0), 1.0, 1.0, 10000.0);
+
+    ui::ExtrudeHandles handles;
+    REQUIRE(handles.active());
+    bool thickness = false;
+    bool offset = false;
+    for (int y = 0; y < 400; y += 2)
+        for (int x = 0; x < 400; x += 2)
+        {
+            const ui::ExtrudeHandles::Handle h = handles.pick(QPointF(x, y), view);
+            thickness |= h == ui::ExtrudeHandles::Handle::Thickness;
+            offset |= h == ui::ExtrudeHandles::Handle::Offset;
+        }
+    CHECK(thickness);
+    CHECK(offset);
 }
