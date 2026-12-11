@@ -210,6 +210,196 @@ TEST_CASE("topology tool: patch, wheel and pull on a closed shape")
     ui::viewportTools::set(nullptr);
 }
 
+TEST_CASE("topology tool: Ctrl Shift click deletes a whole live strip, Delete the active one")
+{
+    setup();
+    meshNode("ref", plane());
+    ui::ViewInfo view = topView();
+    begin(ui::TopoMode::Strip);
+    drag(path({px(-60, -60), px(0, -60)}), view);
+    drag(path({px(-60, -30), px(0, -30)}), view);
+    REQUIRE(records().size() == 2);
+    const int kept = records()[0].id;
+    drag({px(-31, -30)}, view, Qt::ControlModifier | Qt::ShiftModifier);
+    REQUIRE(records().size() == 1);
+    CHECK(records()[0].id == kept);
+    tool()->setActiveConstruct(kept);
+    QKeyEvent del(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+    CHECK(tool()->hotkey(del, "edit.delete"));
+    CHECK(records().empty());
+    CHECK(topoMesh()->numFaces() == 0);
+    ui::viewportTools::set(nullptr);
+}
+
+TEST_CASE("topology tool: loops ring an opening, corners lined up, the wheel adds rings")
+{
+    setup();
+    meshNode("ref", plane());
+    ui::ViewInfo view = topView();
+    PrefStore::get().set("general", "/topology/loopsRings", 3);
+    PrefStore::get().set("general", "/topology/loopsInner", 1);
+    begin(ui::TopoMode::Loops);
+    // A mouth: two corners joined by an upper and a lower lip.
+    drag(path({px(-30, 0), px(-10, -8), px(10, -8), px(30, 0), px(10, 8), px(-10, 8), px(-29, 1)}), view);
+    std::vector<retopo::ConstructRecord> recs = records();
+    REQUIRE(recs.size() == 1);
+    CHECK(recs[0].kind == retopo::ConstructKind::Loops);
+    const geo::Mesh* m = topoMesh();
+    REQUIRE(m);
+    CHECK(allQuads(*m));
+    const int points = recs[0].counts.at(0);
+    CHECK(points % 2 == 0);
+    CHECK(int(m->numFaces()) == points * 4);
+    // Every ring stays outside the one before: the outermost reaches past the line all round.
+    double minX = 0.0, maxX = 0.0;
+    for (geo::Index p = 0; p < m->pointCapacity(); ++p)
+        if (m->pointValid(p))
+        {
+            minX = std::min(minX, m->position(p).x);
+            maxX = std::max(maxX, m->position(p).x);
+        }
+    CHECK(minX < -35.0);
+    CHECK(maxX > 35.0);
+    toolWheel(px(0, -12), 1, view, Qt::ControlModifier | Qt::AltModifier);
+    CHECK(records()[0].spec["rings"].get<int>() == 4);
+    CHECK(int(topoMesh()->numFaces()) == points * 5);
+    // The new ring goes inside the band the rings already cover, which doesn't grow.
+    double widerX = 0.0;
+    for (geo::Index p = 0; p < topoMesh()->pointCapacity(); ++p)
+        if (topoMesh()->pointValid(p))
+            widerX = std::max(widerX, topoMesh()->position(p).x);
+    CHECK(widerX == doctest::Approx(maxX).epsilon(0.08));
+    // Shift-wheel over a corner knot packs a point in either side of it, through every ring.
+    const nlohmann::json knots = records()[0].spec["knots"];
+    const nlohmann::json corners = records()[0].spec["corners"];
+    size_t corner = 0;
+    while (corner < corners.size() && corners[corner].get<int>() == 0)
+        ++corner;
+    REQUIRE(corner < corners.size());
+    // Not on the knot, just nearest it: Loops never resize the brush with Shift-wheel.
+    const double brush = ui::TopologyTool::brushRadius();
+    toolWheel(px(knots[corner][0].get<double>() + 25.0, -knots[corner][2].get<double>() + 10.0), 1, view, Qt::ShiftModifier);
+    CHECK(records()[0].counts.at(0) == points + 2);
+    CHECK(ui::TopologyTool::brushRadius() == doctest::Approx(brush));
+    CHECK(allQuads(*topoMesh()));
+    // An open line is not an opening.
+    drag(path({px(-30, 50), px(30, 50)}), view);
+    CHECK(records().size() == 1);
+    // A loop drawn by hand that runs on past its start, or stops short of it, still closes.
+    drag(path({px(40, 40), px(70, 40), px(70, 70), px(40, 70), px(40, 30)}), view);
+    CHECK(records().size() == 2);
+    drag(path({px(-70, 40), px(-40, 40), px(-40, 70), px(-70, 70), px(-70, 62)}), view);
+    CHECK(records().size() == 3);
+    ui::viewportTools::set(nullptr);
+}
+
+TEST_CASE("topology tool: a loop left 60 px open still closes, a straight line doesn't")
+{
+    setup();
+    meshNode("ref", plane());
+    ui::ViewInfo view = topView();
+    begin(ui::TopoMode::Loops);
+    drag(path({px(-40, -60), px(40, -60), px(40, 0)}), view);
+    CHECK(records().empty());
+    drag(path({px(-40, -40), px(40, -40), px(40, 40), px(-40, 40), px(-40, 20)}), view);
+    CHECK(records().size() == 1);
+    // With the lazy string on, a small round loop that ends short of its start, as drawn by hand.
+    ui::viewportTools::set(nullptr);
+    setup();
+    meshNode("ref", plane());
+    PrefStore::get().set("general", "/topology/pencil/lazy", 10.0);
+    begin(ui::TopoMode::Loops);
+    std::vector<QPointF> round;
+    for (int k = 0; k <= 80; ++k)
+    {
+        const double a = -1.5708 + k / 80.0 * 5.6;
+        round.push_back(px(25.0 * std::cos(a), 25.0 * std::sin(a)));
+    }
+    drag(round, view);
+    CHECK(records().size() == 1);
+    PrefStore::get().set("general", "/topology/pencil/lazy", 0.0);
+    ui::viewportTools::set(nullptr);
+}
+
+TEST_CASE("topology tool: with symmetry, half a loop from the middle back to it makes the whole loop")
+{
+    setup();
+    meshNode("ref", plane());
+    ui::ViewInfo view = topView();
+    PrefStore::get().set("general", "/topology/loopsRings", 2);
+    PrefStore::get().set("general", "/topology/loopsInner", 0);
+    begin(ui::TopoMode::Pencil);
+    drag(path({px(60, 60), px(70, 70)}), view);
+    ops::execute("setSymmetry", {{"args", {"topo"}}, {"axis", "x"}});
+    tool()->setMode(ui::TopoMode::Loops);
+    drag(path({px(0, -8), px(15, -9), px(30, 0), px(15, 9), px(0, 8)}), view);
+    REQUIRE(records().size() == 1);
+    const geo::Mesh* m = topoMesh();
+    REQUIRE(m);
+    CHECK(allQuads(*m));
+    int unpaired = 0, onPlane = 0;
+    for (geo::Index p = 0; p < m->pointCapacity(); ++p)
+    {
+        if (!m->pointValid(p))
+            continue;
+        const glm::dvec3 q = m->position(p);
+        if (std::abs(q.x) < 1e-6)
+        {
+            ++onPlane;
+            continue;
+        }
+        bool found = false;
+        for (geo::Index r = 0; r < m->pointCapacity() && !found; ++r)
+            found = m->pointValid(r) && glm::length(m->position(r) - glm::dvec3(-q.x, q.y, q.z)) < 1e-4;
+        unpaired += !found;
+    }
+    CHECK(unpaired == 0);
+    // Each of the three rings crosses the middle twice.
+    CHECK(onPlane == 6);
+    CHECK(m->numFaces() >= 16);
+    // Any point count keeps the halves joined: only the first and last rings' crossings are on the border.
+    for (int step : {1, 1, -1})
+    {
+        toolWheel(px(0, -9), step, view, Qt::ControlModifier);
+        m = topoMesh();
+        int borderOnPlane = 0;
+        for (geo::Index p = 0; p < m->pointCapacity(); ++p)
+            borderOnPlane += m->pointValid(p) && std::abs(m->position(p).x) < 1e-6 && m->isBoundaryPoint(p);
+        INFO("points " << records()[0].counts.at(0));
+        CHECK(borderOnPlane == 4);
+    }
+    ui::viewportTools::set(nullptr);
+}
+
+TEST_CASE("topology tool: a strip round a tight turn narrows inside instead of folding")
+{
+    setup();
+    meshNode("ref", plane());
+    ui::ViewInfo view = topView();
+    PrefStore::get().set("general", "/topology/brush", 15.0);
+    begin(ui::TopoMode::Strip);
+    // A loop far tighter than the 30 cm wide strip.
+    drag(path({px(-20, -8), px(20, -8), px(20, 8), px(-20, 8), px(-20, -6)}), view);
+    REQUIRE(records().size() == 1);
+    const geo::Mesh* m = topoMesh();
+    REQUIRE(m);
+    // Folded quads face down the screen; every face of a flat strip faces the same way as the plane.
+    int up = 0, down = 0;
+    for (geo::Index f = 0; f < m->faceCapacity(); ++f)
+        if (m->faceValid(f))
+        {
+            std::vector<geo::Index> pts = m->facePoints(f);
+            glm::dvec3 n(0.0);
+            for (size_t k = 0; k < pts.size(); ++k)
+                n += glm::cross(m->position(pts[k]), m->position(pts[(k + 1) % pts.size()]));
+            up += n.y > 1e-6;
+            down += n.y < -1e-6;
+        }
+    INFO("up " << up << ", down " << down);
+    CHECK((up == 0 || down == 0));
+    ui::viewportTools::set(nullptr);
+}
+
 TEST_CASE("topology tool: strips stay editable, snap to neighbours, gaps fill, cap closes a border")
 {
     setup();

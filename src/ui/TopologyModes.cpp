@@ -24,6 +24,10 @@ using geo::kInvalid;
 using retopo::ConstructKind;
 
 constexpr const char* kStripRowsPref = "/topology/stripRows";
+constexpr const char* kLoopsRingsPref = "/topology/loopsRings";
+constexpr const char* kLoopsInnerPref = "/topology/loopsInner";
+/** How near a Loops stroke's end must come back to its start, on screen, for releasing to close it. */
+constexpr double kLoopCloseReachPx = 70.0;
 constexpr const char* kCylinderPointsPref = "/topology/cylinderPoints";
 constexpr const char* kHandleFalloffPref = "/topology/handleFalloff";
 
@@ -154,20 +158,40 @@ void TopologyTool::finishStroke(const ViewInfo& view, bool erase)
             beginHandles({mStroke.front()}, view);
         return;
     }
-    const double upp = view.unitsPerPixel(mStroke.front());
+    // Loops close exactly where the preview drawn while dragging said they would: from the same screen points.
+    std::vector<glm::dvec3> sketch = mStroke;
+    bool forceClosed = false;
+    if (mMode == TopoMode::Loops && !isHalfLoop(mStroke, view))
+    {
+        std::vector<std::optional<QPointF>> sp(mStrokePx.begin(), mStrokePx.end());
+        if (const auto closure = loopClosure(sp))
+        {
+            sketch.clear();
+            for (size_t i = 0; i < mStroke.size() && i < mStrokeHitPx.size(); ++i)
+                if (mStrokeHitPx[i] >= closure->first && mStrokeHitPx[i] <= closure->second)
+                    sketch.push_back(mStroke[i]);
+            forceClosed = sketch.size() >= 3;
+            if (!forceClosed)
+                sketch = mStroke;
+        }
+    }
+    const double upp = view.unitsPerPixel(sketch.front());
     retopo::StrokeOptions o;
     o.spacing = mMode == TopoMode::Pencil ? 4.0 * upp : std::max(3.0 * upp, edgeLengthNear(mStroke.front(), view) / 4.0);
     o.closeDistance = mMode == TopoMode::Stroke || mMode == TopoMode::Handles ? 0.0 : 15.0 * upp;
     o.cornerAngle = mMode == TopoMode::Pencil || mMode == TopoMode::Handles ? -1.0 : 55.0;
-    retopo::SurfaceStroke s = retopo::processStroke(mStroke, &mRefBvh, o);
+    retopo::SurfaceStroke s = retopo::processStroke(sketch, &mRefBvh, o);
     if (s.empty())
         return;
+    if (forceClosed)
+        s.closed = true;
     Index a = pickBorderPoint(mStrokePx.front(), view), b = pickBorderPoint(mStrokePx.back(), view);
     switch (mMode)
     {
     case TopoMode::Pencil: commitPencil(s, view); break;
     case TopoMode::Patch: commitPatch(s, a, b, view); break;
     case TopoMode::Strip: commitStrip(s, view); break;
+    case TopoMode::Loops: commitLoops(s, view); break;
     case TopoMode::Stroke: commitStroke(s, a, b, view); break;
     case TopoMode::Handles: beginHandles(s.points, view); break;
     default: break;
@@ -566,9 +590,8 @@ std::optional<glm::dvec3> TopologyTool::capDirection(const std::vector<Index>& l
     return glm::dot(normal, centre - behind / double(behindCount)) >= 0.0 ? normal : -normal;
 }
 
-void TopologyTool::commitStrip(const retopo::SurfaceStroke& s, const ViewInfo& view)
+void TopologyTool::pathKnots(const retopo::SurfaceStroke& s, double spacing, std::vector<glm::dvec3>& knots, std::vector<int>& corners) const
 {
-    const double width = 2.0 * brushWorld(s.points.front(), view);
     const int n = int(s.points.size());
     std::vector<int> breaks;
     if (!s.closed)
@@ -580,13 +603,17 @@ void TopologyTool::commitStrip(const retopo::SurfaceStroke& s, const ViewInfo& v
         breaks.push_back(n - 1);
     if (s.closed && breaks.empty())
         breaks.push_back(0);
-    std::vector<glm::dvec3> knots;
-    std::vector<int> corners;
     const size_t spans = s.closed ? breaks.size() : breaks.size() - 1;
     for (size_t i = 0; i < spans; ++i)
     {
         std::vector<glm::dvec3> span = retopo::polylineSpan(s.points, breaks[i], breaks[(i + 1) % breaks.size()], s.closed);
-        int segs = std::max(1, int(std::lround(retopo::polylineLength(span) / (2.0 * width))));
+        // A closed line with one break is a single span all the way round, back to where it started.
+        if (s.closed && breaks.size() == 1)
+        {
+            span.assign(s.points.begin() + breaks[0], s.points.end());
+            span.insert(span.end(), s.points.begin(), s.points.begin() + breaks[0] + 1);
+        }
+        int segs = std::max(s.closed && breaks.size() == 1 ? 3 : 1, int(std::lround(retopo::polylineLength(span) / spacing)));
         std::vector<glm::dvec3> pts = retopo::resamplePolyline(span, segs, false, &mRefBvh);
         bool isCorner = std::find(s.corners.begin(), s.corners.end(), breaks[i]) != s.corners.end();
         for (size_t k = 0; k + 1 < pts.size(); ++k)
@@ -600,6 +627,14 @@ void TopologyTool::commitStrip(const retopo::SurfaceStroke& s, const ViewInfo& v
         knots.push_back(s.points.back());
         corners.push_back(0);
     }
+}
+
+void TopologyTool::commitStrip(const retopo::SurfaceStroke& s, const ViewInfo& view)
+{
+    const double width = 2.0 * brushWorld(s.points.front(), view);
+    std::vector<glm::dvec3> knots;
+    std::vector<int> corners;
+    pathKnots(s, 2.0 * width, knots, corners);
     if (knots.size() < 2)
         return;
     json spec = {{"knots", vecListJson(knots)}, {"corners", corners}, {"width", width}, {"closed", s.closed},
@@ -621,6 +656,178 @@ void TopologyTool::commitStrip(const retopo::SurfaceStroke& s, const ViewInfo& v
         spec["knots"] = vecListJson(knots);
     }
     createConstruct(ConstructKind::Strip, spec, width);
+}
+
+bool TopologyTool::isHalfLoop(const std::vector<glm::dvec3>& pts, const ViewInfo& view) const
+{
+    if (!mSymmetry || pts.size() < 3)
+        return false;
+    // Both ends on the middle and the rest on one side: half of a loop the mirror completes.
+    auto onMiddle = [&](const glm::dvec3& w) {
+        auto a = view.project(w), b = view.project(mSymmetry->project(w));
+        return a && b && distPx(*a, *b) < kLoopCloseReachPx * 0.6;
+    };
+    double sum = 0.0, scale = 0.0;
+    for (const glm::dvec3& p : pts)
+    {
+        sum += mSymmetry->distance(p);
+        scale += std::abs(mSymmetry->distance(p));
+    }
+    return onMiddle(pts.front()) && onMiddle(pts.back()) && scale > 0.0 && std::abs(sum) >= 0.8 * scale;
+}
+
+void TopologyTool::drawLoopPreview(OverlayPainter& p, const ViewInfo& view) const
+{
+    if (mStrokePx.size() < 2)
+        return;
+    const bool mono = viewportDisplay::monotone();
+    const glm::vec4 good = mono ? glm::vec4(1.0f) : glm::vec4(0.35f, 0.95f, 0.45f, 1.0f);
+    const glm::vec4 open = mono ? glm::vec4(0.6f, 0.6f, 0.6f, 1.0f) : glm::vec4(1.0f, 0.4f, 0.3f, 1.0f);
+    const QPointF start = mStrokePx.front(), end = mStrokePx.back();
+    const QPointF tag = mCursor + QPointF(16.0, 18.0);
+    if (isHalfLoop(mStroke, view))
+    {
+        // The mirror image the release adds, dashed.
+        std::vector<QPointF> mirrored;
+        for (const glm::dvec3& w : mStroke)
+            if (auto sp = view.project(mSymmetry->reflect(w)))
+                mirrored.push_back(*sp);
+        p.dashedPolyline(mirrored, 2.0f, 6.0f, good);
+        p.label(tag, "Release: half loop, mirrored", good);
+        return;
+    }
+    std::vector<std::optional<QPointF>> sp(mStrokePx.begin(), mStrokePx.end());
+    const double reach = kLoopCloseReachPx + pencilLazyRadius();
+    if (const auto closure = loopClosure(sp))
+    {
+        p.line(mStrokePx[closure->second], mStrokePx[closure->first], 2.5f, good);
+        p.disc(mStrokePx[closure->first], 5.0f, good, 16);
+        p.label(tag, "Release: closes", good);
+        return;
+    }
+    // The ring the end has to come back into, round the start.
+    std::vector<QPointF> ring;
+    for (int k = 0; k < 48; ++k)
+    {
+        const double a = k / 48.0 * 6.283185307179586;
+        ring.push_back(start + QPointF(std::cos(a), std::sin(a)) * reach);
+    }
+    p.polyline(ring, 1.5f, open, true);
+    p.disc(start, 4.0f, open, 16);
+    p.dashedLine(end, start, 1.5f, 6.0f, open);
+    p.label(tag, "Release: nothing, bring the end back to the start", open);
+}
+
+retopo::SurfaceStroke TopologyTool::mirrorHalfLoop(const retopo::SurfaceStroke& s, const ViewInfo& view) const
+{
+    if (!isHalfLoop(s.points, view))
+        return {};
+    std::vector<glm::dvec3> half = s.points;
+    half.front() = mSymmetry->project(half.front());
+    half.back() = mSymmetry->project(half.back());
+    const int m = int(half.size());
+    retopo::SurfaceStroke full;
+    full.closed = true;
+    full.points = half;
+    for (int i = m - 2; i >= 1; --i)
+        full.points.push_back(mSymmetry->reflect(half[i]));
+    // The ends become knots: as corners here, so pathKnots breaks there, and as anchors in the spec.
+    full.corners = {0};
+    for (int c : s.corners)
+        if (c > 0 && c < m - 1)
+            full.corners.push_back(c);
+    full.corners.push_back(m - 1);
+    for (int i = m - 2; i >= 1; --i)
+        if (std::find(s.corners.begin(), s.corners.end(), i) != s.corners.end())
+            full.corners.push_back(m + (m - 2 - i));
+    return full;
+}
+
+std::optional<std::pair<size_t, size_t>> TopologyTool::loopClosure(const std::vector<std::optional<QPointF>>& sp) const
+{
+    // A hand-drawn loop ends short of its start or runs on past it: the closest pass between its first and last thirds
+    // closes it, and anything beyond that is trimmed.
+    const size_t n = sp.size();
+    if (n < 8)
+        return std::nullopt;
+    const size_t third = std::max<size_t>(2, n / 3);
+    std::vector<double> along(n, 0.0);
+    for (size_t i = 1; i < n; ++i)
+        along[i] = along[i - 1] + (sp[i] && sp[i - 1] ? distPx(*sp[i], *sp[i - 1]) : 0.0);
+    double best = kLoopCloseReachPx + pencilLazyRadius();
+    std::optional<std::pair<size_t, size_t>> found;
+    for (size_t i = 0; i < third; ++i)
+        for (size_t j = n - third; j < n; ++j)
+            if (sp[i] && sp[j] && j > i + 3)
+                // The way round has to be well longer than the gap, so a line that merely ends near its start stays open.
+                if (double d = distPx(*sp[i], *sp[j]); d < best && along[j] - along[i] > 2.5 * d + 20.0)
+                {
+                    best = d;
+                    found = std::pair{i, j};
+                }
+    return found;
+}
+
+retopo::SurfaceStroke TopologyTool::closeLoopStroke(const retopo::SurfaceStroke& s, const ViewInfo& view) const
+{
+    if (s.closed)
+        return s;
+    std::vector<std::optional<QPointF>> sp(s.points.size());
+    for (size_t i = 0; i < sp.size(); ++i)
+        sp[i] = view.project(s.points[i]);
+    const std::optional<std::pair<size_t, size_t>> closure = loopClosure(sp);
+    if (!closure)
+        return s;
+    const auto [from, to] = *closure;
+    retopo::SurfaceStroke out;
+    out.closed = true;
+    out.points.assign(s.points.begin() + std::ptrdiff_t(from), s.points.begin() + std::ptrdiff_t(to) + 1);
+    for (int c : s.corners)
+        if (c > int(from) && c < int(to))
+            out.corners.push_back(c - int(from));
+    return out;
+}
+
+void TopologyTool::commitLoops(const retopo::SurfaceStroke& drawn, const ViewInfo& view)
+{
+    retopo::SurfaceStroke s = mirrorHalfLoop(drawn, view);
+    const bool mirrored = !s.empty();
+    if (!mirrored)
+        s = closeLoopStroke(drawn, view);
+    if (!s.closed)
+    {
+        if (mSymmetry)
+            log::warn("Loops: draw a closed line round the opening, or half of one from the middle back to the middle");
+        else
+            log::warn("Loops: draw a closed line round the opening, ending where it started");
+        return;
+    }
+    const double spacing = edgeLengthNear(s.points.front(), view);
+    std::vector<glm::dvec3> knots;
+    std::vector<int> corners;
+    // Knots a few rings apart: enough to reshape the line without a handle on every point.
+    pathKnots(s, 3.0 * spacing, knots, corners);
+    if (knots.size() < 3)
+        return;
+    json anchors = json::array();
+    if (mirrored)
+        for (const glm::dvec3& end : {s.points.front(), s.points[drawn.points.size() - 1]})
+        {
+            size_t best = 0;
+            for (size_t k = 1; k < knots.size(); ++k)
+                if (glm::distance(knots[k], end) < glm::distance(knots[best], end))
+                    best = k;
+            corners[best] = 0;
+            anchors.push_back(int(best));
+        }
+    json spec = {{"knots", vecListJson(knots)},
+                 {"corners", corners},
+                 {"anchors", anchors},
+                 {"spacing", spacing},
+                 {"rings", std::max(0, PrefStore::get().value<int>("general", kLoopsRingsPref, 3))},
+                 {"width", std::max(1, PrefStore::get().value<int>("general", kLoopsRingsPref, 3)) * spacing},
+                 {"inner", std::max(0, PrefStore::get().value<int>("general", kLoopsInnerPref, 0))}};
+    createConstruct(ConstructKind::Loops, spec, spacing);
 }
 
 void TopologyTool::commitStroke(const retopo::SurfaceStroke& s, Index a, Index b, const ViewInfo& view)
@@ -1054,15 +1261,16 @@ void TopologyTool::clearHandles()
 
 // Picking constructs' own controls
 
-int TopologyTool::pickKnot(QPointF px, const ViewInfo& view, int* construct) const
+int TopologyTool::pickKnot(QPointF px, const ViewInfo& view, int* construct, double reachPx) const
 {
-    if (mMode != TopoMode::Strip)
+    const ConstructKind kind = mMode == TopoMode::Strip ? ConstructKind::Strip : ConstructKind::Loops;
+    if (mMode != TopoMode::Strip && mMode != TopoMode::Loops)
         return -1;
-    double best = 9.0;
+    double best = reachPx;
     int found = -1;
     for (const retopo::ConstructRecord& r : mRecords)
     {
-        if (r.kind != ConstructKind::Strip || !r.live)
+        if (r.kind != kind || !r.live)
             continue;
         std::vector<glm::dvec3> knots = toVecs(r.spec.value("knots", json::array()));
         for (size_t i = 0; i < knots.size(); ++i)
@@ -1247,6 +1455,18 @@ bool TopologyTool::wheelConstruct(int id, int delta, bool second, QPointF px, co
                 spec["span"] = span == 0 ? delta : span;
             }
             break;
+        case ConstructKind::Loops:
+            if (second)
+            {
+                // More rings split the same band finer; Width in the toolkit grows it.
+                const int rings = spec.value("rings", 3);
+                if (spec.value("width", 0.0) <= 0.0)
+                    spec["width"] = std::max(1, rings) * spec.value("spacing", 1.0);
+                spec["rings"] = std::max(1, rings + delta);
+            }
+            else
+                spec["points"] = std::max(4, (spec.value("points", 0) > 0 ? spec.value("points", 0) : count(0, 16)) + 2 * delta);
+            break;
         case ConstructKind::Cylinder:
             if (second)
                 spec["rowDensity"] = std::clamp(spec.value("rowDensity", 1.0) + 0.1 * delta, 0.1, 10.0);
@@ -1265,22 +1485,26 @@ bool TopologyTool::wheelConstruct(int id, int delta, bool second, QPointF px, co
 void TopologyTool::drawConstructs(render::FrameState& s, OverlayPainter& p, const ViewInfo& view, bool here) const
 {
     const bool mono = viewportDisplay::monotone();
+    // With Shift held in Loops, the knot Shift-wheel would change is lit wherever the cursor is.
+    int wheelKnot = -1, wheelKnotConstruct = 0;
+    if (here && mMode == TopoMode::Loops && (mMods & Qt::ShiftModifier) && mDrag == Drag::None)
+        wheelKnot = pickKnot(mCursor, view, &wheelKnotConstruct, 200.0);
     for (const retopo::ConstructRecord& r : mRecords)
     {
         if (!r.live)
             continue;
-        if (r.kind == ConstructKind::Strip && mMode == TopoMode::Strip)
+        if ((r.kind == ConstructKind::Strip && mMode == TopoMode::Strip) || (r.kind == ConstructKind::Loops && mMode == TopoMode::Loops))
         {
             std::vector<glm::dvec3> knots = toVecs(r.spec.value("knots", json::array()));
             json corners = r.spec.value("corners", json::array());
             if (mPreviewId == r.id && !mPreviewSpec.is_null())
                 knots = toVecs(mPreviewSpec.value("knots", json::array()));
-            drawSurfacePolyline(p, view, knots, r.spec.value("closed", false), 1.0f, glm::vec4(0.7f, 0.7f, 0.7f, 0.8f), 4.0f);
+            drawSurfacePolyline(p, view, knots, r.kind == ConstructKind::Loops || r.spec.value("closed", false), 1.0f, glm::vec4(0.7f, 0.7f, 0.7f, 0.8f), 4.0f);
             for (size_t i = 0; i < knots.size(); ++i)
                 if (auto sp = view.project(knots[i]); sp && visible(knots[i], view))
                 {
                     bool corner = i < corners.size() && corners[i].is_number() && corners[i].get<int>() != 0;
-                    bool hot = here && distPx(*sp, mCursor) < 9.0;
+                    bool hot = (here && distPx(*sp, mCursor) < 9.0) || (r.id == wheelKnotConstruct && int(i) == wheelKnot);
                     float size = hot ? 7.0f : 5.5f;
                     if (corner)
                     {

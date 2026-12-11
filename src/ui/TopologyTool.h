@@ -38,6 +38,7 @@ enum class TopoMode : uint8_t
     Handles,
     Relax,
     Cap,
+    Loops,
     Count
 };
 
@@ -189,6 +190,19 @@ private:
     /** The way a cap over this border loop bulges: out of the faces behind it. Null when it can't tell. */
     std::optional<glm::dvec3> capDirection(const std::vector<geo::Index>& loop) const;
     void commitStrip(const retopo::SurfaceStroke& s, const ViewInfo& view);
+    void commitLoops(const retopo::SurfaceStroke& s, const ViewInfo& view);
+    /** With symmetry, a stroke from the middle back to the middle with its mirror image added; empty when it isn't one. */
+    retopo::SurfaceStroke mirrorHalfLoop(const retopo::SurfaceStroke& s, const ViewInfo& view) const;
+    /** Where a stroke drawn as these screen points closes: the first and last indices kept; empty when it stays open. */
+    std::optional<std::pair<size_t, size_t>> loopClosure(const std::vector<std::optional<QPointF>>& sp) const;
+    /** With symmetry: both ends on the middle and the rest on one side, half of a loop the mirror completes. */
+    bool isHalfLoop(const std::vector<glm::dvec3>& pts, const ViewInfo& view) const;
+    /** Loops, while drawing: shows whether releasing now closes the loop (or mirrors a half loop) or makes nothing. */
+    void drawLoopPreview(OverlayPainter& p, const ViewInfo& view) const;
+    /** A stroke whose end comes back near its start, closed there with any overshoot trimmed; else s as it is. */
+    retopo::SurfaceStroke closeLoopStroke(const retopo::SurfaceStroke& s, const ViewInfo& view) const;
+    /** Knots along a sketched path every spacing apart, with its corners kept as corner knots. */
+    void pathKnots(const retopo::SurfaceStroke& s, double spacing, std::vector<glm::dvec3>& knots, std::vector<int>& corners) const;
     void commitStroke(const retopo::SurfaceStroke& s, geo::Index a, geo::Index b, const ViewInfo& view);
     void commitCylinderLine(QPointF from, QPointF to, const ViewInfo& view);
     void paintRegion(QPointF px, const ViewInfo& view, bool on);
@@ -201,7 +215,7 @@ private:
     int wheelTarget(QPointF px, const ViewInfo& view) const;
     int mWheelId = 0;
     double mWheelAt = -1e9;
-    int pickKnot(QPointF px, const ViewInfo& view, int* construct) const;
+    int pickKnot(QPointF px, const ViewInfo& view, int* construct, double reachPx = 9.0) const;
     int pickHandle(QPointF px, const ViewInfo& view) const;
     int pickGuide(QPointF px, const ViewInfo& view) const;
     int pickPendingStroke(QPointF px, const ViewInfo& view) const;
@@ -264,6 +278,7 @@ private:
     QPointF mLazyPx; // pencil: the point the line follows
     std::vector<glm::dvec3> mStroke; // surface hits while sketching
     std::vector<QPointF> mStrokePx;
+    std::vector<size_t> mStrokeHitPx; // per mStroke point, its index in mStrokePx
     std::map<geo::Index, glm::dvec3> mMoved; // world preview positions of retopo points
 
     // Construct preview while dragging a knot or a pull: the generated faces in world space.

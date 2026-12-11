@@ -59,7 +59,7 @@ struct ModeInfo
 constexpr ModeInfo kModes[] = {
     {"Pencil", "topo.pencil"}, {"Patch", "topo.patch"},     {"Strip", "topo.strip"},     {"Stroke", "topo.stroke"},
     {"Cylinder", "topo.cylinder"}, {"Auto Region", "topo.region"}, {"Handles", "topo.handles"}, {"Relax", "topo.relax"},
-    {"Cap", "topo.cap"},
+    {"Cap", "topo.cap"},       {"Loops", "topo.loops"},
 };
 
 /** Esc and Enter reach the tool even when a hotkey would take them; Shift and Ctrl redraw the hints at once. */
@@ -129,6 +129,7 @@ void TopologyTool::setMode(TopoMode m)
     mMode = m;
     mDrag = Drag::None;
     mStroke.clear();
+    mStrokeHitPx.clear();
     mStrokePx.clear();
     mPreviewId = 0;
     if (m != TopoMode::Handles)
@@ -660,11 +661,19 @@ void TopologyTool::deleteAt(QPointF px, const ViewInfo& view)
     if (int knot = pickKnot(px, view, &knotConstruct); knot >= 0)
     {
         editConstruct(knotConstruct, [knot](json& spec) {
-            if (spec["knots"].size() <= 2)
+            if (spec["knots"].size() <= (spec.contains("anchors") ? 3u : 2u))
                 return;
-            for (const char* key : {"knots", "scales", "twists", "corners"})
+            for (const char* key : {"knots", "scales", "twists", "corners", "extra"})
                 if (spec.contains(key) && spec[key].is_array() && size_t(knot) < spec[key].size())
                     spec[key].erase(spec[key].begin() + knot);
+            if (spec.contains("anchors") && spec["anchors"].is_array())
+            {
+                json kept = json::array();
+                for (const json& a : spec["anchors"])
+                    if (int i = a.get<int>(); i != knot)
+                        kept.push_back(i > knot ? i - 1 : i);
+                spec["anchors"] = kept;
+            }
         });
         return;
     }
@@ -793,6 +802,7 @@ bool TopologyTool::mousePress(QMouseEvent* e, const ViewInfo& view)
         return true;
     }
     mStroke.clear();
+    mStrokeHitPx.clear();
     mStrokePx.clear();
     mPreviewId = 0;
 
@@ -911,7 +921,7 @@ bool TopologyTool::mousePress(QMouseEvent* e, const ViewInfo& view)
     }
     else if (e->button() == Qt::MiddleButton)
         return false;
-    else if (mMode == TopoMode::Strip)
+    else if (mMode == TopoMode::Strip || mMode == TopoMode::Loops)
     {
         int construct = 0;
         int knot = pickKnot(e->position(), view, &construct);
@@ -961,7 +971,10 @@ bool TopologyTool::mousePress(QMouseEvent* e, const ViewInfo& view)
 
     glm::dvec3 hit;
     if (surfaceHit(e->position(), view, hit))
+    {
         mStroke.push_back(hit);
+        mStrokeHitPx.push_back(mStrokePx.size());
+    }
     mStrokePx.push_back(e->position());
     mLazyPx = e->position();
     return true;
@@ -1001,8 +1014,8 @@ bool TopologyTool::mouseMove(QMouseEvent* e, const ViewInfo& view)
         }
     {
         QPointF at = e->position();
-        // Lazy pencil: the line follows a point trailing the cursor on a string, which steadies the hand.
-        if (const double lazy = pencilLazyRadius(); mMode == TopoMode::Pencil && mDrag == Drag::Stroke && lazy > 0.0)
+        // Lazy stroke: the line follows a point trailing the cursor on a string, which steadies the hand.
+        if (const double lazy = pencilLazyRadius(); mDrag == Drag::Stroke && lazy > 0.0)
         {
             const double d = distPx(at, mLazyPx);
             if (d <= lazy)
@@ -1017,7 +1030,10 @@ bool TopologyTool::mouseMove(QMouseEvent* e, const ViewInfo& view)
             break;
         mStrokePx.push_back(at);
         if (surfaceHit(at, view, hit))
+        {
             mStroke.push_back(hit);
+            mStrokeHitPx.push_back(mStrokePx.size() - 1);
+        }
         break;
     }
     case Drag::Line: break;
@@ -1100,6 +1116,7 @@ bool TopologyTool::mouseRelease(QMouseEvent* e, const ViewInfo& view)
     default: break;
     }
     mStroke.clear();
+    mStrokeHitPx.clear();
     mStrokePx.clear();
     refresh();
     mHover = pick(e->position(), view);
@@ -1153,6 +1170,25 @@ bool TopologyTool::wheel(QWheelEvent* e, const ViewInfo& view)
     if (shift)
     {
         int knotConstruct = 0;
+        // Loops never use the brush, so Shift-wheel there always means the nearest knot's points, never the brush size.
+        if (mMode == TopoMode::Loops)
+        {
+            const int knot = pickKnot(px, view, &knotConstruct, 200.0);
+            if (knot < 0)
+                return true;
+            // Loops: extra points packed in round the knot, such as more edges out of a mouth corner.
+            editConstruct(knotConstruct, [&](json& spec) {
+                const size_t n = spec["knots"].size();
+                if (!spec.contains("extra") || !spec["extra"].is_array() || spec["extra"].size() != n)
+                    spec["extra"] = json(std::vector<int>(n, 0));
+                const json corners = spec.value("corners", json::array());
+                const bool corner = size_t(knot) < corners.size() && corners[knot].is_number() && corners[knot].get<int>() != 0;
+                // Never below what Corner Points already gives a corner, so stepping down stops at none.
+                const int floor = corner ? -spec.value("cornerPoints", 0) : 0;
+                spec["extra"][knot] = std::max(floor, spec["extra"][knot].get<int>() + notches);
+            });
+            return true;
+        }
         if (int knot = pickKnot(px, view, &knotConstruct); knot >= 0)
         {
             editConstruct(knotConstruct, [&](json& spec) {
@@ -1211,7 +1247,7 @@ int TopologyTool::wheelTarget(QPointF px, const ViewInfo& view) const
 
 const char* topoConstructLabel(ConstructKind k)
 {
-    static const char* labels[] = {"Patch", "Strip", "Stroke", "Bridge", "Sweep", "Cylinder", "Region"};
+    static const char* labels[] = {"Patch", "Strip", "Stroke", "Bridge", "Sweep", "Cylinder", "Region", "Loops"};
     return labels[size_t(k)];
 }
 
@@ -1227,6 +1263,7 @@ static std::pair<const char*, const char*> wheelCounts(ConstructKind k)
     case ConstructKind::Sweep: return {"span", "rows"};
     case ConstructKind::Cylinder: return {"points", "row density"};
     case ConstructKind::Region: return {"faces", "faces, fine"};
+    case ConstructKind::Loops: return {"points round", "rings"};
     }
     return {"", ""};
 }
@@ -1250,6 +1287,7 @@ bool TopologyTool::keyPress(QKeyEvent* e, const ViewInfo&)
             }
             mDrag = Drag::None;
             mStroke.clear();
+            mStrokeHitPx.clear();
             mStrokePx.clear();
             mPreviewId = 0;
         }
@@ -1743,6 +1781,15 @@ ToolStatus TopologyTool::status() const
                 .mode = "handles",
                 .prompt = "drag across faces to place handles",
                 .keys = {{"drag one", "move"}, {"Ctrl-wheel one", "scale"}, {"Ctrl+Alt-wheel one", "turn"}, {"Esc", "clear"}}};
+    case TopoMode::Loops:
+        return {.tool = "Topology",
+                .mode = "loops",
+                .prompt = "draw a closed line round the opening",
+                .keys = {{"drag knot", "move"},
+                         {"double-click knot", "corner"},
+                         {"Shift-wheel knot", "points there"},
+                         {"Ctrl-wheel", "points round"},
+                         {"Ctrl+Alt-wheel", "rings"}}};
     case TopoMode::Cap:
         return {.tool = "Topology", .mode = "cap", .prompt = "click an open border to cap it", .keys = {{"Ctrl-wheel over cap", "next layout"}}};
     case TopoMode::Relax:
@@ -1797,7 +1844,9 @@ void TopologyTool::draw(render::FrameState& s, OverlayPainter& p, const ViewInfo
                 loop.push_back(pointWorld(q));
             drawSurfacePolyline(p, view, loop, run.closed, 3.0f, kHotColor);
         }
-    if (here && mDrag == Drag::Stroke && mMode == TopoMode::Pencil && pencilLazyRadius() > 0.0)
+    if (here && mDrag == Drag::Stroke && mMode == TopoMode::Loops)
+        drawLoopPreview(p, view);
+    if (here && mDrag == Drag::Stroke && pencilLazyRadius() > 0.0)
     {
         p.line(mLazyPx, mCursor, 1.0f, kTopoBrush);
         p.disc(mLazyPx, 3.0f, kHotColor, 12);
@@ -1864,7 +1913,7 @@ std::vector<KeyHint> TopologyTool::contextKeys(std::vector<KeyHint> modeKeys, co
     }
     if (shift)
     {
-        std::vector<KeyHint> keys = {{"drag", "relax"}, {"click a gap", "fill it with a face"}, {"wheel", "brush size"}};
+        std::vector<KeyHint> keys = {{"drag", "relax"}, {"click a gap", "fill it with a face"}, {"wheel", mMode == TopoMode::Pencil ? "guide width" : mMode == TopoMode::Loops ? "points at the lit knot" : "brush size"}};
         if (strip)
             keys.push_back({"wheel over a knot", "strip width there"});
         keys.push_back({"+Ctrl click", "delete"});
@@ -1937,6 +1986,7 @@ void registerTopologyActions()
         "Drag across retopo faces to place handles, then move, scale and turn them to reshape that area.",
         "Physics relax: drag a vertex and its neighbours follow like cloth on the surface. Drag elsewhere to relax under the brush.",
         "Click an open border, such as a cylinder's end, to cap it with a live quad grid. Wheel over the cap cycles its layouts.",
+        "Draw a closed line round an opening, such as a mouth, eye or nostril, for rings of quads round it. Corners you draw line up through every ring.",
     };
     for (int i = 0; i < int(TopoMode::Count); ++i)
     {
@@ -1952,7 +2002,9 @@ void registerTopologyActions()
                 TopologyTool* t = activeTopologyTool();
                 return t && t->mode() == mode;
             },
-            .keywords = mode == TopoMode::Cap ? std::vector<std::string>{"fill hole", "grid fill", "cap", "close end"} : std::vector<std::string>{},
+            .keywords = mode == TopoMode::Cap     ? std::vector<std::string>{"fill hole", "grid fill", "cap", "close end"}
+                        : mode == TopoMode::Loops ? std::vector<std::string>{"mouth", "eye", "nostril", "ring", "concentric", "edge loops"}
+                                                  : std::vector<std::string>{},
         });
     }
     actions::add({

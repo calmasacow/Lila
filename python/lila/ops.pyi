@@ -8464,11 +8464,11 @@ def retopoConform(mesh: str | None = None, points: Sequence[Any] | None = None, 
     """
 
 def retopoConstruct(mesh: str | None = None, kind: str | None = None, spec: Any | None = None, id: int | None = None, edgeLength: float | None = None, settle: int | None = None, weld: float | None = None, timeout: float | None = None, reference: str | None = None, create: bool | None = None) -> Any:
-    """Topology: make a live construct (patch, strip, stroke, bridge, sweep, cylinder or auto region) on the retopo mesh, or change one by id. Its faces are regenerated from the new spec and settled on the reference. A construct whose faces were edited by hand since is frozen instead (left as plain geometry). Returns {mesh, id, faces, variants, sideCounts, frozen}.
+    """Topology: make a live construct (patch, strip, stroke, bridge, sweep, cylinder, auto region or loops) on the retopo mesh, or change one by id. Its faces are regenerated from the new spec and settled on the reference. A construct whose faces were edited by hand since is frozen instead (left as plain geometry). Returns {mesh, id, faces, variants, sideCounts, frozen}.
 
     Args:
         mesh: Retopo mesh.
-        kind: What to make: patch, strip, stroke, bridge, sweep, cylinder or region. One of 'patch', 'strip', 'stroke', 'bridge', 'sweep', 'cylinder', 'region'. Default 'patch'.
+        kind: What to make: patch, strip, stroke, bridge, sweep, cylinder, region or loops. One of 'patch', 'strip', 'stroke', 'bridge', 'sweep', 'cylinder', 'region', 'loops'. Default 'patch'.
         spec: The construct's inputs and settings, in world space. See the Topology docs per kind.
         id: The construct to change; 0 makes a new one. Default 0.
         edgeLength: Edge length for counts left on auto, cm; 0 takes a fortieth of the reference's size. Default 0.0.
@@ -8591,7 +8591,7 @@ def retopoSetGuides(mesh: str | None = None, guides: Sequence[Any] | None = None
 
     Args:
         mesh: Retopo mesh.
-        guides: Each a dict: points (world [x, y, z] list), color ([r, g, b] sRGB 0-1), closed.
+        guides: Each a dict: points (world [x, y, z] list), color ([r, g, b] sRGB 0-1), closed, width (world units; 0 or missing draws a line).
         reference: Reference mesh, connected so the topology tools resume on this pair later.
         create: Create the mesh if it doesn't exist (taking the reference's symmetry). Default False.
     """

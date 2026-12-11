@@ -230,6 +230,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"topo.pencil", "pencil"},
     {"topo.patch", "layout-grid"},
     {"topo.strip", "road"},
+    {"topo.loops", "target"},
     {"topo.stroke", "scribble"},
     {"topo.cylinder", "cylinder"},
     {"topo.handles", "grip-vertical"},

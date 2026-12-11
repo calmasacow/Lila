@@ -663,6 +663,236 @@ GenResult genCylinder(const CylinderSpec& s, const GenContext& ctx)
 
 GenResult generateRegion(const RegionSpec& s, const GenContext& ctx);
 
+namespace
+{
+/** Per point of a closed ring, the unit direction across it along the surface, pointing away from its middle. */
+std::vector<glm::dvec3> outwardDirs(const std::vector<glm::dvec3>& ring, const GenContext& ctx)
+{
+    const size_t n = ring.size();
+    glm::dvec3 centre(0.0);
+    for (const glm::dvec3& p : ring)
+        centre += p / double(n);
+    std::vector<glm::dvec3> dirs(n);
+    double side = 0.0;
+    for (size_t i = 0; i < n; ++i)
+    {
+        glm::dvec3 t = ring[(i + 1) % n] - ring[(i + n - 1) % n];
+        const glm::dvec3 normal = normalAt(ctx, ring[i], glm::dvec3(0.0, 1.0, 0.0));
+        t -= normal * glm::dot(t, normal);
+        glm::dvec3 d = glm::cross(t, normal);
+        const double len = glm::length(d);
+        dirs[i] = len > 1e-12 ? d / len : glm::dvec3(0.0);
+        side += glm::dot(dirs[i], ring[i] - centre);
+    }
+    if (side < 0.0)
+        for (glm::dvec3& d : dirs)
+            d = -d;
+    return dirs;
+}
+
+/**
+ * Per point of a closed ring, how much it turns there, 0 (straight) to 1 (a right angle or sharper), spread a few points
+ * either side so the whole bend round a corner counts.
+ */
+std::vector<double> ringBends(const std::vector<glm::dvec3>& ring, int reach)
+{
+    const size_t n = ring.size();
+    std::vector<double> turn(n, 0.0), out(n, 0.0);
+    for (size_t i = 0; i < n; ++i)
+    {
+        const glm::dvec3 a = ring[i] - ring[(i + n - 1) % n], b = ring[(i + 1) % n] - ring[i];
+        const double la = glm::length(a), lb = glm::length(b);
+        if (la > 1e-12 && lb > 1e-12)
+            turn[i] = std::clamp(std::acos(std::clamp(glm::dot(a, b) / (la * lb), -1.0, 1.0)) / glm::half_pi<double>(), 0.0, 1.0);
+    }
+    for (size_t i = 0; i < n; ++i)
+        for (int d = -reach; d <= reach; ++d)
+            out[i] = std::max(out[i], turn[size_t((int(i) + d + 2 * int(n)) % int(n))] * (1.0 - std::abs(d) / double(reach + 1)));
+    return out;
+}
+
+/** Evens a ring's spacing out along itself where weights says, kept on the surface. Points only slide along the ring. */
+void smoothRing(std::vector<glm::dvec3>& ring, const std::vector<double>& weights, int passes, const GenContext& ctx)
+{
+    const size_t n = ring.size();
+    for (int pass = 0; pass < passes; ++pass)
+    {
+        std::vector<glm::dvec3> next = ring;
+        for (size_t i = 0; i < n; ++i)
+        {
+            if (weights[i] <= 0.0)
+                continue;
+            const glm::dvec3 prev = ring[(i + n - 1) % n], after = ring[(i + 1) % n];
+            const glm::dvec3 t = after - prev;
+            const double len = glm::length(t);
+            if (len < 1e-12)
+                continue;
+            const glm::dvec3 along = t / len;
+            next[i] = closest(ctx, ring[i] + along * (glm::dot((prev + after) * 0.5 - ring[i], along) * 0.5 * weights[i]));
+        }
+        ring = std::move(next);
+    }
+}
+
+GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
+{
+    LILA_ZONE();
+
+    GenResult r;
+    const int n = int(s.knots.size());
+    if (n < 3)
+    {
+        r.error = "loops need a closed line of at least three knots";
+        return r;
+    }
+    StripSpec line;
+    line.knots = s.knots;
+    line.corners = s.corners;
+    line.closed = true;
+    Centre c = stripCentre(line, ctx);
+    const size_t m = c.points.size();
+    std::vector<double> arc(m + 1, 0.0);
+    for (size_t i = 1; i <= m; ++i)
+        arc[i] = arc[i - 1] + glm::length(c.points[i % m] - c.points[i - 1]);
+    const double total = arc[m];
+    const double spacing = s.spacing > 0.0 ? s.spacing : ctx.edgeLength;
+
+    // The first ring: points shared out between the corners by length, so every corner is a point.
+    // Extra points packed in on each side of a knot: every corner's, plus the knot's own.
+    auto extraAt = [&](int k) {
+        const bool corner = k < int(s.corners.size()) && s.corners[k];
+        return std::max(0, (corner ? s.cornerPoints : 0) + (k < int(s.extra.size()) ? s.extra[k] : 0));
+    };
+    std::vector<int> breaks;
+    for (int i = 0; i < n; ++i)
+        if ((i < int(s.corners.size()) && s.corners[i]) || std::find(s.anchors.begin(), s.anchors.end(), i) != s.anchors.end() || extraAt(i) > 0)
+            breaks.push_back(i);
+    if (breaks.empty())
+        breaks.push_back(0);
+    auto knotArc = [&](int k) {
+        for (size_t i = 0; i < m; ++i)
+            if (c.param[i] >= k - 1e-9)
+                return arc[i];
+        return total;
+    };
+    std::vector<double> spanFrom, spanLen;
+    for (size_t i = 0; i < breaks.size(); ++i)
+    {
+        const double a = knotArc(breaks[i]);
+        const double b = i + 1 < breaks.size() ? knotArc(breaks[i + 1]) : total + knotArc(breaks[0]);
+        spanFrom.push_back(a);
+        spanLen.push_back(b - a);
+    }
+    int count = s.points > 0 ? s.points : countFor(total, spacing);
+    count = std::max({count + (count % 2), 4, int(breaks.size())});
+    const std::vector<int> per = apportion(spanLen, count);
+    auto sampleAt = [&](double at) {
+        at = std::fmod(std::fmod(at, total) + total, total);
+        size_t i = std::clamp<size_t>(size_t(std::upper_bound(arc.begin(), arc.begin() + m, at) - arc.begin()), 1, m);
+        const double len = arc[i] - arc[i - 1];
+        return glm::mix(c.points[i - 1], c.points[i % m], len > 0.0 ? (at - arc[i - 1]) / len : 0.0);
+    };
+    std::vector<glm::dvec3> first;
+    for (size_t sp = 0; sp < per.size(); ++sp)
+    {
+        const int front = extraAt(breaks[sp]), back = extraAt(breaks[(sp + 1) % breaks.size()]);
+        const int along = std::max(per[sp], front > 0 && back > 0 ? 2 : 1);
+        const double h = spanLen[sp] / along;
+        // Even steps along the span, with the step next to a knot that has extra points split into extra + 1.
+        std::vector<double> at{0.0};
+        for (int k = 1; k <= front; ++k)
+            at.push_back(h * k / (front + 1));
+        for (int k = 1; k < along; ++k)
+            at.push_back(h * k);
+        for (int k = 1; k <= back; ++k)
+            at.push_back(spanLen[sp] - h + h * k / (back + 1));
+        std::sort(at.begin(), at.end());
+        for (double a : at)
+            first.push_back(closest(ctx, sampleAt(spanFrom[sp] + a)));
+    }
+    const size_t pts = first.size();
+    // Points slide along a ring only round its bends, where stepping straight out would bunch or stretch them; along the
+    // straighter runs they step straight out, so the edges across the rings stay straight.
+    int packed = 0;
+    for (int k = 0; k < n; ++k)
+        packed = std::max(packed, extraAt(k));
+    const std::vector<double> bends = ringBends(first, 3 + packed);
+
+    // Each ring steps off the last along the surface, then evens out, so rings round off away from the line's corners.
+    // Outward, points packed round a corner spread a little more on each ring, so their edges fan out of it (from a mouth
+    // corner toward the nose and chin) instead of running out side by side.
+    auto step = [&](const std::vector<glm::dvec3>& from, double sign, double spread) {
+        std::vector<double> weights = bends;
+        for (double& w : weights)
+            w *= spread;
+        std::vector<glm::dvec3> dirs = outwardDirs(from, ctx);
+        std::vector<glm::dvec3> out(pts);
+        for (size_t i = 0; i < pts; ++i)
+        {
+            double h = sign > 0.0 && s.width > 0.0 && s.rings > 0 ? s.width / s.rings : spacing;
+            if (sign < 0.0)
+            {
+                // Inward, a step never takes more than a third of the way to the far side of the opening.
+                double across = std::numeric_limits<double>::max();
+                for (size_t j = 0; j < pts; ++j)
+                {
+                    const size_t gap = std::min((i + pts - j) % pts, (j + pts - i) % pts);
+                    if (gap > 2)
+                        across = std::min(across, glm::length(from[j] - from[i]));
+                }
+                h = std::min(h, across / 3.0);
+            }
+            out[i] = closest(ctx, from[i] + dirs[i] * (sign * h));
+        }
+        // Rounding across the ring only (no slide along it) takes the corners off ring by ring, the way the muscle round a
+        // mouth or eye runs.
+        std::vector<glm::dvec3> rounded = out;
+        for (size_t i = 0; i < pts; ++i)
+        {
+            const glm::dvec3 prev = out[(i + pts - 1) % pts], after = out[(i + 1) % pts];
+            const glm::dvec3 t = after - prev;
+            const double len = glm::length(t);
+            glm::dvec3 pull = (prev + after) * 0.5 - out[i];
+            if (len > 1e-12)
+                pull -= t / len * glm::dot(pull, t / len);
+            rounded[i] = closest(ctx, out[i] + pull * 0.3);
+        }
+        out = std::move(rounded);
+        smoothRing(out, weights, 4, ctx);
+        return out;
+    };
+    std::vector<std::vector<glm::dvec3>> rings{first};
+    for (int k = 0; k < std::max(0, s.inner); ++k)
+        rings.insert(rings.begin(), step(rings.front(), -1.0, 0.5));
+    const int outward = std::max(0, s.rings);
+    for (int k = 0; k < outward; ++k)
+        rings.push_back(step(rings.back(), 1.0, double(k + 1) / outward));
+    if (rings.size() < 2)
+    {
+        r.error = "loops need at least one ring";
+        return r;
+    }
+
+    for (const std::vector<glm::dvec3>& ring : rings)
+        r.positions.insert(r.positions.end(), ring.begin(), ring.end());
+    r.fixed.assign(r.positions.size(), 0);
+    // Faces wind so their normals agree with the surface's.
+    const glm::dvec3 a = rings[0][0], b = rings[0][1], d = rings[1][0];
+    const bool flip = glm::dot(glm::cross(b - a, d - a), normalAt(ctx, a, glm::cross(b - a, d - a))) < 0.0;
+    for (size_t k = 0; k + 1 < rings.size(); ++k)
+        for (size_t i = 0; i < pts; ++i)
+        {
+            const Index p0 = Index(k * pts + i), p1 = Index(k * pts + (i + 1) % pts), q0 = Index((k + 1) * pts + i), q1 = Index((k + 1) * pts + (i + 1) % pts);
+            if (flip)
+                r.faces.push_back({p0, q0, q1, p1});
+            else
+                r.faces.push_back({p0, p1, q1, q0});
+        }
+    r.sideCounts = {int(pts), std::max(0, s.rings), std::max(0, s.inner)};
+    return r;
+}
+} // namespace
+
 GenResult generate(const ConstructSpec& spec, const GenContext& ctx)
 {
     LILA_ZONE();
@@ -682,6 +912,8 @@ GenResult generate(const ConstructSpec& spec, const GenContext& ctx)
                 return genSweep(s, ctx);
             else if constexpr (std::is_same_v<T, CylinderSpec>)
                 return genCylinder(s, ctx);
+            else if constexpr (std::is_same_v<T, LoopsSpec>)
+                return genLoops(s, ctx);
             else
                 return generateRegion(s, ctx);
         },

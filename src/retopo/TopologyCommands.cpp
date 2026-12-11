@@ -163,6 +163,11 @@ void mapSpec(json& spec, ConstructKind kind, const std::function<glm::dvec3(cons
                 points(g);
         length("edgeLength");
         break;
+    case ConstructKind::Loops:
+        points(spec["knots"]);
+        length("spacing");
+        length("width");
+        break;
     }
 }
 
@@ -235,7 +240,7 @@ LiveRelaxOptions settleOptions(const Args& a, const Node& n)
     return o;
 }
 
-const char* kKindChoicesDoc = "patch, strip, stroke, bridge, sweep, cylinder or region";
+const char* kKindChoicesDoc = "patch, strip, stroke, bridge, sweep, cylinder, region or loops";
 } // namespace
 
 ConstructSpec parseConstructSpec(ConstructKind kind, const json& s)
@@ -339,6 +344,22 @@ ConstructSpec parseConstructSpec(ConstructKind kind, const json& s)
         for (const json& g : s.value("guides", json::array()))
             p.guides.push_back(toVecs(g, "guides"));
         p.border = toVecs(s.value("border", json::array()), "border");
+        return p;
+    }
+    case ConstructKind::Loops:
+    {
+        LoopsSpec p;
+        p.knots = toVecs(s.value("knots", json::array()), "knots");
+        for (const json& c : s.value("corners", json::array()))
+            p.corners.push_back(c.is_boolean() ? uint8_t(c.get<bool>()) : uint8_t(c.get<int>() != 0));
+        p.anchors = toList<int>(s.value("anchors", json::array()));
+        p.cornerPoints = s.value("cornerPoints", 0);
+        p.extra = toList<int>(s.value("extra", json::array()));
+        p.points = s.value("points", 0);
+        p.rings = s.value("rings", 3);
+        p.inner = s.value("inner", 0);
+        p.spacing = s.value("spacing", 0.0);
+        p.width = s.value("width", 0.0);
         return p;
     }
     }
@@ -465,13 +486,13 @@ void registerTopologyCommands()
 
     ops::registerCommand({
         .name = "retopoConstruct",
-        .doc = "Topology: make a live construct (patch, strip, stroke, bridge, sweep, cylinder or auto region) on the retopo "
+        .doc = "Topology: make a live construct (patch, strip, stroke, bridge, sweep, cylinder, auto region or loops) on the retopo "
                "mesh, or change one by id. Its faces are regenerated from the new spec and settled on the reference. A "
                "construct whose faces were edited by hand since is frozen instead (left as plain geometry). Returns "
                "{mesh, id, faces, variants, sideCounts, frozen}.",
         .flags = {meshFlag,
                   {"kind", "", T::String, "patch", std::string("What to make: ") + kKindChoicesDoc + ".",
-                   {"patch", "strip", "stroke", "bridge", "sweep", "cylinder", "region"}},
+                   {"patch", "strip", "stroke", "bridge", "sweep", "cylinder", "region", "loops"}},
                   {"spec", "", T::Any, json::object(), "The construct's inputs and settings, in world space. See the Topology docs per kind."},
                   {"id", "", T::Int, 0, "The construct to change; 0 makes a new one.", {}, {}, 0.0},
                   {"edgeLength", "", T::Float, 0.0, "Edge length for counts left on auto, cm; 0 takes a fortieth of the reference's size.", {}, {}, 0.0},
@@ -539,8 +560,14 @@ void registerTopologyCommands()
                 geo::Bounds b = surface->mesh.bounds();
                 ctx.edgeLength = glm::length(b.max - b.min) / 40.0;
             }
+            // A change keeps the edge length the construct was made with, so its joins and settling don't change scale.
+            const double keptEdge = existing ? existing->value("edgeLength", 0.0) : 0.0;
             if (double e = a.get<double>("edgeLength"); e > 0.0)
                 ctx.edgeLength = e * std::cbrt(std::abs(glm::determinant(glm::dmat3(toLocal))));
+            else if (keptEdge > 0.0)
+                ctx.edgeLength = keptEdge;
+            if (const LoopsSpec* loops = std::get_if<LoopsSpec>(&spec); loops && loops->spacing > 0.0)
+                ctx.edgeLength = loops->spacing;
             ctx.timeout = std::max(0.0, a.get<double>("timeout"));
             GenResult gen;
             if (kind == ConstructKind::Region)
@@ -577,7 +604,8 @@ void registerTopologyCommands()
                     if (!localSpec["sides"][i].value("fixed", false))
                         localSpec["sides"][i]["count"] = gen.sideCounts[i];
             uint64_t hash = constructHash(m, id);
-            json rec = {{"id", id}, {"kind", constructKindName(kind)}, {"spec", localSpec}, {"hash", hashText(hash)}, {"counts", gen.sideCounts}};
+            json rec = {{"id", id}, {"kind", constructKindName(kind)}, {"spec", localSpec}, {"hash", hashText(hash)}, {"counts", gen.sideCounts},
+                        {"edgeLength", ctx.edgeLength}};
             if (json* r = findRecord(records, id))
                 *r = rec;
             else

@@ -14,7 +14,7 @@ namespace lila::retopo
 {
 namespace
 {
-constexpr std::array<const char*, 7> kKindNames = {"patch", "strip", "stroke", "bridge", "sweep", "cylinder", "region"};
+constexpr std::array<const char*, 8> kKindNames = {"patch", "strip", "stroke", "bridge", "sweep", "cylinder", "region", "loops"};
 
 /** The existing point within weld of p, else a new one. */
 Index pointNear(geo::Mesh& m, const glm::dvec3& p, double weld)
