@@ -1,3 +1,4 @@
+#include "particles/ParticleCache.h"
 #include "gn/Bake.h"
 #include "gn/Clipboard.h"
 #include "gn/CommandArgs.h"
@@ -274,6 +275,7 @@ void registerCommands()
     registerNodeLibrary();
     detail::registerGroupCommands();
     registerBakeCommands();
+    particles::registerParticleCommands();
     registerSpreadsheetCommand();
     registerToolCommands();
 
