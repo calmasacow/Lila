@@ -38,7 +38,10 @@ std::string runAndPick(const QString& pick, QStringList* shown)
             }
             if (const char* grab = std::getenv("LILA_START_PAGE_GRAB"))
                 d->grab().save(QString::fromUtf8(grab));
-            d->accept();
+            if (pick == "<esc>")
+                d->reject();
+            else
+                d->accept();
         }
     });
     return ui::runStartPage(nullptr);
@@ -70,5 +73,11 @@ TEST_CASE("How do you want to start? offers the lesson only when it is installed
     // The lesson is the default pick.
     CHECK(runAndPick("", &shown) == "lesson");
     CHECK(shown.join("|").contains("teddy bear"));
+
+    // Esc or the close button: nothing picked, and it doesn't come back.
+    PrefStore::get().remove("general", ui::kStartPageShownPref);
+    shown.clear();
+    CHECK(runAndPick("<esc>", &shown).empty());
+    CHECK(PrefStore::get().value<bool>("general", ui::kStartPageShownPref, false));
     learn::library::removeSourcesOwned("startPageTest");
 }

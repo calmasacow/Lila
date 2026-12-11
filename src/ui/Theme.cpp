@@ -1266,9 +1266,10 @@ std::string firstRunStartChoice()
 
 std::string runStartPage(QWidget* parent)
 {
-    SetupDialog dlg(parent);
+    // Unlike first-run setup, nothing here has to be answered: Esc or the close button just gets on with Lila.
+    QDialog dlg(parent);
     dlg.setWindowTitle("Welcome to Lila");
-    dlg.setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
+    dlg.setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
     dlg.setWindowModality(Qt::ApplicationModal);
     auto* layout = new QVBoxLayout(&dlg);
     layout->setContentsMargins(20, 16, 20, 14);
@@ -1281,10 +1282,15 @@ std::string runStartPage(QWidget* parent)
     go->setDefault(true);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     layout->addWidget(buttons);
-    dlg.exec();
+    const bool picked = dlg.exec() == QDialog::Accepted;
+    PrefStore::get().set("general", kStartPageShownPref, true);
+    if (!picked)
+    {
+        apprentice::setupChoice("dismissed", learn::library::find(apprentice::kFirstLesson) != nullptr);
+        return {};
+    }
     const std::string choice = choiceOf();
     applyKeys();
-    PrefStore::get().set("general", kStartPageShownPref, true);
     apprentice::setupChoice(choice, learn::library::find(apprentice::kFirstLesson) != nullptr);
     return choice;
 }
