@@ -383,6 +383,58 @@ bool replaceStep(Lesson& l, const std::string& stepId, const fs::path& recording
     return true;
 }
 
+bool mergeIntoPrevious(Lesson& l, const std::string& stepId, std::string* err)
+{
+    const int k = flatIndex(l, stepId);
+    Step* s = stepAt(l, k);
+    Step* prev = k > 0 ? stepAt(l, k - 1) : nullptr;
+    if (!s || !prev)
+    {
+        if (err)
+            *err = s ? "the first step has nothing before it" : "no step " + stepId;
+        return false;
+    }
+    prev->solution.insert(prev->solution.end(), s->solution.begin(), s->solution.end());
+    prev->endCheckpoint = s->endCheckpoint;
+    prev->endTime = s->endTime;
+    for (const Target& t : s->targets)
+        if (std::ranges::none_of(prev->targets, [&](const Target& p) { return p.kind == t.kind && p.id == t.id; }))
+            prev->targets.push_back(t);
+    // The earlier step's checks described its own end; the merged step ends where the later one did.
+    prev->checks = s->checks;
+    if (!s->replayable())
+    {
+        prev->extra["replay"] = false;
+        prev->extra["replayNote"] = s->extra.value("replayNote", std::string());
+    }
+    for (Chapter& c : l.chapters)
+        std::erase_if(c.steps, [&](const Step& x) { return x.id == stepId; });
+    std::erase_if(l.chapters, [](const Chapter& c) { return c.steps.empty(); });
+    return true;
+}
+
+bool removeStep(Lesson& l, const std::string& stepId, const fs::path& workDir, std::string* err)
+{
+    const int k = flatIndex(l, stepId);
+    Step* s = stepAt(l, k);
+    if (!s)
+    {
+        if (err)
+            *err = "no step " + stepId;
+        return false;
+    }
+    const std::string start = s->startCheckpoint;
+    for (Chapter& c : l.chapters)
+        std::erase_if(c.steps, [&](const Step& x) { return x.id == stepId; });
+    std::erase_if(l.chapters, [](const Chapter& c) { return c.steps.empty(); });
+    if (Step* next = stepAt(l, k))
+    {
+        next->startCheckpoint = start;
+        return regenerate(l, k, workDir, err);
+    }
+    return true;
+}
+
 fs::path save(const Lesson& lesson, const fs::path& root, const fs::path& recording)
 {
     if (!validId(lesson.id))

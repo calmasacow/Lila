@@ -158,6 +158,27 @@ TEST_CASE("a recording becomes a lesson that verifies and can be followed")
     library::removeSourcesOwned("test");
 }
 
+TEST_CASE("steps merge into the one before and can be deleted")
+{
+    const fs::path root = fs::temp_directory_path() / "lila_learn_merge";
+    const fs::path rec = recordTake(root / "take");
+    Lesson l = authoring::fromRecording(rec, {"merge-test", "Merge", false, false});
+    const std::string s2End = l.findStep("s2")->endCheckpoint;
+    std::string err;
+    REQUIRE(authoring::mergeIntoPrevious(l, "s2", &err));
+    CHECK(l.stepCount() == 2);
+    CHECK(l.findStep("s1")->endCheckpoint == s2End);
+    CHECK(std::ranges::any_of(l.findStep("s1")->solution, [](const Call& c) { return c.command == "polyExtrude"; }));
+    CHECK_FALSE(authoring::mergeIntoPrevious(l, "s1", &err));
+
+    Lesson d = authoring::fromRecording(rec, {"delete-test", "Delete", false, false});
+    REQUIRE(authoring::removeStep(d, "s2", root / "work", &err));
+    CHECK(d.stepCount() == 2);
+    CHECK(d.findStep("s3")->startCheckpoint == d.findStep("s1")->endCheckpoint);
+    replay::openCheckpoint(d.resolve(d.findStep("s3")->endCheckpoint));
+    CHECK(ops::execute("meshInfo", {{"args", {"box"}}})["faces"] == 6); // no extrude any more
+}
+
 TEST_CASE("timeline notes keep one layer per author")
 {
     const fs::path rec = fs::temp_directory_path() / "lila_learn_notes";

@@ -517,6 +517,31 @@ public:
         connect(record, &QToolButton::clicked, this, [] { actions::run("help.apprentice.record"); });
         auto* editor = pushButton("Lesson Editor", this, "overflow");
         connect(editor, &QToolButton::clicked, this, [] { apprentice::openEditor(); });
+        auto* takes = pushButton("Open a Take", this, "overflow");
+        takes->setPopupMode(QToolButton::InstantPopup);
+        takes->setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }");
+        takes->setToolTip("Cut one of your recordings into a lesson draft");
+        auto* takesMenu = new QMenu(takes);
+        connect(takesMenu, &QMenu::aboutToShow, takesMenu, [takesMenu] {
+            takesMenu->clear();
+            std::vector<fs::path> dirs;
+            std::error_code ec;
+            for (const auto& e : fs::directory_iterator(learn::recorder::recordingsDir(), ec))
+                if (e.is_directory() && fs::exists(e.path() / "journal.jsonl"))
+                    dirs.push_back(e.path());
+            std::ranges::sort(dirs, std::greater<>());
+            for (size_t i = 0; i < dirs.size() && i < 12; ++i)
+            {
+                const fs::path dir = dirs[i];
+                takesMenu->addAction(qs(paths::toUtf8(dir.filename())), [dir] {
+                    if (runUi("lessonFromRecording", {{"args", {paths::toUtf8(dir)}}}))
+                        apprentice::openEditor();
+                });
+            }
+            if (dirs.empty())
+                takesMenu->addAction("No recordings yet")->setEnabled(false);
+        });
+        takes->setMenu(takesMenu);
         auto* folder = pushButton("Lessons Folder", this, "overflow");
         folder->setToolTip(qs(paths::toUtf8(learn::library::userDir())));
         connect(folder, &QToolButton::clicked, this, [] {
@@ -526,7 +551,7 @@ public:
         });
         auto* docsButton = pushButton("Docs", this, "overflow");
         connect(docsButton, &QToolButton::clicked, this, [] { docs::open("apprentice"); });
-        for (QToolButton* b : {record, editor, folder, docsButton})
+        for (QToolButton* b : {record, takes, editor, folder, docsButton})
             footer->addWidget(b);
         footer->addStretch(1);
         outer->addLayout(footer);
@@ -1243,6 +1268,9 @@ private:
         const std::string id = item->data(0, Qt::UserRole).toString().toStdString();
         QMenu m;
         m.addAction("New Chapter Here", [this, id] { edit({{"step", id}, {"splitChapter", true}}); });
+        m.addAction("Merge Into Previous Step", [this, id] { edit({{"step", id}, {"mergeStep", true}}); });
+        m.addAction("Delete Step", [this, id] { edit({{"step", id}, {"deleteStep", true}}); })
+            ->setToolTip("The steps after it are replayed from the step before");
         m.addAction("Merge Chapter Into Previous", [this, id] { edit({{"step", id}, {"mergeChapter", true}}); });
         m.exec(mTree->viewport()->mapToGlobal(at));
     }

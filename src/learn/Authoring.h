@@ -59,6 +59,12 @@ LILA_SCENE_API bool replaceStep(Lesson& lesson, const std::string& stepId, const
  */
 LILA_SCENE_API std::filesystem::path save(const Lesson& lesson, const std::filesystem::path& root, const std::filesystem::path& recording = {});
 
+/** Folds a step into the one before it: one step from the earlier start to the later end. False with err for the first step. */
+LILA_SCENE_API bool mergeIntoPrevious(Lesson& lesson, const std::string& stepId, std::string* err = nullptr);
+
+/** Drops a step; the step after it starts where the one before ended, and the steps from there are replayed. */
+LILA_SCENE_API bool removeStep(Lesson& lesson, const std::string& stepId, const std::filesystem::path& workDir, std::string* err = nullptr);
+
 /** The draft the editor works on. */
 struct Draft
 {

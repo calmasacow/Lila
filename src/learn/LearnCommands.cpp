@@ -329,6 +329,8 @@ void registerCommands()
                   {"targetAccepted", "", T::Bool, nullptr, "Whether Show me points at the target."},
                   {"addTarget", "", T::Any, nullptr, "{kind, id}: adds an accepted target."},
                   {"trim", "", T::List, nullptr, "Solution call indices to remove. Later checkpoints are replayed."},
+                  {"mergeStep", "", T::Bool, false, "Fold the step into the one before it."},
+                  {"deleteStep", "", T::Bool, false, "Drop the step. The steps after it are replayed from the one before."},
                   {"splitChapter", "", T::Bool, false, "Start a new chapter at the step."},
                   {"mergeChapter", "", T::Bool, false, "Merge the step's chapter into the one before it."},
                   {"chapterTitle", "", T::String, nullptr, "Rename the step's chapter."},
@@ -386,6 +388,14 @@ void registerCommands()
 
             const std::string stepId = a.get<std::string>("step");
             Step& s = stepOrThrow(l, stepId, "lessonEdit");
+            if (a.get<bool>("mergeStep") || a.get<bool>("deleteStep"))
+            {
+                std::string err;
+                const bool ok = a.get<bool>("mergeStep") ? authoring::mergeIntoPrevious(l, stepId, &err) : authoring::removeStep(l, stepId, d.work, &err);
+                if (!ok)
+                    throw CommandError("lessonEdit: " + err);
+                return fullJson(l);
+            }
             if (a.has("title"))
                 s.title = a.get<std::string>("title");
             if (a.has("text"))
