@@ -200,7 +200,8 @@ void onActionRun(const actions::RunEvent& e)
     const std::string id = e.target.get<std::string>();
     if (id.starts_with("help.apprentice"))
         return;
-    json note = {{"id", id}, {"label", actions::displayLabel(id)}};
+    // Repeatable means it edits the scene; framing, views and windows are not.
+    json note = {{"id", id}, {"label", actions::displayLabel(id)}, {"edits", actions::repeatable(e.target)}};
     if (!e.trigger.path.empty())
         note["menu"] = e.trigger.path;
     learn::recorder::note(id.starts_with("tool.") ? "tool" : "action", note);
@@ -340,8 +341,8 @@ void registerActions()
                               log::warn("Apprentice: {}", e.what());
                           }
                       },
-                  .doc = "Start or stop recording a lesson. Drop a marker after each step. Stopping opens the take in the "
-                         "Lesson Editor.",
+                  .doc = "Start or stop recording a lesson. Each edit becomes a step, and a marker adds a boundary of your own. "
+                         "Stopping opens the take in the Lesson Editor.",
                   .python = "lila.lessons.record()",
                   .checked = [] { return learn::recorder::active(); },
                   .icon = "player-record",
@@ -354,11 +355,19 @@ void registerActions()
                           if (learn::recorder::active())
                               ops::execute("lessonRecord", {{"marker", ""}}, CallSource::UI);
                       },
-                  .doc = "Mark the end of a step while recording a lesson. Each marker becomes a step.",
+                  .doc = "End a step here while recording a lesson, with steps that span several edits or in Steps From Markers Only.",
                   .python = "lila.lessons.marker()",
                   .icon = "flag",
                   .keywords = {"marker", "step", "lesson"}});
     actions::setEnabledWhen("help.apprentice.marker", [] { return learn::recorder::active(); });
+    actions::add({.id = "help.apprentice.markersOnly",
+                  .label = "Steps From Markers Only",
+                  .category = "Help",
+                  .run = [] { PrefStore::get().set("general", "/apprentice/autoSteps", !PrefStore::get().value<bool>("general", "/apprentice/autoSteps", true)); },
+                  .doc = "Off: each edit you make while recording becomes a step by itself. On: only the markers you drop make steps.",
+                  .python = "lila.ui.run_action(\"help.apprentice.markersOnly\")",
+                  .checked = [] { return !PrefStore::get().value<bool>("general", "/apprentice/autoSteps", true); },
+                  .keywords = {"marker", "lesson", "record", "steps"}});
     actions::add({.id = "help.apprentice.editor",
                   .label = "Lesson Editor",
                   .category = "Help",
@@ -397,7 +406,7 @@ void registerActions()
     menus::addItem({.menu = "Help", .kind = menus::Kind::Submenu, .label = "Apprentice", .after = "Help/help.guide"});
     menus::addActions("Help/Apprentice", {"help.apprentice", "help.apprentice.step", "help.apprentice.next", "help.apprentice.hint",
                                           "help.apprentice.showMe", "help.apprentice.doIt", "", "help.apprentice.record",
-                                          "help.apprentice.marker", "help.apprentice.editor"});
+                                          "help.apprentice.marker", "help.apprentice.markersOnly", "help.apprentice.editor"});
 }
 } // namespace
 

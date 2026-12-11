@@ -3,6 +3,7 @@
 #include "core/Aliases.h"
 #include "core/Events.h"
 #include "core/Paths.h"
+#include "core/PrefStore.h"
 #include "learn/Authoring.h"
 #include "learn/Compat.h"
 #include "learn/Checks.h"
@@ -219,7 +220,10 @@ void registerCommands()
                   {"stop", "", T::Bool, false, "Stop and save the recording."},
                   {"marker", "", T::String, nullptr, "Drop a step boundary here, with this note (empty for none)."},
                   {"dir", "", T::String, nullptr, "With start: the folder to record into. A new one under recordings when left out."},
-                  {"interval", "", T::Float, 180.0, "With start: seconds between periodic checkpoints.", {}, {}, 0.0}},
+                  {"interval", "", T::Float, 180.0, "With start: seconds between periodic checkpoints.", {}, {}, 0.0},
+                  {"auto", "", T::Bool, nullptr,
+                   "With start: each edit becomes a step by itself (markers still add boundaries). Off: only markers make "
+                   "steps. general.json /apprentice/autoSteps when left out (on)."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             if (a.get<bool>("start"))
@@ -228,6 +232,7 @@ void registerCommands()
                 recorder::Options o;
                 o.dir = paths::fromUtf8(a.get<std::string>("dir"));
                 o.checkpointEvery = a.get<double>("interval", 180.0);
+                o.autoSteps = a.has("auto") ? a.get<bool>("auto") : PrefStore::get().value<bool>("general", "/apprentice/autoSteps", true);
                 if (!recorder::start(o, &err))
                     throw CommandError("lessonRecord: " + err);
             }
@@ -556,7 +561,8 @@ void registerCommands()
                 for (int n = 2; fs::exists(dir); ++n)
                     dir = d.work / std::format("rerecord-{}-{}", stepId, n);
                 std::string err;
-                if (!recorder::start({dir, 0.0}, &err))
+                // A re-take replaces one step, so it isn't cut into steps of its own.
+                if (!recorder::start({dir, 0.0, false}, &err))
                     throw CommandError("lessonRerecord: " + err);
                 gRerecordDir = dir;
                 gRerecordStep = stepId;

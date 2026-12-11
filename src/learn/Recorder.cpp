@@ -43,6 +43,9 @@ struct State
     int nextListener = 1;
     bool installed = false;
     bool writingCheckpoint = false;
+    std::string lastCommand;
+    /** The edit since the last step boundary, as "command|first argument"; empty when there is none. */
+    std::string pendingEdit;
 };
 
 State& state()
@@ -145,26 +148,68 @@ void writeManifest()
     out << m.dump(2) << '\n';
 }
 
+/** What makes two edits the same step: the command and the first thing it names. */
+std::string editKey(std::string_view name, const json& call)
+{
+    std::string key(name);
+    if (call.is_object())
+        if (auto it = call.find("args"); it != call.end())
+        {
+            const json first = it->is_array() ? (it->empty() ? json() : (*it)[0]) : *it;
+            key += "|" + (first.is_string() ? first.get<std::string>() : first.dump());
+        }
+    return key;
+}
+
+/** Ends the pending edit's step before a different one starts (auto steps). */
+void autoBoundary(std::string_view name, const json& call)
+{
+    State& s = state();
+    if (!s.active || !s.options.autoSteps || s.pendingEdit.empty() || io::loading())
+        return;
+    // Undo and redo belong to the step they take back; queries never become edits. A selection starts the next step,
+    // since it picks what that step works on.
+    if (name == "undo" || name == "redo" || name.starts_with("lesson"))
+        return;
+    const CommandDef* def = ops::find(name);
+    const bool selection = name.starts_with("select");
+    if (!def || (!def->undoable && !selection) || editKey(name, call) == s.pendingEdit || UndoStack::get().chunkOpen())
+        return;
+    s.pendingEdit.clear();
+    checkpoint("auto");
+}
+
 void onExecute(const ExecuteEvent& e)
 {
     State& s = state();
+    if (s.writingCheckpoint)
+        return;
     static uint64_t undoBefore = 0;
     if (!e.done)
     {
+        autoBoundary(e.name, e.call);
         undoBefore = UndoStack::get().newestId();
         return;
     }
-    if (!s.active || !e.ok || s.writingCheckpoint)
+    if (!s.active || !e.ok)
         return;
     const CommandDef* def = ops::find(e.name);
     if (!worthRecording(def, e.name))
         return;
-    // Panels refresh by calling undoable commands as queries; only a call that left an undo step changed anything.
+    // Panels refresh by calling undoable commands as queries; a call counts when it left an undo step, or ran inside
+    // a chunk someone else opened (adjust-last-op re-running the newest step, a tool's drag).
     const bool alwaysKept = e.name.starts_with("select") || e.name == "newScene" || e.name == "openScene" || e.name == "undo" || e.name == "redo";
-    if (!alwaysKept && UndoStack::get().newestId() == undoBefore)
+    const bool inChunk = UndoStack::get().chunkOpen();
+    if (!alwaysKept && !inChunk && UndoStack::get().newestId() == undoBefore)
         return;
     const std::string source = ops::agentCalling() ? "agent" : e.source == CallSource::UI ? "ui" : "script";
     json event = {{"type", "command"}, {"command", std::string(e.name)}, {"call", e.call.is_null() ? json::object() : e.call}, {"source", source}};
+    // Re-running the command just recorded with new settings (adjust-last-op) replaces that call in the lesson.
+    if (inChunk && s.lastCommand == e.name)
+        event["amends"] = true;
+    s.lastCommand = std::string(e.name);
+    if (!e.name.starts_with("select") && e.name != "undo" && e.name != "redo" && !event.value("amends", false))
+        s.pendingEdit = editKey(e.name, e.call);
     if (def && def->version != 1)
         event["v"] = def->version;
     write(std::move(event));
@@ -209,6 +254,17 @@ void onStream(const json& m)
     if (m.value("redo", false))
         g["redo"] = true;
     write(g);
+    // Strokes and other tool edits have no command; a run of them is one step.
+    // An open chunk means a command is about to amend the newest step (adjust-last-op takes its result back first).
+    if (m.value("source", std::string()) == "interactive" && !UndoStack::get().chunkOpen() && (kinds.contains("value") || kinds.contains("created") || kinds.contains("deleted")))
+    {
+        if (!s.pendingEdit.empty() && s.pendingEdit != "interactive" && s.options.autoSteps)
+        {
+            s.pendingEdit.clear();
+            checkpoint("auto");
+        }
+        s.pendingEdit = "interactive";
+    }
     if (!selection.is_null())
         write({{"type", "selection"}, {"paths", selection}});
 }
@@ -263,6 +319,8 @@ bool start(const Options& options, std::string* err)
     s.started = Clock::now();
     s.lastCheckpoint = 0.0;
     s.checkpoints = s.markers = s.commands = s.lines = 0;
+    s.lastCommand.clear();
+    s.pendingEdit.clear();
     s.checkpointList = json::array();
     s.commandNames.clear();
     s.active = true;
@@ -325,6 +383,7 @@ int marker(const std::string& noteText)
         return -1;
     stream::flush();
     const int index = s.markers++;
+    s.pendingEdit.clear();
     checkpoint("marker", {{"marker", index}, {"note", noteText}});
     notify();
     return index;

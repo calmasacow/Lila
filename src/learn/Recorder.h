@@ -28,6 +28,12 @@ struct Options
     std::filesystem::path dir;
     /** Seconds between periodic checkpoints; 0 for none. */
     double checkpointEvery = 180.0;
+    /**
+     * Each edit becomes a step of its own: a step boundary (an "auto" checkpoint) goes in when an edit is followed by a
+     * different one. Repeats of the same edit (the same command on the same thing, adjust-last-op, strokes) stay one
+     * step; selections join the edit after them. Off: only markers make steps.
+     */
+    bool autoSteps = true;
 };
 
 /** Starts recording. False, with err, when one is running or the folder can't be written. */

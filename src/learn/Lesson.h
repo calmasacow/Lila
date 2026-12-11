@@ -51,6 +51,7 @@ struct LILA_SCENE_API Call
     double time = 0.0; // seconds into the recording
     std::string source; // ui, script or agent
     int version = 1;    // the command's call version when recorded
+    bool amends = false; // re-ran the call before it with new settings (adjust-last-op); replaces it in a solution
     json toJson() const;
     static Call fromJson(const json& j);
 };

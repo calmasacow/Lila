@@ -13,6 +13,7 @@
 #include "learn/Verify.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
+#include "scene/LastOp.h"
 
 #include <chrono>
 #include <filesystem>
@@ -37,7 +38,7 @@ fs::path recordTake(const fs::path& dir)
     fs::remove_all(dir);
     ops::execute("newScene", json::object());
     std::string err;
-    REQUIRE(recorder::start({dir, 0.0}, &err));
+    REQUIRE(recorder::start({dir, 0.0, false}, &err));
     const std::string cube = ui("polyCube", {{"name", "box"}})[0];
     recorder::marker("Make a cube");
     ui("selectComponents", {{"args", {cube}}, {"faces", {0}}});
@@ -431,4 +432,38 @@ TEST_CASE("the shape check compares the learner's mesh with the step's ghost, wh
     runner::removeListener(listener);
     runner::stop();
     library::removeSourcesOwned("shape");
+}
+
+TEST_CASE("without markers each edit is a step, and repeats and adjust-last-op stay one")
+{
+    scene::lastOp::install();
+    const fs::path root = fs::temp_directory_path() / "lila_learn_auto";
+    fs::remove_all(root);
+    ops::execute("newScene", json::object());
+    std::string err;
+    REQUIRE(recorder::start({root / "take", 0.0, true}, &err));
+    const std::string cube = ui("polyCube", {{"name", "box"}})[0];
+    scene::lastOp::rerun({{"width", 3.0}}); // adjust-last-op: the same step, with the new width
+    ui("select", {{"args", {cube}}});
+    ui("setAttr", {{"args", {cube + ".translateX", 1.0}}});
+    ui("setAttr", {{"args", {cube + ".translateX", 2.0}}}); // a second nudge of the same thing
+    ui("polySphere", {{"name", "ball"}});
+    recorder::stop();
+
+    Lesson l = authoring::fromRecording(root / "take", {"auto-test", "Auto", false, false});
+    REQUIRE(l.stepCount() == 3);
+    const Step& s1 = l.chapters[0].steps[0];
+    REQUIRE(s1.solution.size() == 1);
+    CHECK(s1.solution[0].command == "polyCube");
+    CHECK(s1.solution[0].call.value("width", 0.0) == doctest::Approx(3.0));
+    CHECK(s1.replayable());
+    const Step& s2 = l.chapters[0].steps[1];
+    CHECK(std::ranges::count_if(s2.solution, [](const Call& c) { return c.command == "setAttr"; }) == 2);
+    CHECK(l.chapters[0].steps[2].solution.back().command == "polySphere");
+    // Suggested checks start accepted, so the lesson works without picking each one.
+    CHECK(std::ranges::any_of(s1.checks, [](const Check& c) { return c.type == "meshExists" && c.state == "accepted"; }));
+    const fs::path saved = authoring::save(l, root / "lessons", root / "take");
+    const verify::Report r = verify::run(loadPackage(saved));
+    INFO(r.toJson().dump(2));
+    CHECK(r.ok());
 }

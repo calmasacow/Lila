@@ -135,6 +135,7 @@ std::vector<Call> Recording::commandsBetween(double from, double to, bool includ
             continue;
         Call c{e.value("command", std::string()), e.value("call", json::object()), t, source};
         c.version = e.value("v", 1);
+        c.amends = e.value("amends", false);
         out.push_back(std::move(c));
     }
     return out;

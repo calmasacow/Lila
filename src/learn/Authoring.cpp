@@ -96,9 +96,14 @@ void copyFile(const fs::path& from, const fs::path& to)
 void markReplayable(Step& s, const replay::Recording& rec, double from, double to, bool includeAgent)
 {
     std::set<std::string> ran = {"undo", "redo"};
+    std::vector<double> amendTimes;
     for (const Call& c : rec.commandsBetween(from, to, true))
         if (includeAgent || c.source != "agent")
+        {
             ran.insert(c.command);
+            if (c.amends)
+                amendTimes.push_back(c.time);
+        }
     std::string why;
     for (const json& e : rec.events)
     {
@@ -112,6 +117,9 @@ void markReplayable(Step& s, const replay::Recording& rec, double from, double t
         if (!edits)
             continue;
         const std::string command = e.value("command", std::string());
+        // Adjust-last-op first takes the old result back, which the stream reports as an interactive edit.
+        if (std::ranges::any_of(amendTimes, [t](double at) { return at >= t && at - t < 0.05; }))
+            continue;
         if (e.value("source", std::string()) == "interactive" || !ran.contains(command))
         {
             why = command.empty() ? "an interactive edit" : command;
@@ -136,6 +144,19 @@ std::vector<Call> collapseUndos(std::vector<Call> calls)
     std::vector<Call> out;
     for (Call& c : calls)
     {
+        // An adjust-last-op re-run stands in for the call it adjusted.
+        if (c.amends)
+        {
+            for (auto it = out.rbegin(); it != out.rend(); ++it)
+                if (it->command == c.command)
+                {
+                    out.erase(std::next(it).base());
+                    break;
+                }
+            c.amends = false;
+            out.push_back(std::move(c));
+            continue;
+        }
         if (c.command == "undo")
         {
             // Selection commands are undoable too, so an undo takes back the newest call of any kind.
@@ -163,7 +184,7 @@ Lesson fromRecording(const fs::path& recordingDir, const FromRecordingOptions& o
     // Boundaries: the start, every marker, and the end when work followed the last marker.
     std::vector<const replay::Checkpoint*> bounds;
     for (const replay::Checkpoint& c : rec.checkpoints)
-        if (c.reason == "start" || c.reason == "marker")
+        if (c.reason == "start" || c.reason == "marker" || c.reason == "auto")
             bounds.push_back(&c);
     const replay::Checkpoint* end = nullptr;
     for (const replay::Checkpoint& c : rec.checkpoints)
@@ -172,7 +193,7 @@ Lesson fromRecording(const fs::path& recordingDir, const FromRecordingOptions& o
     if (end && !bounds.empty() && !rec.commandsBetween(bounds.back()->time, end->time, o.includeAgent).empty())
         bounds.push_back(end);
     if (bounds.size() < 2)
-        throw std::runtime_error("the recording has no step: drop a marker after each step while recording");
+        throw std::runtime_error("the recording has no step: nothing in the scene changed while it recorded");
 
     Chapter chapter{"ch1", l.title, {}, json::object()};
     for (size_t i = 1; i < bounds.size(); ++i)
@@ -198,8 +219,12 @@ Lesson fromRecording(const fs::path& recordingDir, const FromRecordingOptions& o
             if ((type == "action" || type == "tool") && e.contains("id"))
             {
                 const std::string id = e.value("id", std::string());
-                if (!id.empty() && seen.insert("action:" + id).second)
-                    s.targets.push_back({"action", id, e.value("label", std::string()), false});
+                // Looking around (framing, views, windows) is how the author works, not what the step teaches.
+                const bool edits = e.contains("edits") ? e.value("edits", true)
+                                                       : !(id.starts_with("viewport.") || id.starts_with("camera.") || id.starts_with("view.") ||
+                                                           id.starts_with("window.") || id.starts_with("display.") || id.starts_with("help."));
+                if (!id.empty() && (edits || type == "tool") && seen.insert("action:" + id).second)
+                    s.targets.push_back({"action", id, e.value("label", std::string()), true});
             }
         }
         // Without a note, the last tool used names the step as the menu does ("Extrude" rather than "Poly extrude").
@@ -217,6 +242,10 @@ Lesson fromRecording(const fs::path& recordingDir, const FromRecordingOptions& o
                     s.targets.push_back({"command", c.command, {}, false});
 
         s.checks = checks::suggest(a.summary, b.summary, s.solution);
+        // Most suggestions are what the author would pick; an attribute value is often incidental, so it waits for them.
+        for (Check& c : s.checks)
+            if (c.type != "attribute")
+                c.state = "accepted";
         markReplayable(s, rec, a.time, b.time, o.includeAgent);
         chapter.steps.push_back(std::move(s));
     }
@@ -481,7 +510,18 @@ fs::path save(const Lesson& lesson, const fs::path& root, const fs::path& record
         fs::remove_all(to, ec);
         fs::rename(from, to, ec);
         if (ec)
-            throw std::runtime_error("can't write " + paths::toUtf8(to) + ": " + ec.message());
+        {
+            // Windows refuses to replace a folder something still has open (a scanner, a viewer): copy over it instead.
+            std::error_code cec;
+            fs::create_directories(to, cec);
+            fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, cec);
+            if (cec)
+                throw std::runtime_error("can't write " + paths::toUtf8(to) + ": " + cec.message());
+            for (const auto& e : fs::directory_iterator(to, cec))
+                if (!fs::exists(from / e.path().filename()))
+                    fs::remove_all(e.path(), cec);
+            fs::remove_all(from, cec);
+        }
     }
 
     if (!recording.empty() && fs::exists(recording / "journal.jsonl"))
