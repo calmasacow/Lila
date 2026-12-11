@@ -129,6 +129,8 @@ TEST_CASE("checks measure the scene and tolerate other names")
     CHECK(checks::evaluate(Check{"c6", "hasUVs", json::object(), "accepted"}).pass);
     CHECK(checks::evaluate(Check{"c7", "uvOverlap", {{"maxFaces", 0}}, "accepted"}).pass);
     CHECK_FALSE(checks::evaluate(Check{"c8", "materialAssigned", json::object(), "accepted"}).pass);
+    CHECK(checks::evaluate(Check{"c9", "texelDensity", {{"min", 0.0}, {"max", 1e9}}, "accepted"}).pass);
+    CHECK_FALSE(checks::evaluate(Check{"c10", "texelDensity", {{"min", 1e8}, {"max", 1e9}}, "accepted"}).pass);
 
     const json summary = checks::summarize();
     CHECK(summary["meshes"][cube]["faces"] == 6);

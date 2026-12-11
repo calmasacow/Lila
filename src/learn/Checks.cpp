@@ -108,6 +108,17 @@ template <class Fn> Result best(const Check& c, Fn&& test)
     return r;
 }
 
+/** Texel density in px per world cm at a texture resolution, over every live face. */
+double worldTexelDensity(Node* n, const geo::Mesh& m, const std::string& set, double resolution)
+{
+    std::vector<geo::Index> faces;
+    for (geo::Index f = 0; f < m.faceCapacity(); ++f)
+        if (m.faceValid(f))
+            faces.push_back(f);
+    const glm::dmat3 linear(n->as<glm::dmat4>(Transform::kWorldMatrix));
+    return uv::texelDensity(m, set, faces, resolution, linear);
+}
+
 double closeness(double value, double lo, double hi)
 {
     if (value >= lo && value <= hi)
@@ -159,7 +170,7 @@ std::string fmtNum(double v)
 
 std::vector<std::string> types()
 {
-    return {"meshExists", "faceCount", "hasUVs", "uvStretch", "uvOverlap", "materialAssigned", "attribute", "nodeExists", "shape"};
+    return {"meshExists", "faceCount", "hasUVs", "uvStretch", "uvOverlap", "texelDensity", "materialAssigned", "attribute", "nodeExists", "shape"};
 }
 
 namespace
@@ -375,6 +386,8 @@ std::string label(const Check& c)
         return p.value("plug", std::string("?")) + " is " + p.value("value", json()).dump();
     if (c.type == "nodeExists")
         return "A " + p.value("type", std::string("?")) + " exists";
+    if (c.type == "texelDensity")
+        return std::format("Texel density {} to {} px/cm{}", fmtNum(p.value("min", 0.0)), fmtNum(p.value("max", 0.0)), on);
     if (c.type == "shape")
         return std::format("Shape matches{} (within {}%)", on, int(std::round(100.0 * p.value("tolerance", 0.05))));
     return c.type;
@@ -475,6 +488,36 @@ Result evaluate(const Check& c)
                 r.detail = std::format("{} overlapping faces", n);
                 return r;
             });
+        }
+        if (c.type == "texelDensity")
+        {
+            const std::string set = uvSetOf(p);
+            const double lo = p.value("min", 0.0), hi = p.value("max", 1e12), res = p.value("resolution", 1024.0);
+            Result r;
+            r.id = c.id;
+            Graph::current().evaluate();
+            bool any = false;
+            for (Node* n : candidates(p))
+            {
+                MeshPtr m = meshOf(n);
+                if (!m || !hasUvLayer(*m, set))
+                    continue;
+                const double d = worldTexelDensity(n, *m, set, res);
+                Result t;
+                t.id = c.id;
+                t.node = n->name();
+                t.pass = d >= lo && d <= hi;
+                t.score = closeness(d, lo, hi);
+                t.detail = std::format("{} px/cm at {}, wanted {} to {}", fmtNum(d), int(res), fmtNum(lo), fmtNum(hi));
+                if (!any || t.pass > r.pass || (t.pass == r.pass && t.score > r.score))
+                    r = t;
+                any = true;
+                if (r.pass)
+                    break;
+            }
+            if (!any)
+                r.detail = "no mesh with UVs";
+            return r;
         }
         if (c.type == "materialAssigned")
         {
@@ -600,6 +643,7 @@ json summarize()
         {
             std::vector<uint8_t> flags;
             e["overlaps"] = uv::overlappingFaces(*m, set, flags);
+            e["texel"] = worldTexelDensity(n, *m, set, 1024.0);
             e["stretch"] = uv::summarize(*m, uv::faceDistortion(*m, set)).meanAngle;
         }
         json mats = json::array();
@@ -674,6 +718,8 @@ std::vector<Check> suggest(const json& before, const json& after, const std::vec
             const double stretch = a.value("stretch", 0.0);
             add("uvStretch", {{"node", name}, {"max", std::max(0.1, std::ceil(stretch * 2.0 * 100.0) / 100.0)}});
             add("uvOverlap", {{"node", name}, {"maxFaces", a.value("overlaps", 0)}});
+            if (const double texel = a.value("texel", 0.0); texel > 0.0)
+                add("texelDensity", {{"node", name}, {"min", std::round(texel * 50.0) / 100.0}, {"max", std::round(texel * 200.0) / 100.0}, {"resolution", 1024}});
         }
         const json mats = a.value("materials", json::array());
         if (!mats.empty() && (anyMaterialCommand || mats != b.value("materials", json::array())) && matTouched.insert(name).second)
