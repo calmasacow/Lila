@@ -1,6 +1,7 @@
 #include "learn/LearnCommands.h"
 
 #include "core/Aliases.h"
+#include "core/Events.h"
 #include "core/Paths.h"
 #include "learn/Authoring.h"
 #include "learn/Checks.h"
@@ -84,6 +85,16 @@ json fullJson(const Lesson& l)
 void registerCommands()
 {
     recorder::install();
+    // An extension's lessons ship in its lessons folder and go with it.
+    events::subscribe(events::Event::ExtensionLoaded, [](const events::EventData& e) {
+        std::error_code ec;
+        const fs::path base = fs::is_directory(e.path, ec) ? e.path : e.path.parent_path();
+        if (fs::is_directory(base / "lessons", ec))
+            library::addSource({"extension", base / "lessons", e.name});
+    }, "apprentice");
+    events::subscribe(events::Event::ExtensionUnloaded, [](const events::EventData& e) { library::removeSourcesOwned(e.name); }, "apprentice");
+    // Mode and tool switches go into recordings, for the editor to suggest what Show Me points at.
+    events::subscribe(events::Event::ModeChanged, [](const events::EventData& e) { recorder::note("mode", {{"name", e.name}}); }, "apprentice");
 
     ops::registerCommand({
         .name = "aliases",

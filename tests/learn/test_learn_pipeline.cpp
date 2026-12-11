@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "core/Events.h"
 #include "core/Paths.h"
 #include "learn/Authoring.h"
 #include "learn/Ghosts.h"
@@ -260,4 +261,19 @@ TEST_CASE("re-recording a step replaces its solution and replays the steps after
     replay::openCheckpoint(l.resolve(l.findStep("s3")->endCheckpoint));
     CHECK(ops::execute("meshInfo", {{"args", {"box"}}})["faces"].get<int>() > 10);
     authoring::clearCurrent();
+}
+
+TEST_CASE("an extension's lessons folder is read when it loads and dropped when it unloads")
+{
+    const fs::path ext = fs::temp_directory_path() / "lila_learn_ext" / "FakeExtension";
+    fs::remove_all(ext);
+    fs::create_directories(ext / "lessons");
+    fs::copy(fs::path(LILA_SOURCE_DIR) / "tests" / "learn" / "fixtures" / "test-cube", ext / "lessons" / "test-cube", fs::copy_options::recursive);
+    events::send({.type = events::Event::ExtensionLoaded, .path = ext, .name = "FakeExtension"});
+    const Lesson* l = library::find("test-cube");
+    REQUIRE(l);
+    CHECK(l->source == "extension");
+    CHECK(verify::health(*l).problems.empty());
+    events::send({.type = events::Event::ExtensionUnloaded, .path = ext, .name = "FakeExtension"});
+    CHECK(library::find("test-cube") == nullptr);
 }
