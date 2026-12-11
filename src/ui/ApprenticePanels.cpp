@@ -1012,6 +1012,25 @@ private:
         watch->addWidget(mScrub, 1);
         watch->addWidget(mTime);
         mStepLayout->addLayout(watch);
+        mNoteText = new QLineEdit(holder);
+        mNoteText->setPlaceholderText("Note at the playhead, then Enter");
+        connect(mNoteText, &QLineEdit::returnPressed, this, [this] {
+            const QString text = mNoteText->text().trimmed();
+            if (text.isEmpty() || !learn::authoring::current() || learn::authoring::current()->recording.empty())
+                return;
+            if (runUi("lessonNote", {{"time", mT}, {"text", text.toStdString()}}))
+                mNoteText->clear();
+            loadNotes();
+        });
+        mStepLayout->addWidget(mNoteText);
+        mNotes = new QListWidget(holder);
+        mNotes->setMaximumHeight(90);
+        connect(mNotes, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
+            const double t = item->data(Qt::UserRole).toDouble();
+            mScrub->setValue(int(t * 10));
+            seek(t);
+        });
+        mStepLayout->addWidget(mNotes);
         mStepLayout->addStretch(1);
     }
 
@@ -1165,8 +1184,26 @@ private:
             return;
         }
         mScrub->setRange(0, std::max(1, int(mRec->duration * 10)));
+        loadNotes();
         if (learn::Step* s = step())
             mScrub->setValue(int(s->startTime * 10));
+    }
+
+    void loadNotes()
+    {
+        mNotes->clear();
+        learn::authoring::Draft* d = learn::authoring::current();
+        if (!d || d->recording.empty())
+            return;
+        for (const learn::replay::Note& n : learn::replay::notes(d->recording))
+        {
+            auto* item = new QListWidgetItem(QString("%1:%2  %3  (%4)")
+                                                 .arg(int(n.time) / 60)
+                                                 .arg(int(n.time) % 60, 2, 10, QChar('0'))
+                                                 .arg(qs(n.text), qs(n.author)),
+                                             mNotes);
+            item->setData(Qt::UserRole, n.time);
+        }
     }
 
     void seek(double t)
@@ -1245,6 +1282,8 @@ private:
     QToolButton* mPlayButton;
     QSlider* mScrub;
     QLabel* mTime;
+    QLineEdit* mNoteText;
+    QListWidget* mNotes;
     QLabel* mStatus;
     QLabel* mEmpty;
     QTimer* mPlay;

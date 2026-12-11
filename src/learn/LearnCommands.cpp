@@ -683,6 +683,37 @@ void registerCommands()
     });
 
     ops::registerCommand({
+        .name = "lessonNote",
+        .doc = "Notes on a recording's timeline, one layer per author, for reviewing a take or someone else's. Returns every "
+               "author's notes by time.",
+        .positionalDoc = "[recordingDir]",
+        .flags = {{"time", "", T::Float, nullptr, "Seconds into the recording."},
+                  {"text", "", T::String, nullptr, "With time: add this note."},
+                  {"remove", "", T::Bool, false, "With time: remove your note there."},
+                  {"author", "", T::String, nullptr, "The layer to write. Your user name when left out."}},
+        .undoable = false,
+        .run = [](const Args& a) -> json {
+            fs::path dir = a.positional.empty() ? fs::path() : paths::fromUtf8(a.positional[0].get<std::string>());
+            if (dir.empty())
+                if (authoring::Draft* d = authoring::current())
+                    dir = d->recording;
+            if (dir.empty())
+                dir = gLastRecording;
+            if (dir.empty())
+                throw CommandError("lessonNote: give a recording folder");
+            const std::string author = a.get<std::string>("author");
+            if (a.has("time") && a.has("text"))
+                replay::addNote(dir, a.get<double>("time"), a.get<std::string>("text"), author);
+            if (a.has("time") && a.get<bool>("remove") && !replay::removeNote(dir, a.get<double>("time"), author))
+                throw CommandError("lessonNote: no note of yours at that time");
+            json out = json::array();
+            for (const replay::Note& n : replay::notes(dir))
+                out.push_back({{"time", n.time}, {"text", n.text}, {"author", n.author}, {"date", n.date}});
+            return out;
+        },
+    });
+
+    ops::registerCommand({
         .name = "lessonProgress",
         .doc = "Your progress in a lesson: steps done (by step id), the current step and your saved scene.",
         .positionalDoc = "lessonId",

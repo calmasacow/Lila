@@ -5,12 +5,111 @@
 #include "ops/Command.h"
 
 #include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
 #include <format>
 #include <fstream>
 
 namespace lila::learn::replay
 {
 namespace fs = std::filesystem;
+
+namespace
+{
+std::string defaultAuthor()
+{
+    for (const char* var : {"LILA_AUTHOR", "USERNAME", "USER"})
+        if (const char* v = std::getenv(var); v && *v)
+            return v;
+    return "me";
+}
+
+fs::path layerFile(const fs::path& recording, const std::string& author)
+{
+    std::string safe;
+    for (char c : author)
+        safe += std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' ? c : '_';
+    return recording / "annotations" / (safe + ".json");
+}
+
+json readLayer(const fs::path& file)
+{
+    std::ifstream in(file, std::ios::binary);
+    if (!in)
+        return {{"format", 1}, {"notes", json::array()}};
+    try
+    {
+        return json::parse(in);
+    }
+    catch (const std::exception&)
+    {
+        return {{"format", 1}, {"notes", json::array()}};
+    }
+}
+
+void writeLayer(const fs::path& file, const json& doc)
+{
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    std::ofstream(file, std::ios::binary) << doc.dump(2) << '\n';
+}
+} // namespace
+
+std::vector<Note> notes(const fs::path& recording)
+{
+    std::vector<Note> out;
+    std::error_code ec;
+    if (!fs::is_directory(recording / "annotations", ec))
+        return out;
+    for (const auto& e : fs::directory_iterator(recording / "annotations", ec))
+    {
+        if (e.path().extension() != ".json")
+            continue;
+        const json doc = readLayer(e.path());
+        const std::string author = doc.value("author", paths::toUtf8(e.path().stem()));
+        for (const json& n : doc.value("notes", json::array()))
+            out.push_back({n.value("t", 0.0), n.value("text", std::string()), author, n.value("date", std::string())});
+    }
+    std::ranges::sort(out, [](const Note& a, const Note& b) { return a.time < b.time; });
+    return out;
+}
+
+Note addNote(const fs::path& recording, double time, const std::string& text, std::string author)
+{
+    if (author.empty())
+        author = defaultAuthor();
+    const fs::path file = layerFile(recording, author);
+    json doc = readLayer(file);
+    doc["format"] = 1;
+    doc["author"] = author;
+    const std::string date = std::format("{:%F}", std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now()));
+    doc["notes"].push_back({{"t", time}, {"text", text}, {"date", date}});
+    writeLayer(file, doc);
+    return {time, text, author, date};
+}
+
+bool removeNote(const fs::path& recording, double time, std::string author)
+{
+    if (author.empty())
+        author = defaultAuthor();
+    const fs::path file = layerFile(recording, author);
+    json doc = readLayer(file);
+    json kept = json::array();
+    bool removed = false;
+    for (const json& n : doc.value("notes", json::array()))
+        if (!removed && std::abs(n.value("t", -1.0) - time) < 1e-3)
+            removed = true;
+        else
+            kept.push_back(n);
+    if (removed)
+    {
+        doc["notes"] = kept;
+        writeLayer(file, doc);
+    }
+    return removed;
+}
 
 int Recording::checkpointAt(double t) const
 {

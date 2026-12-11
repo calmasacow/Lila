@@ -157,6 +157,21 @@ TEST_CASE("a recording becomes a lesson that verifies and can be followed")
     library::removeSourcesOwned("test");
 }
 
+TEST_CASE("timeline notes keep one layer per author")
+{
+    const fs::path rec = fs::temp_directory_path() / "lila_learn_notes";
+    fs::remove_all(rec);
+    replay::addNote(rec, 12.5, "Too fast here", "jared");
+    replay::addNote(rec, 3.0, "Nice seam choice", "mentor");
+    const std::vector<replay::Note> all = replay::notes(rec);
+    REQUIRE(all.size() == 2);
+    CHECK(all[0].author == "mentor"); // by time
+    CHECK(all[1].text == "Too fast here");
+    CHECK_FALSE(replay::removeNote(rec, 12.5, "mentor"));
+    CHECK(replay::removeNote(rec, 12.5, "jared"));
+    CHECK(replay::notes(rec).size() == 1);
+}
+
 TEST_CASE("trimming a step replays the steps after it")
 {
     const fs::path root = fs::temp_directory_path() / "lila_learn_trim";

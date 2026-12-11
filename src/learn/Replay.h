@@ -34,6 +34,22 @@ struct LILA_SCENE_API Recording
     std::vector<Call> commandsBetween(double from, double to, bool includeAgent = true) const;
 };
 
+/** A note on a recording's timeline, in one author's layer (annotations/<author>.json). Layers never overwrite each other. */
+struct Note
+{
+    double time = 0.0;
+    std::string text;
+    std::string author;
+    std::string date;
+};
+
+/** Every author's notes on the recording, by time. */
+LILA_SCENE_API std::vector<Note> notes(const std::filesystem::path& recording);
+/** Adds a note to the author's layer (the user name when empty) and returns it. */
+LILA_SCENE_API Note addNote(const std::filesystem::path& recording, double time, const std::string& text, std::string author = {});
+/** Removes the author's note at that time; false when there is none. */
+LILA_SCENE_API bool removeNote(const std::filesystem::path& recording, double time, std::string author = {});
+
 /** Reads a recording folder. Throws std::runtime_error. */
 LILA_SCENE_API Recording load(const std::filesystem::path& dir);
 

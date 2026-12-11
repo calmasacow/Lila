@@ -429,6 +429,9 @@ fs::path save(const Lesson& lesson, const fs::path& root, const fs::path& record
         copyFile(recording / "journal.jsonl", dir / "recording" / "journal.jsonl");
         if (fs::exists(recording / "recording.json"))
             copyFile(recording / "recording.json", dir / "recording" / "recording.json");
+        if (std::error_code aec; fs::is_directory(recording / "annotations", aec))
+            for (const auto& e : fs::directory_iterator(recording / "annotations", aec))
+                copyFile(e.path(), dir / "recording" / "annotations" / e.path().filename());
     }
     else if (!lesson.root.empty() && lesson.root != dir && fs::exists(lesson.root / "recording"))
         fs::copy(lesson.root / "recording", dir / "recording", fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);

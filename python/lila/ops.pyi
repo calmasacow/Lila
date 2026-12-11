@@ -5696,6 +5696,17 @@ def lessonInfo(*objects: Any) -> Any:
         objects: lessonId.
     """
 
+def lessonNote(*objects: Any, time: float | None = None, text: str | None = None, remove: bool | None = None, author: str | None = None) -> Any:
+    """Notes on a recording's timeline, one layer per author, for reviewing a take or someone else's. Returns every author's notes by time.
+
+    Args:
+        objects: [recordingDir].
+        time: Seconds into the recording.
+        text: With time: add this note.
+        remove: With time: remove your note there. Default False.
+        author: The layer to write. Your user name when left out.
+    """
+
 def lessonProgress(*objects: Any, reset: bool | None = None) -> Any:
     """Your progress in a lesson: steps done (by step id), the current step and your saved scene.
 
