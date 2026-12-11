@@ -1,5 +1,6 @@
 #include "learn/Checks.h"
 
+#include "core/Paths.h"
 #include "geo/Mesh.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 #include <set>
 #include <unordered_map>
 
@@ -182,17 +184,32 @@ std::vector<glm::dvec3> sampleEdges(const std::vector<glm::dvec3>& pts, const st
 }
 
 /** The 95th percentile of each point's distance to the nearest of `to`, capped at `cap`, found through a grid of cell `cell`. */
-double percentile95(const std::vector<glm::dvec3>& from, const std::vector<glm::dvec3>& to, double cell, double cap)
+/** Points bucketed in cubes of `cell`, for nearest-point queries within a cell or two. */
+struct PointGrid
+{
+    double cell = 1.0;
+    std::unordered_map<int64_t, std::vector<uint32_t>> buckets;
+
+    int64_t key(const glm::dvec3& p, int dx = 0, int dy = 0, int dz = 0) const
+    {
+        const int64_t x = int64_t(std::floor(p.x / cell)) + dx, y = int64_t(std::floor(p.y / cell)) + dy, z = int64_t(std::floor(p.z / cell)) + dz;
+        return (x * 73856093) ^ (y * 19349663) ^ (z * 83492791);
+    }
+
+    void build(const std::vector<glm::dvec3>& pts, double c)
+    {
+        cell = c;
+        buckets.clear();
+        for (uint32_t i = 0; i < pts.size(); ++i)
+            buckets[key(pts[i])].push_back(i);
+    }
+};
+
+double percentile95(const std::vector<glm::dvec3>& from, const std::vector<glm::dvec3>& to, const PointGrid& grid, double cap)
 {
     if (from.empty() || to.empty())
         return cap;
-    std::unordered_map<int64_t, std::vector<uint32_t>> grid;
-    auto key = [cell](const glm::dvec3& p, int dx = 0, int dy = 0, int dz = 0) {
-        const int64_t x = int64_t(std::floor(p.x / cell)) + dx, y = int64_t(std::floor(p.y / cell)) + dy, z = int64_t(std::floor(p.z / cell)) + dz;
-        return (x * 73856093) ^ (y * 19349663) ^ (z * 83492791);
-    };
-    for (uint32_t i = 0; i < to.size(); ++i)
-        grid[key(to[i])].push_back(i);
+    auto key = [&grid](const glm::dvec3& p, int dx, int dy, int dz) { return grid.key(p, dx, dy, dz); };
     std::vector<double> d;
     d.reserve(from.size());
     for (const glm::dvec3& p : from)
@@ -201,7 +218,7 @@ double percentile95(const std::vector<glm::dvec3>& from, const std::vector<glm::
         for (int dx = -1; dx <= 1; ++dx)
             for (int dy = -1; dy <= 1; ++dy)
                 for (int dz = -1; dz <= 1; ++dz)
-                    if (auto it = grid.find(key(p, dx, dy, dz)); it != grid.end())
+                    if (auto it = grid.buckets.find(key(p, dx, dy, dz)); it != grid.buckets.end())
                         for (uint32_t i : it->second)
                             best = std::min(best, glm::length(to[i] - p));
         d.push_back(best);
@@ -217,39 +234,64 @@ Result shapeCheck(const Check& c, const Lesson* lesson, const Step* step)
     r.id = c.id;
     if (!lesson || !step)
         return failed(c, "a shape check needs its lesson's ghosts");
-    std::vector<ghosts::Mesh> target;
-    try
-    {
-        target = ghosts::read(lesson->resolve(ghosts::besideCheckpoint(step->endCheckpoint)));
-    }
-    catch (const std::exception&)
-    {
-        return failed(c, "the lesson has no ghost for this step");
-    }
     const std::string name = c.params.value("node", std::string());
-    auto it = std::ranges::find_if(target, [&](const ghosts::Mesh& m) { return m.name == name; });
-    if (it == target.end())
-        return failed(c, "the step's ghost has no mesh " + name);
-    std::vector<glm::dvec3> want(it->points.begin(), it->points.end());
-    glm::dvec3 lo(1e300), hi(-1e300);
-    for (const glm::dvec3& p : want)
-        lo = glm::min(lo, p), hi = glm::max(hi, p);
-    const double diag = std::max(1e-6, glm::length(hi - lo));
-    const double tol = c.params.value("tolerance", 0.05) * diag;
     const bool anywhere = c.params.value("anywhere", true);
-    std::vector<glm::dvec3> wantSamples = sampleEdges(want, it->edges, diag / 100.0);
+    const double tolShare = c.params.value("tolerance", 0.05);
     auto centroid = [](const std::vector<glm::dvec3>& v) {
         glm::dvec3 s(0.0);
         for (const glm::dvec3& p : v)
             s += p;
         return v.empty() ? s : s / double(v.size());
     };
-    if (anywhere)
+
+    // The target side is the same on every run of the step's checks: read and sampled once.
+    struct Target
     {
-        const glm::dvec3 cw = centroid(wantSamples);
-        for (glm::dvec3& p : wantSamples)
-            p -= cw;
+        std::vector<glm::dvec3> samples;
+        PointGrid grid;
+        double diag = 1.0;
+    };
+    static std::map<std::string, Target> cache;
+    const std::string ghostFile = paths::toUtf8(lesson->resolve(ghosts::besideCheckpoint(step->endCheckpoint)));
+    std::error_code tec;
+    const auto stamp = std::filesystem::last_write_time(paths::fromUtf8(ghostFile), tec).time_since_epoch().count();
+    const std::string cacheKey = std::format("{}|{}|{}|{}|{}", ghostFile, stamp, name, tolShare, anywhere);
+    auto cached = cache.find(cacheKey);
+    if (cached == cache.end())
+    {
+        std::vector<ghosts::Mesh> target;
+        try
+        {
+            target = ghosts::read(paths::fromUtf8(ghostFile));
+        }
+        catch (const std::exception&)
+        {
+            return failed(c, "the lesson has no ghost for this step");
+        }
+        auto it = std::ranges::find_if(target, [&](const ghosts::Mesh& m) { return m.name == name; });
+        if (it == target.end())
+            return failed(c, "the step's ghost has no mesh " + name);
+        Target t;
+        std::vector<glm::dvec3> want(it->points.begin(), it->points.end());
+        glm::dvec3 lo(1e300), hi(-1e300);
+        for (const glm::dvec3& p : want)
+            lo = glm::min(lo, p), hi = glm::max(hi, p);
+        t.diag = std::max(1e-6, glm::length(hi - lo));
+        t.samples = sampleEdges(want, it->edges, t.diag / 100.0);
+        if (anywhere)
+        {
+            const glm::dvec3 cw = centroid(t.samples);
+            for (glm::dvec3& p : t.samples)
+                p -= cw;
+        }
+        t.grid.build(t.samples, tolShare * t.diag);
+        if (cache.size() > 16)
+            cache.clear();
+        cached = cache.emplace(cacheKey, std::move(t)).first;
     }
+    const std::vector<glm::dvec3>& wantSamples = cached->second.samples;
+    const double diag = cached->second.diag;
+    const double tol = tolShare * diag;
     std::vector<Node*> nodes = candidates(c.params);
     if (nodes.empty())
     {
@@ -287,7 +329,9 @@ Result shapeCheck(const Check& c, const Lesson* lesson, const Step* step)
                 p -= ch;
         }
         const double cap = 4.0 * tol;
-        const double off = std::max(percentile95(have, wantSamples, tol, cap), percentile95(wantSamples, have, tol, cap));
+        PointGrid haveGrid;
+        haveGrid.build(have, tol);
+        const double off = std::max(percentile95(have, wantSamples, cached->second.grid, cap), percentile95(wantSamples, have, haveGrid, cap));
         Result t;
         t.id = c.id;
         t.node = n->name();
