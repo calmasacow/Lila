@@ -81,6 +81,9 @@ std::string commandTitle(const std::string& command)
 void copyFile(const fs::path& from, const fs::path& to)
 {
     std::error_code ec;
+    // Re-saving a package over itself: the file is already where it goes.
+    if (fs::exists(to, ec) && fs::equivalent(from, to, ec))
+        return;
     fs::create_directories(to.parent_path(), ec);
     fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
     if (ec)
@@ -383,8 +386,14 @@ fs::path save(const Lesson& lesson, const fs::path& root, const fs::path& record
     }
     else if (!lesson.root.empty() && lesson.root != dir && fs::exists(lesson.root / "recording"))
         fs::copy(lesson.root / "recording", dir / "recording", fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-    if (!lesson.thumbnail.empty() && !lesson.root.empty() && lesson.root != dir && fs::exists(lesson.resolve(lesson.thumbnail)))
-        copyFile(lesson.resolve(lesson.thumbnail), dir / paths::fromUtf8(lesson.thumbnail));
+    if (!lesson.thumbnail.empty())
+    {
+        const fs::path from = lesson.resolve(lesson.thumbnail);
+        const fs::path name = "thumbnail" + from.extension().string();
+        if (std::error_code tec; fs::exists(from, tec) && !fs::equivalent(from, dir / name, tec))
+            copyFile(from, dir / name);
+        out.thumbnail = paths::toUtf8(name);
+    }
 
     out.root = dir;
     writePackage(out, dir);

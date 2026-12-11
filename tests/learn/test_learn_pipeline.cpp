@@ -14,6 +14,7 @@
 #include "scene/Graph.h"
 
 #include <filesystem>
+#include <fstream>
 
 using namespace lila;
 namespace paths = lila::paths;
@@ -219,8 +220,19 @@ TEST_CASE("the lesson commands drive recording, editing and running")
     CHECK(draft["chapters"].size() == 2);
     CHECK(draft["chapters"][1]["title"] == "Shape");
 
+    const fs::path thumb = root / "thumb.png";
+    std::ofstream(thumb, std::ios::binary) << "png";
+    ops::execute("lessonEdit", {{"thumbnail", paths::toUtf8(thumb)}});
     const json saved = ops::execute("lessonSave", json::object());
-    CHECK(fs::exists(paths::fromUtf8(saved["dir"].get<std::string>()) / "lesson.json"));
+    const fs::path savedDir = paths::fromUtf8(saved["dir"].get<std::string>());
+    CHECK(fs::exists(savedDir / "lesson.json"));
+    CHECK(fs::exists(savedDir / "thumbnail.png"));
+    CHECK(loadPackage(savedDir).thumbnail == "thumbnail.png");
+    // Opening the saved package and saving it again writes over itself.
+    ops::execute("lessonDraft", {{"open", paths::toUtf8(savedDir)}});
+    CHECK_NOTHROW(ops::execute("lessonSave", json::object()));
+    CHECK(fs::exists(savedDir / "recording" / "journal.jsonl"));
+    CHECK(loadPackage(savedDir).stepCount() == 2);
     const json listed = ops::execute("lessons", json::object());
     CHECK(std::ranges::any_of(listed, [](const json& l) { return l["id"] == "cmd-lesson"; }));
     CHECK(ops::execute("lessonVerify", {{"args", {"cmd-lesson"}}})["ok"] == true);
