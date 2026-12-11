@@ -383,7 +383,6 @@ public:
         }
     }
 
-private:
     void showNext()
     {
         const learn::Step* s = learn::runner::step();
@@ -398,6 +397,7 @@ private:
         showTarget(*targets[size_t(mShowIndex++) % targets.size()]);
     }
 
+public:
     void nextHint()
     {
         const learn::Step* s = learn::runner::step();
@@ -410,6 +410,7 @@ private:
         mHintButton->setText(s->hints.size() > 1 ? QString("Hint %1 of %2").arg(i + 1).arg(s->hints.size()) : QString("Hint"));
     }
 
+private:
     void fillMore(QMenu* m)
     {
         m->clear();
@@ -1332,6 +1333,19 @@ void refreshStep()
 {
     if (auto* p = dynamic_cast<StepPanel*>(gStep.data()))
         p->refresh();
+}
+
+void nextHint()
+{
+    panels::show(kStepDock);
+    if (auto* p = dynamic_cast<StepPanel*>(gStep.data()))
+        p->nextHint();
+}
+
+void showMe()
+{
+    if (auto* p = dynamic_cast<StepPanel*>(gStep.data()))
+        p->showNext();
 }
 
 void refreshEditor()

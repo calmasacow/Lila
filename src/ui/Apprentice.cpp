@@ -35,6 +35,7 @@
 #include <QMainWindow>
 #include <QPointer>
 #include <QTimer>
+#include <QWidget>
 #include <QToolBar>
 #include <QToolButton>
 
@@ -133,6 +134,35 @@ void drawGhost(render::FrameState&, OverlayPainter& p, const ViewInfo& view)
         }
     }
     p.setShadow(false);
+}
+
+QPointer<QWidget> gStepDock;
+
+bool stepDockShown()
+{
+    if (!gStepDock && gWindow)
+        gStepDock = gWindow->findChild<QWidget*>(apprenticePanels::kStepDock);
+    return gStepDock && gStepDock->isVisible();
+}
+
+/** With the Lesson panel closed (one small screen), the step's title and progress sit in the viewport's corner. */
+void drawStepOverlay(render::FrameState&, OverlayPainter& p, const ViewInfo& view)
+{
+    const learn::runner::State& st = learn::runner::state();
+    const learn::Lesson* l = learn::runner::lesson();
+    const learn::Step* s = learn::runner::step();
+    if (!st.active || !l || !s || stepDockShown())
+        return;
+    const int passing = int(std::ranges::count_if(st.results, [](const learn::checks::Result& r) { return r.pass; }));
+    QString line = QString("Step %1 of %2: %3").arg(learn::runner::flatStep() + 1).arg(l->stepCount()).arg(QString::fromStdString(s->title));
+    QString status = st.paused ? QString("Paused") : st.results.empty() ? QString() : QString("%1 of %2 checks pass").arg(passing).arg(st.results.size());
+    const QString next = Hotkeys::get().keyFor("help.apprentice.next");
+    if (st.passed && !next.isEmpty())
+        status += QString("   %1 for the next step").arg(next);
+    const double y = view.height - (learn::recorder::active() ? 40.0 : 14.0);
+    if (!status.isEmpty())
+        p.label(QPointF(12, y), status);
+    p.label(QPointF(12, y - 22), line);
 }
 
 void requestBadgeFrame()
@@ -345,9 +375,28 @@ void registerActions()
                   .icon = "list-check",
                   .keywords = {"lesson", "step"}});
 
+    auto lessonAction = [](const char* id, const char* label, const char* doc, std::function<void()> run, const char* icon) {
+        actions::add({.id = id,
+                      .label = label,
+                      .category = "Help",
+                      .run = std::move(run),
+                      .doc = doc,
+                      .python = std::string("lila.ui.run_action(\"") + id + "\")",
+                      .icon = icon,
+                      .keywords = {"lesson", "step"}});
+        actions::setEnabledWhen(id, [] { return learn::runner::state().active; });
+    };
+    lessonAction("help.apprentice.next", "Next Lesson Step", "On to the lesson's next step, once this one passes.",
+                 [] { ops::execute("lessonRun", {{"next", true}}, CallSource::UI); }, "player-track-next");
+    lessonAction("help.apprentice.hint", "Lesson Hint", "The step's next hint.", [] { apprenticePanels::nextHint(); }, "bulb");
+    lessonAction("help.apprentice.showMe", "Show Me", "Point at what the lesson step uses.", [] { apprenticePanels::showMe(); }, "hand-finger");
+    lessonAction("help.apprentice.doIt", "Do It for Me", "Do the lesson step in your scene, as one undo step.",
+                 [] { ops::execute("lessonRun", {{"doIt", true}}, CallSource::UI); }, "wand");
+
     menus::addItem({.menu = "Help", .kind = menus::Kind::Submenu, .label = "Apprentice", .after = "Help/help.guide"});
-    menus::addActions("Help/Apprentice", {"help.apprentice", "help.apprentice.step", "", "help.apprentice.record", "help.apprentice.marker",
-                                          "help.apprentice.editor"});
+    menus::addActions("Help/Apprentice", {"help.apprentice", "help.apprentice.step", "help.apprentice.next", "help.apprentice.hint",
+                                          "help.apprentice.showMe", "help.apprentice.doIt", "", "help.apprentice.record",
+                                          "help.apprentice.marker", "help.apprentice.editor"});
 }
 } // namespace
 
@@ -372,6 +421,7 @@ void install(QMainWindow* window, std::function<ViewportWidget*()> activeView)
     addLearnButton(window);
     viewportHooks::addDrawer("apprentice.recordingBadge", drawBadge);
     viewportHooks::addDrawer("apprentice.ghost", drawGhost);
+    viewportHooks::addDrawer("apprentice.stepOverlay", drawStepOverlay);
     actions::addRunListener(onActionRun);
     learn::runner::addListener(onRunnerEvent);
     learn::recorder::onChanged([] { requestBadgeFrame(); });

@@ -16,6 +16,9 @@ inline constexpr const char* kEditorDock = "apprenticeEditor";
 void registerPanels();
 /** Redraws the step panel from the running lesson. */
 LILA_UI_API void refreshStep();
+/** The step panel's Hint and Show Me, for the actions that reach them from a hotkey or search. */
+LILA_UI_API void nextHint();
+LILA_UI_API void showMe();
 /** Reloads the lesson editor from the draft. */
 LILA_UI_API void refreshEditor();
 
