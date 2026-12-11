@@ -32,6 +32,7 @@
 #include "io/Samples.h"
 #include "io/Recovery.h"
 #include "io/SceneFile.h"
+#include "learn/Compat.h"
 #include "learn/LearnCommands.h"
 #include "learn/Verify.h"
 #include "link/Exporters.h"
@@ -337,6 +338,7 @@ void startCore()
     ui::layouts::registerCommands();
     ui::themes::registerCommands();
     learn::registerCommands();
+    compat::markCoreCommands();
     learn::verify::setExtensionResolver([](const std::string& id) { return extensions::ExtensionManager::get().isLoaded(id); });
     link::registerExporter("fbx", [](const std::vector<scene::NodeId>& nodes, const fs::path& path, std::string* err) {
         return fbx::exportForUnreal(nodes, path, "ue5", err);

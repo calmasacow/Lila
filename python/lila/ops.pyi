@@ -1838,6 +1838,13 @@ def colorManagement(mode: str | None = None, configPath: str | None = None, disp
         look: OCIO look. Empty for none. Short form lk.
     """
 
+def compatCheck(dir: str | None = None) -> Any:
+    """Public names a release had that are gone now without an alias in resources/aliases.json, one line each. Empty when nothing was lost.
+
+    Args:
+        dir: The folder of release dumps. compat/releases in the source tree when left out.
+    """
+
 def componentExport(*objects: Any, component: str | None = None, mode: str | None = None, unrealClass: str | None = None, tags: str | None = None, query: bool | None = None, c: str | None = None, m: str | None = None, uc: str | None = None, tg: str | None = None, q: bool | None = None) -> Any:
     """Set how a component on objects reaches Unreal. The choices are actorTags, assetUserData (the default), component (an actor component of unrealClass with matching properties), dataAsset (of unrealClass), custom (a registered exporter named by unrealClass) or none. actorTags tags the actor "Component.attr=value", or with tags="value" the bare values. Then a string attr of whale-architecture tags whale-architecture, a list tags each element and a true bool tags its attr's name. With query=True, returns the setting.
 
@@ -8407,6 +8414,13 @@ def registerFileTypes(*objects: Any, scenes: bool | None = None, dryRun: bool | 
         objects: [extension...].
         scenes: Register .lila and .lilaa. Default True.
         dryRun: Return {key: {name: value}} for HKCU\\Software\\Classes without writing. Default False.
+    """
+
+def registryDump(path: str | None = None) -> Any:
+    """Lila's public names: built-in commands with their flags and node types with their attrs, plus actions and panels when the UI is loaded. A release commits it to compat/releases/<version>/registry.json.
+
+    Args:
+        path: Write it to this file as well as returning it.
     """
 
 def relaxMesh(*objects: Any, iterations: int | None = None, strength: float | None = None, target: str | None = None, project: bool | None = None, pinBoundary: bool | None = None, sharpAngle: float | None = None, keepHardEdges: bool | None = None, pinCreases: bool | None = None, pinHard: bool | None = None, pinSeams: bool | None = None) -> Any:

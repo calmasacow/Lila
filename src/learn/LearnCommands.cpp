@@ -4,6 +4,7 @@
 #include "core/Events.h"
 #include "core/Paths.h"
 #include "learn/Authoring.h"
+#include "learn/Compat.h"
 #include "learn/Checks.h"
 #include "learn/Library.h"
 #include "learn/Progress.h"
@@ -14,6 +15,7 @@
 #include "ops/Command.h"
 
 #include <format>
+#include <fstream>
 
 namespace lila::learn
 {
@@ -126,6 +128,41 @@ void registerCommands()
                 if (kind.empty() || al.kind == kind)
                     out.push_back({{"kind", al.kind}, {"old", al.oldName}, {"new", al.newName}, {"since", al.since}});
             return out;
+        },
+    });
+
+    ops::registerCommand({
+        .name = "registryDump",
+        .doc = "Lila's public names: built-in commands with their flags and node types with their attrs, plus actions and "
+               "panels when the UI is loaded. A release commits it to compat/releases/<version>/registry.json.",
+        .flags = {{"path", "", T::String, nullptr, "Write it to this file as well as returning it."}},
+        .undoable = false,
+        .run = [](const Args& a) -> json {
+            json d = compat::dump();
+            if (a.has("path"))
+            {
+                const fs::path p = paths::fromUtf8(a.get<std::string>("path"));
+                std::error_code ec;
+                fs::create_directories(p.parent_path(), ec);
+                std::ofstream(p, std::ios::binary) << d.dump(1) << '\n';
+            }
+            return d;
+        },
+    });
+
+    ops::registerCommand({
+        .name = "compatCheck",
+        .doc = "Public names a release had that are gone now without an alias in resources/aliases.json, one line each. "
+               "Empty when nothing was lost.",
+        .flags = {{"dir", "", T::String, nullptr, "The folder of release dumps. compat/releases in the source tree when left out."}},
+        .undoable = false,
+        .run = [](const Args& a) -> json {
+            fs::path dir = paths::fromUtf8(a.get<std::string>("dir"));
+#ifdef LILA_SOURCE_DIR
+            if (dir.empty())
+                dir = paths::fromUtf8(LILA_SOURCE_DIR) / "compat" / "releases";
+#endif
+            return compat::checkReleases(dir);
         },
     });
 

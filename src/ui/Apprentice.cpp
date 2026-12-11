@@ -3,6 +3,7 @@
 #include "core/Log.h"
 #include "core/PrefStore.h"
 #include "learn/Authoring.h"
+#include "learn/Compat.h"
 #include "learn/Ghosts.h"
 #include "learn/Library.h"
 #include "learn/Progress.h"
@@ -356,6 +357,16 @@ void install(QMainWindow* window, std::function<ViewportWidget*()> activeView)
     gActiveView = std::move(activeView);
     learn::tokens::setResolver(tokenText);
     learn::verify::setActionResolver([](const std::string& id) { return actions::find(id) != nullptr; });
+    compat::setUiNames([] {
+        json acts = json::array(), docks = json::array();
+        for (const std::string& id : actions::registry().ids())
+            if (const std::string* owner = actions::registry().ownerOf(id); owner && *owner == kLilaOwner)
+                acts.push_back(id);
+        for (const std::string& id : panels::registry().ids())
+            if (const std::string* owner = panels::registry().ownerOf(id); owner && *owner == kLilaOwner)
+                docks.push_back(id);
+        return json{{"actions", acts}, {"panels", docks}};
+    });
     registerActions();
     apprenticePanels::registerPanels();
     addLearnButton(window);

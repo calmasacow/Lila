@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "core/Aliases.h"
+#include "learn/Compat.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
 
@@ -52,4 +53,22 @@ TEST_CASE("alias chains resolve to the newest name, and files load")
     CHECK(ops::execute("aliases", {{"resolve", {"action", "a.one"}}}) == "a.three");
     aliases::remove("action", "a.one");
     aliases::remove("action", "a.two");
+}
+
+TEST_CASE("the registry check fails a name that went without an alias")
+{
+    const json release = {{"lila", "0.1.0"},
+                          {"commands", {{"polyCube", {"width", "oldFlag"}}, {"goneCommand", json::array()}}},
+                          {"nodeTypes", {{"mesh", {"oldAttr"}}}}};
+    const json now = compat::dump();
+    std::vector<std::string> problems = compat::check(release, now);
+    CHECK(problems.size() == 3);
+    aliases::add("command", "goneCommand", "polyCube", "0.2.0");
+    aliases::add("flag", "polyCube.oldFlag", "width", "0.2.0");
+    aliases::add("attr", "mesh.oldAttr", "translate", "0.2.0");
+    problems = compat::check(release, now);
+    CHECK(problems.empty());
+    aliases::remove("command", "goneCommand");
+    aliases::remove("flag", "polyCube.oldFlag");
+    aliases::remove("attr", "mesh.oldAttr");
 }
