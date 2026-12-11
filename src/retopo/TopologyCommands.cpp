@@ -388,9 +388,10 @@ std::vector<ConstructRecord> retopoConstructs(const Graph& g, const Node& retopo
 {
     std::vector<ConstructRecord> out;
     json records = loadRecords(retopo);
-    MeshPtr base;
-    if (auto v = g.storedValue(scene::modifiers::editPlug(const_cast<Graph&>(g), retopo.id())); std::holds_alternative<MeshPtr>(v))
-        base = std::get<MeshPtr>(v);
+    if (records["items"].empty())
+        return out;
+    // The cage, not editPlug: reading must not bake a generator (a garment, say) feeding the mesh.
+    const MeshPtr base = scene::modifiers::cage(const_cast<Graph&>(g), retopo.id());
     glm::dmat4 world = worldOf(retopo);
     for (const json& r : records["items"])
     {

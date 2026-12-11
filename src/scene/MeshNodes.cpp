@@ -1,6 +1,7 @@
 #include "scene/GeoSidecar.h"
 #include "scene/MeshFiles.h"
 #include "scene/MeshNodes.h"
+#include "scene/MeshPaging.h"
 
 #include "ops/Command.h"
 #include "ops/Undo.h"
@@ -368,6 +369,15 @@ uint64_t stashPoints(std::vector<glm::dvec3> points)
 void MeshNode::compute(const EvalContext& ctx)
 {
     Transform::compute(ctx);
+    // A mesh still on disk stays there: outMesh reads it when something asks for it.
+    if (paging::forward(*this, kInMesh, kOutMesh, [](MeshPtr m) -> MeshPtr {
+            if (!m || !geo::hasFitSpacing(*m))
+                return m;
+            auto copy = std::make_shared<geo::Mesh>(*m);
+            geo::removeFitSpacing(*copy);
+            return copy;
+        }))
+        return;
     const MeshPtr& in = as<MeshPtr>(kInMesh);
     // A stack whose subdivision is off or gone hands on the spacing layers its first modifier added.
     if (in && geo::hasFitSpacing(*in))
@@ -725,6 +735,22 @@ void registerMeshCommands()
         ops::setAdjustable(type);
     }
 
+    ops::registerCommand({
+        .name = "meshPaging",
+        .doc = "Meshes left on disk when a scene opened (paging): how many there are, how many are read in, what those take, "
+               "and how many reads ran. drop lets go of every read-in mesh nothing else holds.",
+        .flags = {{"drop", "", T::Bool, false, "Drop every read-in mesh nothing else holds back to disk."}},
+        .undoable = false,
+        .run = [](const Args& a) -> json {
+            size_t dropped = 0;
+            if (a.get<bool>("drop", false))
+                dropped = paging::dropAll(Graph::current());
+            const paging::Stats s = paging::stats();
+            return {{"paged", s.paged},        {"resident", s.resident}, {"residentMB", double(s.residentBytes) / 1048576.0},
+                    {"syncReads", s.syncReads}, {"asyncReads", s.asyncReads}, {"pending", paging::pendingReads()},
+                    {"dropped", s.dropped},     {"droppedMB", double(dropped) / 1048576.0}, {"heldElsewhere", s.held}};
+        },
+    });
     ops::registerCommand({
         .name = "smoothPreview",
         .doc = "Display meshes subdivided without changing them (the 1/2/3 keys), including every mesh under a given group. level 0 is off.",

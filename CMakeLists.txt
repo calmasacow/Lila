@@ -17,7 +17,7 @@ endif()
 # Pins the MSVC toolset for dependencies (vcpkg otherwise picks the newest installed Visual Studio).
 set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/triplets")
 
-project(Lila VERSION 0.25.0 LANGUAGES C CXX)
+project(Lila VERSION 0.26.0 LANGUAGES C CXX)
 
 # System packages on Linux may export only NOCONFIG; retain vcpkg's release fallbacks as well.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -124,6 +124,7 @@ add_subdirectory(extensions/examples/ui_mode)
 add_subdirectory(extensions/examples/viewport_points)
 add_subdirectory(extensions/examples/viewport_renderer)
 add_subdirectory(extensions/Overlap)
+add_subdirectory(extensions/SoftBody)
 add_subdirectory(extensions/RigTemplates)
 add_subdirectory(extensions/Puppeteer)
 add_subdirectory(extensions/PhysicsAnimation)

@@ -401,7 +401,7 @@ void MainWindow::buildMenus()
                            "viewport.customizeHeader", "window.customizeToolBox", "window.markingMenuEditor", "window.userMenuEditor", "window.extensionManager"});
 
     menu("Help", "Help");
-    menus::addActions("Help", {"#Learn", "help.docs"});
+    menus::addActions("Help", {"#Learn", "help.guide", "help.docs"});
     addSubmenu("Help", "Docs Topics", [](QMenu* m) { docs::attachTopicsMenu(m); });
     menus::addActions("Help", {"help.hotkeyCheatSheet", "viewport.toggleKeys", "help.updateDocs", "#Search", "window.searchMenus", "window.searchScene", "window.searchTearOffs",
                                "#Feedback", "help.reportIssue", "help.requestFeature", "help.myReports", "help.roadmap", "#Problems", "help.perfTrace", "help.supportBundle", "help.copyLastCrash",

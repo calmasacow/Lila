@@ -1,6 +1,7 @@
 #include "ui/PointCloudDisplay.h"
 #include "ui/SplatDisplay.h"
 #include "ui/AppMain.h"
+#include "ui/MaterialDraw.h"
 
 #include "bake/Bake.h"
 #include "bake/BakePipeline.h"
@@ -15,6 +16,7 @@
 #include "core/Events.h"
 #include "core/Log.h"
 #include "core/MainQueue.h"
+#include "scene/Graph.h"
 #include "extensions/ExtensionManager.h"
 #include "io/FileTypes.h"
 #include "io/Recovery.h"
@@ -261,6 +263,9 @@ void registerBatchCommands()
     modes::registerBuiltins();
     // captureView starts the renderer on demand in batch mode.
     events::subscribe(events::Event::Shutdown, [](const events::EventData&) { render::Renderer::get().stop(); });
+    // Every material's maps start compressing once a scene opens or imports, so they are cached before they come into view.
+    for (events::Event e : {events::Event::SceneOpened, events::Event::SceneImported})
+        events::subscribe(e, [](const events::EventData&) { mainq::post("textures::warm", [] { warmMaterialTextures(scene::Graph::current()); }); });
 }
 
 int runApp(int argc, char** argv, const host::Options& opts, const fs::path& startupScene)

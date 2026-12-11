@@ -95,6 +95,7 @@ QToolButton* bindAction(QToolButton* b, const std::string& actionId, const QStri
     b->setText(labelFor(actionId, label));
     b->setToolTip(QString::fromStdString(actions::tooltip(actionId)));
     b->setAccessibleName(b->text());
+    b->setProperty(kActionProperty, QString::fromStdString(actionId));
     QObject::connect(b, &QToolButton::clicked, b, [actionId] { actions::run(nlohmann::json(actionId)); });
     if (const Action* a = actions::find(actionId); a && a->checked)
     {

@@ -11,6 +11,7 @@
 #include "scene/Graph.h"
 #include "scene/Materials.h"
 #include "scene/MeshNodes.h"
+#include "scene/MeshPaging.h"
 #include "tex/ShadingChannels.h"
 #include "tex/TextureSet.h"
 #include "ui/Actions.h"
@@ -53,7 +54,22 @@ template <class V> std::optional<V> attrValue(const scene::Node& n, const char* 
     return std::nullopt;
 }
 
-bool displacementOn(const scene::Node& n) { return attrValue<bool>(n, kDisplacementAttr).value_or(false); }
+/** An attr's index on a node type, looked up once per type: these run for every draw, every frame. */
+int cachedAttrIndex(const scene::NodeType& t, const char* name)
+{
+    static std::unordered_map<const scene::NodeType*, std::unordered_map<const char*, int>> indices;
+    auto [it, added] = indices[&t].try_emplace(name, -1);
+    if (added)
+        it->second = t.attrIndex(name);
+    return it->second;
+}
+
+bool displacementOn(const scene::Node& n)
+{
+    const int a = cachedAttrIndex(n.type(), kDisplacementAttr);
+    const bool* on = a >= 0 ? std::get_if<bool>(&n.value(a)) : nullptr;
+    return on && *on;
+}
 double detailOf(const scene::Node& n) { return std::clamp(attrValue<double>(n, kDetailAttr).value_or(6.0), 1.0, 64.0); }
 
 struct Tessellated
@@ -202,9 +218,46 @@ render::TexturePtr heightMap(scene::Graph& g, const std::string& set, std::strin
  * Gives default lit materials whose texture set has shading channels (tex/ShadingChannels.h) the Extended model with
  * those channels as maps, for the viewport and the path-traced view.
  */
+/**
+ * What the per-draw passes below need to look for, found once per scene edit: whether any material's texture set has
+ * shading channels, and whether any node has displacement preview on. Most scenes have neither, and the passes then
+ * skip every draw.
+ */
+struct SceneUses
+{
+    const scene::Graph* graph = nullptr;
+    uint64_t version = ~uint64_t(0);
+    bool shadingChannels = false;
+    bool displacement = false;
+};
+
+const SceneUses& sceneUses(scene::Graph& g)
+{
+    static SceneUses u;
+    if (u.graph == &g && u.version == g.editVersion())
+        return u;
+    u = {&g, g.editVersion()};
+    const auto list = tex::shading::channels();
+    for (scene::NodeId id : g.nodes())
+    {
+        const scene::Node* n = g.node(id);
+        if (!n)
+            continue;
+        u.displacement = u.displacement || displacementOn(*n);
+        if (!u.shadingChannels && n->type().isA("material"))
+            if (const std::string set = setFor(g, *n); !set.empty())
+                if (const tex::SetSettings* settings = settingsOf(g, set))
+                    for (size_t k = 0; k < list.size() && k < render::kExtendedMaps; ++k)
+                        u.shadingChannels = u.shadingChannels || settings->channel(list[k].name);
+    }
+    return u;
+}
+
 void applyShadingChannels(render::FrameState& s)
 {
     scene::Graph& g = scene::Graph::current();
+    if (!sceneUses(g).shadingChannels)
+        return;
 
     bool any = false;
     for (const render::MeshDraw& d : s.meshes)
@@ -216,30 +269,56 @@ void applyShadingChannels(render::FrameState& s)
     if (!any)
         return;
     std::vector<render::MeshDraw>* draws = nullptr;
-    // Material slot name to its texture set, looked up once a frame: a scene of many meshes shares few materials.
-    std::unordered_map<std::string, std::string> setBySlot;
+    // Each node's texture set per material slot, worked out again only when the scene changes or its mesh does: this
+    // runs for every draw, every frame.
+    struct NodeSets
+    {
+        const geo::Mesh* mesh = nullptr;
+        std::vector<std::string> sets;
+        bool any = false;
+    };
+    static std::unordered_map<const scene::Node*, NodeSets> setsByNode;
+    static uint64_t setsVersion = ~uint64_t(0);
+    static const scene::Graph* setsGraph = nullptr;
+    if (setsVersion != g.editVersion() || setsGraph != &g)
+    {
+        setsByNode.clear();
+        setsVersion = g.editVersion();
+        setsGraph = &g;
+    }
     for (size_t i = 0; i < s.meshes.size(); ++i)
     {
         const render::MeshDraw& cd = s.meshes[i];
         if (cd.materials.empty() || !cd.node || !(cd.flags & render::DrawShaded))
             continue;
         const scene::Node* n = g.node(scene::NodeId(cd.node));
-        const int outMesh = n ? n->type().attrIndex("outMesh") : -1;
-        const scene::MeshPtr* mesh = outMesh >= 0 ? std::get_if<scene::MeshPtr>(&n->value(outMesh)) : nullptr;
+        const int outMesh = n ? cachedAttrIndex(n->type(), "outMesh") : -1;
+        // A far mesh's stand-in, its mesh still on disk: drawn plainly.
+        if (outMesh < 0 || scene::paging::pagedOut(*n, outMesh))
+            continue;
+        const scene::MeshPtr* mesh = std::get_if<scene::MeshPtr>(&n->value(outMesh));
         if (!mesh || !*mesh)
+            continue;
+        NodeSets& ns = setsByNode[n];
+        if (ns.mesh != mesh->get() || ns.sets.size() != cd.materials.size())
+        {
+            ns.mesh = mesh->get();
+            ns.sets.assign(cd.materials.size(), std::string());
+            ns.any = false;
+            for (size_t slot = 0; slot < cd.materials.size(); ++slot)
+                if (const scene::Node* material = scene::materials::find(g, scene::materials::slotName(**mesh, int32_t(slot))))
+                {
+                    ns.sets[slot] = setFor(g, *material);
+                    ns.any = ns.any || !ns.sets[slot].empty();
+                }
+        }
+        if (!ns.any)
             continue;
         for (size_t slot = 0; slot < cd.materials.size(); ++slot)
         {
             if (cd.materials[slot].style.model != render::ShadingModel::DefaultLit)
                 continue;
-            const std::string slotName = scene::materials::slotName(**mesh, int32_t(slot));
-            auto known = setBySlot.find(slotName);
-            if (known == setBySlot.end())
-            {
-                const scene::Node* material = scene::materials::find(g, slotName);
-                known = setBySlot.emplace(slotName, material ? setFor(g, *material) : std::string()).first;
-            }
-            const std::string& set = known->second;
+            const std::string& set = ns.sets[slot];
             const tex::SetSettings* settings = set.empty() ? nullptr : settingsOf(g, set);
             if (!settings)
                 continue;
@@ -273,7 +352,7 @@ void drawDisplacement(render::FrameState& s, OverlayPainter&, const ViewInfo& vi
         dropStaleTessellations();
     scene::Graph& g = scene::Graph::current();
     std::vector<size_t> picked;
-    for (size_t i = 0; i < s.meshes.size(); ++i)
+    for (size_t i = 0; i < s.meshes.size() && sceneUses(g).displacement; ++i)
     {
         const render::MeshDraw& d = s.meshes[i];
         if (!d.node || !d.mesh || !(d.flags & render::DrawShaded))

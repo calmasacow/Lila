@@ -567,20 +567,30 @@ render::FrameState ViewportWidget::renderFrame(const RenderView& view)
     return buildFrame(&view);
 }
 
+render::FrameState ViewportWidget::captureFrame(const CaptureLook& look)
+{
+    const scene::componentPick::Hover preselect = std::exchange(mPreselect, {});
+    mCapture = &look;
+    render::FrameState s = buildFrame(nullptr);
+    mCapture = nullptr;
+    mPreselect = preselect;
+    return s;
+}
+
 render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
 {
     LILA_ZONE();
     const release::Hold holdReleases;
     const Camera& camera = rv ? rv->camera : shownCamera();
-    const double viewAspect = rv ? double(rv->width) / double(std::max(rv->height, 1)) : aspect();
+    const double viewAspect = rv ? double(rv->width) / double(std::max(rv->height, 1)) : mCapture ? mCapture->aspect : aspect();
     scene::Graph& g = scene::Graph::current();
-    if (!rv && cameraBookmarks::activeView() == this)
+    if (!rv && !mCapture && cameraBookmarks::activeView() == this)
         scene::viewState::setActiveCamera(activeCameraOf(camera, viewAspect));
     g.evaluate();
     const bool inherit = scene::inheritVisibility();
 
     render::FrameState s;
-    if (!rv)
+    if (!rv && !mCapture)
         render::Renderer::get().reuseBuffers(mId, s);
     s.view = camera.view();
     s.proj = camera.proj(viewAspect);
@@ -620,10 +630,10 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
         else if (const scene::Node* cam = mLookThrough != scene::kNoNode ? g.node(mLookThrough) : nullptr; cam && cam->type().isA("camera"))
             viewportDisplay::applyLens(s, scene::camera::lens(*cam));
         viewportDisplay::applyCurveWidths(s, devicePixelRatioF());
-        if (!rv)
+        if (!rv && !mCapture)
             displayAids::apply(s, mHudPanel);
     }
-    if (!rv)
+    if (!rv && !mCapture)
     {
         viewportRenderers::Request req;
         const QSize px = pixelSize();
@@ -640,7 +650,7 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
 
     // Like Maya, everything under a selected transform highlights too, a step dimmer.
     std::unordered_set<scene::NodeId> underSelection;
-    const bool highlight = !rv && viewportDisplay::highlightSelection();
+    const bool highlight = !rv && (!mCapture || mCapture->selection) && viewportDisplay::highlightSelection();
     if (highlight)
     {
         LILA_ZONE_N("buildFrame selection sets");
@@ -649,7 +659,7 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
                 underSelection.insert(d);
     }
 
-    const bool aids = !rv && displayAids::anyDrawn(mHudPanel);
+    const bool aids = !rv && !mCapture && displayAids::anyDrawn(mHudPanel);
     std::vector<displayAids::MeshEntry> aidMeshes;
     {
         // The HUD counts skip the same hidden levels, so they share this frame's set.
@@ -696,6 +706,12 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
         s.grid = false;
         return s;
     }
+    if (mCapture)
+    {
+        if (mCapture->components)
+            drawCapturedComponents(s, mCapture->selection);
+        return s;
+    }
 
     drawComponents(s);
     drawPreselect(s);
@@ -725,29 +741,48 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
         return o && o->draw;
     });
     const viewportDisplay::SelectionOrderColors order = viewportDisplay::selectionOrderColors(g);
-    for (int pass = 0; pass < 3; ++pass)
     {
         LILA_ZONE_N("buildFrame draw overrides");
+        // Ranked once, drawn plain first and selected last.
+        std::array<std::vector<std::pair<scene::Node*, bool>>, 3> ranked;
         for (scene::Node* n : drawn)
         {
             const scene::NodeId id = n->id();
-            const drawOverrides::DrawOverride* o = drawOverrides::forType(n->type());
             if (id == mLookThrough || !hierarchy.visible(id) || !scene::selectionMask::shown(*n) || !mIsolation.shows(id))
                 continue;
-            bool hot = mPreselect.mode == scene::ComponentMode::Object && mPreselect.node == id;
-            int rank = highlight && g.isSelected(id) ? 2 : hot || underSelection.contains(id) ? 1 : 0;
-            if (rank != pass)
-                continue;
-            using HL = drawOverrides::Highlight;
-            drawOverrides::DrawContext dc{.frame = s, .painter = painter, .view = view, .node = *n};
-            dc.world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
-            dc.highlight = rank == 2 ? HL::Selected : hot ? HL::Preselected : rank == 1 ? HL::UnderSelected : HL::None;
-            dc.color = rank == 2 ? themeLinear(order.other(id) ? "wireSelectedOther" : "wireSelected", kSelectedColor)
-                       : hot ? themeLinear("wirePreselect", kPreselectColor)
-                       : rank == 1 ? themeLinear("wireUnderSelected", kChildOfSelectedColor)
-                                   : layerLineColor(g, id, themeLinear("wireframe", kLocatorColor));
-            o->draw(dc);
+            const bool hot = mPreselect.mode == scene::ComponentMode::Object && mPreselect.node == id;
+            ranked[highlight && g.isSelected(id) ? 2 : hot || underSelection.contains(id) ? 1 : 0].emplace_back(n, hot);
         }
+        const glm::vec4 plainWire = themeLinear("wireframe", kLocatorColor);
+        // Display layer colours change with edits only; looked up per node per frame they cost a busy scene milliseconds.
+        static std::unordered_map<scene::NodeId, glm::vec4> layerColors;
+        static std::tuple<const scene::Graph*, uint64_t, glm::vec4> layerColorsAt{};
+        if (const auto key = std::tuple{&g, g.editVersion(), plainWire}; key != layerColorsAt)
+        {
+            layerColors.clear();
+            layerColorsAt = key;
+        }
+        const auto layerColorOf = [&](scene::NodeId id) {
+            auto it = layerColors.find(id);
+            if (it == layerColors.end())
+                it = layerColors.emplace(id, layerLineColor(g, id, plainWire)).first;
+            return it->second;
+        };
+        for (int rank = 0; rank < 3; ++rank)
+            for (const auto& [n, hot] : ranked[size_t(rank)])
+            {
+                const scene::NodeId id = n->id();
+                const drawOverrides::DrawOverride* o = drawOverrides::forType(n->type());
+                using HL = drawOverrides::Highlight;
+                drawOverrides::DrawContext dc{.frame = s, .painter = painter, .view = view, .node = *n};
+                dc.world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
+                dc.highlight = rank == 2 ? HL::Selected : hot ? HL::Preselected : rank == 1 ? HL::UnderSelected : HL::None;
+                dc.color = rank == 2 ? themeLinear(order.other(id) ? "wireSelectedOther" : "wireSelected", kSelectedColor)
+                           : hot ? themeLinear("wirePreselect", kPreselectColor)
+                           : rank == 1 ? themeLinear("wireUnderSelected", kChildOfSelectedColor)
+                                       : layerColorOf(id);
+                o->draw(dc);
+            }
     }
     renderPasses::Context passes{.frame = s, .painter = painter, .view = view, .panel = mHudPanel, .widget = this};
     renderPasses::run(renderPasses::Stage::Scene, passes);

@@ -66,6 +66,8 @@ LILA_UI_API Registry<AttrFilter>& filters();
 
 /** Scrolls open editors to the issue's attribute or component once they show its object (select it after). */
 LILA_UI_API void revealIssue(uint64_t id);
+/** Rebuilds open editors, for sections whose presence depends on state outside the shown node. */
+LILA_UI_API void rebuildAll();
 } // namespace attributeEditor
 
 /** Every attribute of the lead selected node, grouped by the type that declares it. Edits go through setAttr. */
@@ -79,6 +81,7 @@ public:
 
     /** Scrolls to the widget showing the issue's attribute or component; false when none does. */
     bool reveal(uint64_t issue);
+    void requestRebuild();
 
 private:
     void scheduleRefresh();

@@ -121,7 +121,8 @@ render::TexturePtr imageFor(const scene::Node& n, double time)
     bool sequence = n.as<bool>(ImagePlane::kUseFrameExtension);
     if (sequence)
         file = ip::frameFile(file, std::llround(scene::anim::frameOf(time)) + n.as<int64_t>(ImagePlane::kFrameOffset));
-    render::TexturePtr t = textures::get(file, true);
+    // A still streams like a material map; sequence frames load whole, one after another.
+    render::TexturePtr t = textures::get(file, true, false, sequence ? textures::Usage::Image : textures::Usage::Color);
     Showing& s = showing()[n.id()];
     if (t)
     {

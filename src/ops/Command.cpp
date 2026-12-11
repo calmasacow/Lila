@@ -107,7 +107,8 @@ Args normalize(const CommandDef& def, const json& call)
     }
 
     if (def.positionalDoc.empty() && !a.positional.empty())
-        throw CommandError(def.name + " takes no positional arguments");
+        throw CommandError(def.name + " takes named arguments only, like " + def.name + "(" +
+                           (def.flags.empty() ? std::string() : def.flags.front().name + "=...") + ")");
 
     for (const FlagDef& f : def.flags)
         if (!a.flags.contains(f.name) && !f.defaultValue.is_null())

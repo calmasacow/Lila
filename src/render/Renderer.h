@@ -42,6 +42,9 @@ public:
         uint64_t meshDrawCalls = 0; // shaded mesh draw calls, prepass included; each draws one batch's placements
         uint64_t meshInstances = 0; // placements those calls drew
         uint64_t meshUploads = 0;   // GPU mesh copies made so far, every view counted
+        uint64_t streamedTextures = 0; // streamed textures with levels resident, every view counted
+        uint64_t streamedBytes = 0;    // what those levels take
+        uint64_t streamReads = 0;      // texture level reads queued or running
         uint32_t pathSamples = 0;   // samples behind the path-traced view's image; 0 when the view isn't path traced
         /** The reflections the last frame drew: 0 environment only, 1 screen space, 2 ray traced; and why, when not as asked. */
         int reflections = 0;

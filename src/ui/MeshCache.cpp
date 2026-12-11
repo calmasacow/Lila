@@ -569,6 +569,42 @@ void prewarmRenderMeshes(const std::vector<std::pair<scene::MeshPtr, bool>>& mes
         }
 }
 
+namespace
+{
+struct Detached
+{
+    Entry entry;
+};
+} // namespace
+
+std::shared_ptr<void> buildRenderMeshDetached(const scene::MeshPtr& mesh, bool tangents)
+{
+    if (!mesh || mesh->numFaces() == 0)
+        return nullptr;
+    try
+    {
+        auto d = std::make_shared<Detached>();
+        d->entry = build(mesh, tangents);
+        return d;
+    }
+    catch (const std::bad_alloc&)
+    {
+        // entryFor tries this one again on its own and reports it.
+        return nullptr;
+    }
+}
+
+void adoptRenderMesh(const scene::MeshPtr& mesh, const std::shared_ptr<void>& built)
+{
+    auto* d = static_cast<Detached*>(built.get());
+    if (!mesh || !d)
+        return;
+    auto& c = cache();
+    if (auto it = c.find(mesh.get()); it != c.end() && it->second.source.lock() == mesh)
+        return;
+    c[mesh.get()] = std::move(d->entry);
+}
+
 std::shared_ptr<const render::RenderMesh> renderMeshFor(const scene::MeshPtr& mesh, bool tangents, scene::NodeId owner)
 {
     const Entry* e = entryFor(mesh, tangents, owner);

@@ -84,6 +84,9 @@ LILA_SCENE_API MeshPtr stackInput(const ModifierNode& mod, const MeshPtr& in);
 /** The storable plug holding the base mesh direct edits change. Bakes a procedural source into a stored one. */
 LILA_SCENE_API PlugRef editPlug(Graph& g, NodeId mesh);
 
+/** Whether editPlug would bake a procedural source (a generator, a garment) to give an edit somewhere to land. Read-only. */
+LILA_SCENE_API bool editBakes(Graph& g, NodeId mesh);
+
 /** The base mesh without modifiers (the cage), as components are picked and edited on it. Doesn't change the graph. */
 LILA_SCENE_API MeshPtr cage(Graph& g, NodeId mesh);
 

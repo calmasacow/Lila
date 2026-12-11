@@ -207,17 +207,17 @@ std::optional<render::HeightfieldDraw> drawFor(scene::Graph& g, scene::NodeId id
                     layer.color = *c;
             layer.roughness = float(std::clamp(l.value("roughness", 0.8), 0.0, 1.0));
             layer.tiling = float(std::max(l.value("tiling", 400.0), 1.0));
-            auto map = [&](const char* key, bool srgb) -> render::TexturePtr {
+            auto map = [&](const char* key, bool srgb, textures::Usage usage) -> render::TexturePtr {
                 const std::string path = l.value(key, std::string());
                 if (path.empty())
                     return nullptr;
-                render::TexturePtr t = textures::get(path, srgb);
+                render::TexturePtr t = textures::get(path, srgb, false, usage);
                 if (!t && pendingMaps && textures::error(path).empty())
                     ++*pendingMaps;
                 return t;
             };
-            layer.baseColorMap = map("baseColor", true);
-            layer.normalMap = map("normal", false);
+            layer.baseColorMap = map("baseColor", true, textures::Usage::Color);
+            layer.normalMap = map("normal", false, textures::Usage::Normal);
             d.layers.push_back(std::move(layer));
         }
     }

@@ -52,14 +52,8 @@ scene::Node* selectedGarment(scene::Graph& g)
         scene::Node* n = g.node(id);
         if (!n)
             continue;
-        if (n->type().isA(kGarmentType))
-            return n;
-        const int in = n->type().attrIndex("inMesh");
-        if (in < 0)
-            continue;
-        const auto src = g.source({n->id(), in});
-        if (scene::Node* s = src ? g.node(src->node) : nullptr; s && s->type().isA(kGarmentType))
-            return s;
+        if (scene::Node* garment = garmentOf(g, *n))
+            return garment;
     }
     return nullptr;
 }
@@ -470,13 +464,7 @@ private:
     const scene::Node* garmentMesh() const
     {
         scene::Graph& g = scene::Graph::current();
-        const scene::Node* n = g.node(mGarment);
-        if (!n)
-            return nullptr;
-        for (const scene::PlugRef& d : g.destinations({mGarment, n->type().attrIndex("outMesh")}))
-            if (const scene::Node* m = g.node(d.node); m && m->type().isA("mesh"))
-                return m;
-        return nullptr;
+        return tailor::garmentMesh(g, mGarment);
     }
 
     /** Selects the faces of a panel on the garment's mesh, so the 3D view shows the piece picked here. */

@@ -14,6 +14,7 @@
 #include "scene/Materials.h"
 #include "tex/Layers.h"
 #include "tex/Sequence.h"
+#include "tex/States.h"
 #include "tex/TextureSet.h"
 #include "ui/ViewportTool.h"
 
@@ -112,6 +113,8 @@ struct LiveSet
     bool wantsHeight = false;
     /** The graph changes with time (an Image Sequence node, a keyed parameter): replanned on every time change. */
     bool animated = false;
+    /** Texture states' weights as last planned: a driver moving (a morph slider) replans without a time change. */
+    std::map<std::string, double> stateWeights;
 };
 
 struct Job
@@ -1094,6 +1097,7 @@ void replan(LiveSet& s)
         s.animated = tex::sequence::animated(job.graph);
         if (s.animated)
             tex::sequence::followTime(job.graph, g, *n, g.time());
+        s.stateWeights = tex::stateWeights(*n, tex::statesIn(job.graph));
     }
     catch (const std::exception& e)
     {
@@ -1173,6 +1177,36 @@ void dropSet(scene::NodeId id)
     gSets.erase(it);
 }
 
+bool gStatesQueued = false;
+
+/** After any value change: replans the live sets whose state weights moved, once per main queue turn. */
+void queueStateCheck()
+{
+    if (gStatesQueued || std::ranges::none_of(gSets, [](const auto& e) { return !e.second->stateWeights.empty(); }))
+        return;
+    gStatesQueued = true;
+    mainq::post([] {
+        gStatesQueued = false;
+        scene::Graph& g = scene::Graph::current();
+        std::vector<std::shared_ptr<LiveSet>> moved;
+        for (auto& [id, s] : gSets)
+        {
+            if (s->stateWeights.empty())
+                continue;
+            scene::Node* n = g.node(id);
+            if (!n)
+                continue;
+            std::vector<std::string> names;
+            for (const auto& [name, w] : s->stateWeights)
+                names.push_back(name);
+            if (tex::stateWeights(*n, names) != s->stateWeights)
+                moved.push_back(s);
+        }
+        for (auto& s : moved)
+            replan(*s);
+    });
+}
+
 void onChange(scene::Change c, scene::NodeId id)
 {
     scene::Graph& g = scene::Graph::current();
@@ -1212,7 +1246,10 @@ void onChange(scene::Change c, scene::NodeId id)
             if (auto it = gSets.find(id); it != gSets.end())
                 replan(*it->second);
         }
+        else
+            queueStateCheck();
         break;
+    case scene::Change::Connection: queueStateCheck(); break;
     default: break;
     }
 }

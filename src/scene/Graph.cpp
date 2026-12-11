@@ -10,6 +10,7 @@
 #include "core/SystemMemory.h"
 #include "core/Profile.h"
 #include "geo/Mesh.h"
+#include "scene/MeshPaging.h"
 #include "scene/Simulation.h"
 #include "scene/Spaces.h"
 #include "scene/Transform.h"
@@ -151,6 +152,26 @@ template <class Undo, class Redo> void recordUndo(Undo u, Redo r, bool selection
         std::make_unique<LambdaAction<Undo, Redo>>(std::move(u), std::move(r), selection, std::move(held)));
 }
 
+/** A mesh value set: holds both meshes through UndoMesh, so trim can write them to the page file meanwhile. */
+struct MeshSetAction final : UndoAction
+{
+    Graph& g;
+    PlugRef p;
+    std::shared_ptr<paging::UndoMesh> before, after;
+    MeshSetAction(Graph& g, PlugRef p, std::shared_ptr<paging::UndoMesh> before, std::shared_ptr<paging::UndoMesh> after)
+        : g(g), p(p), before(std::move(before)), after(std::move(after)) {}
+    void undo() override { apply(*before); }
+    void redo() override { apply(*after); }
+    void apply(const paging::UndoMesh& m);
+    size_t bytes() const override { return sizeof(*this); }
+    void sharedBytes(UndoShared& shared) const override
+    {
+        for (const auto* h : {before.get(), after.get()})
+            if (h && h->mesh)
+                shared.add(h->mesh.get(), h->mesh->memoryBytes());
+    }
+};
+
 /** Holds a deleted node so undo can put it back. */
 struct DeleteAction final : UndoAction
 {
@@ -190,7 +211,20 @@ struct GraphAccess
 {
     static void attach(Graph& g, std::unique_ptr<Node> n, NodeId parent, size_t index) { g.attach(std::move(n), parent, index); }
     static std::unique_ptr<Node> detach(Graph& g, NodeId id) { return g.detach(id, nullptr); }
+    static void setRaw(Graph& g, const PlugRef& p, const PlugValue& v) { g.setRaw(p, v); }
 };
+
+void MeshSetAction::apply(const paging::UndoMesh& m)
+{
+    if (m.mesh || !m.record)
+    {
+        GraphAccess::setRaw(g, p, m.mesh);
+        return;
+    }
+    GraphAccess::setRaw(g, p, MeshPtr());
+    if (Node* n = g.node(p.node))
+        paging::setPaged(g, *n, p.attr, m.record);
+}
 
 void DeleteAction::undo() { GraphAccess::attach(g, std::move(held), parent, index); }
 void DeleteAction::redo() { held = GraphAccess::detach(g, id); }
@@ -280,7 +314,7 @@ bool Graph::restoreCached(Node& n)
         if (e == t->second.end())
             return false;
         for (const auto& [attr, v] : e->second.values)
-            n.mValues[size_t(attr)] = v;
+            n.writable(attr) = v;
         if (!e->second.elements.empty())
             n.mElements = e->second.elements;
         extra = e->second.extra;
@@ -326,7 +360,7 @@ bool Graph::keepCached(Node& n)
     PlaybackCache::Entry e;
     for (size_t i = 0; i < keep.size(); ++i)
         if (keep[i])
-            e.values.emplace_back(int(i), n.mValues[i]);
+            e.values.emplace_back(int(i), n.value(int(i)));
     if (elements)
         e.elements = n.mElements;
     Node::PlaybackExtra extra = n.playbackExtra(mCtx);
@@ -966,7 +1000,7 @@ void Graph::setRaw(const PlugRef& p, const PlugValue& v)
         changed(Change::Value, p.node, &p);
         return;
     }
-    PlugValue& slot = n->mValues[p.attr];
+    PlugValue& slot = n->writable(p.attr);
     if (p.component >= 0)
         std::get<glm::dvec3>(slot)[p.component] = std::get<double>(v);
     else
@@ -1117,14 +1151,31 @@ void Graph::setValue(const PlugRef& p, PlugValue v)
             [this, p, v] { setRaw(p, v); });
         return;
     }
-    PlugValue old = p.component >= 0 ? PlugValue(std::get<glm::dvec3>(n->mValues[p.attr])[p.component]) : n->mValues[p.attr];
+    // Replacing a mesh still on disk: undo puts the record back rather than reading the mesh in now.
+    if (p.component < 0 && std::holds_alternative<MeshPtr>(v) && paging::pagedOut(*n, p.attr))
+        if (paging::PagedPtr rec = paging::record(*n, p.attr))
+        {
+            n->beforeSet(*this, p, v);
+            setRaw(p, v);
+            auto before = std::make_shared<paging::UndoMesh>();
+            before->record = std::move(rec);
+            UndoStack::get().record(std::make_unique<MeshSetAction>(*this, p, std::move(before), paging::holdForUndo(std::get<MeshPtr>(v))));
+            return;
+        }
+    PlugValue old = p.component >= 0 ? PlugValue(std::get<glm::dvec3>(n->value(p.attr))[p.component]) : n->value(p.attr);
     if (old == v)
         return;
     // First, so a listener that evaluates on the change finds the node ready for the new value.
     n->beforeSet(*this, p, v);
     setRaw(p, v);
+    if (p.component < 0 && std::holds_alternative<MeshPtr>(v) && std::holds_alternative<MeshPtr>(old))
+    {
+        UndoStack::get().record(std::make_unique<MeshSetAction>(*this, p, paging::holdForUndo(std::get<MeshPtr>(old)),
+                                                                paging::holdForUndo(std::get<MeshPtr>(v))));
+        return;
+    }
     std::vector<PlugValue> held;
-    if (std::holds_alternative<MeshPtr>(v) || std::holds_alternative<DataPtr>(v) || std::holds_alternative<std::string>(v))
+    if (std::holds_alternative<DataPtr>(v) || std::holds_alternative<std::string>(v))
         held = {old, v};
     recordUndo([this, p, old] { setRaw(p, old); }, [this, p, v] { setRaw(p, v); }, false, std::move(held));
 
@@ -1144,7 +1195,7 @@ void Graph::setInputsRaw(NodeId id, const std::vector<std::pair<int, PlugValue>>
     if (!n)
         return;
     for (const auto& [attr, v] : values)
-        n->mValues[size_t(attr)] = v;
+        n->writable(attr) = v;
     markDirty(id);
     changed(Change::Value, id);
 }
@@ -1158,7 +1209,7 @@ void Graph::recordInputs(NodeId id)
     const auto& defs = n->type().attrs;
     for (int i = 0; i < int(defs.size()); ++i)
         if (const uint32_t flags = defs[size_t(i)].flags; (flags & AttrInput) && (flags & AttrStorable) && !(flags & AttrArray))
-            values.emplace_back(i, n->mValues[size_t(i)]);
+            values.emplace_back(i, n->value(i));
     recordUndo([this, id, values] { setInputsRaw(id, values); }, [this, id, values] { setInputsRaw(id, values); });
 }
 
@@ -1238,7 +1289,7 @@ PlugValue Graph::value(const PlugRef& p)
                 return v;
         return n->type().attrs[p.attr].defaultValue;
     }
-    const PlugValue& v = n->mValues[p.attr];
+    const PlugValue& v = n->value(p.attr);
     if (p.component >= 0)
         return std::get<glm::dvec3>(v)[p.component];
     return v;
@@ -1376,7 +1427,7 @@ void Graph::disconnectRaw(const PlugRef& dst)
                 eraseElementRaw(dst);
         }
         else if (const AttrDef& a = n->type().attrs[size_t(dst.attr)]; a.flags & AttrResetOnDisconnect)
-            n->mValues[size_t(dst.attr)] = a.defaultValue;
+            n->writable(dst.attr) = a.defaultValue;
     }
     markDirty(dst.node);
     changed(Change::Connection, dst.node, &dst);
@@ -2004,6 +2055,7 @@ void Graph::setTime(double seconds, bool notify)
         if (n->type().timeDependent)
             markDirty(id);
     mVersion.fetch_add(1, std::memory_order_relaxed);
+    mEditVersion.fetch_add(1, std::memory_order_relaxed);
     if (notify && this == &current())
         events::send({.type = events::Event::TimeChanged, .time = seconds});
 }
@@ -2188,8 +2240,8 @@ void Graph::evaluateDirty(const std::vector<NodeId>* only)
                 const PlugRef& dp = it->first;
                 if (!mHeld.empty() && mHeld.contains(dp))
                     continue;
-                const PlugValue& sv = node(sp.node)->mValues[sp.attr];
-                PlugValue* slot = dp.element >= 0 ? elementSlot(n->mElements, dp) : &n->mValues[dp.attr];
+                const PlugValue& sv = node(sp.node)->value(sp.attr);
+                PlugValue* slot = dp.element >= 0 ? elementSlot(n->mElements, dp) : &n->writable(dp.attr);
                 if (!slot)
                     continue;
                 PlugValue& dv = *slot;
@@ -2267,6 +2319,7 @@ void Graph::selectRaw(std::vector<NodeId> ids)
     mSelection = std::move(ids);
     ++mSelectionSerial;
     mVersion.fetch_add(1, std::memory_order_relaxed);
+    mEditVersion.fetch_add(1, std::memory_order_relaxed);
     changed(Change::Selection, kNoNode);
 }
 
@@ -2388,6 +2441,7 @@ ListenerTimes& listenerTimes()
 void Graph::changed(Change c, NodeId id, const PlugRef* plug)
 {
     mVersion.fetch_add(1, std::memory_order_relaxed);
+    mEditVersion.fetch_add(1, std::memory_order_relaxed);
     if (changesVisibility(c, plug ? plug->node : id, plug))
         ++mVisibilityVersion;
     if (c != Change::Selection && !sim::sampling())

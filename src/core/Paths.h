@@ -19,6 +19,8 @@ LILA_FOUNDATION_API int64_t unixSeconds(fs::file_time_type t);
 
 /** %APPDATA%/Lila, ~/.config/Lila, ~/Library/Application Support/Lila. Created on first call. */
 LILA_FOUNDATION_API fs::path userConfigDir();
+/** Machine-local caches that can be rebuilt: %LOCALAPPDATA%/Lila/cache, ~/.cache/Lila, ~/Library/Caches/Lila (LILA_CONFIG_DIR/cache when set). */
+LILA_FOUNDATION_API fs::path userCacheDir();
 
 LILA_FOUNDATION_API fs::path executableDir();
 

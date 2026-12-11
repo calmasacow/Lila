@@ -59,6 +59,8 @@ const Input kLook[] = {
     {"detail", Input::Int, 0, nullptr, 0, 2, 2, "Look", "0 worn, 1 clean chamfer, 2 plain boxes (fast preview)."},
     {"tile", Input::Float, 100.0, nullptr, 1, 1e7, 1000, "Look", "Cm of stone per UV unit of the tiling texture."},
     {"chips", Input::Float, 0.3, nullptr, 0, 1, 1, "Look", "Chips knocked out of stone edges and corners, 0 to 1. There are more on old, wet and damaged stones."},
+    {"chipSize", Input::Float, 0.0, nullptr, 0, 1, 1, "Look", "Chip size as a share of the stone's smallest side, 0 to 1. 0 sizes them by chips."},
+    {"roundness", Input::Float, 0.0, nullptr, 0, 1, 1, "Look", "How rounded stone edges are, 0 to 1: 0 is the chamfer, 1 soft as clay, with rounded bites for chips. A stylised look."},
     {"seed", Input::Int, 1, nullptr, 0, 2147483647, 0, "Look", "Another seed gives other wander, wear and cut positions."},
 };
 const Input kRuin[] = {
@@ -83,6 +85,7 @@ const Input kAge[] = {
     {"wetHeight", Input::Float, 0.0, nullptr, 0, 1e6, 500, "Age", "Damp band above the ground, cm. 0 is a fifth of the height."},
     {"plaster", Input::Float, 0.0, nullptr, 0, 1, 1, "Age", "How much render coat is left on the outer faces, 0 to 1. It peels high up and where damaged."},
     {"plasterThickness", Input::Float, 0.0, nullptr, 0, 1e4, 10, "Age", "Render coat thickness, cm. 0 is a third of a stone height."},
+    {"plasterPatch", Input::Float, 0.0, nullptr, 0, 1e5, 500, "Age", "Size of the coat's patches and holes, cm. 0 is five stone heights."},
     {"ivy", Input::Float, 0.0, nullptr, 0, 1, 1, "Age", "How much ivy climbs from the ground, 0 to 1."},
     {"ivyHeight", Input::Float, 0.7, nullptr, 0, 1, 1, "Age", "How far up the ivy reaches, 0 to 1."},
     {"leaf", Input::Float, 0.0, nullptr, 0, 1e4, 50, "Age", "Ivy leaf size, cm. 0 is two thirds of a typical stone."},
@@ -589,6 +592,8 @@ BuildOptions optionsFromValues(const json& v)
     o.detail = Detail(i("detail"));
     o.tile = f("tile");
     o.chips = f("chips");
+    o.chipSize = f("chipSize");
+    o.roundness = f("roundness");
     return o;
 }
 
@@ -636,6 +641,7 @@ AgeParams ageFromValues(const json& v)
     a.wetHeight = f("wetHeight");
     a.plaster = f("plaster");
     a.plasterThickness = f("plasterThickness");
+    a.plasterPatch = f("plasterPatch");
     a.ivy = f("ivy");
     a.ivyHeight = f("ivyHeight");
     a.leaf = f("leaf");

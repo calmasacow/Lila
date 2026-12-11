@@ -150,7 +150,7 @@ render::TexturePtr textureOf(const refs::Image& img)
     const std::string file = refs::fileOf(img);
     if (media::isVideoFile(file))
         return videoTextures::texture(file, refs::videoFrame(img, scene::Graph::current().time()));
-    return textures::get(file, true);
+    return textures::get(file, true, false, textures::Usage::Color);
 }
 
 QSize pixelSizeOf(const refs::Image& img)
@@ -161,7 +161,7 @@ QSize pixelSizeOf(const refs::Image& img)
         const media::VideoInfo* info = videoTextures::info(file);
         return info ? QSize(info->width, info->height) : QSize();
     }
-    render::TexturePtr t = textures::get(file, true);
+    render::TexturePtr t = textures::get(file, true, false, textures::Usage::Color);
     if (t && t->width > 0 && t->height > 0)
         return {int(t->width), int(t->height)};
     // Still loading: the file header has the size.

@@ -1549,11 +1549,11 @@ def captureTurntable(view: str | None = None, lookThrough: str | None = None, ya
         pitch: Perspective elevation, degrees (negative looks down).
         width: Pixels (512 for one view, 320 per tile). Short form w.
         height: Pixels (512 for one view, 320 per tile). Short form h.
-        display: shaded, wireframe or wireOnShaded. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded'. Default 'wireOnShaded'.
+        display: shaded, wireframe, wireOnShaded, or viewport to draw as the active view does (view="active" only). Shaded shows no wire or selection. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded', 'viewport'. Default 'wireOnShaded'.
         isolate: Only the selected objects. Default False.
         frameSelection: Frame the selected objects or components instead of everything shown. Short form fs. Default False.
         grid: Ground grid in perspective views. Default True.
-        showSelection: Tint selected components, and outline selected terrains drawn from their heights. Default True.
+        showSelection: With a wireframe display, tint selected components and outline selected terrains drawn from their heights. A shaded capture shows no selection. Default True.
         samples: Jittered frames averaged into the image: 16 or more gives a supersampled still. Default 1.
         label: Write the view's name in the top-left corner. Default True.
         overlays: Draw what the viewport draws over the scene too: locators, curves' draw overrides, Soft Net lines and knots, extension drawers. Short form ov. Default False.
@@ -1574,11 +1574,11 @@ def captureView(view: str | None = None, lookThrough: str | None = None, yaw: fl
         pitch: Perspective elevation, degrees (negative looks down).
         width: Pixels (512 for one view, 320 per tile). Short form w.
         height: Pixels (512 for one view, 320 per tile). Short form h.
-        display: shaded, wireframe or wireOnShaded. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded'. Default 'wireOnShaded'.
+        display: shaded, wireframe, wireOnShaded, or viewport to draw as the active view does (view="active" only). Shaded shows no wire or selection. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded', 'viewport'. Default 'wireOnShaded'.
         isolate: Only the selected objects. Default False.
         frameSelection: Frame the selected objects or components instead of everything shown. Short form fs. Default False.
         grid: Ground grid in perspective views. Default True.
-        showSelection: Tint selected components, and outline selected terrains drawn from their heights. Default True.
+        showSelection: With a wireframe display, tint selected components and outline selected terrains drawn from their heights. A shaded capture shows no selection. Default True.
         samples: Jittered frames averaged into the image: 16 or more gives a supersampled still. Default 1.
         label: Write the view's name in the top-left corner. Default True.
         overlays: Draw what the viewport draws over the scene too: locators, curves' draw overrides, Soft Net lines and knots, extension drawers. Short form ov. Default False.
@@ -3267,7 +3267,7 @@ def exportGroom(*objects: Any, path: str | None = None, engine: str | None = Non
         groups: One groom group per groupId (the Attribute node's groups). Default False.
     """
 
-def exportMLDeformer(*objects: Any, take: str | None = None, poses: int | None = None, angle: float | None = None, sweep: bool | None = None, seed: int | None = None, folder: str | None = None, contentPath: str | None = None, send: bool | None = None, save: bool | None = None, fo: str | None = None, cp: str | None = None) -> Any:
+def exportMLDeformer(*objects: Any, take: str | None = None, poses: int | None = None, angle: float | None = None, sweep: bool | None = None, seed: int | None = None, folder: str | None = None, contentPath: str | None = None, send: bool | None = None, save: bool | None = None, simulate: str | None = None, stiffness: float | None = None, depth: float | None = None, settle: int | None = None, fo: str | None = None, cp: str | None = None, sim: str | None = None) -> Any:
     """Training data for an Unreal ML Deformer. It uses a range-of-motion take (or the given take). The skinned mesh is a skeletal FBX (its non-linear skinning fitted to linear weights), with the take as an animation FBX and the full deformer stack over it as an Alembic geometry cache. When connected to Unreal it imports all three and creates the ML Deformer asset on them. You start the training in the ML Deformer editor. Returns {files, take, frames, assets}.
 
     Args:
@@ -3281,6 +3281,10 @@ def exportMLDeformer(*objects: Any, take: str | None = None, poses: int | None =
         contentPath: Unreal folder for the assets, like /Game/Characters/Hero/MLDeformer. Short form cp.
         send: Import into the connected Unreal editor and create the ML Deformer asset. Default True.
         save: Save the Unreal assets afterwards. Default True.
+        simulate: none trains on the deformer stack as it is. softBody adds a NeDO soft-body solve over the skinning per pose, so the cache carries the volume and the bulges at folded joints (baked as a meshCache on the mesh). Short form sim. One of 'none', 'softBody'. Default 'none'.
+        stiffness: With softBody: the flesh's stiffness, Pa. Default 20000.0.
+        depth: With softBody: how far under the surface the flesh follows the skinning exactly, cm. Default 2.0.
+        settle: With softBody: solver frames per pose. Default 3.
     """
 
 def exportMeshSequence(*objects: Any, start: float | None = None, end: float | None = None, step: float | None = None, playbackRange: bool | None = None, fps: float | None = None, scale: float | None = None, profile: str | None = None, applyModifiers: bool | None = None, worldSpace: bool | None = None, recenter: str | None = None, normals: bool | None = None, uvs: bool | None = None, colors: bool | None = None, triangulate: bool | None = None, dryRun: bool | None = None, format: str | None = None, folder: str | None = None, pattern: str | None = None, padding: int | None = None, path: str | None = None, st: float | None = None, e: float | None = None, s: float | None = None, pr: bool | None = None, sc: float | None = None, ax: str | None = None, am: bool | None = None, ws: bool | None = None, rc: str | None = None, n: bool | None = None, uv: bool | None = None, vc: bool | None = None, tri: bool | None = None, dr: bool | None = None, f: str | None = None, fo: str | None = None, pt: str | None = None, pad: int | None = None, p: str | None = None) -> Any:
@@ -5901,11 +5905,11 @@ def measureView(view: str | None = None, lookThrough: str | None = None, yaw: fl
         pitch: Perspective elevation, degrees (negative looks down).
         width: Pixels (512 for one view, 320 per tile). Short form w.
         height: Pixels (512 for one view, 320 per tile). Short form h.
-        display: shaded, wireframe or wireOnShaded. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded'. Default 'wireOnShaded'.
+        display: shaded, wireframe, wireOnShaded, or viewport to draw as the active view does (view="active" only). Shaded shows no wire or selection. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded', 'viewport'. Default 'wireOnShaded'.
         isolate: Only the selected objects. Default False.
         frameSelection: Frame the selected objects or components instead of everything shown. Short form fs. Default False.
         grid: Ground grid in perspective views. Default True.
-        showSelection: Tint selected components, and outline selected terrains drawn from their heights. Default True.
+        showSelection: With a wireframe display, tint selected components and outline selected terrains drawn from their heights. A shaded capture shows no selection. Default True.
         samples: Jittered frames averaged into the image: 16 or more gives a supersampled still. Default 1.
         label: Write the view's name in the top-left corner. Default True.
         overlays: Draw what the viewport draws over the scene too: locators, curves' draw overrides, Soft Net lines and knots, extension drawers. Short form ov. Default False.
@@ -5961,6 +5965,13 @@ def meshInfo(*objects: Any) -> Any:
 
     Args:
         objects: object.
+    """
+
+def meshPaging(drop: bool | None = None) -> Any:
+    """Meshes left on disk when a scene opened (paging): how many there are, how many are read in, what those take, and how many reads ran. drop lets go of every read-in mesh nothing else holds.
+
+    Args:
+        drop: Drop every read-in mesh nothing else holds back to disk. Default False.
     """
 
 def meshRepair(*objects: Any, mode: str | None = None, coincident: bool | None = None, zeroLengthEdges: bool | None = None, lamina: bool | None = None, zeroAreaFaces: bool | None = None, nonManifoldEdges: bool | None = None, nonManifoldVertices: bool | None = None, holes: bool | None = None, triangles: bool | None = None, ngons: bool | None = None, concave: bool | None = None, zeroAreaUvs: bool | None = None, flippedNormals: bool | None = None, tolerance: float | None = None, removeLoose: bool | None = None) -> Any:
@@ -11811,10 +11822,18 @@ def texSetInputInfo(*objects: Any, label: str | None = None, description: str | 
     """
 
 def texSetLayer(*objects: Any) -> Any:
-    """Change a layer. Pass props as a merge patch over its JSON (texLayerStack shows it). Its keys are name, enabled, channels {channel: {enabled, mode, opacity}}, material {channel: value, or null to drop it}, paint {channel or mask: image}, graph, source, filter, filterValues, anchor, heightBlend {enabled, sharpness, influence}, tiling {scale, rotation, offsetX, offsetY}, masks, kind. Use params {name: value} to set a procedural layer's exposed settings (its graph's param inputs and the node values they target). Returns the layer.
+    """Change a layer. Pass props as a merge patch over its JSON (texLayerStack shows it). Its keys are name, enabled, channels {channel: {enabled, mode, opacity}}, material {channel: value, or null to drop it}, paint {channel or mask: image}, graph, source, filter, filterValues, anchor, state, heightBlend {enabled, sharpness, influence}, tiling {scale, rotation, offsetX, offsetY}, masks, kind. Use params {name: value} to set a procedural layer's exposed settings (its graph's param inputs and the node values they target). Returns the layer.
 
     Args:
         objects: set layer props.
+    """
+
+def texSetLayerState(*objects: Any, driver: str | None = None, d: str | None = None) -> Any:
+    """Make a layer a texture state: it blends in by the set's state_<name> weight (0 to 1) on every channel it writes, so a morph or any attribute can drive it. driver connects a plug to the weight; a morph target's weight names the state after the target, which Unreal then drives from the morph's curve. Exports keep states out of the base maps and write their changed regions into a states atlas. An empty state makes it a plain layer again. Returns {state, weight}.
+
+    Args:
+        objects: set layer [state].
+        driver: A plug to drive the weight, such as a morph target's weight. Short form d.
     """
 
 def texSetMask(*objects: Any) -> Any:
@@ -12446,7 +12465,7 @@ def unrealExpressionRig(*objects: Any, skeletalMesh: str | None = None, rig: str
         dryRun: Return what would be sent without connecting to Unreal. Short form dry. Default False.
     """
 
-def unrealImport(*objects: Any, contentPath: str | None = None, kind: str | None = None, skeleton: str | None = None, facing: str | None = None, importMaterials: bool | None = None, materialFolder: str | None = None, keepMaterials: bool | None = None, importTextures: bool | None = None, combineMeshes: bool | None = None, autoCollision: bool | None = None, collision: str | None = None, generateLightmapUVs: bool | None = None, normals: str | None = None, lodGroup: str | None = None, nanite: bool | None = None, existing: str | None = None, reapplyOptions: bool | None = None, save: bool | None = None, file: str | None = None, wait: bool | None = None, cp: str | None = None, k: str | None = None, sk: str | None = None, fc: str | None = None, im: bool | None = None, mf: str | None = None, km: bool | None = None, it: bool | None = None, cm: bool | None = None, ac: bool | None = None, col: str | None = None, glu: bool | None = None, nm: str | None = None, lg: str | None = None, na: bool | None = None, ex: str | None = None, ro: bool | None = None, sv: bool | None = None, f: str | None = None, w: bool | None = None) -> Any:
+def unrealImport(*objects: Any, contentPath: str | None = None, kind: str | None = None, skeleton: str | None = None, facing: str | None = None, importMaterials: bool | None = None, materialFolder: str | None = None, keepMaterials: bool | None = None, importTextures: bool | None = None, combineMeshes: bool | None = None, autoCollision: bool | None = None, collision: str | None = None, generateLightmapUVs: bool | None = None, normals: str | None = None, lodGroup: str | None = None, nanite: bool | None = None, lumenCards: int | None = None, existing: str | None = None, reapplyOptions: bool | None = None, save: bool | None = None, file: str | None = None, wait: bool | None = None, cp: str | None = None, k: str | None = None, sk: str | None = None, fc: str | None = None, im: bool | None = None, mf: str | None = None, km: bool | None = None, it: bool | None = None, cm: bool | None = None, ac: bool | None = None, col: str | None = None, glu: bool | None = None, nm: str | None = None, lg: str | None = None, na: bool | None = None, lmc: int | None = None, ex: str | None = None, ro: bool | None = None, sv: bool | None = None, f: str | None = None, w: bool | None = None) -> Any:
     """Import (or reimport) a file into the connected Unreal project. Connects first if needed. Returns {assets, warnings, errors} with wait=True. Otherwise it queues the import and logs the result.
 
     Args:
@@ -12466,6 +12485,7 @@ def unrealImport(*objects: Any, contentPath: str | None = None, kind: str | None
         normals: import | compute. Short form nm.
         lodGroup: Static mesh LOD group, like LargeProp. Short form lg.
         nanite: Build Nanite data (default off). Short form na.
+        lumenCards: Static: Max Lumen Mesh Cards on every LOD (Unreal's default is 12). 6 suits most props, 2 simple shapes, 0 turns cards off. Short form lmc.
         existing: reimport (default: keep the asset and its references) | replace. Short form ex.
         reapplyOptions: On reimport, apply these options instead of the asset's stored ones. Short form ro.
         save: Save the imported packages in Unreal afterwards. Short form sv.
@@ -12480,7 +12500,7 @@ def unrealListPlacements(*objects: Any) -> Any:
         objects: objects (default every group).
     """
 
-def unrealMap(*objects: Any, contentPath: str | None = None, kind: str | None = None, skeleton: str | None = None, facing: str | None = None, importMaterials: bool | None = None, materialFolder: str | None = None, keepMaterials: bool | None = None, importTextures: bool | None = None, combineMeshes: bool | None = None, autoCollision: bool | None = None, collision: str | None = None, generateLightmapUVs: bool | None = None, normals: str | None = None, lodGroup: str | None = None, nanite: bool | None = None, existing: str | None = None, reapplyOptions: bool | None = None, save: bool | None = None, sequence: Any | None = None, niagaraSystem: str | None = None, niagaraEmitter: str | None = None, niagaraRenderer: int | None = None, vat: Any | None = None, splineType: str | None = None, splineMesh: str | None = None, splineMeshAxis: str | None = None, landscape: str | None = None, width: float | None = None, deformTerrain: bool | None = None, cp: str | None = None, k: str | None = None, sk: str | None = None, fc: str | None = None, im: bool | None = None, mf: str | None = None, km: bool | None = None, it: bool | None = None, cm: bool | None = None, ac: bool | None = None, col: str | None = None, glu: bool | None = None, nm: str | None = None, lg: str | None = None, na: bool | None = None, ex: str | None = None, ro: bool | None = None, sv: bool | None = None, sq: Any | None = None, ns: str | None = None, ne: str | None = None, nr: int | None = None, va: Any | None = None, st: str | None = None, sm: str | None = None, sma: str | None = None, ls: str | None = None, wd: float | None = None, dt: bool | None = None) -> Any:
+def unrealMap(*objects: Any, contentPath: str | None = None, kind: str | None = None, skeleton: str | None = None, facing: str | None = None, importMaterials: bool | None = None, materialFolder: str | None = None, keepMaterials: bool | None = None, importTextures: bool | None = None, combineMeshes: bool | None = None, autoCollision: bool | None = None, collision: str | None = None, generateLightmapUVs: bool | None = None, normals: str | None = None, lodGroup: str | None = None, nanite: bool | None = None, lumenCards: int | None = None, existing: str | None = None, reapplyOptions: bool | None = None, save: bool | None = None, sequence: Any | None = None, niagaraSystem: str | None = None, niagaraEmitter: str | None = None, niagaraRenderer: int | None = None, vat: Any | None = None, splineType: str | None = None, splineMesh: str | None = None, splineMeshAxis: str | None = None, landscape: str | None = None, width: float | None = None, deformTerrain: bool | None = None, cp: str | None = None, k: str | None = None, sk: str | None = None, fc: str | None = None, im: bool | None = None, mf: str | None = None, km: bool | None = None, it: bool | None = None, cm: bool | None = None, ac: bool | None = None, col: str | None = None, glu: bool | None = None, nm: str | None = None, lg: str | None = None, na: bool | None = None, lmc: int | None = None, ex: str | None = None, ro: bool | None = None, sv: bool | None = None, sq: Any | None = None, ns: str | None = None, ne: str | None = None, nr: int | None = None, va: Any | None = None, st: str | None = None, sm: str | None = None, sma: str | None = None, ls: str | None = None, wd: float | None = None, dt: bool | None = None) -> Any:
     """Map a node to an Unreal asset so saving the scene re-exports and reimports it. It is stored on the node in the scene, so it follows renames and goes with deletes. Duplicates don't inherit it. Static and skeletal mappings need a mesh under the node. Replaces any existing mapping for the node. An object set maps its members as one asset, exported together where they are. Kind meshSequence sends an animated mesh as a static mesh per frame (<contentPath>_000, ..., reimported in place, frames past the end deleted) and can point a Niagara mesh renderer at them. Kind geometryCache sends it as one Alembic Geometry Cache. Kind vertexAnimation bakes it to Vertex Animation Textures and sends the rest mesh, the textures and a material instance that plays them (sequence for the range, vat for the bake).
 
     Args:
@@ -12500,6 +12520,7 @@ def unrealMap(*objects: Any, contentPath: str | None = None, kind: str | None = 
         normals: import | compute. Short form nm.
         lodGroup: Static mesh LOD group, like LargeProp. Short form lg.
         nanite: Build Nanite data (default off). Short form na.
+        lumenCards: Static: Max Lumen Mesh Cards on every LOD (Unreal's default is 12). 6 suits most props, 2 simple shapes, 0 turns cards off. Short form lmc.
         existing: reimport (default: keep the asset and its references) | replace. Short form ex.
         reapplyOptions: On reimport, apply these options instead of the asset's stored ones. Short form ro.
         save: Save the imported packages in Unreal afterwards. Short form sv.
@@ -13389,7 +13410,7 @@ def viewportInspect(pick: Sequence[Any] | None = None, path: str | None = None, 
     """
 
 def viewportStats() -> Any:
-    """The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, pathSamples, renderer}. pathSamples is how many samples the path-traced view has added up (0 when it is off). The frames value counts frames drawn so far, so two calls apart give the frame rate. meshUploads counts GPU mesh copies the same way. Unlike measureView it times what the view really draws, components and highlights included. When an external renderer such as a Hydra delegate draws the view, rendererStats holds what it reports."""
+    """The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, streamedTextures, streamedMB, pathSamples, renderer}. pathSamples is how many samples the path-traced view has added up (0 when it is off). The frames value counts frames drawn so far, so two calls apart give the frame rate. meshUploads counts GPU mesh copies the same way. Unlike measureView it times what the view really draws, components and highlights included. When an external renderer such as a Hydra delegate draws the view, rendererStats holds what it reports."""
 
 def viewportToast(*objects: Any, all: bool | None = None, duration: float | None = None, error: bool | None = None, warning: bool | None = None, a: bool | None = None, d: float | None = None, e: bool | None = None, w: bool | None = None) -> Any:
     """Pop up a short message in the bottom-right corner of the active viewport. It fades out after duration. Showing the same text again restarts it instead of adding another.

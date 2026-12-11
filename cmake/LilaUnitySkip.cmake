@@ -15,6 +15,7 @@ set(LILA_UNITY_SKIP
     src/scene/AttrCommands.cpp
     src/scene/Drivers.cpp
     src/scene/Morphs.cpp
+    src/scene/ProxyNormalsModifier.cpp
     src/scene/SceneGraphCommands.cpp
     src/ui/ArrayTool.cpp
     src/ui/BakerPanel.cpp

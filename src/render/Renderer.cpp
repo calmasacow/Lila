@@ -20,6 +20,8 @@
 #include "render/MeshPush.h"
 #include "render/DisplayOptions.h"
 #include "render/Surface.h"
+#include "core/PrefStore.h"
+#include "render/TextureStreaming.h"
 #include "render/VirtualTexture.h"
 #include "render/VulkanContext.h"
 
@@ -770,6 +772,10 @@ struct Frame
         VkCommandBuffer cmd = VK_NULL_HANDLE;
     };
     std::vector<Chunk> chunks;
+    /** A streamed texture's replaced image, bindless slot and descriptor sets, freed with the staging once the frame is done. */
+    std::vector<Image> retiredImages;
+    std::vector<uint32_t> retiredSlots;
+    std::vector<VkDescriptorSet> retiredSets;
 };
 
 struct Viewport
@@ -1158,6 +1164,22 @@ struct Renderer::Impl
         uint64_t lastUsed = 0;
     };
     std::unordered_map<uint64_t, GpuTexture> textures;
+    // Streamed textures (TextureImage::stream): the levels resident in `textures` and the ones asked for. Render thread only.
+    struct StreamResidency
+    {
+        TexturePtr texture;
+        int resident = -1;  // finest level uploaded, -1 for none
+        int requested = -1; // level a read is running for
+        int wanted = 0;     // finest level a recent frame showed
+        uint64_t wantedFrame = 0;
+        uint64_t coarserSince = 0; // since when a coarser level would do
+    };
+    std::unordered_map<uint64_t, StreamResidency> streamed;
+    std::unordered_map<uint64_t, float> uvDensities; // by RenderMesh key
+    std::unique_ptr<streaming::Loader> streamLoader;
+    bool frameOffscreen = false;
+    /** Each streamed texture's finest level the frame being prepared shows, by key. */
+    std::unordered_map<uint64_t, int> frameWanted;
     std::map<std::array<uint64_t, kMaterialBindings>, MaterialSet> materialSets; // base color, normal, ORM, emissive, stroke keys
     VkDescriptorSetLayout materialSetLayout = VK_NULL_HANDLE;
     VkDescriptorPool materialPool = VK_NULL_HANDLE;
@@ -2480,6 +2502,8 @@ struct Renderer::Impl
 
     void destroyMaterials()
     {
+        streamLoader.reset();
+        streamed.clear();
         for (auto& [key, t] : textures)
             destroyImage(t.image);
         textures.clear();
@@ -2579,8 +2603,8 @@ struct Renderer::Impl
     static bool isTwoChannelNormal(const TexturePtr& t)
     {
         if (t && t->isUdimSet())
-            return t->tiles.front().image && t->tiles.front().image->blocks == dds::Format::BC5;
-        return t && t->blocks == dds::Format::BC5;
+            return t->tiles.front().image && isTwoChannelNormal(t->tiles.front().image);
+        return t && (t->blocks == dds::Format::BC5 || (t->stream && t->stream->format == dds::Format::BC5));
     }
 
     static VkFormat blockFormat(dds::Format f, bool srgb)
@@ -2735,9 +2759,204 @@ struct Renderer::Impl
         }
         else if (t->gpu)
             prepareGpuImage(cmd, f, t);
+        else if (t->stream)
+            prepareStreamed(cmd, f, t);
         else if (!textures.contains(t->key) && !uploadTexture(cmd, f, *t))
             log::warn("render: skipped a malformed {}x{} {}", t->width, t->height, what);
     }
+
+    // ------------------------------------------------------------ texture streaming
+
+    /** Bytes the streaming pool may hold: /texture/poolMB when set, else a third of the device-local heap's budget. */
+    size_t streamingPoolBytes()
+    {
+        const double mb = PrefStore::get().value<double>("general", "/texture/poolMB", 0.0);
+        if (mb > 0.0)
+            return size_t(mb * 1024.0 * 1024.0);
+        VkDeviceSize best = 0;
+        const VkPhysicalDeviceMemoryProperties* props = nullptr;
+        vmaGetMemoryProperties(vk.allocator, &props);
+        if (vk.memoryBudget)
+        {
+            std::vector<VmaBudget> budgets(props->memoryHeapCount);
+            vmaGetHeapBudgets(vk.allocator, budgets.data());
+            for (uint32_t h = 0; h < props->memoryHeapCount; ++h)
+                if (props->memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+                    best = std::max(best, budgets[h].budget);
+        }
+        else
+            for (uint32_t h = 0; h < props->memoryHeapCount; ++h)
+                if (props->memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+                    best = std::max(best, props->memoryHeaps[h].size);
+        return best ? size_t(best / 3) : size_t(1) << 30;
+    }
+
+    /** Moves a texture's image, slot and the material sets that bind it to the frame, to be freed once it is done. */
+    void retireTexture(Frame& f, uint64_t key)
+    {
+        auto it = textures.find(key);
+        if (it == textures.end())
+            return;
+        if (it->second.image.image)
+            f.retiredImages.push_back(it->second.image);
+        if (it->second.slot != kNoSlot)
+            f.retiredSlots.push_back(it->second.slot);
+        textures.erase(it);
+        bool setsGone = false;
+        for (auto s = materialSets.begin(); s != materialSets.end();)
+            if (std::ranges::find(s->first, key) != s->first.end())
+            {
+                f.retiredSets.push_back(s->second.set);
+                s = materialSets.erase(s);
+                setsGone = true;
+            }
+            else
+                ++s;
+        // Kept records bind material sets directly; the bindless path reads slots from the frame's table instead.
+        if (setsGone)
+            for (auto& [id, v] : viewports)
+                v->keptRecordsValid = false;
+    }
+
+    /** Uploads the levels a read brought in as the texture's image, replacing the one it had. */
+    bool installStreamed(VkCommandBuffer cmd, Frame& f, const TextureImage& t, streaming::Loaded& l)
+    {
+        LILA_ZONE();
+        if (!l.ok || l.file.levels.empty())
+            return false;
+        TextureImage level;
+        level.width = l.file.levels.front().width;
+        level.height = l.file.levels.front().height;
+        level.format = t.format;
+        level.srgb = t.srgb;
+        level.key = t.key;
+        if (dds::isBlockCompressed(l.file.format))
+        {
+            level.blocks = l.file.format;
+            level.mipLevels = int(l.file.levels.size());
+            level.rgba.assign(l.file.data.begin(), l.file.data.end());
+        }
+        else
+        {
+            // Uncompressed chains upload their top level; the GPU makes the rest.
+            const dds::Level& top = l.file.levels.front();
+            level.rgba.assign(l.file.data.begin() + std::ptrdiff_t(top.offset), l.file.data.begin() + std::ptrdiff_t(top.offset + top.size));
+            if (l.file.format == dds::Format::RGBA16F)
+                level.format = TextureFormat::RGBA16F;
+        }
+        retireTexture(f, t.key);
+        if (!uploadTexture(cmd, f, level))
+            return false;
+        streamed[t.key].resident = l.level;
+        return true;
+    }
+
+    /** A streamed texture this frame draws: its tail on first use, and at once the level it needs in an offscreen frame. */
+    void prepareStreamed(VkCommandBuffer cmd, Frame& f, const TexturePtr& t)
+    {
+        StreamResidency& r = streamed[t->key];
+        if (!r.texture)
+            r.texture = t;
+        const auto want = frameWanted.find(t->key);
+        const int last = t->stream->mipLevels - 1;
+        if (frameOffscreen && want != frameWanted.end() && (r.resident < 0 || std::min(want->second, last) < r.resident))
+        {
+            streaming::Loaded l = streaming::read(*t, std::min(want->second, last));
+            if (installStreamed(cmd, f, *t, l))
+                return;
+        }
+        if (r.resident >= 0)
+            return;
+        streaming::Loaded l = streaming::read(*t, streaming::tailLevel(*t, 128));
+        if (!installStreamed(cmd, f, *t, l))
+        {
+            log::warn("render: can't read the streamed texture {}", t->stream->file.string());
+            r.resident = last + 1;
+        }
+    }
+
+    /** What this frame shows of each streamed texture, for prepareStreamed and updateStreaming. */
+    void noteStreamingWants(const FrameState& s, int viewportHeight)
+    {
+        frameWanted.clear();
+        const double bias = PrefStore::get().value<double>("general", "/texture/streamingBias", 0.0);
+        streaming::neededDensity(s, viewportHeight, uvDensities, [&](const TexturePtr& t, double uvPerPixel) {
+            const int level = std::max(0, streaming::levelFor(uvPerPixel * double(std::max(t->width, t->height))) + int(bias));
+            auto [it, added] = frameWanted.try_emplace(t->key, level);
+            if (!added)
+                it->second = std::min(it->second, level);
+            StreamResidency& r = streamed[t->key];
+            if (!r.texture)
+                r.texture = t;
+            if (r.wantedFrame == 0 || r.wantedFrame + 2 < frameCounter)
+                r.wanted = level;
+            else
+                r.wanted = std::min(r.wanted, level);
+            r.wantedFrame = frameCounter;
+        });
+    }
+
+    /**
+     * Lands finished reads, then asks for the levels the recent frames want: coarser all together while the total would
+     * pass the pool, and coarser for a texture shown smaller for a while or when over the pool.
+     */
+    void updateStreaming(VkCommandBuffer cmd, Frame& f)
+    {
+        LILA_ZONE();
+        if (!streamLoader)
+            streamLoader = std::make_unique<streaming::Loader>();
+        for (streaming::Loaded& l : streamLoader->take())
+        {
+            auto it = streamed.find(l.key);
+            if (it == streamed.end() || it->second.requested != l.level)
+                continue;
+            it->second.requested = -1;
+            if (!installStreamed(cmd, f, *it->second.texture, l))
+                log::warn("render: can't read the streamed texture {}", it->second.texture->stream->file.string());
+        }
+        const uint64_t recent = frameCounter > 120 ? frameCounter - 120 : 0;
+        const size_t pool = streamingPoolBytes();
+        int bias = 0;
+        for (; bias < 12; ++bias)
+        {
+            size_t total = 0;
+            for (const auto& [key, r] : streamed)
+                if (r.wantedFrame >= recent && r.texture)
+                    total += streaming::residentBytes(*r.texture, std::min(r.wanted + bias, r.texture->stream->mipLevels - 1));
+            if (total <= pool)
+                break;
+        }
+        const bool tight = bias > 0;
+        for (auto& [key, r] : streamed)
+        {
+            if (!r.texture || r.resident < 0 || r.requested >= 0 || r.wantedFrame < recent)
+                continue;
+            const int target = std::min(r.wanted + bias, r.texture->stream->mipLevels - 1);
+            if (target < r.resident)
+            {
+                r.requested = target;
+                r.coarserSince = 0;
+                streamLoader->request(r.texture, target);
+            }
+            else if (target > r.resident)
+            {
+                if (!r.coarserSince)
+                    r.coarserSince = frameCounter;
+                // Shown smaller: wait a while before dropping levels, unless the pool needs the memory now.
+                if (tight || frameCounter - r.coarserSince > 600)
+                {
+                    r.requested = target;
+                    r.coarserSince = 0;
+                    streamLoader->request(r.texture, target);
+                }
+            }
+            else
+                r.coarserSince = 0;
+        }
+    }
+
+    /** True while reads are running or waiting to land, so the viewports keep drawing until they show. */
+    bool streamingBusy() const { return streamLoader && streamLoader->pending() > 0; }
 
     /** Uploads every map this frame's materials use for the first time, then writes the frame's texture table. Runs before rendering begins. */
     /** The draws' material maps, each once, in first-use order with their placeholders, and the distinct textures among them. */
@@ -2820,7 +3039,7 @@ struct Renderer::Impl
         }
     }
 
-    void prepareTextures(VkCommandBuffer cmd, Frame& f, const FrameState& s, Viewport* v = nullptr)
+    void prepareTextures(VkCommandBuffer cmd, Frame& f, const FrameState& s, Viewport* v, uint32_t viewportHeight)
     {
         LILA_ZONE();
 
@@ -2851,6 +3070,10 @@ struct Renderer::Impl
                 f.staging.push_back({b.buffer, b.alloc});
         }
 
+        frameOffscreen = !v;
+        noteStreamingWants(s, int(viewportHeight));
+        if (!frameOffscreen)
+            updateStreaming(cmd, f);
         for (const TexturePtr& t : unique)
             prepareTexture(cmd, f, t, "texture");
         for (const ImagePlaneDraw& p : s.imagePlanes)
@@ -4214,6 +4437,7 @@ struct Renderer::Impl
         for (auto& [keys, set] : materialSets)
             if ((stale(set.lastUsed) && !recorded.contains(set.set)) || std::ranges::any_of(keys, [&](uint64_t k) { return std::ranges::find(deadTextures, k) != deadTextures.end(); }))
                 deadSets.push_back(keys);
+        std::erase_if(streamed, [&](const auto& e) { return e.second.requested < 0 && !textures.contains(e.first) && stale(e.second.wantedFrame); });
         if (deadTextures.empty() && deadSets.empty())
             return;
         vkDeviceWaitIdle(vk.device);
@@ -4229,6 +4453,8 @@ struct Renderer::Impl
             if (t.slot != kNoSlot)
                 freeSlots.push_back(t.slot);
             textures.erase(key);
+            if (auto it = streamed.find(key); it != streamed.end() && it->second.requested < 0)
+                streamed.erase(it);
         }
     }
 
@@ -4237,6 +4463,14 @@ struct Renderer::Impl
         for (AllocatedBuffer& b : f.staging)
             destroyBuffer(b);
         f.staging.clear();
+        for (Image& img : f.retiredImages)
+            destroyImage(img);
+        f.retiredImages.clear();
+        freeSlots.insert(freeSlots.end(), f.retiredSlots.begin(), f.retiredSlots.end());
+        f.retiredSlots.clear();
+        if (!f.retiredSets.empty())
+            vkFreeDescriptorSets(vk.device, materialPool, uint32_t(f.retiredSets.size()), f.retiredSets.data());
+        f.retiredSets.clear();
         for (compute::Buffer& b : f.scratch)
             compute::destroy(vk, b);
         f.scratch.clear();
@@ -4248,7 +4482,7 @@ struct Renderer::Impl
         bool held = false;
         for (auto& [id, v] : viewports)
             for (Frame& f : v->frames)
-                if (!f.staging.empty())
+                if (!f.staging.empty() || !f.retiredImages.empty() || !f.retiredSlots.empty() || !f.retiredSets.empty())
                 {
                     if (vkGetFenceStatus(vk.device, f.fence) == VK_SUCCESS)
                         freeStaging(f);
@@ -7031,7 +7265,7 @@ struct Renderer::Impl
                 if (liveSource(s.meshes[i]))
                     v.keptDynamic.push_back(uint32_t(i));
         }
-        prepareTextures(cmd, f, s, v.offscreen ? nullptr : &v);
+        prepareTextures(cmd, f, s, v.offscreen ? nullptr : &v, v.extent.height);
         if (frameUsesVt && frameTableAddress && f.feedback.begin(vk, cmd, int(v.extent.width), int(v.extent.height), frameCounter))
         {
             const std::array<uint32_t, vt::kTableHeaderWords> header = f.feedback.header();
@@ -7086,7 +7320,7 @@ struct Renderer::Impl
             v.accumulated = 2;
         }
         v.uploadEpoch = uploadEpoch;
-        v.wantsMore = (taa && v.accumulated < uint32_t(std::max(s.accumulate, 1))) || pathTraceMore;
+        v.wantsMore = (taa && v.accumulated < uint32_t(std::max(s.accumulate, 1))) || pathTraceMore || streamingBusy();
         glm::dmat4 sceneViewProj = viewProj;
         if (taa)
         {
@@ -7669,6 +7903,14 @@ struct Renderer::Impl
         v.timing.meshDrawCalls = frameMeshDraws;
         v.timing.meshInstances = frameMeshInstances;
         v.timing.meshUploads = meshUploads;
+        v.timing.streamedTextures = v.timing.streamedBytes = 0;
+        v.timing.streamReads = streamLoader ? streamLoader->pending() : 0;
+        for (const auto& [key, st] : streamed)
+            if (st.texture && st.resident >= 0 && st.resident < st.texture->stream->mipLevels)
+            {
+                ++v.timing.streamedTextures;
+                v.timing.streamedBytes += streaming::residentBytes(*st.texture, st.resident);
+            }
         if (v.offscreen)
             return finishOffscreen(v, f, cmd);
         barrier(cmd, v.images[imageIndex], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, colorStage, colorWrite,

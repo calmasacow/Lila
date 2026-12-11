@@ -562,8 +562,14 @@ void registerUi(ext::Context& ctx)
                        .doc = "Shake the selected shelf or table so what rests on it shuffles and settles.", .python = "shake('shelf')"});
     actions::add(ctx, {.id = "stagehand.check", .label = "Check Dressing", .category = "Dress", .run = [] { onSelection("dressCheck"); },
                        .doc = "Report anything selected that would move, floats or sits inside something.", .python = "dressCheck(['mug'])"});
-    for (const char* id : {"stagehand.settle", "stagehand.drop", "stagehand.wiggle", "stagehand.shake", "stagehand.check"})
+    actions::add(ctx, {.id = "stagehand.drapeSheet", .label = "Drape Sheet", .category = "Dress",
+                       .doc = "Throw a cloth sheet over the selection: a tarp, tablecloth or dust sheet, kept as a mesh.",
+                       .python = "drapeSheet(['crate_01', 'crate_02'])", .command = "drapeSheet", .call = nlohmann::json::object(),
+                       .icon = "tent", .keywords = {"tarp", "tablecloth", "dust sheet", "cover", "cloth", "drape", "throw"}});
+    for (const char* id : {"stagehand.settle", "stagehand.drop", "stagehand.wiggle", "stagehand.shake", "stagehand.drapeSheet", "stagehand.check"})
         menus::addItem(ctx, {.menu = "Level/Physics Tools", .action = id});
+    menus::addItem(ctx, {.id = "stagehand.menu.tailorDrapeSheet", .menu = "Tailor", .action = "stagehand.drapeSheet",
+                         .before = "tailor.menu.tailor.setFabric"});
 
     // Arrangements: one command each, so their menu items get option boxes for items, seed and the rest.
     const struct
@@ -614,7 +620,8 @@ void registerUi(ext::Context& ctx)
                                       {"stagehand.tool.wiggle", "wave-sine", "Wiggle"}, {"stagehand.tool.drop", "arrow-bar-to-down", "Drop"},
                                       {"stagehand.tool.shake", "activity", "Shake"}, {"stagehand.tool.sweep", "brush", "Sweep"}, {},
                                       {"stagehand.settle", "anchor", "Settle", "Settle"}, {"stagehand.drop", "arrow-down", "Drop"}, {"stagehand.wiggle", "dice", "Wiggle"},
-                                      {"stagehand.shake", "activity", "Shake"}, {"stagehand.check", "checklist", "Check"}, {},
+                                      {"stagehand.shake", "activity", "Shake"}, {"stagehand.drapeSheet", "tent", "Drape Sheet"},
+                                      {"stagehand.check", "checklist", "Check"}, {},
                                       {"stagehand.body.dynamic", "", "Dynamic"}, {"stagehand.body.static", "", "Static"}, {"stagehand.body.off", "", "Ignore"},
                                       {"stagehand.body.remove", "", "Default"}},
                             .order = 40, .docs = "stagehand"});

@@ -281,6 +281,11 @@ public:
     /** Bumped on every change; the renderer uses it to skip unchanged frames. */
     uint64_t version() const { return mVersion.load(std::memory_order_relaxed); }
     /**
+     * Bumped by edits (values, connections, nodes, selection) and time changes, but not by nodes merely marked dirty to
+     * recompute (view-dependent modifiers on every camera move): for caches of what the scene holds.
+     */
+    uint64_t editVersion() const { return mEditVersion.load(std::memory_order_relaxed); }
+    /**
      * Changes whenever a node is created or deleted or the graph is cleared, to a value no other graph has had, so caches
      * keyed on it never mistake one graph for another.
      */
@@ -437,6 +442,7 @@ private:
     EvalContext mCtx;
     NamingPolicy mNaming;
     std::atomic<uint64_t> mVersion{1};
+    std::atomic<uint64_t> mEditVersion{1};
     uint64_t mStructure = 0;
     uint64_t mVisibilityVersion = 0;
     void restructured();

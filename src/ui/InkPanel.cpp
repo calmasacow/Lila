@@ -276,12 +276,15 @@ QWidget* meshSection(scene::NodeId id)
     const scene::Node* n = g.node(id);
     if (!n)
         return nullptr;
+    const std::vector<scene::Node*> sets = lineSets();
+    // Most scenes never use Ink, so the section waits until something does.
+    if (sets.empty() && !PrefStore::get().value<bool>("general", vd::kOutline, false) && n->type().attrIndex(ik::kObjectLines) < 0)
+        return nullptr;
     const std::string object = n->name();
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(4);
-    const std::vector<scene::Node*> sets = lineSets();
     // Line Sets change without this object changing (undo, their own editors), so the ticks follow them.
     std::vector<std::pair<QPointer<QCheckBox>, std::string>> ticks;
     if (sets.empty())
@@ -370,6 +373,16 @@ QWidget* meshSection(scene::NodeId id)
 void registerPanel()
 {
     attributeEditor::addSection("mesh", "Ink", meshSection);
+    PrefStore::get().onChanged([shown = PrefStore::get().value<bool>("general", vd::kOutline, false)](const std::string& file) mutable {
+        if (file != "general")
+            return;
+        const bool now = PrefStore::get().value<bool>("general", vd::kOutline, false);
+        if (now != shown)
+        {
+            shown = now;
+            attributeEditor::rebuildAll();
+        }
+    });
     panels::add({.id = kDock,
                  .title = "Ink",
                  .create = [](QWidget* p) -> QWidget* { return new InkPanelWidget(p); },

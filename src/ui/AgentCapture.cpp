@@ -1,4 +1,6 @@
 #include "ui/AgentCapture.h"
+#include "scene/MeshPaging.h"
+#include "scene/NodeBounds.h"
 
 #include "ui/CurveUi.h"
 
@@ -135,8 +137,10 @@ Box worldBounds(const std::vector<scene::NodeId>& nodes, bool selectionOnly)
     for (scene::NodeId id : nodes)
     {
         scene::Node* n = g.node(id);
-        scene::MeshPtr m = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
-        if (!m || m->numPoints() == 0)
+        // A mesh still on disk frames by its stored bounds.
+        const bool paged = scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh);
+        scene::MeshPtr m = paged ? nullptr : n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+        if (!paged && (!m || m->numPoints() == 0))
             continue;
         glm::dmat4 w = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
         const auto& faces = scene::components::selected(id, scene::ComponentMode::Face);
@@ -154,7 +158,9 @@ Box worldBounds(const std::vector<scene::NodeId>& nodes, bool selectionOnly)
         }
         if (selectionOnly && !selected.contains(id))
             continue;
-        geo::Bounds b = m->bounds();
+        const geo::Bounds b = paged ? scene::objectBounds(g, id) : m->bounds();
+        if (!b.valid())
+            continue;
         for (int i = 0; i < 8; ++i)
             box.add(glm::dvec3(w * glm::dvec4(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z, 1.0)));
     }
@@ -182,11 +188,15 @@ void addSelection(render::FrameState& s, scene::NodeId id)
     const geo::Mesh& m = *cage;
     glm::dmat4 world = g.node(id)->as<glm::dmat4>(scene::Transform::kWorldMatrix);
     auto wp = [&](uint32_t p) { return glm::dvec3(world * glm::dvec4(m.position(p), 1.0)); };
-    // Linear colors; the viewport's own selection colors would vanish on the light default material.
-    const glm::vec4 fill(0.9f, 0.9f, 0.9f, 0.45f), hot(1.0f, 1.0f, 1.0f, 1.0f);
+    const viewportDetail::ComponentPalette palette = viewportDetail::componentPalette();
+    const glm::vec4 fill = palette.selectedFill, hot = palette.selected;
+    s.selectedEdgeWidth = viewportDisplay::hairlineWidth(viewportDisplay::componentThickness().edgeSelected, 1.0);
+    // Like the viewport, only the current component mode's selection; in object mode, all of them.
+    const scene::ComponentMode mode = scene::components::mode();
+    auto shows = [mode](scene::ComponentMode m) { return mode == scene::ComponentMode::Object || mode == m; };
     for (uint32_t f : scene::components::selected(id, scene::ComponentMode::Face))
     {
-        if (!m.faceValid(f))
+        if (!shows(scene::ComponentMode::Face) || !m.faceValid(f))
             continue;
         std::vector<glm::vec3> poly;
         m.forEachFaceCorner(f, [&](geo::Index c) { poly.push_back(wp(m.cornerPoint(c))); });
@@ -199,14 +209,14 @@ void addSelection(render::FrameState& s, scene::NodeId id)
         }
     }
     for (uint32_t e : scene::components::selected(id, scene::ComponentMode::Edge))
-        if (m.edgeValid(e))
+        if (shows(scene::ComponentMode::Edge) && m.edgeValid(e))
         {
-            s.linesOnTop.push_back({wp(m.edgePoint(e, 0)), hot});
-            s.linesOnTop.push_back({wp(m.edgePoint(e, 1)), hot});
+            s.selectedEdges.push_back({wp(m.edgePoint(e, 0)), hot});
+            s.selectedEdges.push_back({wp(m.edgePoint(e, 1)), hot});
         }
     double tick = std::max(0.2, glm::length(m.bounds().size()) * 0.006);
     for (uint32_t p : scene::components::selected(id, scene::ComponentMode::Vertex))
-        if (m.pointValid(p))
+        if (shows(scene::ComponentMode::Vertex) && m.pointValid(p))
             for (int axis = 0; axis < 3; ++axis)
             {
                 glm::dvec3 d(0.0);
@@ -387,13 +397,20 @@ Camera cameraFor(const Options& o, double aspect, const Box& subject)
 }
 
 /** Asks for every material map the meshes use and waits for the reads, so the picture has its textures on the first call. */
-void waitForMaterialMaps(scene::Graph& g, const std::vector<scene::NodeId>& nodes)
+void waitForMaterialMaps(scene::Graph& g, const std::vector<scene::NodeId>& nodes, const render::FrameState& s, int heightPx)
 {
     LILA_ZONE();
 
     for (scene::NodeId id : nodes)
-        if (scene::MeshPtr m = g.node(id)->as<scene::MeshPtr>(scene::MeshNode::kOutMesh))
+    {
+        const scene::Node* n = g.node(id);
+        // A mesh still on disk is read only when the capture shows it.
+        if (scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh) &&
+            scene::paging::pixelsAcross(*n, scene::MeshNode::kOutMesh, s.view, s.proj, heightPx) < 1.0)
+            continue;
+        if (scene::MeshPtr m = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh))
             drawMaterials(*m);
+    }
     // The pieces generators draw instanced (slot items, scattered props) carry their own materials.
     for (const auto& [modifier, geometry] : gn::modifierGeometries())
         if (geometry && geometry->instances)
@@ -417,6 +434,36 @@ std::string viewLabel(const Options& o)
     if (o.yaw || o.pitch)
         return std::format("yaw {:.0f} pitch {:.0f}", o.yaw.value_or(35.0), o.pitch.value_or(-20.0));
     return o.view;
+}
+} // namespace
+
+namespace
+{
+/** The active viewport, when the capture is of it as it stands: its own camera, everything shown. */
+ViewportWidget* drawsAsViewport(const Options& o)
+{
+    if (o.view != "active" || !o.lookThrough.empty() || o.yaw || o.pitch || o.isolate || o.frameSelection)
+        return nullptr;
+    return activeViewport();
+}
+
+/** The viewport's own meshes, wire and component display at this aspect, with the capture's display mode. */
+void captureViewport(render::FrameState& s, ViewportWidget& viewport, const Options& o, double aspect)
+{
+    ViewportWidget::CaptureLook look;
+    look.aspect = aspect;
+    if (o.display != "viewport")
+    {
+        look.wireframe = o.display == "wireframe";
+        look.wireOnShaded = o.display == "wireOnShaded";
+        look.components = o.display != "shaded";
+    }
+    look.selection = o.showSelection && o.display != "shaded";
+    const bool grid = s.grid;
+    const bool ao = s.ambientOcclusion;
+    s = viewport.captureFrame(look);
+    s.grid = s.grid && grid;
+    s.ambientOcclusion = ao;
 }
 } // namespace
 
@@ -455,7 +502,7 @@ QImage render(const Options& o, Timing* timing, int repeat)
     const bool randomColors = viewportDisplay::randomColors();
     bool showMaterials = materialsShown() && !viewportDisplay::defaultMaterial() && !randomColors;
     if (showMaterials)
-        waitForMaterialMaps(g, nodes);
+        waitForMaterialMaps(g, nodes, s, h);
     const heightfieldDisplay::Settings terrain = heightfieldDisplay::settings();
     if (terrain.drawsHeightfields() && showMaterials)
     {
@@ -467,7 +514,13 @@ QImage render(const Options& o, Timing* timing, int repeat)
             log::warn("capture: terrain layer maps still loading after 30 s, so captured without them");
     }
     const std::unordered_set<scene::NodeId> selected(g.selection().begin(), g.selection().end());
-    for (scene::NodeId id : nodes)
+    // Selection is drawn with the wireframe, as the viewport does in component mode; a shaded capture is the clean image.
+    const bool drawSelection = o.showSelection && o.display != "shaded";
+    const bool componentMode = scene::components::mode() != scene::ComponentMode::Object;
+    ViewportWidget* viewport = drawsAsViewport(o);
+    if (viewport)
+        captureViewport(s, *viewport, o, aspect);
+    for (scene::NodeId id : viewport ? std::vector<scene::NodeId>() : nodes)
     {
         // Waiting for maps runs queued work, which can delete nodes gathered before it.
         scene::Node* n = g.node(id);
@@ -478,7 +531,7 @@ QImage render(const Options& o, Timing* timing, int repeat)
             {
                 hd->world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
                 hd->flags = (o.display != "wireframe" ? render::DrawShaded : 0u) | (o.display != "shaded" ? render::DrawWire : 0u);
-                if (o.showSelection && selected.contains(id))
+                if (drawSelection && selected.contains(id))
                     hd->flags |= render::DrawSelected;
                 s.heightfields.push_back(std::move(*hd));
                 continue;
@@ -512,6 +565,8 @@ QImage render(const Options& o, Timing* timing, int repeat)
             d.flags |= render::DrawShaded;
         if (o.display != "shaded")
             d.flags |= render::DrawWire;
+        if (drawSelection && componentMode && selected.contains(id))
+            d.wireColor = viewportDetail::componentPalette().wire;
         // Geometry nodes instances draw as the viewport draws them: each referenced mesh instanced, with instance colours.
         if (gn::InstanceViewPtr view = smooth == 0 ? gn::instanceViewFor(g, id) : nullptr)
             viewportDetail::pushInstanceDraws(s, d, *view, textured);
@@ -528,14 +583,17 @@ QImage render(const Options& o, Timing* timing, int repeat)
                     c.mesh = std::move(crm);
                     c.world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
                     c.flags = render::DrawWire;
+                    if (drawSelection && componentMode && selected.contains(id))
+                        c.wireColor = viewportDetail::componentPalette().wire;
                     s.meshes.push_back(std::move(c));
                 }
         }
-        if (o.showSelection)
+        if (drawSelection)
             addSelection(s, id);
     }
     addDebugDraw(s);
-    viewportDisplay::applyInk(s, false, glm::vec2(float(w), float(h)));
+    if (!viewport)
+        viewportDisplay::applyInk(s, false, glm::vec2(float(w), float(h)));
     {
         ViewInfo view;
         view.view = s.view;
@@ -550,10 +608,12 @@ QImage render(const Options& o, Timing* timing, int repeat)
         for (scene::NodeId id : g.nodes())
             if (scene::Node* n = g.node(id); n && n->type().isA("curve") && scene::effectivelyVisible(g, id))
                 drawStrandsFor(s, *n, n->as<glm::dmat4>(scene::Transform::kWorldMatrix), view);
-        // Point clouds at the detail this view needs, waiting for it to load.
-        pointCloudDisplay::draw(
+        // Point clouds at the detail this view needs, waiting for it to load. The viewport's own frame has them.
+        if (!viewport)
+            pointCloudDisplay::draw(
             s, view, double(h), g, [&](scene::NodeId id) { return scene::effectivelyVisible(g, id); }, [](scene::NodeId) { return glm::vec3(0.0f); }, true);
-        splatDisplay::draw(
+        if (!viewport)
+            splatDisplay::draw(
             s, view, g, [&](scene::NodeId id) { return scene::effectivelyVisible(g, id); }, [](scene::NodeId) { return glm::vec3(0.0f); }, true);
         // The first pass asks for the planes' pictures; the second draws them once they have loaded.
         imagePlanes::drawInto(s, view);
@@ -667,11 +727,11 @@ std::vector<FlagDef> optionFlags()
         {"pitch", "", T::Float, nullptr, "Perspective elevation, degrees (negative looks down)."},
         {"width", "w", T::Int, nullptr, "Pixels (512 for one view, 320 per tile).", {}, {}, 16.0, 4096.0},
         {"height", "h", T::Int, nullptr, "Pixels (512 for one view, 320 per tile).", {}, {}, 16.0, 4096.0},
-        {"display", "d", T::String, "wireOnShaded", "shaded, wireframe or wireOnShaded.", {"shaded", "wireframe", "wireOnShaded"}},
+        {"display", "d", T::String, "wireOnShaded", "shaded, wireframe, wireOnShaded, or viewport to draw as the active view does (view=\"active\" only). Shaded shows no wire or selection.", {"shaded", "wireframe", "wireOnShaded", "viewport"}},
         {"isolate", "", T::Bool, false, "Only the selected objects."},
         {"frameSelection", "fs", T::Bool, false, "Frame the selected objects or components instead of everything shown."},
         {"grid", "", T::Bool, true, "Ground grid in perspective views."},
-        {"showSelection", "", T::Bool, true, "Tint selected components, and outline selected terrains drawn from their heights."},
+        {"showSelection", "", T::Bool, true, "With a wireframe display, tint selected components and outline selected terrains drawn from their heights. A shaded capture shows no selection."},
         {"samples", "", T::Int, 1, "Jittered frames averaged into the image: 16 or more gives a supersampled still.", {}, {}, 1.0, 1024.0},
         {"label", "", T::Bool, true, "Write the view's name in the top-left corner."},
         {"overlays", "ov", T::Bool, false, "Draw what the viewport draws over the scene too: locators, curves' draw overrides, Soft Net lines and knots, extension drawers."},
@@ -1072,7 +1132,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "viewportStats",
-        .doc = "The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, pathSamples, renderer}. pathSamples is how many samples the path-traced view has added up (0 when it is off). "
+        .doc = "The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, streamedTextures, streamedMB, pathSamples, renderer}. pathSamples is how many samples the path-traced view has added up (0 when it is off). "
                "The frames value counts frames drawn so far, so two calls apart give the frame rate. meshUploads counts GPU mesh copies the same way. Unlike measureView it times what the "
                "view really draws, components and highlights included. When an external renderer such as a Hydra delegate draws "
                "the view, rendererStats holds what it reports.",
@@ -1083,7 +1143,8 @@ void registerCommands()
                 throw CommandError("viewportStats: no viewport");
             const render::Renderer::FrameStats st = vp->frameStats();
             json out{{"frames", st.frames}, {"gpuMs", st.gpuMs}, {"aoMs", st.aoMs}, {"cpuMs", st.cpuMs}, {"meshDrawCalls", st.meshDrawCalls},
-                     {"meshUploads", st.meshUploads}, {"pathSamples", st.pathSamples}, {"renderer", viewportRenderers::selected(vp->hudPanel())}};
+                     {"meshUploads", st.meshUploads}, {"streamedTextures", st.streamedTextures},
+                     {"streamedMB", double(st.streamedBytes) / 1048576.0}, {"pathSamples", st.pathSamples}, {"renderer", viewportRenderers::selected(vp->hudPanel())}};
             if (json rs = viewportRenderers::stats(vp->hudPanel()); !rs.is_null())
                 out["rendererStats"] = std::move(rs);
             return out;

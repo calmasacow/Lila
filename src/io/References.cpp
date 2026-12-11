@@ -16,6 +16,7 @@
 #include "scene/Graph.h"
 #include "scene/MaterialInstances.h"
 #include "scene/Materials.h"
+#include "scene/MeshPaging.h"
 
 #include <algorithm>
 #include <fstream>
@@ -270,7 +271,7 @@ json readReferenced(const fs::path& path, std::vector<std::string>& warnings)
     {
         json doc;
         std::vector<std::string> w;
-        progress::runOnWorker([&] { doc = readSceneFile(path, &w); });
+        progress::runOnWorker([&] { doc = readSceneFile(path, &w, true); });
         warnings.insert(warnings.end(), w.begin(), w.end());
         return doc;
     }
@@ -289,6 +290,12 @@ json readReferenced(const fs::path& path, std::vector<std::string>& warnings)
 }
 
 /** Points a referenced mesh's slots at the materials in its own namespace. */
+/** A mesh value io left in its file ({"$paged": id}, see decodeBinaryFile). */
+bool isPaged(const json& v)
+{
+    return v.is_object() && v.size() == 1 && v.contains("$paged");
+}
+
 scene::PlugValue namespacedSlots(scene::PlugValue value, const std::string& ns, const std::set<std::string>& materials)
 {
     const scene::MeshPtr* mesh = std::get_if<scene::MeshPtr>(&value);
@@ -324,10 +331,17 @@ std::string namespacedSlotOps(const std::string& text, const std::string& ns, co
 }
 } // namespace
 
-json readSceneFile(const fs::path& path, std::vector<std::string>* warnings)
+json readSceneFile(const fs::path& path, std::vector<std::string>* warnings, bool page)
 {
     LILA_ZONE();
 
+    if (page)
+    {
+        char magic[8] = {};
+        std::ifstream(path, std::ios::binary).read(magic, sizeof(magic));
+        if (detectFormat(std::string_view(magic, sizeof(magic))) == SceneFormat::Binary)
+            return decodeBinaryFile(path, warnings, true);
+    }
     UninitVector<char> bytes = readFileBytes(path);
     const std::string_view text(bytes.data(), bytes.size());
     json doc;
@@ -431,7 +445,7 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
     for (const json& jn : member(doc, "nodes", kNoArray))
         if (const scene::NodeType* t = scene::types::find(jn.value("type", "")))
             for (auto& [attr, value] : member(jn, "attrs", kNoObject).items())
-                if (int idx = t->fileAttrIndex(attr); idx >= 0 && t->attrs[idx].type == scene::PlugType::Mesh)
+                if (int idx = t->fileAttrIndex(attr); idx >= 0 && t->attrs[idx].type == scene::PlugType::Mesh && !isPaged(value))
                     meshItems.push_back({&t->attrs[idx], &value});
     std::vector<scene::FromJsonResult> meshValues;
     progress::Scope scope("", 3.0 + double(member(doc, "nodes", kNoArray).size()));
@@ -525,6 +539,18 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
                 {
                     for (auto& [index, ev] : value.items())
                         g.setValue({n->id(), idx, -1, std::stoi(index)}, scene::fromJson(def, ev));
+                }
+                else if (isPaged(value))
+                {
+                    scene::paging::PagedPtr rec = scene::paging::take(value["$paged"].get<uint64_t>());
+                    if (!rec)
+                        throw std::invalid_argument("its mesh was left in the file but can't be found");
+                    std::vector<scene::paging::Transform> transforms;
+                    if (!ns.empty())
+                        transforms.push_back([ns, materials](scene::MeshPtr m) {
+                            return std::get<scene::MeshPtr>(namespacedSlots(scene::PlugValue(std::move(m)), ns, materials));
+                        });
+                    scene::paging::setPaged(g, *n, idx, std::move(rec), std::move(transforms));
                 }
                 else if (auto m = meshAt.find(&value); m != meshAt.end())
                 {

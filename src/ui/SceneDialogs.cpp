@@ -11,6 +11,7 @@
 #include "io/Examples.h"
 #include "io/SceneFile.h"
 #include "io/SceneHistory.h"
+#include "ui/BorderSweep.h"
 #include "ui/SampleScenes.h"
 #include "ui/SceneThumbs.h"
 #include "ui/Telemetry.h"
@@ -744,66 +745,6 @@ protected:
 
 private:
     std::function<void()> mOpen;
-};
-
-
-/** A light that runs once round the target's rounded border after delayMs, then removes itself. */
-class BorderSweep : public QWidget
-{
-public:
-    BorderSweep(QWidget* target, int delayMs, int durationMs, qreal radius) : QWidget(target), mRadius(radius)
-    {
-        setAttribute(Qt::WA_TransparentForMouseEvents);
-        setAttribute(Qt::WA_NoSystemBackground);
-        setGeometry(target->rect());
-        mAnim.setStartValue(0.0);
-        mAnim.setEndValue(1.0);
-        mAnim.setDuration(durationMs);
-        mAnim.setEasingCurve(QEasingCurve::InOutSine);
-        connect(&mAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) {
-            mT = v.toReal();
-            update();
-        });
-        connect(&mAnim, &QVariantAnimation::finished, this, &QObject::deleteLater);
-        QTimer::singleShot(delayMs, this, [this] { mAnim.start(); });
-        raise();
-        show();
-    }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        if (mT <= 0)
-            return;
-        constexpr qreal kTail = 0.4;
-        constexpr int kSteps = 48;
-        QPainterPath path;
-        path.addRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), mRadius, mRadius);
-        // The head runs past the end so the tail follows it all the way round and out.
-        const qreal head = mT * (1 + kTail);
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        QColor c = themeColor("brightText");
-        for (int i = 0; i < kSteps; ++i)
-        {
-            const qreal a = std::min(head - kTail * i / kSteps, 1.0), b = std::max(head - kTail * (i + 1) / kSteps, 0.0);
-            if (a <= b)
-                continue;
-            const qreal fall = std::pow(1.0 - qreal(i) / kSteps, 1.6);
-            const QLineF seg(path.pointAtPercent(b), path.pointAtPercent(a));
-            c.setAlphaF(float(0.25 * fall));
-            p.setPen(QPen(c, 4, Qt::SolidLine, Qt::FlatCap));
-            p.drawLine(seg);
-            c.setAlphaF(float(0.9 * fall));
-            p.setPen(QPen(c, 1.5, Qt::SolidLine, Qt::FlatCap));
-            p.drawLine(seg);
-        }
-    }
-
-private:
-    QVariantAnimation mAnim;
-    qreal mRadius;
-    qreal mT = 0;
 };
 
 /**
@@ -1718,9 +1659,9 @@ void StartupDialog::present()
         roundWindow(this, themeColor("hover"));
         // Draws the eye on opening: round Essentials, then round the support card beside it.
         if (auto* essentials = findChild<QFrame*>("essentialsCard"))
-            new BorderSweep(essentials, 350, 1100, kCardRadius);
+            new BorderSweep(essentials, {.delayMs = 350, .durationMs = 1100, .radius = kCardRadius});
         if (auto* support = findChild<QFrame*>("supportCard"))
-            new BorderSweep(support, 1200, 1100, kCardRadius);
+            new BorderSweep(support, {.delayMs = 1200, .durationMs = 1100, .radius = kCardRadius});
     }
     raise();
     activateWindow();
