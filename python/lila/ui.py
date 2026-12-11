@@ -456,16 +456,17 @@ def add_menu_item(menu, action=None, label=None, kind=None, id="", after="", bef
                  owner=_owner(owner))
 
 
-def add_bar_item(bar="toolBox", action=None, icon="", label="", kind=None, actions=None, id="", after="", before="", owner=None):
+def add_bar_item(bar="toolBox", action=None, icon="", label="", kind=None, actions=None, id="", after="", before="", owner=None, icon_size=0):
     """Add a button to an icon bar. The bars are "toolBox" (the left edge of the window), "outliner", "topBar" (the right of
     the menu bar, before the command search), "statusBar" (the right end of the status bar) or a bar of your own. The item
     comes back when Lila rebuilds its bar for a layout or mode change, and goes when its extension unloads. kind is "action" (a button running action), "menu" (a
     dropdown of the action ids in actions) or "separator". In actions, "" is a separator and "#Title" a section. A menu given an
     action too runs it on a click and opens its menu from the corner mark, when held or on a right-click. The icon is a Tabler icon name or the path of
-    an .svg or .png file. Returns the item's id."""
+    an .svg or .png file. icon_size sets the icon's size in pixels; 0 keeps the bar's own (16 on the top bar and status
+    bar). Returns the item's id."""
     kind = kind or ("menu" if actions else "action" if action else "separator")
     return _call("iconBar.addItem", bar=bar, action=action or "", icon=icon, label=label, kind=kind, actions=list(actions or []), id=id,
-                 after=after, before=before, owner=_owner(owner))
+                 after=after, before=before, owner=_owner(owner), iconSize=int(icon_size))
 
 
 def remove_bar_item(id):

@@ -24,6 +24,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
 
@@ -238,6 +239,7 @@ json dispatch(const std::string& op, const json& a, const std::vector<PyCall>& f
                               .action = str(a, "action"),
                               .icon = str(a, "icon"),
                               .label = str(a, "label"),
+                              .iconSize = std::clamp(a.value("iconSize", 0), 0, 64),
                               .menuActions = std::move(rows),
                               .after = str(a, "after"),
                               .before = str(a, "before")},

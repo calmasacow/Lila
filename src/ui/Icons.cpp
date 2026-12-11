@@ -3,6 +3,7 @@
 #include "core/Paths.h"
 #include "ui/Theme.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -79,19 +80,42 @@ private:
 };
 } // namespace
 
+namespace
+{
+/** An icon file given by path. An SVG drawing in currentColor is tinted like the Tabler set at every size; anything else is drawn as it is. */
+QIcon fileIcon(const QString& path)
+{
+    if (path.endsWith(".svg", Qt::CaseInsensitive))
+    {
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly))
+            if (QByteArray svg = f.readAll(); svg.contains("currentColor"))
+                return QIcon(new TablerEngine(std::move(svg)));
+    }
+    return QIcon(path);
+}
+} // namespace
+
 QIcon icon(const QString& name)
 {
-    static QHash<QString, QIcon> cache;
-    if (auto it = cache.find(name); it != cache.end())
-        return *it;
+    struct Cached
+    {
+        QIcon icon;
+        QDateTime modified;
+    };
+    static QHash<QString, Cached> cache;
+    // A file by path is re-read when it changes on disk, so an extension's edited icon shows without a restart.
+    const bool isFile = (name.contains('/') || name.contains('\\')) && QFileInfo(name).isFile();
+    const QDateTime modified = isFile ? QFileInfo(name).lastModified() : QDateTime();
+    if (auto it = cache.find(name); it != cache.end() && it->modified == modified)
+        return it->icon;
     QIcon result;
     QFile f(iconDir() + "/" + name + ".svg");
-    // An extension's own icon file, by path, drawn as it is rather than tinted like the Tabler set.
-    if ((name.contains('/') || name.contains('\\')) && QFileInfo(name).isFile())
-        result = QIcon(name);
+    if (isFile)
+        result = fileIcon(name);
     else if (!name.isEmpty() && f.open(QIODevice::ReadOnly))
         result = QIcon(new TablerEngine(f.readAll()));
-    cache.insert(name, result);
+    cache.insert(name, {result, modified});
     return result;
 }
 
