@@ -2,6 +2,7 @@
 
 #include "core/Log.h"
 #include "core/Paths.h"
+#include "core/Version.h"
 #include "core/PrefStore.h"
 #include "learn/Authoring.h"
 #include "learn/Checks.h"
@@ -606,6 +607,9 @@ private:
             meta << QString("%1 of %2 steps").arg(done).arg(l.stepCount());
         if (!l.author.empty())
             meta << QString("By %1").arg(qs(l.author));
+        // A lesson made with another Lila still runs; saying which helps when a step looks different.
+        if (!l.testedWith.empty() && l.testedWith != version::number())
+            meta << QString("Made with Lila %1").arg(qs(l.testedWith));
         v->addWidget(dimLabel(meta.join(QString::fromUtf8("  ·  ")), c));
         const learn::verify::Report health = learn::verify::health(l);
         if (health.health == "red")
