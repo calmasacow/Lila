@@ -13,6 +13,7 @@
 #include "io/SceneHistory.h"
 #include "learn/Library.h"
 #include "learn/Progress.h"
+#include "ui/Actions.h"
 #include "ui/Apprentice.h"
 #include "ui/BorderSweep.h"
 #include "ui/SampleScenes.h"
@@ -828,6 +829,16 @@ QWidget* makeWelcomeHeader(QWidget* parent, QPushButton* newScene, QPushButton* 
     ready->setToolTip("Opens the roadmap: what is ready for feedback, what is in development and what is planned.");
     QObject::connect(ready, &QPushButton::clicked, ready, [] { featureStatus::openRoadmap(); });
     row->addWidget(ready, 0, Qt::AlignVCenter);
+    auto* start = new QPushButton(QString::fromUtf8("Getting started  →"), header);
+    start->setObjectName("welcomeRoadmap");
+    start->setCursor(Qt::PointingHandCursor);
+    start->setToolTip("How do you want to start: a lesson, a sample scene or an empty scene, and whose keys to use.");
+    QObject::connect(start, &QPushButton::clicked, start, [start] {
+        if (QWidget* page = start->window())
+            page->close();
+        actions::run("help.apprentice.startPage");
+    });
+    row->addWidget(start, 0, Qt::AlignVCenter);
     row->addStretch(1);
     newScene->setObjectName("welcomePrimary");
     for (QPushButton* b : {newScene, browse})

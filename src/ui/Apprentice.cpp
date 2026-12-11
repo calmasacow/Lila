@@ -374,7 +374,7 @@ void registerActions()
                   .keywords = {"stop", "record", "lesson"}});
     actions::setEnabledWhen("help.apprentice.stopRecording", [] { return learn::recorder::active(); });
     actions::add({.id = "help.apprentice.startPage",
-                  .label = "How Do You Want to Start?",
+                  .label = "Getting Started...",
                   .category = "Help",
                   .run =
                       [] {
@@ -433,7 +433,9 @@ void registerActions()
                  [] { ops::execute("lessonRun", {{"doIt", true}}, CallSource::UI); }, "wand");
 
     menus::addItem({.menu = "Help", .kind = menus::Kind::Submenu, .label = "Apprentice", .after = "Help/help.guide"});
-    menus::addActions("Help/Apprentice", {"help.apprentice", "help.apprentice.startPage", "help.apprentice.step", "help.apprentice.next", "help.apprentice.hint",
+    // At the top of Help, where someone who closed it at startup looks for it again.
+    menus::addItem({.menu = "Help", .action = "help.apprentice.startPage", .before = "Help/help.guide"});
+    menus::addActions("Help/Apprentice", {"help.apprentice", "help.apprentice.step", "help.apprentice.next", "help.apprentice.hint",
                                           "help.apprentice.showMe", "help.apprentice.doIt", "", "help.apprentice.record",
                                           "help.apprentice.stopRecording", "help.apprentice.marker", "help.apprentice.markersOnly", "help.apprentice.editor"});
 }
