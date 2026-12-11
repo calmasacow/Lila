@@ -347,3 +347,34 @@ TEST_CASE("a step with edits no command made checks on its end scene and Do it f
     library::removeSourcesOwned("stroke");
     ops::unregisterCommand("testStroke");
 }
+
+TEST_CASE("the shape check compares the learner's mesh with the step's ghost, wherever it stands")
+{
+    const fs::path root = fs::temp_directory_path() / "lila_learn_shape";
+    const fs::path rec = recordTake(root / "take");
+    Lesson l = authoring::fromRecording(rec, {"shape-test", "Shape", false, false});
+    const fs::path saved = authoring::save(l, root / "lessons", rec);
+    Lesson back = loadPackage(saved);
+    Step& s1 = *back.findStep("s1");
+    auto shape = std::ranges::find_if(s1.checks, [](const Check& c) { return c.type == "shape"; });
+    REQUIRE(shape != s1.checks.end());
+    shape->state = "accepted";
+    std::erase_if(s1.checks, [](const Check& c) { return c.type != "shape"; });
+
+    auto passes = [&] {
+        const std::vector<checks::Result> r = checks::evaluate(s1, false, &back);
+        REQUIRE(r.size() == 1);
+        return r[0].pass;
+    };
+    ops::execute("newScene", json::object());
+    const std::string cube = ops::execute("polyCube", {{"name", "box"}})[0];
+    CHECK(passes());
+    ops::execute("setAttr", {{"args", {cube + ".translate", json::array({50.0, 0.0, 20.0})}}});
+    CHECK(passes()); // anywhere: centred before comparing
+    ops::execute("setAttr", {{"args", {cube + ".scale", json::array({2.0, 0.5, 1.0})}}});
+    CHECK_FALSE(passes());
+    ops::execute("newScene", json::object());
+    ops::execute("polySphere", {{"name", "box"}});
+    CHECK_FALSE(passes());
+    CHECK(checks::evaluate(*shape).error); // without its lesson it can't run
+}

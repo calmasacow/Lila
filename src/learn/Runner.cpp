@@ -225,7 +225,7 @@ const std::vector<checks::Result>& refresh()
     Step* s = current();
     if (!s || gState.paused)
         return gState.results;
-    gState.results = checks::evaluate(*s, gState.makeItYours);
+    gState.results = checks::evaluate(*s, gState.makeItYours, &gLesson);
     const bool was = gState.passed;
     gState.passed = gState.results.empty() || checks::allPass(gState.results);
     if (gState.passed && !was && !gState.results.empty())

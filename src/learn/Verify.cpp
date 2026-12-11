@@ -192,7 +192,7 @@ Report run(const Lesson& l)
                 r.warnings.push_back(where + ": checked on its end scene (" + s.extra.value("replayNote", std::string("interactive edits")) +
                                      " has no command to replay)");
                 bool ok = true;
-                for (const checks::Result& res : checks::evaluate(s))
+                for (const checks::Result& res : checks::evaluate(s, false, &l))
                     if (!res.pass)
                     {
                         ok = false;
@@ -217,7 +217,7 @@ Report run(const Lesson& l)
                 continue;
             }
             bool ok = true;
-            for (const checks::Result& res : checks::evaluate(s))
+            for (const checks::Result& res : checks::evaluate(s, false, &l))
                 if (!res.pass)
                 {
                     ok = false;

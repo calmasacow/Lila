@@ -5,6 +5,8 @@
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Node.h"
+#include "scene/Transform.h"
+#include "learn/Ghosts.h"
 #include "uv/Metrics.h"
 #include "uv/Uv.h"
 
@@ -12,6 +14,7 @@
 #include <cmath>
 #include <format>
 #include <set>
+#include <unordered_map>
 
 namespace lila::learn::checks
 {
@@ -154,8 +157,155 @@ std::string fmtNum(double v)
 
 std::vector<std::string> types()
 {
-    return {"meshExists", "faceCount", "hasUVs", "uvStretch", "uvOverlap", "materialAssigned", "attribute", "nodeExists"};
+    return {"meshExists", "faceCount", "hasUVs", "uvStretch", "uvOverlap", "materialAssigned", "attribute", "nodeExists", "shape"};
 }
+
+namespace
+{
+/** Points along a wireframe's edges, about `spacing` apart, plus its points. */
+std::vector<glm::dvec3> sampleEdges(const std::vector<glm::dvec3>& pts, const std::vector<uint32_t>& edges, double spacing)
+{
+    // Checks run as the learner works, so a dense mesh gets coarser samples rather than a slow check.
+    double total = 0.0;
+    for (size_t e = 0; e + 1 < edges.size(); e += 2)
+        total += glm::length(pts[edges[e + 1]] - pts[edges[e]]);
+    spacing = std::max(spacing, total / 40000.0);
+    std::vector<glm::dvec3> out = pts;
+    for (size_t e = 0; e + 1 < edges.size(); e += 2)
+    {
+        const glm::dvec3 a = pts[edges[e]], b = pts[edges[e + 1]];
+        const int n = std::min(200, int(glm::length(b - a) / std::max(1e-9, spacing)));
+        for (int i = 1; i < n; ++i)
+            out.push_back(glm::mix(a, b, double(i) / n));
+    }
+    return out;
+}
+
+/** The 95th percentile of each point's distance to the nearest of `to`, capped at `cap`, found through a grid of cell `cell`. */
+double percentile95(const std::vector<glm::dvec3>& from, const std::vector<glm::dvec3>& to, double cell, double cap)
+{
+    if (from.empty() || to.empty())
+        return cap;
+    std::unordered_map<int64_t, std::vector<uint32_t>> grid;
+    auto key = [cell](const glm::dvec3& p, int dx = 0, int dy = 0, int dz = 0) {
+        const int64_t x = int64_t(std::floor(p.x / cell)) + dx, y = int64_t(std::floor(p.y / cell)) + dy, z = int64_t(std::floor(p.z / cell)) + dz;
+        return (x * 73856093) ^ (y * 19349663) ^ (z * 83492791);
+    };
+    for (uint32_t i = 0; i < to.size(); ++i)
+        grid[key(to[i])].push_back(i);
+    std::vector<double> d;
+    d.reserve(from.size());
+    for (const glm::dvec3& p : from)
+    {
+        double best = cap;
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dz = -1; dz <= 1; ++dz)
+                    if (auto it = grid.find(key(p, dx, dy, dz)); it != grid.end())
+                        for (uint32_t i : it->second)
+                            best = std::min(best, glm::length(to[i] - p));
+        d.push_back(best);
+    }
+    const size_t k = std::min(d.size() - 1, size_t(std::floor(0.95 * double(d.size() - 1))));
+    std::nth_element(d.begin(), d.begin() + std::ptrdiff_t(k), d.end());
+    return d[k];
+}
+
+Result shapeCheck(const Check& c, const Lesson* lesson, const Step* step)
+{
+    Result r;
+    r.id = c.id;
+    if (!lesson || !step)
+        return failed(c, "a shape check needs its lesson's ghosts");
+    std::vector<ghosts::Mesh> target;
+    try
+    {
+        target = ghosts::read(lesson->resolve(ghosts::besideCheckpoint(step->endCheckpoint)));
+    }
+    catch (const std::exception&)
+    {
+        return failed(c, "the lesson has no ghost for this step");
+    }
+    const std::string name = c.params.value("node", std::string());
+    auto it = std::ranges::find_if(target, [&](const ghosts::Mesh& m) { return m.name == name; });
+    if (it == target.end())
+        return failed(c, "the step's ghost has no mesh " + name);
+    std::vector<glm::dvec3> want(it->points.begin(), it->points.end());
+    glm::dvec3 lo(1e300), hi(-1e300);
+    for (const glm::dvec3& p : want)
+        lo = glm::min(lo, p), hi = glm::max(hi, p);
+    const double diag = std::max(1e-6, glm::length(hi - lo));
+    const double tol = c.params.value("tolerance", 0.05) * diag;
+    const bool anywhere = c.params.value("anywhere", true);
+    std::vector<glm::dvec3> wantSamples = sampleEdges(want, it->edges, diag / 100.0);
+    auto centroid = [](const std::vector<glm::dvec3>& v) {
+        glm::dvec3 s(0.0);
+        for (const glm::dvec3& p : v)
+            s += p;
+        return v.empty() ? s : s / double(v.size());
+    };
+    if (anywhere)
+    {
+        const glm::dvec3 cw = centroid(wantSamples);
+        for (glm::dvec3& p : wantSamples)
+            p -= cw;
+    }
+    std::vector<Node*> nodes = candidates(c.params);
+    if (nodes.empty())
+    {
+        r.detail = "no mesh in the scene";
+        return r;
+    }
+    Graph::current().evaluate();
+    bool any = false;
+    for (Node* n : nodes)
+    {
+        MeshPtr m = meshOf(n);
+        if (!m)
+            continue;
+        const glm::dmat4 world = n->as<glm::dmat4>(Transform::kWorldMatrix);
+        std::vector<glm::dvec3> pts(m->pointCapacity(), glm::dvec3(0.0));
+        for (geo::Index p = 0; p < m->pointCapacity(); ++p)
+            if (m->pointValid(p))
+                pts[p] = glm::dvec3(world * glm::dvec4(m->position(p), 1.0));
+        std::vector<uint32_t> edges;
+        for (geo::Index e = 0; e < m->edgeCapacity(); ++e)
+            if (m->edgeValid(e))
+                edges.push_back(m->edgePoint(e, 0)), edges.push_back(m->edgePoint(e, 1));
+        std::vector<glm::dvec3> used;
+        for (geo::Index p = 0; p < m->pointCapacity(); ++p)
+            if (m->pointValid(p))
+                used.push_back(pts[p]);
+        std::vector<glm::dvec3> have = sampleEdges(pts, edges, diag / 100.0);
+        // sampleEdges starts from every point slot; keep the live ones and the edge samples.
+        have.erase(have.begin(), have.begin() + std::ptrdiff_t(pts.size()));
+        have.insert(have.end(), used.begin(), used.end());
+        if (anywhere)
+        {
+            const glm::dvec3 ch = centroid(have);
+            for (glm::dvec3& p : have)
+                p -= ch;
+        }
+        const double cap = 4.0 * tol;
+        const double off = std::max(percentile95(have, wantSamples, tol, cap), percentile95(wantSamples, have, tol, cap));
+        Result t;
+        t.id = c.id;
+        t.node = n->name();
+        t.pass = off <= tol;
+        t.score = t.pass ? 1.0 : std::clamp(1.0 - (off - tol) / (cap - tol), 0.0, 0.99);
+        t.detail = std::format("off by {}% of its size, allowed {}%", int(std::round(100.0 * off / diag)),
+                               int(std::round(100.0 * tol / diag)));
+        if (!any || t.pass > r.pass || (t.pass == r.pass && t.score > r.score))
+            r = t;
+        any = true;
+        if (r.pass)
+            break;
+    }
+    if (!any)
+        r.detail = "no mesh with geometry";
+    return r;
+}
+} // namespace
 
 std::string label(const Check& c)
 {
@@ -181,6 +331,8 @@ std::string label(const Check& c)
         return p.value("plug", std::string("?")) + " is " + p.value("value", json()).dump();
     if (c.type == "nodeExists")
         return "A " + p.value("type", std::string("?")) + " exists";
+    if (c.type == "shape")
+        return std::format("Shape matches{} (within {}%)", on, int(std::round(100.0 * p.value("tolerance", 0.05))));
     return c.type;
 }
 
@@ -359,12 +511,12 @@ bool structural(const Check& c)
     return c.type == "meshExists" || c.type == "hasUVs" || c.type == "materialAssigned" || c.type == "nodeExists";
 }
 
-std::vector<Result> evaluate(const Step& step, bool structuralOnly)
+std::vector<Result> evaluate(const Step& step, bool structuralOnly, const Lesson* lesson)
 {
     std::vector<Result> out;
     for (const Check& c : step.checks)
         if (c.state == "accepted" && (!structuralOnly || structural(c)))
-            out.push_back(evaluate(c));
+            out.push_back(c.type == "shape" ? shapeCheck(c, lesson, &step) : evaluate(c));
     return out;
 }
 
@@ -383,6 +535,23 @@ json summarize()
     {
         MeshPtr m = meshOf(n);
         json e = {{"faces", m ? int(m->numFaces()) : 0}, {"uvs", m && hasUvLayer(*m, set)}};
+        if (m)
+        {
+            // Tells a reshaped mesh (moved points, same counts) from an untouched one.
+            uint64_t h = 1469598103934665603ull;
+            for (geo::Index p = 0; p < m->pointCapacity(); ++p)
+                if (m->pointValid(p))
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        const int64_t q = int64_t(std::llround(m->position(p)[k] * 1000.0));
+                        for (int b = 0; b < 8; ++b)
+                        {
+                            h ^= uint64_t(q >> (8 * b)) & 0xff;
+                            h *= 1099511628211ull;
+                        }
+                    }
+            e["hash"] = std::format("{:016x}", h);
+        }
         if (m && hasUvLayer(*m, set))
         {
             std::vector<uint8_t> flags;
@@ -436,6 +605,9 @@ std::vector<Check> suggest(const json& before, const json& after, const std::vec
         const int faces = a.value("faces", 0);
         if (created)
             add("meshExists", {{"node", name}});
+        // A new or reshaped mesh in a modelling step: its form against the step's ghost.
+        if (!anyUvCommand && !anyMaterialCommand && (created || b.value("faces", -1) != faces || a.value("hash", std::string()) != b.value("hash", std::string())))
+            add("shape", {{"node", name}, {"tolerance", 0.05}, {"anywhere", true}});
         if (created || b.value("faces", -1) != faces)
         {
             // A third either side: room for the learner's own take without accepting something else entirely.

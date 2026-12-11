@@ -18,6 +18,9 @@
  *   materialAssigned  {node?, material?}                   a material (that one) on some faces
  *   attribute         {plug, value, tolerance=1e-3}        getAttr(plug) equals value (numbers within tolerance)
  *   nodeExists        {type, min=1}                        nodes of a type
+ *   shape             {node?, tolerance=0.05, anywhere=true} the mesh's form matches the step's ghost of that mesh:
+ *                     95% of points (sampled along edges, both ways) within tolerance x the ghost's bounding diagonal;
+ *                     anywhere compares them centred, so the learner can build it elsewhere in the scene
  */
 namespace lila::learn::checks
 {
@@ -39,8 +42,8 @@ LILA_SCENE_API std::string label(const Check& check);
 LILA_SCENE_API Result evaluate(const Check& check);
 /** Whether a check only asks that the work exists (a mesh, UVs, a material), not how close it is. */
 LILA_SCENE_API bool structural(const Check& check);
-/** The step's accepted checks; only the structural ones for Make It Yours. */
-LILA_SCENE_API std::vector<Result> evaluate(const Step& step, bool structuralOnly = false);
+/** The step's accepted checks; only the structural ones for Make It Yours. Shape checks need the step's lesson. */
+LILA_SCENE_API std::vector<Result> evaluate(const Step& step, bool structuralOnly = false, const Lesson* lesson = nullptr);
 LILA_SCENE_API bool allPass(const std::vector<Result>& results);
 
 /** The scene's meshes, materials and counts, as the recorder stores at each marker: {meshes: {name: {...}}}. */
