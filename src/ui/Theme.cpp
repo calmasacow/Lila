@@ -50,6 +50,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -1180,7 +1181,10 @@ QWidget* makeStartPage(QWidget* parent, std::function<std::string()>& choice, st
     layout->addSpacing(8);
 
     QRadioButton* lesson = nullptr;
-    if (const learn::Lesson* l = learn::library::find(apprentice::kFirstLesson))
+    // Scripted and test runs have nobody to follow a lesson.
+    const char* noUi = std::getenv("LILA_CRASH_NO_UI");
+    const bool scripted = noUi && *noUi && *noUi != '0';
+    if (const learn::Lesson* l = scripted ? nullptr : learn::library::find(apprentice::kFirstLesson))
     {
         const QString minutes = l->minutes > 0 ? QString(" About %1 minutes,").arg(l->minutes) : QString();
         lesson = startChoice("Learn the basics: make a teddy bear",
