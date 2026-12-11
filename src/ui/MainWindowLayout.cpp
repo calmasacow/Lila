@@ -105,7 +105,7 @@ void MainWindow::applyChromePrefs()
     if (!shelf)
         return;
     shelf->toggleViewAction()->setEnabled(showShelf);
-    shelf->toggleViewAction()->setToolTip(showShelf ? QString() : "Hidden by Preferences > Interface > Show shelf. ` still opens the floating shelf.");
+    shelf->toggleViewAction()->setToolTip(showShelf ? QString() : "Hidden by Preferences > Interface > Window > Shelf. ` still opens the floating shelf.");
     if (showShelf == mShelfShown)
         return;
     mShelfShown = showShelf;

@@ -1263,7 +1263,7 @@ public:
         mQuickOverlay->setCheckable(true);
         mQuickOverlay->setAutoRaise(true);
         mQuickOverlay->setChecked(quickMaskOverlay::style().shown);
-        mQuickOverlay->setToolTip("Overlay: tint what the quick mask leaves out (colour and opacity in Preferences > General > Textures)");
+        mQuickOverlay->setToolTip("Overlay: tint what the quick mask leaves out (colour and opacity in Preferences > Viewport > Quick Mask)");
         connect(mQuickOverlay, &QToolButton::toggled, this, [](bool on) { quickMaskOverlay::setShown(on); });
         // The action, the command and Preferences flip it too.
         const int overlayListener = PrefStore::get().onChanged([button = QPointer<QToolButton>(mQuickOverlay)](const std::string&) {
@@ -5226,7 +5226,7 @@ void registerTexturePaintUi()
                           brushChanged();
                       },
                   .doc = "Show or hide the tint over what the quick mask leaves out, on the meshes and in the 2D View. Its colour and "
-                         "opacity are in Preferences > General > Textures.",
+                         "opacity are in Preferences > Viewport > Quick Mask.",
                   .checked = [] { return quickMaskOverlay::style().shown; },
                   .icon = "eye",
                   .keywords = {"quick mask", "mask overlay", "selection tint", "rubylith"}});

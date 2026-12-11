@@ -9,6 +9,12 @@
        {"action": "modifier.autoBevel", "why": "Bevels the hard edges for you and updates as you keep modelling."},
        {"action": "mesh.setNormalAngle", "why": "Sets smooth and hard edges from their angle so the shading reads right."}
      ]},
+    {"id": "model.debevel", "area": "model", "title": "Live bevels on an imported mesh", "summary": "Swap the bevels baked into a mesh from another app for live ones you can change.", "keywords": ["debevel", "unbevel", "remove bevel", "chamfer", "import", "maya", "fbx", "hard surface"], "layout": "Model", "panel": "modelingToolkit",
+     "steps": [
+       {"action": "file.import", "why": "Bring in the mesh with its baked bevels."},
+       {"action": "mesh.debevel", "why": "Collapses the bevels to sharp edges and bevels them again live, at the width it measured."},
+       {"action": "debevel.editStrips", "why": "Add strips it missed or drop ones it should keep, with normal face selection."}
+     ]},
     {"id": "model.clay", "area": "model", "title": "Rough shapes from blobs", "summary": "Sculpt rough forms from soft shapes that blend together, then turn them into a mesh.", "keywords": ["blob", "sdf", "metaball", "concept", "blockout", "organic"], "layout": "Model", "docs": "clay",
      "steps": [
        {"action": "clay.create", "why": "Start a clay object."},

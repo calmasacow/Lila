@@ -365,7 +365,7 @@ void registerAnimationUi()
         std::string id = "anim.speed." + name;
         actions::add({.id = id, .label = std::string(anim::speedLabel(speed)), .category = "Animation",
                       .run = [name] { runUi("playbackOptions", {{"playbackSpeed", name}}); },
-                      .doc = "Playback speed (also in Preferences > Time Slider and the time slider's right-click menu).",
+                      .doc = "Playback speed (also in Preferences > Animation and the time slider's right-click menu).",
                       .python = "playbackOptions(playbackSpeed='" + name + "')"});
     }
     actions::add({.id = "anim.speed.custom", .label = "Custom Speed...", .category = "Animation",

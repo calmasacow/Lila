@@ -1719,7 +1719,7 @@ bool connectReference(const std::string& retopo, const scene::Node& ref)
     {
         ops::execute("retopoDrawSetReference", {{"mesh", retopo}, {"reference", ref.path()}, {"create", true}}, CallSource::UI);
     }
-    catch (const CommandError& e)
+    catch (const std::exception& e)
     {
         log::error("{}", e.what());
         return false;

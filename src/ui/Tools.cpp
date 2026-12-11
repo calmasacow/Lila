@@ -216,7 +216,7 @@ void registerActions()
                   },
                   .doc = "Release half of the pivot key. After a hold it returns the manipulator to moving the object. After a tap it leaves pivot editing toggled."});
     actions::add({.id = "tool.cloneDragOn", .label = "Clone Drag (hold)", .category = "Tools", .run = [] { setCloneDrag(true); },
-                  .doc = "While held, dragging a manipulator handle duplicates the selected objects and moves the copies. On faces and edges it extrudes them and moves the extruded ones. While Shift-drag clones (Preferences > Manipulators, on by default), it gives fine control instead.",
+                  .doc = "While held, dragging a manipulator handle duplicates the selected objects and moves the copies. On faces and edges it extrudes them and moves the extruded ones. While Shift-drag clones (Preferences > Tools > Manipulators, on by default), it gives fine control instead.",
                   .keywords = {"extrude drag", "shift extrude", "duplicate drag", "alt drag"}});
     actions::add({.id = "tool.cloneDragOff", .label = "End Clone Drag", .category = "Tools", .run = [] { setCloneDrag(false); },
                   .doc = "Returns manipulator drags to moving the selected objects themselves."});

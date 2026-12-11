@@ -498,7 +498,7 @@ void IconBar::rebuild()
             continue;
         }
         auto* button = new BarButton(this);
-        button->setIconSize(iconSize);
+        button->setIconSize(item->iconSize > 0 ? QSize(item->iconSize, item->iconSize) : iconSize);
         button->dropBelow = mOrientation == Qt::Horizontal;
         const QIcon ic = icon(QString::fromStdString(item->icon));
         if (!item->action.empty())

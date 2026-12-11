@@ -67,6 +67,8 @@ private:
     QToolButton* mClose = nullptr;
     bool mConnected = false;
     int mWidth = 0;
+    /** The icon bar's size hint at the last relayout: its overflow showing or hiding items leaves it unchanged. */
+    QSize mItemsHint;
     int mPrefListener = 0;
 };
 } // namespace lila::ui

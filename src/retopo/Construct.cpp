@@ -14,7 +14,7 @@ namespace lila::retopo
 {
 namespace
 {
-constexpr std::array<const char*, 7> kKindNames = {"patch", "strip", "stroke", "bridge", "sweep", "cylinder", "region"};
+constexpr std::array<const char*, 8> kKindNames = {"patch", "strip", "stroke", "bridge", "sweep", "cylinder", "region", "loops"};
 
 /** The existing point within weld of p, else a new one. */
 Index pointNear(geo::Mesh& m, const glm::dvec3& p, double weld)
@@ -133,7 +133,7 @@ StitchResult stitchConstruct(geo::Mesh& mesh, const GenResult& gen, int id, doub
     StitchResult out;
     std::vector<glm::dvec3> pos = gen.positions;
     // With symmetry the construct keeps the half most of it lies in, clamped to the plane, and the mirror builds the other.
-    std::vector<uint8_t> beyond(pos.size(), 0);
+    std::vector<uint8_t> beyond(pos.size(), 0), onPlane(pos.size(), 0);
     if (symmetry)
     {
         double ahead = 0.0, behind = 0.0;
@@ -145,14 +145,18 @@ StitchResult stitchConstruct(geo::Mesh& mesh, const GenResult& gen, int id, doub
         for (size_t i = 0; i < pos.size(); ++i)
         {
             const double d = symmetry->distance(pos[i]) * side;
-            beyond[i] = d <= -tol;
+            // Within snap of the plane counts as on it from either side, so a point a hair past it doesn't drop its faces.
+            beyond[i] = d <= -planeSnap;
+            onPlane[i] = !beyond[i] && d < planeSnap;
             if (d < planeSnap)
                 pos[i] = symmetry->project(pos[i]);
         }
     }
 
+    // A face on the far side goes, even where it touches the plane: once clamped it would lie flat in it.
     auto dropped = [&](const std::vector<Index>& face) {
-        return std::all_of(face.begin(), face.end(), [&](Index i) { return beyond[i] != 0; });
+        return std::any_of(face.begin(), face.end(), [&](Index i) { return beyond[i] != 0; }) &&
+               std::all_of(face.begin(), face.end(), [&](Index i) { return beyond[i] || onPlane[i]; });
     };
     std::vector<uint8_t> used(pos.size(), 0);
     for (const std::vector<Index>& face : gen.faces)

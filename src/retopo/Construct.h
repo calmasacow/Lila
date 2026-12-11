@@ -37,6 +37,7 @@ enum class ConstructKind : uint8_t
     Sweep,
     Cylinder,
     Region,
+    Loops,
 };
 
 LILA_SCENE_API const char* constructKindName(ConstructKind k);
@@ -153,7 +154,34 @@ struct RegionSpec
     std::vector<glm::dvec3> border;
 };
 
-using ConstructSpec = std::variant<PatchSpec, StripSpec, StrokeSpec, BridgeSpec, SweepSpec, CylinderSpec, RegionSpec>;
+/**
+ * Rings round an opening such as a mouth, eye or nostril: the closed line drawn round it, then rings offset out from it
+ * (and in toward its middle) along the surface. Every ring has the same points, so corners line up through all of them.
+ */
+struct LoopsSpec
+{
+    /** The line round the opening, closed. */
+    std::vector<glm::dvec3> knots;
+    /** Per knot: nonzero where the line makes a corner, such as a mouth corner. */
+    std::vector<uint8_t> corners;
+    /** Knots every ring has a point at without a corner there, such as where the line crosses the symmetry plane. */
+    std::vector<int> anchors;
+    /** Extra points packed in on each side of every corner, so more edges fan out of a mouth corner. */
+    int cornerPoints = 0;
+    /** Per knot, extra points packed in on each side of it, on top of cornerPoints. */
+    std::vector<int> extra;
+    /** Points round every ring; zero or negative from the length and spacing (kept even). */
+    int points = 0;
+    /** Rings out from the line, and in from it toward the opening's middle. */
+    int rings = 3;
+    int inner = 0;
+    /** Distance between rings; zero or negative takes the edge length. */
+    double spacing = 0.0;
+    /** How far the outward rings reach from the line, split evenly between them; zero or negative is rings times spacing. */
+    double width = 0.0;
+};
+
+using ConstructSpec = std::variant<PatchSpec, StripSpec, StrokeSpec, BridgeSpec, SweepSpec, CylinderSpec, RegionSpec, LoopsSpec>;
 
 LILA_SCENE_API ConstructKind constructKind(const ConstructSpec& spec);
 
@@ -179,7 +207,7 @@ struct GenResult
     std::vector<Index> poles;
     /** Patch only: how many variants it can cycle through. */
     int variants = 0;
-    /** The counts it settled on: per side for a patch; along and rows for a strip or bridge; rows for a sweep. */
+    /** The counts it settled on: per side for a patch; along and rows for a strip or bridge; rows for a sweep; points for loops. */
     std::vector<int> sideCounts;
     std::string error;
     bool ok() const { return error.empty(); }

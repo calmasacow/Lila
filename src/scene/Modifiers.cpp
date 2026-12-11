@@ -13,6 +13,7 @@
 #include "scene/AttrBuilders.h"
 #include "scene/AutoBevel.h"
 #include "scene/Components.h"
+#include "scene/Debevel.h"
 #include "scene/ExtrudeModifier.h"
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
@@ -629,6 +630,7 @@ void registerTypes()
         types::registerType(std::move(t));
     }
     autoBevel::registerTypes();
+    debevel::registerTypes();
     extrudeModifier::registerTypes();
     splitRingsModifier::registerTypes();
     registerTransferModifier();
@@ -686,6 +688,7 @@ NodeId add(Graph& g, NodeId meshId, const std::string& kind, const json& params)
 void registerCommands()
 {
     autoBevel::registerCommands();
+    debevel::registerCommands();
     splitRingsModifier::registerCommands();
     registerStackCommands();
     using T = ArgType;

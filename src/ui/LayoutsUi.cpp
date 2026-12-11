@@ -107,6 +107,7 @@ QString originLabel(const layouts::Entry& e)
     {
     case layouts::Origin::BuiltIn: return "Built in";
     case layouts::Origin::Extension: return "Extension";
+    case layouts::Origin::Studio: return e.shadowsBuiltIn ? "Studio (replaces built in)" : "Studio";
     case layouts::Origin::User: return e.shadowsBuiltIn ? "User (replaces built in)" : "User";
     case layouts::Origin::Workspace: return e.shadowsBuiltIn ? "Folder (replaces built in)" : "Folder";
     }
@@ -831,7 +832,7 @@ void LayoutController::manage()
     };
     auto updateButtons = [&] {
         const layouts::Entry* e = selected();
-        bool saved = e && e->origin != layouts::Origin::BuiltIn && e->origin != layouts::Origin::Extension;
+        bool saved = e && e->origin != layouts::Origin::BuiltIn && e->origin != layouts::Origin::Extension && e->origin != layouts::Origin::Studio;
         applyButton->setEnabled(e);
         shelfButton->setEnabled(e);
         renameButton->setEnabled(saved);

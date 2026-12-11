@@ -106,6 +106,13 @@ std::vector<Field> fieldsFor(ConstructKind k)
                 {"rowDensity", "Row Density", 'd', 0.1, 10, 1, -1, "Rows between rings. 1 keeps quads near square.", "", true},
                 {"capStart", "Cap Start", 'b', 0, 1, 0, -1, "Fill the first ring with a patch."},
                 {"capEnd", "Cap End", 'b', 0, 1, 0, -1, "Fill the last ring with a patch."}};
+    case ConstructKind::Loops:
+        return {{"points", "Points", 'i', 0, 999, 0, 0, "Points round every ring, kept even; 0 from the spacing."},
+                {"rings", "Rings", 'i', 0, 50, 3, -1, "Rings out from the line, splitting Width between them.", "", true},
+                {"width", "Width", 'd', 0.0, 1e5, 0, -1, "How far the rings reach out from the line; 0 is Rings times Spacing.", "cm"},
+                {"inner", "Inner", 'i', 0, 20, 0, -1, "Rings in from the line, toward the opening's middle.", "", true},
+                {"cornerPoints", "Corner Points", 'i', 0, 20, 0, -1, "Extra points either side of every corner, so more edges fan out of it. Shift-wheel over a knot adds them there only.", "", true},
+                {"spacing", "Spacing", 'd', 0.01, 1e5, 1, -1, "Distance between rings.", "cm"}};
     case ConstructKind::Region:
         return {{"targetFaces", "Faces", 'i', 0, 50000, 0, 0, "Faces the region aims for (Ctrl-wheel over it to step). Editing Edge Length switches back to that."},
                 {"edgeLength", "Edge Length", 'd', 0.01, 1e5, 1, -1, "Edge length the region aims for while Faces is on auto.", "cm"}};
@@ -272,7 +279,8 @@ TopologyToolkit::TopologyToolkit(QWidget* parent) : QWidget(parent)
     add("Session", sessionBox);
 
     add("Draw", topologyGroup({tile("retopo.draw", "pencil", "Draw", body), tile("topo.patch", "square-plus", "Patch", body),
-                               tile("topo.strip", "road", "Strip", body), tile("topo.stroke", "line", "Stroke", body),
+                               tile("topo.strip", "road", "Strip", body), tile("topo.loops", "target", "Loops", body),
+                               tile("topo.stroke", "line", "Stroke", body),
                                tile("topo.cylinder", "cylinder", "Cylinder", body), tile("topo.cap", "grid-pattern", "Cap", body),
                                tile("topo.pencil", "pencil-plus", "Pencil", body),
                                tile("topo.handles", "hand-move", "Handles", body), tile("topo.relax", "wave-sine", "Relax", body)},
@@ -286,9 +294,15 @@ TopologyToolkit::TopologyToolkit(QWidget* parent) : QWidget(parent)
     form->addRow("Edge Length", prefField("/topology/edgeLength", 0.0, 0.0, 1e5, 2, "cm", false,
                                           "Edge length new constructs aim for. 0 matches the retopo mesh's own", settingsBox));
     form->addRow("Strip Rows", prefField("/topology/stripRows", 1, 1, 50, 0, {}, true, "Quads across a new strip", settingsBox));
+    form->addRow("Loop Rings", prefField("/topology/loopsRings", 3, 0, 50, 0, {}, true, "Loops: rings out from a new line", settingsBox));
+    form->addRow("Inner Rings", prefField("/topology/loopsInner", 0, 0, 20, 0, {}, true, "Loops: rings in from a new line, toward the opening's middle", settingsBox));
     form->addRow("Cylinder Points", prefField("/topology/cylinderPoints", 8, 3, 512, 0, {}, true, "Points around a new cylinder's rings", settingsBox));
+    form->addRow("Pencil Width", prefField("/topology/pencil/width", 0.0, 0.0, 400.0, 0, "px", true,
+                                           "Pencil: new guides are drawn as bands this wide, to block out loop flow (Shift-wheel or B-drag with the Pencil). 0 draws a line", settingsBox));
+    form->addRow("Guide Opacity", prefField("/topology/pencil/opacity", 1.0, 0.0, 1.0, 2, {}, true,
+                                            "Pencil: how solid guides draw, so the reference shows through them", settingsBox));
     form->addRow("Lazy Radius", prefField("/topology/pencil/lazy", 10.0, 0.0, 200.0, 0, "px", true,
-                                          "Pencil: the line trails the cursor by this much, steadying it. 0 draws at the cursor", settingsBox));
+                                          "Lines you draw trail the cursor by this much, steadying them. 0 draws at the cursor", settingsBox));
     form->addRow("Smoothing", prefField("/topology/pencil/smoothing", 0.3, 0.0, 1.0, 2, {}, true,
                                         "Pencil: how much a finished stroke is smoothed", settingsBox));
     form->addRow("Even Size", prefField("/topology/relax/evenSize", 0.5, 0.0, 1.0, 2, {}, true,
@@ -427,6 +441,7 @@ QDoubleSpinBox* TopologyToolkit::prefField(const char* key, double def, double l
             PrefStore::get().set("general", key, int(std::lround(v)));
         else
             PrefStore::get().set("general", key, v);
+        viewportTools::requestRedraw();
     });
     return s;
 }

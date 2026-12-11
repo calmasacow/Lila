@@ -75,6 +75,8 @@ LILA_FOUNDATION_API size_t subscriberCount(Event event);
 LILA_FOUNDATION_API size_t subscriptionCount(std::string_view owner);
 /** Whether StartupComplete has been sent: a subscriber arriving later (a reload, a late load) runs at once instead. */
 LILA_FOUNDATION_API bool startupCompleted();
+/** Runs fn once startup has completed, after StartupComplete's subscribers; at once when it already has. Main thread. */
+LILA_FOUNDATION_API void afterStartup(std::function<void()> fn);
 
 /** "sceneSaved" and so on: the names Python and docs use. */
 LILA_FOUNDATION_API const char* name(Event event);

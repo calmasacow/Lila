@@ -75,9 +75,15 @@ lila_add_extension(lila_test_plain_owner_extension ID plainOwner UI
     MANIFEST ${CMAKE_CURRENT_SOURCE_DIR}/plain_owner/extension.json
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/plain_owner/PlainOwner.cpp
     OUTPUT_DIR ${CMAKE_BINARY_DIR}/tests/extensions/$<CONFIG>/native)
-add_executable(lila_ui_extension_tests main.cpp test_plain_owner.cpp)
+add_executable(lila_ui_extension_tests main.cpp test_plain_owner.cpp test_extension_ui_api.cpp)
 target_link_libraries(lila_ui_extension_tests PRIVATE LilaUI doctest::doctest)
 add_dependencies(lila_ui_extension_tests lila_test_plain_owner_extension)
 target_compile_definitions(lila_ui_extension_tests PRIVATE
     LILA_TEST_PLAIN_OWNER_PACKAGE="${CMAKE_BINARY_DIR}/tests/extensions/$<CONFIG>/native/plainOwner.lilaext")
+if(WIN32)
+    add_custom_command(TARGET lila_ui_extension_tests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_pyhome}/python3.dll ${_pyhome}/python${Python_VERSION_MAJOR}${Python_VERSION_MINOR}.dll $<TARGET_FILE_DIR:lila_ui_extension_tests>)
+endif()
 add_test(NAME lila_ui_extension_tests COMMAND lila_ui_extension_tests)
+add_test(NAME lila_extension_ui_api_python COMMAND lila_ui_extension_tests --no-skip "--test-case=extension UI API from Python*")
+add_test(NAME lila_extension_ui_api_actions COMMAND lila_ui_extension_tests --no-skip "--test-case=an action needs a function*")

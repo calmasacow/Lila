@@ -50,6 +50,7 @@ struct Item
     std::string action;
     std::string icon;  // a Tabler icon name, or the path of an .svg or .png
     std::string label; // the tooltip's title; the action's label when empty
+    int iconSize = 0;  // in pixels; 0 uses the bar's own size (16 on the top bar and status bar)
     /** Kind::Menu without `fill`: its rows, as action ids; "" adds a separator and "#Title" a section. */
     std::vector<std::string> menuActions;
     /** Kind::Menu: fills the menu each time it opens, instead of menuActions. */
