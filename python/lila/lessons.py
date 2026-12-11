@@ -20,7 +20,7 @@ from . import ops
 
 __all__ = ["list", "info", "record", "marker", "stop", "status", "from_recording", "draft", "open", "edit", "accept_checks", "accept_targets",
            "save", "rerecord", "run", "step", "next", "back", "close_enough", "do_it", "chapter", "pause", "resume", "end",
-           "verify", "replay", "progress", "reset"]
+           "verify", "replay", "notes", "note", "progress", "reset"]
 
 _list = list
 
@@ -192,6 +192,20 @@ def replay(folder=None, time=None, checkpoint=None):
     if folder is None:
         return ops.lessonReplay(**flags)
     return ops.lessonReplay(folder, **flags)
+
+
+def notes(folder=None):
+    """Every author's notes on a take's timeline (the draft's take when None), by time."""
+    if folder is None:
+        return ops.lessonNote()
+    return ops.lessonNote(folder)
+
+
+def note(time, text, folder=None):
+    """Adds a note at time seconds to your layer of a take's notes."""
+    if folder is None:
+        return ops.lessonNote(time=time, text=text)
+    return ops.lessonNote(folder, time=time, text=text)
 
 
 def progress(lesson_id):
