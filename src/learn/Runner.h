@@ -24,6 +24,8 @@ struct State
     bool paused = false;
     std::vector<checks::Result> results;
     bool passed = false; // every accepted check passes (or the step has none it can fail)
+    /** Make It Yours: only the structural checks run (a mesh exists, it has UVs, a material), not how close it is. */
+    bool makeItYours = false;
 };
 
 /**
@@ -52,6 +54,11 @@ LILA_SCENE_API bool closeEnough();
 LILA_SCENE_API bool doItForMe(std::string* err = nullptr);
 /** Opens the chapter's start checkpoint and goes to its first step. */
 LILA_SCENE_API bool skipToChapter(int chapter, std::string* err = nullptr);
+/**
+ * Switches between Follow (every check) and Make It Yours (structural checks only) and remembers it for the lesson.
+ * False when the lesson locks its mode (lesson.json "modeLocked").
+ */
+LILA_SCENE_API bool setMakeItYours(bool on);
 LILA_SCENE_API bool goToStep(const std::string& stepId, bool openStart = false, std::string* err = nullptr);
 
 /** state() and the step as JSON, for Python and MCP. */

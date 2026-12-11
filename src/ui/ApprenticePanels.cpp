@@ -198,12 +198,15 @@ public:
         mBar->setFixedHeight(3);
         outer->addWidget(mBar);
 
+        mUpdated = dimLabel("Updated since you did it", this);
+        mUpdated->setVisible(false);
         mTitle = new QLabel(this);
         mTitle->setWordWrap(true);
         QFont f = mTitle->font();
         f.setPointSizeF(f.pointSizeF() * 1.15);
         f.setWeight(QFont::DemiBold);
         mTitle->setFont(f);
+        outer->addWidget(mUpdated);
         outer->addWidget(mTitle);
 
         mText = new QLabel(this);
@@ -290,6 +293,7 @@ public:
         const learn::Step* s = learn::runner::step();
         const bool on = st.active && l && s;
         mEmpty->setVisible(!on);
+        mUpdated->setVisible(false);
         for (QWidget* w : std::initializer_list<QWidget*>{mChapter, mCount, mPause, mMore, mBar, mTitle, mText, mNext, mClose, mShow, mDo})
             w->setVisible(on);
         mResume->setVisible(on && st.paused);
@@ -312,13 +316,14 @@ public:
         mText->setText(richStepText(s->text));
         mText->setVisible(!s->text.empty());
 
-        size_t r = 0;
+        const learn::progress::StepState progressState = learn::progress::step(*l, *s);
+        mUpdated->setVisible(progressState.updated);
         for (const learn::Check& c : s->checks)
         {
-            if (c.state != "accepted")
+            if (c.state != "accepted" || (st.makeItYours && !learn::checks::structural(c)))
                 continue;
-            const learn::checks::Result* res = r < st.results.size() ? &st.results[r] : nullptr;
-            ++r;
+            auto found = std::ranges::find_if(st.results, [&](const learn::checks::Result& x) { return x.id == c.id; });
+            const learn::checks::Result* res = found != st.results.end() ? &*found : nullptr;
             auto* row = new QHBoxLayout;
             row->setSpacing(6);
             auto* mark = new QLabel(this);
@@ -333,7 +338,11 @@ public:
                 controls::setRole(name, "dim");
             text->addWidget(name);
             if (res && !res->pass && !res->detail.empty())
-                text->addWidget(dimLabel(qs(res->detail), this));
+            {
+                // How close, so a learner one face off knows they're nearly there.
+                const QString close = res->score > 0.0 && !res->error ? QString("%1% there. ").arg(int(res->score * 100)) : QString();
+                text->addWidget(dimLabel(close + qs(res->detail), this));
+            }
             row->addLayout(text, 1);
             mChecks->addLayout(row);
         }
@@ -391,6 +400,14 @@ private:
             });
             a->setToolTip("Opens the chapter's starting scene");
         }
+        QAction* mine = m->addAction("Make It Yours", [](bool on) {
+            runUi("lessonRun", {{"mode", on ? "makeItYours" : "follow"}});
+            refreshStep();
+        });
+        mine->setCheckable(true);
+        mine->setChecked(learn::runner::state().makeItYours);
+        mine->setEnabled(!l->extra.value("modeLocked", false));
+        mine->setToolTip("Only check that the work exists, not how close it is to the lesson's. For making your own version.");
         m->addAction(icon("refresh"), "Restart Step", [] {
             if (const learn::Step* s = learn::runner::step())
             {
@@ -414,6 +431,7 @@ private:
     QToolButton* mGhost;
     QToolButton* mMore;
     QProgressBar* mBar;
+    QLabel* mUpdated;
     QLabel* mTitle;
     QLabel* mText;
     QVBoxLayout* mChecks;

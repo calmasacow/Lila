@@ -37,8 +37,10 @@ LILA_SCENE_API std::vector<std::string> types();
 LILA_SCENE_API std::string label(const Check& check);
 
 LILA_SCENE_API Result evaluate(const Check& check);
-/** The step's accepted checks. */
-LILA_SCENE_API std::vector<Result> evaluate(const Step& step);
+/** Whether a check only asks that the work exists (a mesh, UVs, a material), not how close it is. */
+LILA_SCENE_API bool structural(const Check& check);
+/** The step's accepted checks; only the structural ones for Make It Yours. */
+LILA_SCENE_API std::vector<Result> evaluate(const Step& step, bool structuralOnly = false);
 LILA_SCENE_API bool allPass(const std::vector<Result>& results);
 
 /** The scene's meshes, materials and counts, as the recorder stores at each marker: {meshes: {name: {...}}}. */

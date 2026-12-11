@@ -513,6 +513,7 @@ void registerCommands()
                   {"chapter", "", T::Int, nullptr, "Skip to this chapter (0 based), opening its start."},
                   {"step", "", T::String, nullptr, "Go to this step."},
                   {"check", "", T::Bool, false, "Run the step's checks now."},
+                  {"mode", "", T::String, nullptr, "follow runs every check. makeItYours runs only the structural ones.", {"follow", "makeItYours"}},
                   {"pause", "", T::Bool, false, "Pause (saves your scene)."},
                   {"resume", "", T::Bool, false, "Resume after a pause."},
                   {"stop", "", T::Bool, false, "Stop the lesson (saves your scene)."}},
@@ -523,6 +524,8 @@ void registerCommands()
                 throw CommandError("lessonRun: " + err);
             if (a.get<bool>("doIt") && !runner::doItForMe(&err))
                 throw CommandError("lessonRun: " + err);
+            if (a.has("mode") && !runner::setMakeItYours(a.get<std::string>("mode") == "makeItYours"))
+                throw CommandError("lessonRun: this lesson keeps one mode");
             if (a.get<bool>("check"))
                 runner::refresh();
             if (a.get<bool>("closeEnough"))

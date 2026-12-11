@@ -354,11 +354,16 @@ Result evaluate(const Check& c)
     }
 }
 
-std::vector<Result> evaluate(const Step& step)
+bool structural(const Check& c)
+{
+    return c.type == "meshExists" || c.type == "hasUVs" || c.type == "materialAssigned" || c.type == "nodeExists";
+}
+
+std::vector<Result> evaluate(const Step& step, bool structuralOnly)
 {
     std::vector<Result> out;
     for (const Check& c : step.checks)
-        if (c.state == "accepted")
+        if (c.state == "accepted" && (!structuralOnly || structural(c)))
             out.push_back(evaluate(c));
     return out;
 }

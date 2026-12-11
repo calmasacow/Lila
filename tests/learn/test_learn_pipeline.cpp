@@ -132,6 +132,15 @@ TEST_CASE("a recording becomes a lesson that verifies and can be followed")
     REQUIRE(runner::doItForMe(&err));
     CHECK(runner::state().passed);
     CHECK(std::ranges::count(events, std::string("finished")) == 1);
+
+    // Make It Yours: only structural checks, so the extrude step's face count no longer applies.
+    REQUIRE(runner::goToStep("s2", true, &err));
+    CHECK_FALSE(runner::state().passed);
+    REQUIRE(runner::setMakeItYours(true));
+    CHECK(runner::state().passed);
+    CHECK(progress::mode("test-cube") == "makeItYours");
+    REQUIRE(runner::setMakeItYours(false));
+    CHECK_FALSE(runner::state().passed);
     CHECK(std::ranges::count(events, std::string("chapterDone")) == 2);
 
     // Resume lands in the learner's own scene at the saved step.
@@ -139,7 +148,7 @@ TEST_CASE("a recording becomes a lesson that verifies and can be followed")
     runner::stop();
     CHECK(fs::exists(progress::scenePath("test-cube")));
     REQUIRE(runner::start("test-cube", true, &err));
-    CHECK(runner::step()->id == "s3");
+    CHECK(runner::step()->id == "s2");
     CHECK(scene::Graph::current().find("box") != nullptr);
     runner::stop();
     runner::removeListener(listener);

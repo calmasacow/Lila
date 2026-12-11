@@ -235,6 +235,18 @@ void reset(const std::string& id)
     save();
 }
 
+std::string mode(const std::string& id)
+{
+    const json* e = existing(id);
+    return e ? e->value("mode", std::string()) : std::string();
+}
+
+void setMode(const Lesson& lesson, const std::string& m)
+{
+    entry(lesson.id)["mode"] = m;
+    save();
+}
+
 json raw(const std::string& id)
 {
     const json* e = existing(id);

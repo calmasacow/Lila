@@ -5726,7 +5726,7 @@ def lessonRerecord(step: str | None = None, start: bool | None = None, stop: boo
         cancel: Stop and throw the take away. Default False.
     """
 
-def lessonRun(start: str | None = None, fresh: bool | None = None, next: bool | None = None, back: bool | None = None, closeEnough: bool | None = None, doIt: bool | None = None, chapter: int | None = None, step: str | None = None, check: bool | None = None, pause: bool | None = None, resume: bool | None = None, stop: bool | None = None) -> Any:
+def lessonRun(start: str | None = None, fresh: bool | None = None, next: bool | None = None, back: bool | None = None, closeEnough: bool | None = None, doIt: bool | None = None, chapter: int | None = None, step: str | None = None, check: bool | None = None, mode: str | None = None, pause: bool | None = None, resume: bool | None = None, stop: bool | None = None) -> Any:
     """Follow a lesson as a learner. Each flag is one thing a learner does in the step panel. Returns where the lesson stands, with each check's result.
 
     Args:
@@ -5739,6 +5739,7 @@ def lessonRun(start: str | None = None, fresh: bool | None = None, next: bool | 
         chapter: Skip to this chapter (0 based), opening its start.
         step: Go to this step.
         check: Run the step's checks now. Default False.
+        mode: follow runs every check. makeItYours runs only the structural ones. One of 'follow', 'makeItYours'.
         pause: Pause (saves your scene). Default False.
         resume: Resume after a pause. Default False.
         stop: Stop the lesson (saves your scene). Default False.

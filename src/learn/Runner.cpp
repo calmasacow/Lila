@@ -36,14 +36,6 @@ Step* current()
     return gState.step >= 0 && gState.step < int(steps.size()) ? &steps[gState.step] : nullptr;
 }
 
-bool stepHasChecks(const Step& s)
-{
-    for (const Check& c : s.checks)
-        if (c.state == "accepted")
-            return true;
-    return false;
-}
-
 void setStep(int chapter, int index)
 {
     gState.chapter = chapter;
@@ -133,6 +125,13 @@ bool start(const std::string& id, bool resumeIt, std::string* err)
     gState = {};
     gState.lesson = id;
     gState.active = true;
+    {
+        // The lesson's default mode, unless the learner picked one and the lesson doesn't lock it.
+        std::string m = gLesson.extra.value("mode", std::string("follow"));
+        if (!gLesson.extra.value("modeLocked", false) && !progress::mode(id).empty())
+            m = progress::mode(id);
+        gState.makeItYours = m == "makeItYours";
+    }
 
     std::string stepId = resumeIt ? progress::resumeStep(gLesson) : std::string();
     int chapter = 0, index = 0;
@@ -224,10 +223,10 @@ const std::vector<checks::Result>& refresh()
     Step* s = current();
     if (!s || gState.paused)
         return gState.results;
-    gState.results = checks::evaluate(*s);
+    gState.results = checks::evaluate(*s, gState.makeItYours);
     const bool was = gState.passed;
-    gState.passed = stepHasChecks(*s) ? checks::allPass(gState.results) : true;
-    if (gState.passed && !was && stepHasChecks(*s))
+    gState.passed = gState.results.empty() || checks::allPass(gState.results);
+    if (gState.passed && !was && !gState.results.empty())
     {
         if (!progress::step(gLesson, *s).done)
             markDone(false);
@@ -243,8 +242,8 @@ bool next()
         return false;
     if (!gState.passed)
         return false;
-    // A step with nothing to check counts once the learner moves past it.
-    if (!stepHasChecks(*s))
+    // A step with nothing to check (in this mode) counts once the learner moves past it.
+    if (gState.results.empty())
         markDone(false);
     if (gState.step + 1 < int(gLesson.chapters[gState.chapter].steps.size()))
         setStep(gState.chapter, gState.step + 1);
@@ -331,6 +330,18 @@ bool skipToChapter(int chapter, std::string* err)
     return true;
 }
 
+bool setMakeItYours(bool on)
+{
+    if (!gState.active || gLesson.extra.value("modeLocked", false))
+        return false;
+    gState.makeItYours = on;
+    progress::setMode(gLesson, on ? "makeItYours" : "follow");
+    gState.passed = false;
+    refresh();
+    emit("mode", {{"makeItYours", on}});
+    return true;
+}
+
 bool goToStep(const std::string& stepId, bool open, std::string* err)
 {
     int c = 0, i = 0;
@@ -362,6 +373,7 @@ json status()
     j["title"] = s->title;
     j["text"] = s->text;
     j["passed"] = gState.passed;
+    j["mode"] = gState.makeItYours ? "makeItYours" : "follow";
     j["stepsDone"] = progress::stepsDone(gLesson);
     json results = json::array();
     for (const checks::Result& r : gState.results)

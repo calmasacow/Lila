@@ -46,6 +46,9 @@ LILA_SCENE_API bool markFinished(const Lesson& lesson);
 /** Marks a chapter's completion as reported; returns true the first time. */
 LILA_SCENE_API bool markChapterReported(const Lesson& lesson, int chapter);
 LILA_SCENE_API void reset(const std::string& lessonId);
+/** The learner's mode for a lesson: "follow" or "makeItYours"; empty when they never picked one. */
+LILA_SCENE_API std::string mode(const std::string& lessonId);
+LILA_SCENE_API void setMode(const Lesson& lesson, const std::string& mode);
 
 /** Progress for one lesson as stored, null for none. */
 LILA_SCENE_API json raw(const std::string& lessonId);
