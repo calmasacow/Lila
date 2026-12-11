@@ -17,6 +17,7 @@ Plan: `C:\Users\Jared\.claude\plans\enumerated-watching-quilt.md` is an index; e
 - Option box: `ops::options::setOverride` (labels, ranges, layout, editors) in `src/ops/CommandOptions.*`, fields drawn by `src/ui/FlagFields.cpp`.
 - Attribute Editor: plain attributes appear automatically; a custom section is `attributeEditor::addSection(type, title, factory)` (`src/ui/AttributeEditor.h`).
 - Action, menu item, hotkey: `actions::add` (`src/ui/Actions.h`). Panels: `panels::add` (`src/ui/Panels.h`).
+- Renames: no public name (command, flag, action, panel, node type, attr) is renamed or removed without registering the old name in `resources/aliases.json` (`src/core/Aliases.h`), with the version it changed in. Lessons, recordings, shelves and scripts depend on the old names.
 - Tests: doctest suites under `tests/` (`lila_tests` plus per-area executables such as `tests/curve`, `tests/docks`); add new files to that folder's CMakeLists.
 - Python stubs `python/lila/ops.pyi` regenerate at startup of lila/lilabatch; don't hand-edit.
 - Unreal materials (LilaLink, any feature): always ship a material function (`MF_...`) users drop into their own materials, and offer the generated material or instance as a second option built on that function. Never only a provided material; when touching an existing feature that ships only a material (VAT, Masonry, Trim Sheets, imposters), add its function.

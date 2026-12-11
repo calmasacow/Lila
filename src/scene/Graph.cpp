@@ -1,5 +1,6 @@
 #include "scene/Graph.h"
 
+#include "core/Aliases.h"
 #include "ops/Command.h"
 #include "ops/Undo.h"
 #include "core/Achievements.h"
@@ -964,6 +965,11 @@ PlugRef Graph::plug(std::string_view path) const
     if (element < 0)
         if (int k = -1, i = n->type().fileAttrIndex(attrName, &k); i >= 0 && k >= 0)
             return {n->id(), i, -1, k};
+    std::optional<std::string> renamed = aliases::resolve("attr", n->type().name + "." + std::string(attrName));
+    if (!renamed)
+        renamed = aliases::resolve("attr", "*." + std::string(attrName));
+    if (renamed && *renamed != attrName)
+        return plug(std::string(path.substr(0, dot)) + "." + *renamed + (element >= 0 ? "[" + std::to_string(element) + "]" : ""));
     throw std::invalid_argument("'" + n->name() + "' has no attribute '" + std::string(attrName) + "'");
 }
 

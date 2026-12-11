@@ -14,6 +14,7 @@ target_link_libraries(lila_crashkit PUBLIC ${LILA_CRASHKIT_LIBS})
 lila_module(lila_core Foundation
     ${LILA_CRASHKIT_SOURCES}
     Achievements.cpp
+    Aliases.cpp
     CrashHandler.cpp
     Dds.cpp
     DdsEncode.cpp

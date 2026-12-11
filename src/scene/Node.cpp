@@ -1,3 +1,4 @@
+#include "core/Aliases.h"
 #include "pointcloud/PointCloudNode.h"
 #include "splat/SplatNode.h"
 #include "scene/Node.h"
@@ -209,8 +210,11 @@ const NodeType* find(std::string_view name)
     if (const NodeType* t = registry().find(name))
         return t;
     auto& aliases = fileAliases();
-    auto it = aliases.find(name);
-    return it == aliases.end() ? nullptr : registry().find(it->second);
+    if (auto it = aliases.find(name); it != aliases.end())
+        return registry().find(it->second);
+    if (std::optional<std::string> now = lila::aliases::resolve("nodeType", name))
+        return registry().find(*now);
+    return nullptr;
 }
 
 void addFileAlias(std::string_view oldName, std::string_view type)

@@ -1,5 +1,6 @@
 #include "ui/Actions.h"
 
+#include "core/Aliases.h"
 #include "ops/Command.h"
 #include "ops/CommandOptions.h"
 #include "core/ExtensionContext.h"
@@ -182,7 +183,11 @@ std::string statusLine(const std::string& id)
 
 const Action* find(const std::string& id)
 {
-    return registry().find(id);
+    if (const Action* a = registry().find(id))
+        return a;
+    if (std::optional<std::string> now = aliases::resolve("action", id))
+        return registry().find(*now);
+    return nullptr;
 }
 
 void setEnabledWhen(const std::string& id, std::function<bool()> enabled)

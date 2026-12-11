@@ -1,6 +1,7 @@
 #include "ops/Command.h"
 
 #include "ops/Undo.h"
+#include "core/Aliases.h"
 #include "core/Log.h"
 #include "core/MainQueue.h"
 #include "core/Profile.h"
@@ -93,6 +94,11 @@ Args normalize(const CommandDef& def, const json& call)
             if (f.name == key || (!f.shortName.empty() && f.shortName == key))
                 flag = &f;
         if (!flag)
+            if (std::optional<std::string> now = aliases::resolve("flag", def.name + "." + key))
+                for (const FlagDef& f : def.flags)
+                    if (f.name == *now)
+                        flag = &f;
+        if (!flag)
             throw CommandError(def.name + ": unknown flag '" + key + "'");
         if (!v.is_null() && !matches(flag->type, v))
             throw CommandError(def.name + ": bad value for '" + flag->name + "': " + v.dump());
@@ -183,7 +189,11 @@ void unregisterCommand(std::string_view name)
 
 const CommandDef* find(std::string_view name)
 {
-    return registry().find(name);
+    if (const CommandDef* def = registry().find(name))
+        return def;
+    if (std::optional<std::string> now = aliases::resolve("command", name))
+        return registry().find(*now);
+    return nullptr;
 }
 
 std::vector<const CommandDef*> all()
@@ -381,6 +391,7 @@ void setSelectionProvider(std::function<std::vector<std::string>()> fn)
 
 void registerBuiltins()
 {
+    aliases::loadBuiltins();
     registerCommand({
         .name = "undo",
         .doc = "Undo the last command.",
