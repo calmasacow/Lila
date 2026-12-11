@@ -1,6 +1,8 @@
 #include "ops/Command.h"
+#include "core/Events.h"
 #include "core/Log.h"
 #include "core/MainQueue.h"
+#include "core/Paths.h"
 #include "core/PrefStore.h"
 #include "core/Progress.h"
 #include "core/Version.h"
@@ -192,6 +194,16 @@ NB_MODULE(_lila, m)
 
     m.def("pref_locked", [](const std::string& file, const std::string& key) { return lila::PrefStore::get().isLocked(file, key); },
           nb::arg("file"), nb::arg("key"), "True when a studio folder locks the pref.");
+
+    m.def("startup_completed", [] { return lila::events::startupCompleted(); },
+          "True once the window, its layout and the extensions are ready (the startupComplete event has been sent).");
+
+    m.def("studio_dirs", [] {
+        std::vector<std::string> out;
+        for (const std::filesystem::path& d : lila::PrefStore::get().studioDirs())
+            out.push_back(lila::paths::toUtf8(d));
+        return out;
+    }, "The studio folders, most specific first.");
 
     m.def("scene_data", [](const std::string& key, nb::handle fallback) { return toPy(lila::scene::data::get(key, toJson(fallback))); },
           nb::arg("key"), nb::arg("default") = nb::none(), "A value saved in the scene file by set_scene_data.");

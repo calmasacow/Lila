@@ -76,18 +76,36 @@ def _install_maya():
     _pyside2.install()
 
 
-def _run_user_setup():
-    """userSetup.py from the user config dir, then from the workspace's .lila/."""
-    from . import _runner
-
-    roots = [os.environ.get("LILA_CONFIG_DIR") or _config_dir()]
+def script_dirs():
+    """The scripts/ folders startup scripts run from, in order: each studio folder (the most general first), the user config
+    dir, then the open workspace's .lila/."""
+    roots = list(reversed(getattr(_lila, "studio_dirs", lambda: [])()))
+    roots.append(os.environ.get("LILA_CONFIG_DIR") or _config_dir())
     ws = _lila.workspace()
     if ws:
         roots.append(os.path.join(ws, ".lila"))
-    for root in roots:
-        path = os.path.join(root, "scripts", "userSetup.py")
+    return [os.path.join(root, "scripts") for root in roots]
+
+
+def _run_scripts(file_name):
+    from . import _runner
+
+    for folder in script_dirs():
+        path = os.path.join(folder, file_name)
         if os.path.isfile(path):
+            print(f"Running {path}")
             _runner.run_file(path)
+
+
+def _run_user_setup():
+    """userSetup.py from every script folder, at Python boot: before extensions load and before the window exists."""
+    _run_scripts("userSetup.py")
+
+
+def run_user_ready():
+    """userReady.py from every script folder, once the window, its layout and the extensions are ready. Lila calls it
+    after the startupComplete event."""
+    _run_scripts("userReady.py")
 
 
 def _config_dir():

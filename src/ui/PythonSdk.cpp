@@ -4,6 +4,7 @@
 
 #include "core/Events.h"
 #include "core/Log.h"
+#include "ops/Command.h"
 #include "python/Python.h"
 #include "ui/Actions.h"
 #include "ui/AttributeEditor.h"
@@ -172,11 +173,22 @@ json dispatch(const std::string& op, const json& a, const std::vector<PyCall>& f
     {
         PyCall run = fn(0);
         Action action{.id = str(a, "id"), .label = str(a, "label", str(a, "id")), .category = str(a, "category", "Python"),
-                      .run = [run] {
-                          if (run)
-                              run(json::array());
-                      },
                       .doc = str(a, "doc"), .python = str(a, "python"), .icon = str(a, "icon")};
+        // A command action runs the command with its option box's remembered values, which actions::add supplies.
+        if (std::string command = str(a, "command"); !command.empty())
+        {
+            if (!ops::find(command))
+                throw std::invalid_argument("action " + action.id + ": no command named " + command);
+            action.command = command;
+            action.call = a.value("args", json::object());
+            if (action.python.empty())
+                action.python = ops::toPython(command, action.call);
+        }
+        else
+            action.run = [run] {
+                if (run)
+                    run(json::array());
+            };
         if (PyCall checked = fn(1))
             action.checked = [checked] {
                 try

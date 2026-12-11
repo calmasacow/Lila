@@ -18,21 +18,25 @@ Commands registered while an extension loads belong to it and are removed when i
 the positional args and the flags by long name. Flags not passed and without a default are left out, so Python
 defaults apply. Raise lila.CommandError to fail with a message.
 
-Extensions set to load at startup load before Lila's window exists. Build UI that needs the window (widgets you place
-yourself) from the "startupComplete" event, which runs once the window, its layout and the other extensions are ready.
-An extension subscribing after that (a reload, or one loaded later) is called straight away. Items added with
-lila.ui.add_bar_item, add_menu_item and add_panel need no waiting, because Lila places them when their bar, menu or dock
-appears.
+Extensions set to load at startup load before Lila's window exists. Actions, menus, menu items, bar items, panels and
+layouts from lila.ui need no waiting: Lila places them when their bar, menu or dock appears, keeps them through every
+rebuild, and removes them when the extension unloads. Code that needs the window itself (applying a layout, widgets you
+place yourself) goes in lila.events.when_ready(fn), which runs once the window, its layout and the other extensions are
+ready, or at once for a reload or a later load. Calls to applyLayout made earlier wait for that on their own.
 
     from lila import events, ui
 
-    def build_window_ui(event):
+    def build_window_ui():
         ...  # widgets of your own, placed with ui.main_window()
 
     def initialize_extension():
         ui.add_action("my.sync", sync, label="Sync")
         ui.add_bar_item("topBar", "my.sync", icon="refresh")
-        events.subscribe("startupComplete", build_window_ui)
+        events.when_ready(build_window_ui)
+
+Reloading an extension (reloadExtension, or a file watch) drops every module imported from its package folder, so the
+code on disk runs. A failed load logs the extension's name and the traceback, an event handler that raises logs the
+event and the extension, and an action that raises logs its label and the error.
 """
 
 import importlib.util
@@ -65,6 +69,7 @@ _TYPES = {bool: "bool", int: "int", float: "float", str: "str", list: "list", tu
 
 _loading = None  # extension whose initialize/uninitialize is running
 _modules = {}  # extension name -> module
+_roots = {}  # extension name -> the folder its code loads from
 
 
 def _native():
@@ -280,7 +285,17 @@ def _remove_ui(name):
 
 
 def _drop_modules(name):
-    for mod in [m for m in sys.modules if m == name or m.startswith(name + ".")]:
+    """The extension's modules, and every other module imported from its folder, so a reload runs the code on disk."""
+    root = _roots.pop(name, None)
+    prefix = os.path.normcase(os.path.abspath(root)) + os.sep if root else None
+
+    def ours(module_name, module):
+        if module_name == name or module_name.startswith(name + "."):
+            return True
+        path = getattr(module, "__file__", None)
+        return bool(prefix and path and os.path.normcase(os.path.abspath(path)).startswith(prefix))
+
+    for mod in [m for m, module in list(sys.modules.items()) if ours(m, module)]:
         del sys.modules[mod]
 
 
@@ -289,6 +304,10 @@ def _load(name, path):
     global _loading
     if name in _modules:
         return
+    # Files added since the last import (a new module beside the extension) are only found once the finders forget their listings.
+    importlib.invalidate_caches()
+    if os.path.isdir(path):
+        _roots[name] = path
     if os.path.isdir(path):
         spec = importlib.util.spec_from_file_location(
             name, os.path.join(path, "__init__.py"), submodule_search_locations=[path]

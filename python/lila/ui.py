@@ -18,7 +18,13 @@ attributes, and decorate a function with @panel to get a dockable window.
 
 import _lila
 
+API_VERSION = (1, 0)
+"""The version of this module's extension UI API, (major, minor). The minor number goes up when something is added; the
+major one when something an extension may use changes or goes away, which the release notes then list under Extension API changes."""
+
 __all__ = [
+    "API_VERSION",
+    "panel_widget",
     "run_action",
     "actions",
     "set_tool",
@@ -428,12 +434,23 @@ def _call(op, fns=(), **args):
     return json.loads(_lila_sdk.call(op, json.dumps(args), tuple(_wrap(f) for f in fns)))
 
 
-def add_action(id, fn, label=None, category="Python", doc="", owner=None, icon="", checked=None):
+def add_action(id, fn=None, label=None, category="Python", doc="", owner=None, icon="", checked=None, command="", args=None):
     """Register fn as the UI action `id`, so menus, hotkeys, marking menus and shelves can run it. `icon` is a Tabler icon name or an .svg or .png path, for menu rows.
     Pass checked to make it a toggle. It is a function returning whether it is on, shown as a check in menus and icon bars. For a choice
-    of several, add an action per option, each checked when its option is the current one."""
-    return _call("action.add", [lambda: fn(), checked], id=id, label=label or id, category=category,
-                 doc=doc or (fn.__doc__ or "").strip(), owner=_owner(owner), icon=icon)
+    of several, add an action per option, each checked when its option is the current one.
+
+    Instead of fn, pass command (a command's name, yours from extension.register_command or a built-in one) and args (the flags
+    it always gets). The action then runs that command, and its menu rows get an option box for the command's other flags,
+    which remembers what the user set:
+
+        add_action("studio.export", command="studioExport", args={"preset": "game"}, label="Export")
+    """
+    if fn is None and not command:
+        raise ValueError("add_action needs fn or command")
+    run = (lambda: fn()) if fn is not None else None
+    return _call("action.add", [run, checked], id=id, label=label or id, category=category,
+                 doc=doc or ((fn.__doc__ or "").strip() if fn is not None else ""), owner=_owner(owner), icon=icon,
+                 command=command, args=args or {})
 
 
 def remove_action(id):
@@ -506,6 +523,16 @@ def add_panel(id, build, title=None, area="right", icon="", open=True, docs="", 
     return _call("panel.add", [fill], id=id, title=title or id, area=area, icon=icon, open=open, docs=docs, owner=_owner(owner))
 
 
+def panel_widget(id):
+    """The widget inside the panel `id` (one of yours from add_panel, or one of Lila's), or None while it has no dock.
+    Look it up each time you need it rather than keeping it: Lila owns the widgets of its own panels and may rebuild
+    what is inside them, which leaves a kept PySide object pointing at a deleted widget."""
+    _, QtWidgets = _qt()
+    mw = main_window()
+    dock = mw.findChild(QtWidgets.QDockWidget, id) if mw is not None else None
+    return dock.widget() if dock is not None else None
+
+
 def remove_panel(id, owner=None):
     return _call("panel.remove", id=id, owner=_owner(owner))
 
@@ -540,7 +567,15 @@ def modes():
 
 
 def add_layout(name, layout, owner=None):
-    """A read-only layout (shaped like a saved one, or {"preset": {...}}), with a layout.apply.<name> action."""
+    """A read-only layout (shaped like a saved one, or {"preset": {...}}), with a layout.apply.<name> action. layout may
+    also be the path of a .json file, such as one Layouts > Save Layout wrote and a studio keeps in its own repository."""
+    import os
+
+    if isinstance(layout, (str, os.PathLike)):
+        import json
+
+        with open(layout, encoding="utf-8") as f:
+            layout = json.load(f)
     return _call("layout.add", name=name, layout=layout, owner=_owner(owner))
 
 

@@ -393,6 +393,8 @@ bool startPython(const Options& o)
 {
     std::vector<std::string> pyArgs{o.batchScript.empty() ? "lila" : o.batchScript};
     pyArgs.insert(pyArgs.end(), o.scriptArgs.begin(), o.scriptArgs.end());
+    if (!o.batch)
+        ui::layouts::expectGui();
     bool ok = python::init(pyArgs);
     if (ok)
         extensions::autoload();

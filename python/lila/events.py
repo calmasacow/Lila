@@ -15,7 +15,7 @@ the window is shown, its layout restored and the extensions loaded. A subscriber
 
 from . import ui as _ui
 
-__all__ = ["subscribe", "unsubscribe", "names"]
+__all__ = ["subscribe", "unsubscribe", "names", "when_ready"]
 
 
 def subscribe(event, fn, owner=None):
@@ -31,3 +31,9 @@ def unsubscribe(id):
 def names():
     """Every event name."""
     return _ui._call("event.names")
+
+
+def when_ready(fn, owner=None):
+    """Call fn() once the window, its layout and the extensions are ready, or at the next idle moment when they already are.
+    The place for UI work from userSetup.py or an extension's initialize_extension(). Returns an id for unsubscribe."""
+    return subscribe("startupComplete", lambda _event: fn(), owner=owner)

@@ -20,10 +20,20 @@ def _runner(function, args, kwargs):
 
 
 def executeDeferred(function, *args, **kwargs):
-    """Runs a callable, or Python source, when Lila is next idle."""
+    """Runs a callable, or Python source, when Lila is next idle. Called during startup (from userSetup.py, say), it waits
+    until the window, its layout and the extensions are ready, as Maya's waits for its UI."""
     from maya._ui import dialogs
 
-    dialogs.defer(_runner(function, args, kwargs))
+    run = _runner(function, args, kwargs)
+    if not getattr(_lila, "startup_completed", lambda: True)():
+        try:
+            from lila import events
+
+            events.subscribe("startupComplete", lambda _event: dialogs.defer(run), owner="python")
+            return
+        except RuntimeError:
+            pass  # batch: no window to wait for
+    dialogs.defer(run)
 
 
 def executeInMainThreadWithResult(function, *args, **kwargs):

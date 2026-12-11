@@ -60,6 +60,7 @@
 #include "ui/ScopesPanel.h"
 #include "ui/FocusTool.h"
 #include "ui/LayoutPencil.h"
+#include "ui/Layouts.h"
 #include "ui/ConformTool.h"
 #include "ui/TexturePaintTool.h"
 #include "ui/BakerPanel.h"
@@ -348,10 +349,13 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     {
         MainWindow window;
         window.show();
+        layouts::setWindowReady();
         // One callback, in order: a -c command must not run inside the scene load's event pumping.
         QTimer::singleShot(0, &window, [&window, &opts, stale, startupScene] {
-            // lila.ops was built at Python boot, before the UI registered its own commands.
-            python::run("__import__('lila.ops', fromlist=['refresh']).refresh()", "<startup>");
+            // lila.ops and its stubs were built at Python boot, before the UI registered its own commands.
+            python::run("__import__('lila.ops', fromlist=['refresh']).refresh()\n"
+                        "try:\n    __import__('lila._stubgen', fromlist=['write']).write()\nexcept Exception:\n    pass",
+                        "<startup>");
             window.startup(stale, io::currentPath().empty() && startupScene.empty());
             if (!startupScene.empty())
                 window.openFile(startupScene);
@@ -362,6 +366,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
             QTimer::singleShot(0, &window, [] {
                 log::info("startup complete");
                 events::send({.type = events::Event::StartupComplete});
+                python::run("__import__('lila._startup', fromlist=['run_user_ready']).run_user_ready()", "<userReady>");
             });
         });
         QTimer::singleShot(3000, &window, [] { docs::startAutoUpdate(); });
