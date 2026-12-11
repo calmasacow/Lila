@@ -73,6 +73,7 @@ std::vector<Value> runInner(const ExecContext& c, const Plan& plan, GeometryPtr 
 {
     ExecEnv env;
     env.time = c.env.time;
+    env.stepSeconds = c.env.stepSeconds;
     env.tool = c.env.tool;
     env.input = std::move(input);
     env.params = std::move(params);
@@ -297,6 +298,7 @@ public:
         json last = fromBytes(state);
         ExecEnv env;
         env.time = at.seconds;
+        env.stepSeconds = at.dt;
         env.input = geometryFromJson(last.at("geometry"));
         for (const GInput& i : plan->group.inputs)
         {

@@ -179,6 +179,7 @@ void closureNodes()
                 }
                 ExecEnv env;
                 env.time = c.env.time;
+                env.stepSeconds = c.env.stepSeconds;
                 env.objects = c.env.objects;
                 env.ownerMatrix = c.env.ownerMatrix;
                 env.params = cl->captured;

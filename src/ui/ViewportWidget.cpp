@@ -1,3 +1,4 @@
+#include "ui/ParticleDisplay.h"
 #include "ui/PointCloudDisplay.h"
 #include "ui/SplatDisplay.h"
 #include "core/Log.h"
@@ -690,6 +691,13 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
                 return g.isSelected(id) ? selected : mPreselect.mode == scene::ComponentMode::Object && mPreselect.node == id ? hot : glm::vec3(0.0f);
             },
             rv != nullptr);
+        particleDisplay::draw(
+            s, g, [&](scene::NodeId id) { return id != mLookThrough && scene::effectivelyVisible(g, id) && mIsolation.shows(id) && !mLodHidden.contains(id); },
+            [&](scene::NodeId id) {
+                if (!highlight)
+                    return glm::vec3(0.0f);
+                return g.isSelected(id) ? selected : mPreselect.mode == scene::ComponentMode::Object && mPreselect.node == id ? hot : glm::vec3(0.0f);
+            });
         splatDisplay::draw(
             s, cloudView, g,
             [&](scene::NodeId id) { return id != mLookThrough && scene::effectivelyVisible(g, id) && mIsolation.shows(id) && !mLodHidden.contains(id); },
