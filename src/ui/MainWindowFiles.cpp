@@ -1,4 +1,5 @@
 #include "ui/MainWindowDetail.h"
+#include "ui/Apprentice.h"
 #include "ui/AchievementRules.h"
 #include "ui/BasicRenderer.h"
 #include "ui/SceneThumbs.h"
@@ -307,14 +308,24 @@ void MainWindow::startup(const std::vector<io::recovery::Session>& stale, bool s
         return;
     if (io::sceneTemplate::apply())
         mViewports->frameUnlessRestored();
+    const std::string startChoice = firstRun ? firstRunStartChoice() : std::string();
+    if (startChoice == "lesson")
+    {
+        // The shelf's intro waits for the lesson, so a new user meets one thing at a time.
+        QTimer::singleShot(0, this, [] {
+            apprentice::startLesson(apprentice::kFirstLesson, true);
+            apprentice::afterLesson([] { FloatingShelf::introduce(); });
+        });
+        return;
+    }
     const bool welcome = PrefStore::get().value<bool>("general", kShowWelcomePref, true);
-    if (welcome || PrefStore::get().value<bool>("general", kShowRecentPref, true))
+    if (startChoice != "empty" && (welcome || PrefStore::get().value<bool>("general", kShowRecentPref, true)))
         showStartupDialog(welcome);
     if (!firstRun)
         return;
-    // The shelf comes up only once the welcome page is gone, so the two never compete.
+    // The shelf comes up only once the welcome page is gone (and any lesson it started), so the two never compete.
     if (mStartupDialog)
-        connect(mStartupDialog, &QDialog::finished, this, [] { FloatingShelf::introduce(); });
+        connect(mStartupDialog, &QDialog::finished, this, [] { apprentice::afterLesson([] { FloatingShelf::introduce(); }); });
     else
         FloatingShelf::introduce();
 }

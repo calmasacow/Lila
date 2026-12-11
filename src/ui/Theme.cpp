@@ -1,10 +1,14 @@
 #include "ui/Theme.h"
 
 #include "core/Paths.h"
+#include "core/Log.h"
 #include "core/PrefStore.h"
+#include "learn/Library.h"
 #include "render/Renderer.h"
+#include "ui/Apprentice.h"
 #include "ui/BasicRenderer.h"
 #include "ui/DocsUi.h"
+#include "ui/Keymaps.h"
 #include "ui/MenuColumns.h"
 #include "ui/Telemetry.h"
 #include "ui/ThemeModel.h"
@@ -37,6 +41,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
+#include <QStackedWidget>
 #include <QStyleFactory>
 #include <QStyleOption>
 #include <QTimer>
@@ -1141,6 +1146,116 @@ QWidget* makeTelemetryChoice(QWidget* parent, bool crashChoice)
 }
 } // namespace
 
+namespace
+{
+std::string gStartChoice;
+
+/** A radio choice drawn as a two-line card: what it is, then what happens. */
+QRadioButton* startChoice(const QString& title, const QString& detail, QWidget* parent, QVBoxLayout* into)
+{
+    auto* radio = new QRadioButton(title, parent);
+    QFont f = radio->font();
+    f.setWeight(QFont::DemiBold);
+    radio->setFont(f);
+    into->addWidget(radio);
+    auto* hint = new QLabel(detail, parent);
+    hint->setForegroundRole(QPalette::PlaceholderText);
+    hint->setWordWrap(true);
+    hint->setContentsMargins(24, 0, 0, 6);
+    into->addWidget(hint);
+    return radio;
+}
+
+/** First-run setup's last page: how to start, and whose keys to use. */
+QWidget* makeStartPage(QWidget* parent, std::function<std::string()>& choice, std::function<void()>& applyKeys)
+{
+    auto* page = new QWidget(parent);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* title = new QLabel("How do you want to start?", page);
+    QFont f = title->font();
+    f.setPointSizeF(f.pointSizeF() * 1.25);
+    title->setFont(f);
+    layout->addWidget(title);
+    layout->addSpacing(8);
+
+    QRadioButton* lesson = nullptr;
+    if (const learn::Lesson* l = learn::library::find(apprentice::kFirstLesson))
+    {
+        const QString minutes = l->minutes > 0 ? QString(" About %1 minutes,").arg(l->minutes) : QString();
+        lesson = startChoice("Learn the basics: make a teddy bear",
+                             "A guided lesson:" + minutes + " in your own scene. Model it, unwrap it and paint it, with each step checked as you go.",
+                             page, layout);
+    }
+    else
+        log::info("First-run setup: no lesson with id '{}' is installed, so the lesson isn't offered", apprentice::kFirstLesson);
+    QRadioButton* sample = startChoice("Explore a sample scene", "The welcome page opens with the example scenes to pick from.", page, layout);
+    QRadioButton* empty = startChoice("Start with an empty scene", "Straight to work.", page, layout);
+    (lesson ? lesson : sample)->setChecked(true);
+    choice = [lesson, sample, empty] {
+        if (lesson && lesson->isChecked())
+            return std::string("lesson");
+        return std::string(sample->isChecked() ? "sample" : empty->isChecked() ? "empty" : "");
+    };
+
+    layout->addSpacing(12);
+    auto* keysTitle = new QLabel("Keys", page);
+    keysTitle->setFont(f);
+    layout->addWidget(keysTitle);
+    auto* keysHint = new QLabel("Pick the keys your hands already know. Change them any time in Preferences > Hotkeys.", page);
+    keysHint->setForegroundRole(QPalette::PlaceholderText);
+    layout->addWidget(keysHint);
+    auto* keys = new QHBoxLayout;
+    auto* group = new QButtonGroup(page);
+    struct Choice
+    {
+        const char* label;
+        const char* tip;
+    };
+    const std::vector<Choice> choices = {
+        {"Lila", "Lila's own keys"},
+        {"Maya", "Maya's keys: W, E and R for move, rotate and scale, Q to select, and marking menus. Lila's own keys follow Maya's, so this is the same set."},
+        {"Blender", "Blender's keys for the common tools: G, R and S to move, rotate and scale, 1, 2 and 3 for components, E to extrude."},
+    };
+    for (int i = 0; i < int(choices.size()); ++i)
+    {
+        auto* b = new QPushButton(choices[i].label, page);
+        b->setCheckable(true);
+        b->setToolTip(choices[i].tip);
+        b->setMinimumWidth(90);
+        group->addButton(b, i);
+        keys->addWidget(b);
+    }
+    keys->addStretch(1);
+    group->button(0)->setChecked(true);
+    layout->addLayout(keys);
+    applyKeys = [group] {
+        if (group->checkedId() != 2)
+            return;
+        const std::filesystem::path preset = paths::resourcesDir() / "keymaps" / "Blender.lilakeys";
+        try
+        {
+            std::string name = "Blender";
+            const std::vector<keymaps::Info> have = keymaps::list();
+            if (std::ranges::none_of(have, [](const keymaps::Info& k) { return k.name == "Blender"; }))
+                name = keymaps::importFrom(preset, "Blender");
+            keymaps::use(name);
+        }
+        catch (const std::exception& e)
+        {
+            log::warn("Blender keys not set up: {}", e.what());
+        }
+    };
+    layout->addStretch(1);
+    return page;
+}
+} // namespace
+
+std::string firstRunStartChoice()
+{
+    return gStartChoice;
+}
+
 bool runFirstRunSetup(QWidget* parent)
 {
     // Usage statistics start ticked here, where they are seen; everywhere else an unset pref means off.
@@ -1152,23 +1267,60 @@ bool runFirstRunSetup(QWidget* parent)
     dlg.setWindowModality(Qt::ApplicationModal);
     auto* layout = new QVBoxLayout(&dlg);
     layout->setContentsMargins(20, 16, 20, 14);
-    QWidget* chooser = makeThemeChooser(&dlg);
-    layout->addWidget(chooser);
-    layout->addSpacing(12);
-    layout->addWidget(makeTelemetryChoice(&dlg, false));
+    auto* pages = new QStackedWidget(&dlg);
+    auto* first = new QWidget(pages);
+    auto* firstLayout = new QVBoxLayout(first);
+    firstLayout->setContentsMargins(0, 0, 0, 0);
+    QWidget* chooser = makeThemeChooser(first);
+    firstLayout->addWidget(chooser);
+    firstLayout->addSpacing(12);
+    firstLayout->addWidget(makeTelemetryChoice(first, false));
+    pages->addWidget(first);
+    std::function<std::string()> startChoiceOf;
+    std::function<void()> applyKeys;
+    pages->addWidget(makeStartPage(pages, startChoiceOf, applyKeys));
+    layout->addWidget(pages);
     layout->addSpacing(8);
     auto* buttons = new QDialogButtonBox(&dlg);
-    QPushButton* go = buttons->addButton("Continue", QDialogButtonBox::AcceptRole);
+    QPushButton* back = buttons->addButton("Back", QDialogButtonBox::ResetRole);
+    back->hide();
+    QPushButton* go = buttons->addButton("Continue", QDialogButtonBox::ActionRole);
     go->setDefault(true);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     layout->addWidget(buttons);
     auto basicPicked = [chooser] { return chooser->property(kBasicPicked).toBool(); };
-    auto labelGo = [go, basicPicked] { go->setText(basicRenderer::needsRestart(basicPicked()) ? "Continue and Restart" : "Continue"); };
+    auto labelGo = [go, basicPicked, pages] {
+        if (pages->currentIndex() == 1)
+            go->setText("Start");
+        else
+            go->setText(basicRenderer::needsRestart(basicPicked()) ? "Continue and Restart" : "Continue");
+    };
     for (QRadioButton* radio : chooser->findChildren<QRadioButton*>())
         QObject::connect(radio, &QRadioButton::toggled, go, labelGo);
+    QObject::connect(go, &QPushButton::clicked, &dlg, [&] {
+        // A restart for the renderer comes first; the start page waits for the next run's welcome instead.
+        if (pages->currentIndex() == 1 || basicRenderer::needsRestart(basicPicked()))
+        {
+            dlg.accept();
+            return;
+        }
+        pages->setCurrentIndex(1);
+        back->show();
+        labelGo();
+    });
+    QObject::connect(back, &QPushButton::clicked, &dlg, [&] {
+        pages->setCurrentIndex(0);
+        back->hide();
+        labelGo();
+    });
     labelGo();
     dlg.exec();
     setThemeChooserDone();
+    if (pages->currentIndex() == 1)
+    {
+        gStartChoice = startChoiceOf();
+        applyKeys();
+        apprentice::setupChoice(gStartChoice, learn::library::find(apprentice::kFirstLesson) != nullptr);
+    }
     // Basic left by a driver crash stays automatic, so a new driver brings the full renderer back.
     if (!basicRenderer::needsRestart(basicPicked()))
         return false;

@@ -2,6 +2,8 @@
 
 #include "core/Export.h"
 
+#include <string>
+
 #include <glm/vec4.hpp>
 
 #include <QColor>
@@ -60,6 +62,8 @@ inline constexpr const char* kTelemetryCrashPref = "/telemetry/crashReports";
  * way out. True when the choice needs a restart.
  */
 LILA_UI_API bool runFirstRunSetup(QWidget* parent);
+/** What the last page of first-run setup picked: "lesson", "sample" or "empty"; empty when it wasn't reached. */
+LILA_UI_API std::string firstRunStartChoice();
 /**
  * Asks once what to do with crash reports: send automatically (preselected), ask each time, or never. Does nothing
  * once the user has answered, or where the studio or the environment has decided.

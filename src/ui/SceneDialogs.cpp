@@ -11,6 +11,9 @@
 #include "io/Examples.h"
 #include "io/SceneFile.h"
 #include "io/SceneHistory.h"
+#include "learn/Library.h"
+#include "learn/Progress.h"
+#include "ui/Apprentice.h"
 #include "ui/BorderSweep.h"
 #include "ui/SampleScenes.h"
 #include "ui/SceneThumbs.h"
@@ -748,10 +751,63 @@ private:
 };
 
 /**
+ * The welcome page's Learn strip: up to three lessons, one in progress first, each with Start or Resume. Null when no
+ * lesson is installed.
+ */
+QWidget* makeLearnStrip(QWidget* parent, int width, std::function<void(const std::string&, bool)> start)
+{
+    std::vector<const learn::Lesson*> lessons = learn::library::all();
+    if (lessons.empty())
+        return nullptr;
+    std::ranges::stable_sort(lessons, [](const learn::Lesson* a, const learn::Lesson* b) {
+        auto rank = [](const learn::Lesson* l) {
+            if (learn::progress::started(l->id) && !learn::progress::finished(l->id))
+                return 0;
+            return l->id == apprentice::kFirstLesson ? 1 : 2;
+        };
+        return rank(a) < rank(b);
+    });
+    auto* strip = new QWidget(parent);
+    auto* v = new QVBoxLayout(strip);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(4);
+    for (size_t i = 0; i < lessons.size() && i < 3; ++i)
+    {
+        const learn::Lesson& l = *lessons[i];
+        const bool started = learn::progress::started(l.id), finished = learn::progress::finished(l.id);
+        auto* row = new QHBoxLayout;
+        row->setSpacing(8);
+        auto* text = new QVBoxLayout;
+        text->setSpacing(0);
+        auto* title = new QLabel(QString::fromStdString(l.title), strip);
+        title->setObjectName("newsTitle");
+        text->addWidget(title);
+        QString meta = l.minutes > 0 ? QString("About %1 min").arg(l.minutes) : QString();
+        if (started && !finished)
+            meta = QString("%1 of %2 steps done").arg(learn::progress::stepsDone(l)).arg(l.stepCount());
+        else if (finished)
+            meta = "Finished";
+        auto* metaLabel = new QLabel(meta, strip);
+        metaLabel->setObjectName("newsMeta");
+        text->addWidget(metaLabel);
+        row->addLayout(text, 1);
+        const bool resume = started && !finished;
+        auto* go = new QPushButton(resume ? "Resume" : "Start", strip);
+        go->setCursor(Qt::PointingHandCursor);
+        const std::string id = l.id;
+        QObject::connect(go, &QPushButton::clicked, strip, [start, id, resume] { start(id, resume); });
+        row->addWidget(go);
+        v->addLayout(row);
+    }
+    strip->setFixedWidth(width);
+    return strip;
+}
+
+/**
  * The welcome page's title row: the app icon, name, stage and roadmap link on the left; New Scene, Open and close on the
  * right, so starting work is the first thing on the page.
  */
-QWidget* makeWelcomeHeader(QWidget* parent, QPushButton* newScene, QPushButton* browse, QToolButton*& close)
+QWidget* makeWelcomeHeader(QWidget* parent, QPushButton* newScene, QPushButton* browse, QPushButton* lesson, QToolButton*& close)
 {
     auto* header = new QWidget(parent);
     auto* row = new QHBoxLayout(header);
@@ -780,6 +836,13 @@ QWidget* makeWelcomeHeader(QWidget* parent, QPushButton* newScene, QPushButton* 
         b->setCursor(Qt::PointingHandCursor);
     }
     browse->setObjectName("welcomeOpen");
+    if (lesson)
+    {
+        lesson->setObjectName("welcomeOpen");
+        lesson->setMinimumSize(120, 34);
+        lesson->setCursor(Qt::PointingHandCursor);
+        row->addWidget(lesson);
+    }
     row->addWidget(browse);
     row->addWidget(newScene);
     row->addSpacing(4);
@@ -1313,7 +1376,26 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
     if (welcome)
     {
         QToolButton* close = nullptr;
-        layout->addWidget(makeWelcomeHeader(this, newScene, browse, close));
+        // The day-one lesson beside New Scene until it has been started once or passed over twice.
+        QPushButton* lesson = nullptr;
+        if (apprentice::welcomeOffersFirstLesson())
+        {
+            lesson = new QPushButton(icon("school"), "Make a Teddy Bear", this);
+            lesson->setToolTip("A guided lesson: model, unwrap and paint a toy teddy bear in your own scene, with each step checked as you go.");
+            apprentice::offered("welcome");
+            auto taken = std::make_shared<bool>(false);
+            connect(lesson, &QPushButton::clicked, this, [this, taken] {
+                if (mHooks.mayReplaceScene && !mHooks.mayReplaceScene())
+                    return;
+                *taken = apprentice::startLesson(apprentice::kFirstLesson, true);
+                reject();
+            });
+            connect(this, &QDialog::finished, this, [taken] {
+                if (!*taken)
+                    apprentice::welcomeOfferSkipped();
+            });
+        }
+        layout->addWidget(makeWelcomeHeader(this, newScene, browse, lesson, close));
         newScene->setIcon(QIcon(tintedIcon("file-plus", primaryText, 16, devicePixelRatioF())));
         connect(close, &QToolButton::clicked, this, &QDialog::reject);
         layout->addSpacing(24);
@@ -1364,6 +1446,17 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         auto* right = new QVBoxLayout;
         right->setSpacing(8);
         body->addLayout(right);
+        if (QWidget* learn = lesson ? nullptr : makeLearnStrip(this, examplesWidth(1), [this](const std::string& id, bool resume) {
+                if (mHooks.mayReplaceScene && !mHooks.mayReplaceScene())
+                    return;
+                apprentice::startLesson(id, resume);
+                reject();
+            }))
+        {
+            right->addWidget(makeHeading(this, "Learn"));
+            right->addWidget(learn);
+            right->addSpacing(8);
+        }
         right->addWidget(makeHeading(this, "Examples"));
 
         std::map<std::string, std::vector<QListWidgetItem*>> grouped;
