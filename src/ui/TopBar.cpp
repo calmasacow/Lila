@@ -303,12 +303,16 @@ void TopBar::relayout()
     const std::string tabsStyle = LayoutTabs::style();
     if (mTabs)
         mTabs->setCompact(tabsStyle == "menu");
+    // Measured with the row's layout off: a trial size laid out for real resizes the icon bar, whose relayout would
+    // measure again, and the top bar items blink.
+    layout()->setEnabled(false);
     setCompact(false);
     if (layout()->sizeHint().width() + tabsReserve() > room)
         setCompact(true);
     // Then the layout tabs fold into one menu button, so the menus keep their place on the bar.
     if (mTabs && tabsStyle == "auto" && layout()->sizeHint().width() + tabsReserve() > room)
         mTabs->setCompact(true);
+    layout()->setEnabled(true);
     const int width = layout()->sizeHint().width() + tabsReserve();
     if (width == mWidth)
     {
@@ -401,8 +405,12 @@ bool TopBar::eventFilter(QObject* watched, QEvent* event)
     if (watched == window() && event->type() == QEvent::WindowStateChange)
         refreshMaximize();
     // Items added or removed change the row's width, which the menu bar only reads when told.
-    if (watched == mItems && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show || event->type() == QEvent::Hide))
+    if (watched == mItems && (event->type() == QEvent::Show || event->type() == QEvent::Hide ||
+                              (event->type() == QEvent::LayoutRequest && mItems->sizeHint() != mItemsHint)))
+    {
+        mItemsHint = mItems->sizeHint();
         QTimer::singleShot(0, this, [this] { relayout(); });
+    }
     if (watched == mBar && (event->type() == QEvent::Resize || event->type() == QEvent::ActionChanged || event->type() == QEvent::ActionAdded ||
                             event->type() == QEvent::ActionRemoved))
         QTimer::singleShot(0, this, [this] { relayout(); });
