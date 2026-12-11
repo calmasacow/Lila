@@ -298,6 +298,15 @@ def aimConstraint(*objects: Any, maintainOffset: bool | None = None, weight: flo
         skip: Axes left alone. Short form sk.
     """
 
+def aliases(kind: str | None = None, add: Sequence[Any] | None = None, resolve: Sequence[Any] | None = None) -> Any:
+    """Old names of renamed public things, so saved calls and lessons keep working. With add, registers one: aliases(add=['command', 'oldName', 'newName', '0.28.0']).
+
+    Args:
+        kind: Only aliases of this kind (command, flag, action, panel, nodeType, attr).
+        add: [kind, old, new, since]: registers an alias for this session.
+        resolve: [kind, name]: the current name, or None.
+    """
+
 def alignRetargetPose(*objects: Any, align: bool | None = None, captureSource: bool | None = None, captureTarget: bool | None = None, reset: bool | None = None, a: bool | None = None, cs: bool | None = None, ct: bool | None = None, rs: bool | None = None) -> Any:
     """Set a retargeter's retarget poses: align the target's chains to point where the source's do, or capture either skeleton's current pose.
 
@@ -5623,6 +5632,139 @@ def lensPreset(*objects: Any, node: str | None = None, camera: str | None = None
         objects: preset.
         node: The post process. Defaults to the active one (created if needed). Short form n.
         camera: Also set this camera's anamorphicSqueeze and apertureBlades to match the lens. Short form cam.
+    """
+
+def lessonDraft(open: str | None = None, close: bool | None = None) -> Any:
+    """The lesson draft being edited, or open a saved lesson (by id or package folder) as the draft.
+
+    Args:
+        open: A lesson id or package folder to edit.
+        close: Drop the draft. Default False.
+    """
+
+def lessonEdit(step: str | None = None, title: str | None = None, text: str | None = None, hints: Sequence[Any] | None = None, check: str | None = None, checkState: str | None = None, checkParams: Any | None = None, addCheck: Any | None = None, target: str | None = None, targetAccepted: bool | None = None, addTarget: Any | None = None, trim: Sequence[Any] | None = None, splitChapter: bool | None = None, mergeChapter: bool | None = None, chapterTitle: str | None = None, autoChapter: bool | None = None, lessonTitle: str | None = None, lessonId: str | None = None, summary: str | None = None, minutes: int | None = None, author: str | None = None, licence: str | None = None) -> Any:
+    """Edit the lesson draft. Flags named lesson... and the summary, minutes, author and licence apply to the whole lesson. The others apply to the step named by `step`.
+
+    Args:
+        step: The step to edit.
+        title: The step's title.
+        text: The step's instruction text, with {action:...} and {attr:...} tokens.
+        hints: The step's hints.
+        check: A check id of the step.
+        checkState: accepted, rejected or suggested. One of 'accepted', 'rejected', 'suggested'.
+        checkParams: New params for the check (a dict).
+        addCheck: {type, params}: adds an accepted check to the step.
+        target: A target id of the step.
+        targetAccepted: Whether Show me points at the target.
+        addTarget: {kind, id}: adds an accepted target.
+        trim: Solution call indices to remove. Later checkpoints are replayed.
+        splitChapter: Start a new chapter at the step. Default False.
+        mergeChapter: Merge the step's chapter into the one before it. Default False.
+        chapterTitle: Rename the step's chapter.
+        autoChapter: Regroup every step into chapters. Default False.
+        lessonTitle: The lesson's title.
+        lessonId: The lesson's id.
+        summary: The lesson's one-line summary.
+        minutes: About how long the lesson takes.
+        author: Who made it.
+        licence: Its licence, such as CC-BY-4.0.
+    """
+
+def lessonFromRecording(*objects: Any, id: str | None = None, title: str | None = None, includeAgent: bool | None = None, autoChapter: bool | None = None) -> Any:
+    """Cut a recording into a lesson draft: markers become steps, steps group into chapters, and checks are suggested from what each step changed. The draft is what lessonEdit and lessonSave work on.
+
+    Args:
+        objects: [recordingDir].
+        id: Lesson id, made from the title when left out.
+        title: Lesson title.
+        includeAgent: Keep commands an agent ran over MCP (labelled in the journal). Default False.
+        autoChapter: Group steps into chapters by the kind of work. Default True.
+    """
+
+def lessonInfo(*objects: Any) -> Any:
+    """One lesson in full (chapters, steps with text, checks and solutions) plus its health check.
+
+    Args:
+        objects: lessonId.
+    """
+
+def lessonProgress(*objects: Any, reset: bool | None = None) -> Any:
+    """Your progress in a lesson: steps done (by step id), the current step and your saved scene.
+
+    Args:
+        objects: lessonId.
+        reset: Forget the progress and start the lesson over next time. Default False.
+    """
+
+def lessonRecord(start: bool | None = None, stop: bool | None = None, marker: str | None = None, dir: str | None = None, interval: float | None = None) -> Any:
+    """Record a lesson take: what you do, markers between steps, and checkpoint scenes. Returns the recorder's status.
+
+    Args:
+        start: Start recording. Default False.
+        stop: Stop and save the recording. Default False.
+        marker: Drop a step boundary here, with this note (empty for none).
+        dir: With start: the folder to record into. A new one under recordings when left out.
+        interval: With start: seconds between periodic checkpoints. Default 180.0.
+    """
+
+def lessonReplay(*objects: Any, time: float | None = None, checkpoint: int | None = None) -> Any:
+    """Read a recording back: its checkpoints and markers, or the scene as it was at a time or checkpoint (opens the checkpoint before it and replays the commands up to it).
+
+    Args:
+        objects: recordingDir.
+        time: Seconds into the recording to show.
+        checkpoint: A checkpoint index to open.
+    """
+
+def lessonRerecord(step: str | None = None, start: bool | None = None, stop: bool | None = None, cancel: bool | None = None) -> Any:
+    """Re-record one step of the draft. Start opens the step's start checkpoint and records. Stop puts the new take in place of the step and replays the steps after it.
+
+    Args:
+        step: With start: the step to re-record.
+        start: Open the step's start and record. Default False.
+        stop: Stop and use the take. Default False.
+        cancel: Stop and throw the take away. Default False.
+    """
+
+def lessonRun(start: str | None = None, fresh: bool | None = None, next: bool | None = None, back: bool | None = None, closeEnough: bool | None = None, doIt: bool | None = None, chapter: int | None = None, step: str | None = None, check: bool | None = None, pause: bool | None = None, resume: bool | None = None, stop: bool | None = None) -> Any:
+    """Follow a lesson as a learner. Each flag is one thing a learner does in the step panel. Returns where the lesson stands, with each check's result.
+
+    Args:
+        start: Start (or resume) this lesson.
+        fresh: With start: from the beginning, not where you left off. Default False.
+        next: On to the next step (once the step passes). Default False.
+        back: Back a step. Default False.
+        closeEnough: Count the step as done and move on. Default False.
+        doIt: Do it for me: replay the step's solution. Default False.
+        chapter: Skip to this chapter (0 based), opening its start.
+        step: Go to this step.
+        check: Run the step's checks now. Default False.
+        pause: Pause (saves your scene). Default False.
+        resume: Resume after a pause. Default False.
+        stop: Stop the lesson (saves your scene). Default False.
+    """
+
+def lessonSave(builtin: bool | None = None, dir: str | None = None) -> Any:
+    """Save the lesson draft as a package: in your lessons folder, or with builtin=True into resources/lessons/<id> of the source tree (and beside the binaries) so it ships with Lila. Returns the package folder.
+
+    Args:
+        builtin: Add it to Lila's built-in lessons. Default False.
+        dir: A folder to save the package under instead.
+    """
+
+def lessonVerify(*objects: Any, healthOnly: bool | None = None) -> Any:
+    """Check a lesson still works: every reference resolves, and each step's solution replayed from its start checkpoint passes its checks. Replaces the open scene unless healthOnly.
+
+    Args:
+        objects: lessonId or packageDir.
+        healthOnly: Resolve references only; don't replay. Default False.
+    """
+
+def lessons(rescan: bool | None = None) -> Any:
+    """Every Apprentice lesson Lila found: id, title, source, chapters, steps, minutes and the learner's progress.
+
+    Args:
+        rescan: Read the lesson folders again first. Default False.
     """
 
 def light(type: str | None = None, name: str | None = None, parent: str | None = None, position: Sequence[float] | None = None, color: Sequence[float] | None = None, intensity: float | None = None, units: str | None = None, temperature: float | None = None, range: float | None = None, innerConeAngle: float | None = None, outerConeAngle: float | None = None, width: float | None = None, height: float | None = None, castShadows: bool | None = None, provider: str | None = None, skipSelect: bool | None = None, *, t: str | None = None, n: str | None = None, p: str | None = None, pos: Sequence[float] | None = None, c: Sequence[float] | None = None, i: float | None = None, u: str | None = None, tmp: float | None = None, r: float | None = None, ica: float | None = None, oca: float | None = None, w: float | None = None, h: float | None = None, cs: bool | None = None, prv: str | None = None, ss: bool | None = None) -> Any:
