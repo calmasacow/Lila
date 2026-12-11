@@ -170,7 +170,7 @@ std::string fmtNum(double v)
 
 std::vector<std::string> types()
 {
-    return {"meshExists", "faceCount", "hasUVs", "uvStretch", "uvOverlap", "texelDensity", "materialAssigned", "attribute", "nodeExists", "shape"};
+    return {"meshExists", "faceCount", "hasUVs", "uvStretch", "uvOverlap", "texelDensity", "materialAssigned", "attribute", "nodeExists", "validation", "shape"};
 }
 
 namespace
@@ -386,6 +386,8 @@ std::string label(const Check& c)
         return p.value("plug", std::string("?")) + " is " + p.value("value", json()).dump();
     if (c.type == "nodeExists")
         return "A " + p.value("type", std::string("?")) + " exists";
+    if (c.type == "validation")
+        return "Validation reports no issues";
     if (c.type == "texelDensity")
         return std::format("Texel density {} to {} px/cm{}", fmtNum(p.value("min", 0.0)), fmtNum(p.value("max", 0.0)), on);
     if (c.type == "shape")
@@ -488,6 +490,25 @@ Result evaluate(const Check& c)
                 r.detail = std::format("{} overlapping faces", n);
                 return r;
             });
+        }
+        if (c.type == "validation")
+        {
+            Result r;
+            r.id = c.id;
+            json call = json::object();
+            if (p.contains("validators") && p["validators"].is_array())
+                call["args"] = p["validators"];
+            const json counts = ops::execute("validate", call);
+            const std::string severity = p.value("severity", std::string("warning"));
+            int found = counts.value("error", 0);
+            if (severity != "error")
+                found += counts.value("warning", 0);
+            if (severity == "info")
+                found += counts.value("info", 0);
+            r.pass = found == 0;
+            r.score = r.pass ? 1.0 : 1.0 / (1.0 + found);
+            r.detail = found == 1 ? "1 issue in Validation" : std::format("{} issues in Validation", found);
+            return r;
         }
         if (c.type == "texelDensity")
         {
@@ -595,7 +616,7 @@ Result evaluate(const Check& c)
 
 bool structural(const Check& c)
 {
-    return c.type == "meshExists" || c.type == "hasUVs" || c.type == "materialAssigned" || c.type == "nodeExists";
+    return c.type == "meshExists" || c.type == "hasUVs" || c.type == "materialAssigned" || c.type == "nodeExists" || c.type == "validation";
 }
 
 std::vector<Result> evaluate(const Step& step, bool structuralOnly, const Lesson* lesson)

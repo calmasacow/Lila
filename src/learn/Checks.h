@@ -19,6 +19,8 @@
  *   attribute         {plug, value, tolerance=1e-3}        getAttr(plug) equals value (numbers within tolerance)
  *   nodeExists        {type, min=1}                        nodes of a type
  *   texelDensity      {node?, min, max, resolution=1024}    px per cm on a texture of that size, world scale
+ *   validation        {validators?, severity="warning"}      the validators (all when none) report nothing at that
+ *                                                           severity or worse, as Validation shows it
  *   shape             {node?, tolerance=0.05, anywhere=true} the mesh's form matches the step's ghost of that mesh:
  *                     95% of points (sampled along edges, both ways) within tolerance x the ghost's bounding diagonal;
  *                     anywhere compares them centred, so the learner can build it elsewhere in the scene
