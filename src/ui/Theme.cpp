@@ -1171,6 +1171,8 @@ QRadioButton* startChoice(const QString& title, const QString& detail, QWidget* 
 QWidget* makeStartPage(QWidget* parent, std::function<std::string()>& choice, std::function<void()>& applyKeys)
 {
     auto* page = new QWidget(parent);
+    // Its wrapped lines set the width when it shows on its own.
+    page->setMaximumWidth(560);
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     auto* title = new QLabel("How do you want to start?", page);
@@ -1208,6 +1210,7 @@ QWidget* makeStartPage(QWidget* parent, std::function<std::string()>& choice, st
     layout->addWidget(keysTitle);
     auto* keysHint = new QLabel("Pick the keys your hands already know. Change them any time in Preferences > Hotkeys.", page);
     keysHint->setForegroundRole(QPalette::PlaceholderText);
+    keysHint->setWordWrap(true);
     layout->addWidget(keysHint);
     auto* keys = new QHBoxLayout;
     auto* group = new QButtonGroup(page);
@@ -1231,7 +1234,8 @@ QWidget* makeStartPage(QWidget* parent, std::function<std::string()>& choice, st
         keys->addWidget(b);
     }
     keys->addStretch(1);
-    group->button(0)->setChecked(true);
+    // Someone who picked Blender's keys before sees that choice kept.
+    group->button(keymaps::active() == "Blender" ? 2 : 0)->setChecked(true);
     layout->addLayout(keys);
     applyKeys = [group] {
         if (group->checkedId() != 2)
@@ -1258,6 +1262,31 @@ QWidget* makeStartPage(QWidget* parent, std::function<std::string()>& choice, st
 std::string firstRunStartChoice()
 {
     return gStartChoice;
+}
+
+std::string runStartPage(QWidget* parent)
+{
+    SetupDialog dlg(parent);
+    dlg.setWindowTitle("Welcome to Lila");
+    dlg.setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
+    dlg.setWindowModality(Qt::ApplicationModal);
+    auto* layout = new QVBoxLayout(&dlg);
+    layout->setContentsMargins(20, 16, 20, 14);
+    std::function<std::string()> choiceOf;
+    std::function<void()> applyKeys;
+    layout->addWidget(makeStartPage(&dlg, choiceOf, applyKeys));
+    layout->addSpacing(8);
+    auto* buttons = new QDialogButtonBox(&dlg);
+    QPushButton* go = buttons->addButton("Start", QDialogButtonBox::AcceptRole);
+    go->setDefault(true);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    layout->addWidget(buttons);
+    dlg.exec();
+    const std::string choice = choiceOf();
+    applyKeys();
+    PrefStore::get().set("general", kStartPageShownPref, true);
+    apprentice::setupChoice(choice, learn::library::find(apprentice::kFirstLesson) != nullptr);
+    return choice;
 }
 
 bool runFirstRunSetup(QWidget* parent)
@@ -1323,6 +1352,7 @@ bool runFirstRunSetup(QWidget* parent)
     {
         gStartChoice = startChoiceOf();
         applyKeys();
+        PrefStore::get().set("general", kStartPageShownPref, true);
         apprentice::setupChoice(gStartChoice, learn::library::find(apprentice::kFirstLesson) != nullptr);
     }
     // Basic left by a driver crash stays automatic, so a new driver brings the full renderer back.

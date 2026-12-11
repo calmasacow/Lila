@@ -308,7 +308,12 @@ void MainWindow::startup(const std::vector<io::recovery::Session>& stale, bool s
         return;
     if (io::sceneTemplate::apply())
         mViewports->frameUnlessRestored();
-    const std::string startChoice = firstRun ? firstRunStartChoice() : std::string();
+    std::string startChoice = firstRun ? firstRunStartChoice() : std::string();
+    // A user from before the start page (or whose first run restarted for the renderer) sees it once, when it has the
+    // day-one lesson to offer.
+    if (startChoice.empty() && interactive && !PrefStore::get().value<bool>("general", kStartPageShownPref, false) &&
+        apprentice::firstLessonInstalled())
+        startChoice = runStartPage(this);
     if (startChoice == "lesson")
     {
         // The shelf's intro waits for the lesson, so a new user meets one thing at a time.

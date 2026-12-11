@@ -64,6 +64,10 @@ inline constexpr const char* kTelemetryCrashPref = "/telemetry/crashReports";
 LILA_UI_API bool runFirstRunSetup(QWidget* parent);
 /** What the last page of first-run setup picked: "lesson", "sample" or "empty"; empty when it wasn't reached. */
 LILA_UI_API std::string firstRunStartChoice();
+/** Set once "How do you want to start?" has been shown, in first-run setup or on its own. */
+inline constexpr const char* kStartPageShownPref = "/apprentice/startPageShown";
+/** "How do you want to start?" on its own, for a user who never saw it. Returns the choice, as firstRunStartChoice. */
+LILA_UI_API std::string runStartPage(QWidget* parent);
 /**
  * Asks once what to do with crash reports: send automatically (preselected), ask each time, or never. Does nothing
  * once the user has answered, or where the studio or the environment has decided.
