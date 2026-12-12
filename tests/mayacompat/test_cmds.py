@@ -774,6 +774,12 @@ class OneName(Case):
         self.assertEqual(cmds.rename("arm2", "leg"), "leg")
         self.assertEqual(cmds.createNode("transform", name="arm"), "|arm")
 
+    def test_the_cameras_keep_theirs(self):
+        self.assertEqual(cmds.createNode("transform", name="top"), "top1")
+        self.assertEqual(cmds.group(empty=True, name="top"), "top2")
+        self.assertEqual(cmds.rename("top1", "side"), "side1")
+        self.assertEqual(cmds.createNode("transform", name="front", parent="side1"), "front")
+
 
 class FlagsOfSeveralValues(Case):
     def test_matrix_from_mel(self):

@@ -517,6 +517,13 @@ std::string ownName(const std::string& name, NodeId self = kNoNode)
             return candidate;
 }
 
+/** A name for an object at the top of the hierarchy, past the ones Maya's own cameras have there: "top" is "top1". */
+std::string pastDefaults(const std::string& name, NodeId parent)
+{
+    const bool taken = parent == kNoNode && std::ranges::any_of(builtins(), [&](const Builtin& b) { return b.dag && name == b.name; });
+    return taken ? ownName(name + "1") : name;
+}
+
 Obj createObject(const std::string& type, std::string name, NodeId parent)
 {
     Graph& g = graph();
@@ -536,7 +543,7 @@ Obj createObject(const std::string& type, std::string name, NodeId parent)
     const bool shape = t->dag && (t->isA("mesh") || t->isA("curve") || t->isA("camera") || t->isA("light") || t->isA("locator") || t->isA("imagePlane"));
     if (!shape)
     {
-        const Obj o{makeNode(lila, name.empty() ? numbered(type) : t->dag ? name : ownName(name), t->dag ? parent : kNoNode)};
+        const Obj o{makeNode(lila, name.empty() ? numbered(type) : t->dag ? pastDefaults(name, parent) : ownName(name), t->dag ? parent : kNoNode)};
         if (type == "shadingEngine")
             tagShadingEngine(o.id);
         else if (lila == "material" && type != "lambert")
@@ -724,8 +731,7 @@ json rename(Call& c)
         setMeta(o.id, "shape", to == defaultShapeName(g.node(o.id)->name()) ? json() : json(to));
         return nameOf(o);
     }
-    if (!g.node(o.id)->type().dag)
-        to = ownName(to, o.id);
+    to = g.node(o.id)->type().dag ? pastDefaults(to, g.parent(o.id)) : ownName(to, o.id);
     const bool keepShape = !o.shape && bearsShape(*g.node(o.id)) && (c.on("ignoreShape") || meta(o.id).contains("shape"));
     const std::string shape = keepShape ? shapeName(o.id) : std::string();
     const std::string old = g.node(o.id)->name();
@@ -846,7 +852,7 @@ json group(Call& c)
             if (g.parent(o.id) != parentId)
                 parentId = kNoNode;
     }
-    const NodeId id = makeNode("transform", name.empty() ? numbered(c.on("empty") ? "null" : "group") : cleanName(name), parentId);
+    const NodeId id = makeNode("transform", name.empty() ? numbered(c.on("empty") ? "null" : "group") : pastDefaults(cleanName(name), parentId), parentId);
     for (const Obj& o : objs)
         reparent({o.id, false}, id, !c.on("relative"));
     if (!objs.empty())
