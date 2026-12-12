@@ -49,9 +49,19 @@ def object_types(c, flag="type"):
 
 def plain_name(c, flag="name"):
     """A name both keep as it is written. Maya's turns what a name can't hold into _, and numbers a #, where Lila's refuses."""
-    fact = c.fact(flag)
+    both_allow(c, c.fact(flag))
+
+
+# Nodes every Maya scene has, which a name means there once nothing else has it.
+DEFAULTS = {"persp", "top", "front", "side", "time1", "lambert1", "standardSurface1", "particleCloud1", "initialShadingGroup", "initialParticleSE", "defaultLayer",
+            "layerManager", "defaultRenderLayer", "renderLayerManager", "lightLinker1", "renderPartition", "sequenceManager1"}
+
+
+def both_allow(c, fact):
     c.needs(isinstance(fact, Lit) and all(isinstance(v, str) and re.fullmatch(r"[A-Za-z_]\w*", v, re.ASCII) for v in fact.all()),
             "the name may hold what Lila's names can't")
+    c.needs(not any(re.search(r"Shape\d*$", v) for v in fact.all()), "a shape may have that name in Maya")
+    c.needs(not any(v in DEFAULTS or v.startswith("default") for v in fact.all()), "every Maya scene has a node of that name")
 
 
 # ------------------------------------------------------------------------------------------------ attributes
@@ -122,8 +132,8 @@ def overlaps(a, b):
     return whole and (a[1] is None or b[1] is None or a[1] == b[1])
 
 
-# What is kept of an object beside its driven and locked attributes: it feeds something, or holds something.
-MARKS = {"out", "child"}
+# What is kept of an object beside its driven and locked attributes: it feeds something, holds something, or may be deleted.
+MARKS = {"out", "child", "gone"}
 
 
 def fills(c, *at):
@@ -232,7 +242,8 @@ def connect_attr(c):
     source, target = c.fact(0), c.fact(1)
     untouched(c, 1)
     # Lila refuses a connection that closes a loop, which Maya allows.
-    c.needs("out" not in c.made[target.site], "it may close a loop")
+    # One through the hierarchy counts: what is under an object follows it.
+    c.needs(not c.made[target.site] & MARKS, "it may close a loop")
     c.needs(source.site not in (None, target.site) or not source.types & target.types, "it may connect an object to itself")
     if world_matrix(source):
         c.ends(0, next(iter(source.attrs)), "worldMatrix")
@@ -257,8 +268,8 @@ def create_node(c):
     if c.has("parent"):
         c.needs(kind in DAG, "a parent for a node that has none")
         c.types("parent", DAG)
-    # Maya selects what isn't in the hierarchy too.
-    c.needs(kind in DAG or c.on("skipSelect"), "Lila doesn't select nodes outside the hierarchy")
+    # Maya numbers one whose name an object anywhere in the hierarchy has, and selects it.
+    c.needs(kind in DAG, "Lila names a node outside the hierarchy differently when an object has its name")
     return c.same()
 
 
@@ -285,7 +296,20 @@ def object_type(c):
     return c.same("nodeType")
 
 
-@equivalent("delete", returns=lambda c: Lit(None), does=harmless)
+def _deletes(c):
+    """The object itself, or any when others may be under it."""
+    fact = c.fact(0) if len(c.args) == 1 and not c.flags else None
+    site = fact.site if isinstance(fact, Name) else None
+    return [(site if site in c.made and "child" not in c.made[site] else None, "gone")]
+
+
+def alive(c, at):
+    """Leaves the call unless the object is one made here that nothing has deleted."""
+    site = c.fact(at).site
+    c.needs(site in c.made and "gone" not in c.made[site], "the object may be gone")
+
+
+@equivalent("delete", returns=lambda c: Lit(None), does=_deletes)
 def delete(c):
     c.only()
     c.needs(len(c.args) == 1, "it deletes what is selected" if not c.args else "it deletes several things")
@@ -297,14 +321,9 @@ def delete(c):
     return c.same()
 
 
-@equivalent("rename", returns=lambda c: c.fact(0) if isinstance(c.fact(0), Name) and len(c.args) == 2 else Name(*OBJECTS), does=harmless)
-def rename(c):
-    c.only()
-    c.needs(len(c.args) == 2, "it renames what is selected")
-    c.types(0, NODES - DAG)
-    fact = c.fact(1)
-    c.needs(isinstance(fact, Lit) and all(re.fullmatch(r"[A-Za-z_]\w*", str(v), re.ASCII) for v in fact.all()), "the name may hold what Lila's names can't")
-    return c.same()
+@gives("rename", does=harmless, note="Lila gives another name when an object or a shape already has it")
+def _renamed(c):
+    return c.fact(0) if isinstance(c.fact(0), Name) and len(c.args) == 2 else Name(*OBJECTS)
 
 
 @equivalent("group", returns=lambda c: Name("transform", site=c.site), does=lambda c: fills(c, "parent"))
@@ -501,6 +520,8 @@ def xform(c):
     fact = c.fact(what)
     if what == "matrix":
         c.needs(isinstance(fact, Items) and len(fact.items) == 16 and all(is_number(i) for i in fact.items), "the matrix may not be 16 numbers")
+        for name in LOCAL.values():
+            free(c, 0, name)
         return c.same(drop=("objectSpace",))
     c.needs(isinstance(fact, Items) and len(fact.items) == 3 and all(is_number(i) for i in fact.items), "what it sets may not be three numbers")
     site = c.fact(0).site
@@ -660,4 +681,6 @@ def sets(c):
     c.needs(c.on("empty") != bool(c.args), "it holds what is selected")
     for i in range(len(c.args)):
         c.types(i, DAG)
+        # Lila makes the set before it finds that an object is missing.
+        alive(c, i)
     return c.same("createSet")

@@ -70,7 +70,6 @@ CONVERTS = {
     "objExists": ['result = cmds.objExists(l)'],
     "delete": ['cmds.connectAttr(m + ".output", j + ".r")\ncmds.delete(m)\nresult = cmds.objExists(m)'],
     "delete ": ["cmds.setAttr(n + '.t', 1, 2, 3)\ncmds.delete(j)\ncmds.delete(l)", 'x = cmds.createNode("transform", name="x", parent=n)\ncmds.connectAttr(x + ".tx", j + ".ty")\ncmds.delete(x)'],
-    "rename": ['result = cmds.rename(m, "mm")', 'result = cmds.rename(m, "n")'],
     "group": ['result = cmds.group(em=True, n="grp")', 'result = cmds.group(em=True, n="grp", p=j)', 'result = cmds.group(em=True, w=True, n="a")', 'cmds.group(em=True, n="Group")'],
     "ls": ['result = cmds.ls(type="joint"), cmds.ls(typ="multiplyDivide"), cmds.ls(sl=True, type="joint"), cmds.ls(type="animCurveTL")',
            'result = cmds.ls(type="joint", l=True), cmds.ls(type="multiplyDivide", long=True), cmds.ls(sl=True, type="joint", long=True), cmds.ls(type="joint", long=False)'],
@@ -81,8 +80,7 @@ CONVERTS = {
     "select": ['cmds.select(cl=True)\nresult = cmds.ls(sl=True, type="joint")'],
     "addAttr": ['cmds.addAttr(n, ln="foo", at="double", k=True, min=0, max=5, dv=2)\ncmds.addAttr(j, ln="mode", at="enum", en="a:b", k=True)\ncmds.addAttr(j, ln="note", dt="string")',
                 'cmds.addAttr(n, ln="foo", at="long")\ncmds.addAttr(n, ln="foo", at="long")'],
-    "createNode": ['result = cmds.createNode("transform", n="%s")' % n for n in ("transform", "Transform", "a", "aShape", "n")]
-                  + ['result = cmds.createNode("condition", n="%s", ss=True)' % n for n in ("condition", "Condition", "a")]
+    "createNode": ['result = cmds.createNode("transform", n="%s")' % n for n in ("transform", "Transform", "a", "n")]
                   + ['out = []\nfor i in range(3):\n    x = cmds.createNode("transform", n="x")\n    cmds.setAttr(x + ".tx", i)\n    out.append(x)\nresult = out'],
     "spaceLocator": ['result = cmds.spaceLocator(n="a")', 'result = cmds.spaceLocator(n="Locator")[0]'],
     "warning": ['cmds.warning("careful %s" % 3)'],
@@ -111,7 +109,7 @@ CONVERTS = {
 FOLLOWED = [
     '''
 def make(name):
-    top = cmds.createNode("transform", name="top")
+    top = cmds.createNode("transform", name="main")
     cmds.setAttr(top + ".tx", 3)
     return top
 
@@ -153,6 +151,8 @@ STAYS = {
     "a driven attribute": 'cmds.connectAttr(n + ".t", j + ".t")\ncmds.setAttr(j + ".tx", 4)',
     "a constrained one": 'cmds.parentConstraint(n, j)\ncmds.setAttr(j + ".tx", 4)',
     "an input in use": 'cmds.connectAttr(n + ".tx", j + ".ty")\ncmds.connectAttr(n + ".tz", j + ".ty")',
+    "a loop through the hierarchy": 'cmds.connectAttr(j + ".tx", n + ".ty")',
+    "a matrix on a locked object": 'cmds.setAttr(n + ".tx", lock=True)\ncmds.xform(n, m=[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 4, 5, 6, 1])',
     "a loop": 'cmds.connectAttr(m + ".output", j + ".r")\ncmds.connectAttr(j + ".r", m + ".input1")',
     "an object to itself": 'cmds.connectAttr(n + ".tx", n + ".ty")',
     "another function may touch it": 'str.lower("x")\ncmds.setAttr(n + ".tx", 4)',
@@ -162,6 +162,10 @@ STAYS = {
     "a group with a child": "cmds.delete(n)",
     "keys cut": 'cmds.setKeyframe(n, at="tx", t=1, v=2)\ncmds.cutKey(n, at="tx", cl=True)\nresult = cmds.getAttr(n + ".tx")',
     "a name written out": 'result = cmds.objExists("persp")',
+    "a set of something deleted": 'cmds.delete(l)\nresult = cmds.sets(l, name="S")',
+    "a utility node by an object's name": 'result = cmds.createNode("reverse", name="jj", ss=True), cmds.rename(m, "jj")',
+    "a camera's name": 'result = cmds.createNode("transform", name="top")',
+    "a shape's name": 'result = cmds.createNode("transform", name="aShape")',
     "a name Lila refuses": 'result = cmds.createNode("transform", name="a b")',
     "no name": 'result = cmds.createNode("transform")',
     "a name of Lila's own": 'cmds.addAttr(n, ln="space", at="double")\nresult = cmds.listAttr(n, ud=True)',
@@ -184,8 +188,8 @@ class Behaviour(unittest.TestCase):
         text, report, differs = kit.compare(code, setup)
         self.assertEqual(differs, [], text)
         if whole:
-            self.assertEqual(report["left"], [], text)
-            self.assertNotIn("cmds", text)
+            self.assertEqual([x for x in report["left"] if x[2] != "createNode"], [], text)
+            self.assertFalse([x for x in report["left"] if "hierarchy" not in x[3]], text)
         else:
             self.assertTrue(report["left"], text)
             self.assertIn("# TODO(lila): maya.cmds.", text)
@@ -207,13 +211,13 @@ class Behaviour(unittest.TestCase):
         from maya._equivalents import scene
 
         for kind in sorted(scene.NODES - scene.DAG):
-            piece = (f'x = cmds.createNode("{kind}", name="x", ss=True)\ny = cmds.createNode("{kind}", name="y", ss=True)\ny = cmds.rename(y, "z")\ncmds.delete(x)\n'
+            piece = (f'x = cmds.createNode("{kind}", name="x", ss=True)\ny = cmds.createNode("{kind}", name="y", ss=True)\ncmds.delete(x)\n'
                      f'result = cmds.ls(type="{kind}"), cmds.nodeType(y)')
             with self.subTest(kind):
                 self.check(piece, "", True)
 
     def test_referenced_objects(self):
-        for piece in ('cmds.delete(cmds.ls(type="multiplyDivide")[0])', 'cmds.rename(cmds.ls(type="multiplyDivide")[0], "x")', 'cmds.parent(cmds.ls(type="joint")[0], w=True)',
+        for piece in ('cmds.delete(cmds.ls(type="multiplyDivide")[0])', 'cmds.parent(cmds.ls(type="joint")[0], w=True)',
                       'cmds.parent(cmds.createNode("joint", name="x"), cmds.ls(type="joint")[0])', 'result = cmds.ls(type="joint", l=True), cmds.getAttr(cmds.ls(type="joint")[0] + ".t")'):
             with self.subTest(piece):
                 self.check(piece, REFERENCED, True)
@@ -251,7 +255,7 @@ class Mel(unittest.TestCase):
     def test_file(self):
         import tempfile
 
-        script = "// the top\nglobal proc string top() {\n    undoInfo -openChunk;\n    string $n = `createNode \"transform\" -n \"top\"`;\n    undoInfo -closeChunk;\n    return $n;\n}\n"
+        script = "// the top\nglobal proc string top() {\n    undoInfo -openChunk;\n    string $n = `createNode \"transform\" -n \"main\"`;\n    undoInfo -closeChunk;\n    return $n;\n}\n"
         with tempfile.TemporaryDirectory() as d:
             source, out = os.path.join(d, "in"), os.path.join(d, "out")
             os.makedirs(source)
@@ -265,11 +269,11 @@ class Mel(unittest.TestCase):
             with open(os.path.join(out, "a.py")) as f:
                 made = f.read()
         self.assertIn("# the top", made)
-        self.assertNotIn("cmds", made)
+        self.assertIn("    undoInfo(openChunk=True)\n", made)
         space = {}
         cmds.file(new=True, force=True)
         exec(compile(made, "a.py", "exec"), space)
-        self.assertEqual(space["top"](), "top")
+        self.assertEqual(space["top"](), "main")
         self.assertEqual(reports["a.mel"]["apis"], {"procs": [1, 0], "cmds from MEL": [3, 0]})
         self.assertTrue(reports["bad.mel"]["error"])
 
@@ -277,6 +281,8 @@ class Mel(unittest.TestCase):
 class Golden(unittest.TestCase):
     def one(self, line, before=MADE):
         text, report = translate.source(kit.HEAD + before + line + "\n")
+        # The utility node of MADE stays on maya.cmds.
+        report["left"] = [x for x in report["left"] if x[2] != "createNode"]
         return text.splitlines()[-1], report
 
     def test_text(self):
@@ -302,8 +308,8 @@ class Golden(unittest.TestCase):
                 self.assertEqual(report["left"], [])
 
     def test_layout_is_kept(self):
-        text, _ = translate.source(kit.HEAD + 'x = cmds.createNode(  # the top\n    "transform",\n    n="top",  # its name\n)\n')
-        self.assertEqual(text, 'from lila.ops import createNode\nx = createNode(  # the top\n    "transform",\n    name="top",  # its name\n)\n')
+        text, _ = translate.source(kit.HEAD + 'x = cmds.createNode(  # the top\n    "transform",\n    n="main",  # its name\n)\n')
+        self.assertEqual(text, 'from lila.ops import createNode\nx = createNode(  # the top\n    "transform",\n    name="main",  # its name\n)\n')
 
     def test_marks(self):
         text, report = translate.source(kit.HEAD + 'x = (cmds.ls(\n    sl=True) +\n     cmds.ls())  # both\ny = """\n%s""" % cmds.ls()\nz = cmds.pointConstraint\n')

@@ -8,7 +8,8 @@ an index, a divisor that may be zero) leaves the proc, with a reason. The statem
 
 A source can't show everything, so this much is assumed.
 
-  - Whole numbers a proc is given, reads or counts to are under a million, so adding to them can't wrap.
+  - Whole numbers a proc is given, reads or counts to are under a million, so adding to them can't wrap. Floats stay in the range
+    a float holds.
   - Text whose characters are counted or cased is ASCII, as node names are.
   - A name held in a variable doesn't spell a flag of the command it is given to.
   - Variables at the top of a script are its own and new, unless a "global" in the file names them.
@@ -286,6 +287,30 @@ def changes(nodes, changed):
     return out - {None}
 
 
+def doubles(nodes, names):
+    """One of these variables that some code, run again and again, adds to a value made from itself, or None."""
+    made = {}  # {variable: the names its values are made from}
+    for n in walk(nodes):
+        if n["kind"] == "assign" and root(n["to"]):
+            made.setdefault(root(n["to"]), set()).update(names_in(n["value"]))
+
+    def comes_from(node, name):
+        seen, new = set(), names_in(node)
+        while new:
+            seen |= new
+            new = {x for n in new for x in made.get(n, ())} - seen
+        return name in seen
+
+    for n in walk(nodes):
+        if n["kind"] != "assign" or root(n["to"]) not in names:
+            continue
+        name = root(n["to"])
+        sums = [(x["a"], x["b"]) for x in walk(n["value"]) if x["kind"] == "binary" and x["op"] in "+-"]
+        if n["op"] in ("+", "-") and comes_from(n["value"], name) or any(comes_from(a, name) and comes_from(b, name) for a, b in sums):
+            return name
+    return None
+
+
 def grows(nodes, name):
     """Whether code only adds to an int variable, or sets it to a constant that isn't negative."""
 
@@ -325,8 +350,9 @@ CREATES = {
     **each("objExists isConnected", BOOL),
     **each("confirmDialog promptDialog", TEXT),
     **each("exactWorldBoundingBox pointPosition", FLOATS),
-    **each("select delete setAttr connectAttr disconnectAttr addAttr deleteAttr warning", NOTHING),
+    **each("select delete setAttr addAttr deleteAttr warning", NOTHING),
     "arclen": FLOAT,
+    **each("connectAttr disconnectAttr", TEXT),
 }
 QUERIES = {
     "currentTime": {"": FLOAT},
@@ -360,13 +386,19 @@ CONSTRAINTS = {"parentConstraint", "pointConstraint", "orientConstraint", "aimCo
 UI_LISTS = set("childArray popupMenuArray collectionItemArray allItems itemArray menuArray itemListLong itemListShort".split())
 UI_TEXT = set("fullPathName selection selectedText pane1 pane2 pane3 pane4 frontWindow".split())
 UI_COUNTS = re.compile(r"numberOf(?!Buttons)\w+|scrollArea(Width|Height)")
-UI_UNSURE = set("useTemplate selectionImage highlightImage disabledImage ltVersion mnemonic keyEquivalent status selectTab widthProperty heightProperty marginWidth "
-                "marginHeight separatorThickness innerMarginWidth innerMarginHeight numberOfButtons initialWidth initialHeight minimumWidth minimumHeight itemExists "
-                "step children isItemExpanded itemSelected itemParent".split())
+UI_UNSURE = set("useTemplate selectionImage highlightImage disabledImage ltVersion mnemonic keyEquivalent status selectTab widthProperty "
+                "heightProperty marginWidth "
+                "marginHeight separatorThickness innerMarginWidth innerMarginHeight numberOfButtons initialWidth initialHeight minimumWidth "
+                "minimumHeight itemExists "
+                "step highlightColor overlayLabelColor scrollAreaValue children isItemExpanded itemSelected itemParent".split())
 # Commands that read a list of names as they read the names one by one.
 TAKES_LISTS = {"select", "delete", "parent", "group", "hide", "showHidden"}
 # Commands whose objects are numbers, so a number after a bare flag is theirs.
 TAKES_NUMBERS = {"move", "rotate", "scale", "undo", "redo", "polySplit", "softSelect"}
+# Flags whose values the interpreter doesn't gather: it reads one, and takes the rest for objects.
+UNREAD = {("xform", "matrix"), *(("scriptJob", f) for f in "event conditionTrue conditionFalse conditionChange attributeChange attributeAdded "
+                                                            "attributeDeleted "
+                                  "connectionChange nodeDeleted nodeNameChanged uiDeleted".split())}
 MODES = {"q": "query", "query": "query", "e": "edit", "edit": "edit"}
 
 
@@ -659,7 +691,7 @@ def _rounded(p, name, x):
     if name == "trunc":
         return Code(f"math.modf({a.text})[1]", "float", whole=f"int({a.text})")
     # math.floor gives an int, which loses the sign of -0.0 that a float shows.
-    text, prec = (f"{a.at(PRODUCT)} // 1", PRODUCT) if name == "floor" else (f"-(-{a.at(UNARY)} // 1)", UNARY)
+    text, prec = (f"{a.at(PRODUCT)} // 1", PRODUCT) if name == "floor" else (f"-(-{a.at(POWER)} // 1)", UNARY)
     return Code(text, "float", prec, whole=f"math.{name}({a.text})")
 
 
@@ -704,7 +736,8 @@ def _do_delete(p, name):
 
 # Built-ins only the interpreter has, called through it, and what they return.
 IN_MEL = {
-    **each("dirname basename basenameEx fileBaseName fileExtension pwd toNativePath fromNativePath getenv interToUI encodeString formValidObjectName shortNameOf rootOf plugNode "
+    **each("dirname basename basenameEx fileBaseName fileExtension pwd toNativePath fromNativePath getenv interToUI encodeString formValidObjectName "
+           "shortNameOf rootOf plugNode "
            "plugAttr fgetline fgetword whatIs date firstParentOf", TEXT),
     **each("exists fopen feof filetest sysFile gmatch isValidObjectName strcmp seed chdir putenv sign equivalent equivalentTol", INT),
     **each("fclose frewind fflush fprint trace python source", ANY),
@@ -1050,7 +1083,7 @@ class Body:
         if v.const is not None:
             return literal(-v.const)
         v = self.to(v, v.kind)
-        return Code(f"-{v.at(UNARY)}", v.kind, UNARY, size=v.size)
+        return Code(f"-{v.at(POWER)}", v.kind, UNARY, size=v.size)
 
     def on_cast(self, node):
         return self.to(self.value(node["of"], node["to"]), node["to"])
@@ -1075,7 +1108,8 @@ class Body:
         return Code(f"not {v.at(NOT)}", "int", NOT, py="bool", low=0, size=1)
 
     def on_not(self, node):
-        return self.negated(node["of"])
+        v = self.negated(node["of"])
+        return v if v.py else Code(v.text, "int", v.prec, py="truthy", low=0, size=1)
 
     def on_logical(self, node):
         both = node["op"] == "&&"
@@ -1102,7 +1136,8 @@ class Body:
             raise Left("a ?: whose two values have different types")
         a, b = self.to(a, kind or a.kind), self.to(b, kind or b.kind)
         low = None if a.low is None or b.low is None else min(a.low, b.low)
-        return Code(f"{a.at(OR)} if {test.at(OR)} else {b.at(TERNARY)}", a.kind, TERNARY, size=max(a.size, b.size), low=low, plain=a.plain and b.plain, least=min(a.least, b.least))
+        return Code(f"{a.at(OR)} if {test.at(OR)} else {b.at(TERNARY)}", a.kind, TERNARY, size=max(a.size, b.size), low=low, plain=a.plain and b.plain,
+                    least=min(a.least, b.least))
 
     def on_binary(self, node):
         op = node["op"]
@@ -1414,6 +1449,8 @@ class Body:
             if query and not flag.query_value:
                 flags[flag.name] = ["True"]
                 continue
+            if (name, flag.name) in UNREAD:
+                raise Left(f"{name} -{flag.name} isn't translated yet")
             text, i = self.flag_value(name, flag, items, i)
             if flag.multi:
                 flags.setdefault(flag.name, []).append(text)
@@ -1427,7 +1464,8 @@ class Body:
             out.append(f"{key}={'[' + ', '.join(values) + ']' if len(values) > 1 or nested else values[0]}")
         mode = "query" if query else "edit" if "edit" in flags else "create"
         kind, py, plain = self.returns(name, mode, [f for f in flags if f in table], table, objects)
-        return Code(f"cmds.{name}({', '.join(out)})", kind, py=py, plain=plain, fresh=True, parts=(f"cmds.{name}(", out, ")"), least=3 if py == "three" else int(name == "spaceLocator" and kind == "string[]"))
+        return Code(f"cmds.{name}({', '.join(out)})", kind, py=py, plain=plain, fresh=True, parts=(f"cmds.{name}(", out, ")"),
+                    least=3 if py == "three" else int(name == "spaceLocator" and kind == "string[]"))
 
     def object(self, name, v, word):
         if word is not None:
@@ -1522,9 +1560,10 @@ class Body:
                 return ANY
             if flag.name in UI_LISTS:
                 return NAMES_OR_NONE
-            if flag.name in UI_TEXT:
+            # An option menu with nothing in it has no value.
+            if flag.name in UI_TEXT or flag.name == "value" and name.startswith("optionMenu"):
                 return TEXT_OR_NONE
-            if UI_COUNTS.fullmatch(flag.name):
+            if flag.type == "bool" and UI_COUNTS.fullmatch(flag.name):
                 return INT
             return ANY if flag.multi else {"bool": BOOL, "int": INT, "float": NUMBER, "string": TEXT, "vec3": FLOATS}.get(flag.type, ANY)
         if name == "getAttr" and not flags:
@@ -2057,8 +2096,10 @@ class Body:
         An array that is as long as a counter at the start of every turn is appended to at that counter. Each way that could be is
         tried, and kept when the body bears it out. counter is a variable the loop itself moves, starting at first.
         """
-        names = changes(nodes, self.file.changed)
-        start, kept = self.state, self.kept()
+        names, start, kept = changes(nodes, self.file.changed), self.state, self.kept()
+        doubled = doubles(nodes, {v.name for v in start.assigned if v.kind == "int"} & names)
+        if doubled:
+            raise Left(f"${doubled} may grow past 32 bits")
         moving = {**start.value, counter: first}
         ways = {a: [v for v, n in moving.items() if n == length and (v is counter or v.name in names)]
                 for a, length in start.exact.items() if a.name in names and isinstance(length, int)}
@@ -2183,7 +2224,8 @@ class Body:
             return None
         if name in changed | names_in(bound) or names_in(bound) & changed or self.file.read_elsewhere(self, name, node):
             return None
-        if any(n["kind"] in ("step", "assign", "catch") or n["kind"] == "call" and (n["name"] != "size" or "size" in self.file.procs) for n in walk([bound, first])):
+        if any(n["kind"] in ("step", "assign", "catch") or n["kind"] == "call" and (n["name"] != "size" or "size" in self.file.procs)
+               for n in walk([bound, first])):
             return None
         if any(v is None or v.shared for v in (self.find(n) for n in names_in(bound))) or (self.find(name) and self.find(name).shared):
             return None
@@ -2261,9 +2303,15 @@ class Body:
         for c in cases:
             groups.setdefault(c["first"], []).append(c["value"])
         starts = [*groups, len(body)]
-        arms, other, seen = [], None, set()
+        arms, other, seen, theirs = [], None, set(), set()
         for first, end in zip(starts, starts[1:]):
             inside, labels = body[first:end], []
+            # A switch is one scope, so a name declared in one case is that variable in the cases after it.
+            for name in theirs:
+                user = next((n for n in inside if name in names_in(n) or n["kind"] == "declare" and name in changes(n, {})), None)
+                if user and not (user["kind"] == "declare" and name in changes(user, {})):
+                    raise Left(f"a case uses ${name}, which another case declares")
+            theirs |= {i["name"] for n in inside if n["kind"] == "declare" for i in n["items"]}
             if inside and inside[-1]["kind"] == "break":
                 inside = inside[:-1]
             elif end < len(body) and not leaves(inside):
@@ -2537,7 +2585,8 @@ class File:
         # {proc: the places of the arrays it changes}, settled by going round until nothing is added.
         self.changed = {name: set() for name in self.procs}
         while True:
-            found = {name: {i for i, a in enumerate(p["params"]) if is_array(a["type"]) and a["name"] in changes(p["body"], self.changed)} for name, p in self.procs.items()}
+            found = {name: {i for i, a in enumerate(p["params"]) if is_array(a["type"]) and a["name"] in changes(p["body"], self.changed)}
+                     for name, p in self.procs.items()}
             if found == self.changed:
                 break
             self.changed = found

@@ -4,7 +4,8 @@ A call converts only when its Lila version gives the same result for every value
 Lila's objects, while a string in a Maya script can also name a shape ("pCube1Shape"), a node only Maya scenes have ("persp"),
 components, or nothing. So the analysis follows names from the calls that made them. What it can't follow is None, "anything".
 
-It assumes that a name held in a variable still means the object it was returned for.
+It assumes that a name held in a variable still means the object it was returned for, and that no object is given a name some
+shape already has. Maya scripts that do either fail or work on another object.
 """
 
 import ast
