@@ -399,7 +399,7 @@ class Rewriter:
     # ------------------------------------------------------------------------------------------ calls
 
     def run(self):
-        self.windows = set()
+        self.windows, self.unwrapped = set(), set()
         for n in ast.walk(self.tree):
             if isinstance(n, ast.Call) and self._is_main_window(n):
                 self._held_window(n)
@@ -556,6 +556,7 @@ class Rewriter:
         self.replace(*self.span(node), "main_window\0()")
         for wrap, name in wraps:
             self.replace(*self.span(wrap), name)
+            self.unwrapped.add(id(wrap))
         self.uses.add("main_window")
         self.converted["OpenMaya"] += 1
 
@@ -567,6 +568,7 @@ class Rewriter:
         a, b = self.span(node)
         self.replace(a, b, "main_window\0()")
         self.uses.add("main_window")
+        self.unwrapped.add(id(node))
         self.left = [x for x in self.left if not (x[0] == inner.lineno and x[2].endswith("MQtUtil.mainWindow"))]
         self.converted["OpenMaya"] += 1
         return True
@@ -649,7 +651,7 @@ class Rewriter:
             if isinstance(n, ast.Attribute) and (n.attr in _pyside2.QT5_MEMBERS or n.attr == "width" and "ontMetrics" in text
                                                  or n.attr == "pos" and "wheelEvent" in text):
                 return f"it uses .{n.attr}, which Qt 6 changed"
-            if isinstance(n, ast.Call) and (self._dotted(n.func) or "").split(".")[-1] == "wrapInstance" and n.args:
+            if isinstance(n, ast.Call) and (self._dotted(n.func) or "").split(".")[-1] == "wrapInstance" and n.args and id(n) not in self.unwrapped:
                 if not (isinstance(n.args[0], ast.Call) and isinstance(n.args[0].func, ast.Name) and n.args[0].func.id == "int"):
                     return "wrapInstance isn't given an int"
         return ""

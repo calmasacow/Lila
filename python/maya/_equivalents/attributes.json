@@ -869,6 +869,96 @@
   ],
   "whole": {}
  },
+ "choice": {
+  "get": {
+   "o": "scalar",
+   "om": "list",
+   "output": "scalar",
+   "outputMatrix": "list",
+   "outputVector": "vector",
+   "outputVectorX": "scalar",
+   "outputVectorY": "scalar",
+   "outputVectorZ": "scalar",
+   "ov": "vector",
+   "ovx": "scalar",
+   "ovy": "scalar",
+   "ovz": "scalar",
+   "s": "scalar",
+   "selector": "scalar"
+  },
+  "into": {
+   "inputMatrix[]": "list",
+   "inputVector[]": "vector",
+   "input[]": "scalar",
+   "s": "scalar",
+   "selector": "scalar"
+  },
+  "part": {
+   "o": [
+    "output",
+    null
+   ],
+   "om": [
+    "outputMatrix",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputMatrix": [
+    "outputMatrix",
+    null
+   ],
+   "outputVector": [
+    "outputVector",
+    null
+   ],
+   "outputVectorX": [
+    "outputVector",
+    0
+   ],
+   "outputVectorY": [
+    "outputVector",
+    1
+   ],
+   "outputVectorZ": [
+    "outputVector",
+    2
+   ],
+   "ov": [
+    "outputVector",
+    null
+   ],
+   "ovx": [
+    "outputVector",
+    0
+   ],
+   "ovy": [
+    "outputVector",
+    1
+   ],
+   "ovz": [
+    "outputVector",
+    2
+   ],
+   "s": [
+    "selector",
+    null
+   ],
+   "selector": [
+    "selector",
+    null
+   ]
+  },
+  "set": [
+   "input[]",
+   "inputVector[]",
+   "selector",
+   "s"
+  ],
+  "whole": {}
+ },
  "clamp": {
   "get": {
    "input": "vector",
@@ -1085,6 +1175,195 @@
    "ipg",
    "inputB",
    "ipb"
+  ],
+  "whole": {}
+ },
+ "closestPointOnMesh": {
+  "get": {
+   "closestVertexIndex": "scalar",
+   "inPosition": "vector",
+   "inPositionX": "scalar",
+   "inPositionY": "scalar",
+   "inPositionZ": "scalar",
+   "inputMatrix": "list",
+   "ip": "vector",
+   "ipx": "scalar",
+   "ipy": "scalar",
+   "ipz": "scalar",
+   "ix": "list",
+   "n": "vector",
+   "normal": "vector",
+   "normalX": "scalar",
+   "normalY": "scalar",
+   "normalZ": "scalar",
+   "nx": "scalar",
+   "ny": "scalar",
+   "nz": "scalar",
+   "p": "vector",
+   "parameterU": "scalar",
+   "parameterV": "scalar",
+   "position": "vector",
+   "positionX": "scalar",
+   "positionY": "scalar",
+   "positionZ": "scalar",
+   "px": "scalar",
+   "py": "scalar",
+   "pz": "scalar",
+   "u": "scalar",
+   "v": "scalar",
+   "vt": "scalar"
+  },
+  "into": {
+   "inPosition": "vector",
+   "inPositionX": "scalar",
+   "inPositionY": "scalar",
+   "inPositionZ": "scalar",
+   "inputMatrix": "list",
+   "ip": "vector",
+   "ipx": "scalar",
+   "ipy": "scalar",
+   "ipz": "scalar",
+   "ix": "list"
+  },
+  "part": {
+   "closestVertexIndex": [
+    "closestVertexIndex",
+    null
+   ],
+   "inPosition": [
+    "inPosition",
+    null
+   ],
+   "inPositionX": [
+    "inPosition",
+    0
+   ],
+   "inPositionY": [
+    "inPosition",
+    1
+   ],
+   "inPositionZ": [
+    "inPosition",
+    2
+   ],
+   "inputMatrix": [
+    "inputMatrix",
+    null
+   ],
+   "ip": [
+    "inPosition",
+    null
+   ],
+   "ipx": [
+    "inPosition",
+    0
+   ],
+   "ipy": [
+    "inPosition",
+    1
+   ],
+   "ipz": [
+    "inPosition",
+    2
+   ],
+   "ix": [
+    "inputMatrix",
+    null
+   ],
+   "n": [
+    "normal",
+    null
+   ],
+   "normal": [
+    "normal",
+    null
+   ],
+   "normalX": [
+    "normal",
+    0
+   ],
+   "normalY": [
+    "normal",
+    1
+   ],
+   "normalZ": [
+    "normal",
+    2
+   ],
+   "nx": [
+    "normal",
+    0
+   ],
+   "ny": [
+    "normal",
+    1
+   ],
+   "nz": [
+    "normal",
+    2
+   ],
+   "p": [
+    "position",
+    null
+   ],
+   "parameterU": [
+    "parameterU",
+    null
+   ],
+   "parameterV": [
+    "parameterV",
+    null
+   ],
+   "position": [
+    "position",
+    null
+   ],
+   "positionX": [
+    "position",
+    0
+   ],
+   "positionY": [
+    "position",
+    1
+   ],
+   "positionZ": [
+    "position",
+    2
+   ],
+   "px": [
+    "position",
+    0
+   ],
+   "py": [
+    "position",
+    1
+   ],
+   "pz": [
+    "position",
+    2
+   ],
+   "u": [
+    "parameterU",
+    null
+   ],
+   "v": [
+    "parameterV",
+    null
+   ],
+   "vt": [
+    "closestVertexIndex",
+    null
+   ]
+  },
+  "set": [
+   "inPosition",
+   "ip",
+   "inPositionX",
+   "ipx",
+   "inPositionY",
+   "ipy",
+   "inPositionZ",
+   "ipz"
   ],
   "whole": {}
  },
@@ -3465,7 +3744,9 @@
   "blendMatrix",
   "blendTwoAttr",
   "blendWeighted",
+  "choice",
   "clamp",
+  "closestPointOnMesh",
   "composeMatrix",
   "condition",
   "curveInfo",
@@ -3478,16 +3759,20 @@
   "ikHandle",
   "inverseMatrix",
   "joint",
+  "motionPath",
   "multDoubleLinear",
   "multMatrix",
   "multiplyDivide",
+  "nearestPointOnCurve",
   "objectSet",
   "orientConstraint",
   "pairBlend",
   "parentConstraint",
   "pickMatrix",
   "plusMinusAverage",
+  "pointOnCurveInfo",
   "poleVectorConstraint",
+  "quatSlerp",
   "remapValue",
   "reverse",
   "scaleConstraint",
@@ -3498,6 +3783,344 @@
   "vectorProduct",
   "wtAddMatrix"
  ],
+ "motionPath": {
+  "get": {
+   "ac": "vector",
+   "allCoordinates": "vector",
+   "f": "scalar",
+   "fa": "scalar",
+   "fm": "scalar",
+   "follow": "scalar",
+   "fractionMode": "scalar",
+   "frontAxis": "scalar",
+   "frontTwist": "scalar",
+   "ft": "scalar",
+   "if": "scalar",
+   "inverseFront": "scalar",
+   "inverseUp": "scalar",
+   "iu": "scalar",
+   "om": "list",
+   "orientMatrix": "list",
+   "r": "vector",
+   "ro": "scalar",
+   "rotate": "vector",
+   "rotateOrder": "scalar",
+   "rotateX": "scalar",
+   "rotateY": "scalar",
+   "rotateZ": "scalar",
+   "rx": "scalar",
+   "ry": "scalar",
+   "rz": "scalar",
+   "sideTwist": "scalar",
+   "st": "scalar",
+   "u": "scalar",
+   "uValue": "scalar",
+   "ua": "scalar",
+   "upAxis": "scalar",
+   "upTwist": "scalar",
+   "ut": "scalar",
+   "worldUpMatrix": "list",
+   "worldUpType": "scalar",
+   "worldUpVector": "vector",
+   "worldUpVectorX": "scalar",
+   "worldUpVectorY": "scalar",
+   "worldUpVectorZ": "scalar",
+   "wu": "vector",
+   "wum": "list",
+   "wut": "scalar",
+   "wux": "scalar",
+   "wuy": "scalar",
+   "wuz": "scalar",
+   "xCoordinate": "scalar",
+   "xc": "scalar",
+   "yCoordinate": "scalar",
+   "yc": "scalar",
+   "zCoordinate": "scalar",
+   "zc": "scalar"
+  },
+  "into": {
+   "f": "scalar",
+   "fa": "scalar",
+   "fm": "scalar",
+   "follow": "scalar",
+   "fractionMode": "scalar",
+   "frontAxis": "scalar",
+   "frontTwist": "scalar",
+   "ft": "scalar",
+   "if": "scalar",
+   "inverseFront": "scalar",
+   "inverseUp": "scalar",
+   "iu": "scalar",
+   "ro": "scalar",
+   "rotateOrder": "scalar",
+   "sideTwist": "scalar",
+   "st": "scalar",
+   "u": "scalar",
+   "uValue": "scalar",
+   "ua": "scalar",
+   "upAxis": "scalar",
+   "upTwist": "scalar",
+   "ut": "scalar",
+   "worldUpMatrix": "list",
+   "worldUpType": "scalar",
+   "worldUpVector": "vector",
+   "worldUpVectorX": "scalar",
+   "worldUpVectorY": "scalar",
+   "worldUpVectorZ": "scalar",
+   "wu": "vector",
+   "wum": "list",
+   "wut": "scalar",
+   "wux": "scalar",
+   "wuy": "scalar",
+   "wuz": "scalar"
+  },
+  "part": {
+   "ac": [
+    "allCoordinates",
+    null
+   ],
+   "allCoordinates": [
+    "allCoordinates",
+    null
+   ],
+   "f": [
+    "follow",
+    null
+   ],
+   "fa": [
+    "frontAxis",
+    null
+   ],
+   "fm": [
+    "fractionMode",
+    null
+   ],
+   "follow": [
+    "follow",
+    null
+   ],
+   "fractionMode": [
+    "fractionMode",
+    null
+   ],
+   "frontAxis": [
+    "frontAxis",
+    null
+   ],
+   "frontTwist": [
+    "frontTwist",
+    null
+   ],
+   "ft": [
+    "frontTwist",
+    null
+   ],
+   "if": [
+    "inverseFront",
+    null
+   ],
+   "inverseFront": [
+    "inverseFront",
+    null
+   ],
+   "inverseUp": [
+    "inverseUp",
+    null
+   ],
+   "iu": [
+    "inverseUp",
+    null
+   ],
+   "om": [
+    "orientMatrix",
+    null
+   ],
+   "orientMatrix": [
+    "orientMatrix",
+    null
+   ],
+   "r": [
+    "rotate",
+    null
+   ],
+   "ro": [
+    "rotateOrder",
+    null
+   ],
+   "rotate": [
+    "rotate",
+    null
+   ],
+   "rotateOrder": [
+    "rotateOrder",
+    null
+   ],
+   "rotateX": [
+    "rotate",
+    0
+   ],
+   "rotateY": [
+    "rotate",
+    1
+   ],
+   "rotateZ": [
+    "rotate",
+    2
+   ],
+   "rx": [
+    "rotate",
+    0
+   ],
+   "ry": [
+    "rotate",
+    1
+   ],
+   "rz": [
+    "rotate",
+    2
+   ],
+   "sideTwist": [
+    "sideTwist",
+    null
+   ],
+   "st": [
+    "sideTwist",
+    null
+   ],
+   "u": [
+    "uValue",
+    null
+   ],
+   "uValue": [
+    "uValue",
+    null
+   ],
+   "ua": [
+    "upAxis",
+    null
+   ],
+   "upAxis": [
+    "upAxis",
+    null
+   ],
+   "upTwist": [
+    "upTwist",
+    null
+   ],
+   "ut": [
+    "upTwist",
+    null
+   ],
+   "worldUpMatrix": [
+    "worldUpMatrix",
+    null
+   ],
+   "worldUpType": [
+    "worldUpType",
+    null
+   ],
+   "worldUpVector": [
+    "worldUpVector",
+    null
+   ],
+   "worldUpVectorX": [
+    "worldUpVector",
+    0
+   ],
+   "worldUpVectorY": [
+    "worldUpVector",
+    1
+   ],
+   "worldUpVectorZ": [
+    "worldUpVector",
+    2
+   ],
+   "wu": [
+    "worldUpVector",
+    null
+   ],
+   "wum": [
+    "worldUpMatrix",
+    null
+   ],
+   "wut": [
+    "worldUpType",
+    null
+   ],
+   "wux": [
+    "worldUpVector",
+    0
+   ],
+   "wuy": [
+    "worldUpVector",
+    1
+   ],
+   "wuz": [
+    "worldUpVector",
+    2
+   ],
+   "xCoordinate": [
+    "allCoordinates",
+    0
+   ],
+   "xc": [
+    "allCoordinates",
+    0
+   ],
+   "yCoordinate": [
+    "allCoordinates",
+    1
+   ],
+   "yc": [
+    "allCoordinates",
+    1
+   ],
+   "zCoordinate": [
+    "allCoordinates",
+    2
+   ],
+   "zc": [
+    "allCoordinates",
+    2
+   ]
+  },
+  "set": [
+   "uValue",
+   "u",
+   "fractionMode",
+   "fm",
+   "follow",
+   "f",
+   "inverseFront",
+   "if",
+   "inverseUp",
+   "iu",
+   "worldUpVector",
+   "wu",
+   "worldUpVectorX",
+   "wux",
+   "worldUpVectorY",
+   "wuy",
+   "worldUpVectorZ",
+   "wuz",
+   "frontTwist",
+   "ft",
+   "upTwist",
+   "ut",
+   "sideTwist",
+   "st"
+  ],
+  "whole": {
+   "fa": 64,
+   "frontAxis": 64,
+   "ro": 64,
+   "rotateOrder": 64,
+   "ua": 64,
+   "upAxis": 64,
+   "worldUpType": 64,
+   "wut": 64
+  }
+ },
  "multDoubleLinear": {
   "get": {
    "i1": "scalar",
@@ -3745,6 +4368,123 @@
    "op": 64,
    "operation": 64
   }
+ },
+ "nearestPointOnCurve": {
+  "get": {
+   "inPosition": "vector",
+   "inPositionX": "scalar",
+   "inPositionY": "scalar",
+   "inPositionZ": "scalar",
+   "ip": "vector",
+   "ipx": "scalar",
+   "ipy": "scalar",
+   "ipz": "scalar",
+   "p": "vector",
+   "parameter": "scalar",
+   "position": "vector",
+   "positionX": "scalar",
+   "positionY": "scalar",
+   "positionZ": "scalar",
+   "pr": "scalar",
+   "px": "scalar",
+   "py": "scalar",
+   "pz": "scalar"
+  },
+  "into": {
+   "inPosition": "vector",
+   "inPositionX": "scalar",
+   "inPositionY": "scalar",
+   "inPositionZ": "scalar",
+   "ip": "vector",
+   "ipx": "scalar",
+   "ipy": "scalar",
+   "ipz": "scalar"
+  },
+  "part": {
+   "inPosition": [
+    "inPosition",
+    null
+   ],
+   "inPositionX": [
+    "inPosition",
+    0
+   ],
+   "inPositionY": [
+    "inPosition",
+    1
+   ],
+   "inPositionZ": [
+    "inPosition",
+    2
+   ],
+   "ip": [
+    "inPosition",
+    null
+   ],
+   "ipx": [
+    "inPosition",
+    0
+   ],
+   "ipy": [
+    "inPosition",
+    1
+   ],
+   "ipz": [
+    "inPosition",
+    2
+   ],
+   "p": [
+    "position",
+    null
+   ],
+   "parameter": [
+    "parameter",
+    null
+   ],
+   "position": [
+    "position",
+    null
+   ],
+   "positionX": [
+    "position",
+    0
+   ],
+   "positionY": [
+    "position",
+    1
+   ],
+   "positionZ": [
+    "position",
+    2
+   ],
+   "pr": [
+    "parameter",
+    null
+   ],
+   "px": [
+    "position",
+    0
+   ],
+   "py": [
+    "position",
+    1
+   ],
+   "pz": [
+    "position",
+    2
+   ]
+  },
+  "set": [
+   "inPosition",
+   "ip",
+   "inPositionX",
+   "ipx",
+   "inPositionY",
+   "ipy",
+   "inPositionZ",
+   "ipz"
+  ],
+  "whole": {}
  },
  "network": {
   "get": {},
@@ -4377,6 +5117,290 @@
    "op": 64,
    "operation": 64
   }
+ },
+ "pointOnCurveInfo": {
+  "get": {
+   "cr": "scalar",
+   "curvatureRadius": "scalar",
+   "n": "vector",
+   "nn": "vector",
+   "nnx": "scalar",
+   "nny": "scalar",
+   "nnz": "scalar",
+   "normal": "vector",
+   "normalX": "scalar",
+   "normalY": "scalar",
+   "normalZ": "scalar",
+   "normalizedNormal": "vector",
+   "normalizedNormalX": "scalar",
+   "normalizedNormalY": "scalar",
+   "normalizedNormalZ": "scalar",
+   "normalizedTangent": "vector",
+   "normalizedTangentX": "scalar",
+   "normalizedTangentY": "scalar",
+   "normalizedTangentZ": "scalar",
+   "nt": "vector",
+   "ntx": "scalar",
+   "nty": "scalar",
+   "ntz": "scalar",
+   "nx": "scalar",
+   "ny": "scalar",
+   "nz": "scalar",
+   "p": "vector",
+   "parameter": "scalar",
+   "position": "vector",
+   "positionX": "scalar",
+   "positionY": "scalar",
+   "positionZ": "scalar",
+   "pr": "scalar",
+   "px": "scalar",
+   "py": "scalar",
+   "pz": "scalar",
+   "t": "vector",
+   "tangent": "vector",
+   "tangentX": "scalar",
+   "tangentY": "scalar",
+   "tangentZ": "scalar",
+   "top": "scalar",
+   "turnOnPercentage": "scalar",
+   "tx": "scalar",
+   "ty": "scalar",
+   "tz": "scalar"
+  },
+  "into": {
+   "parameter": "scalar",
+   "pr": "scalar",
+   "top": "scalar",
+   "turnOnPercentage": "scalar"
+  },
+  "part": {
+   "cr": [
+    "curvatureRadius",
+    null
+   ],
+   "curvatureRadius": [
+    "curvatureRadius",
+    null
+   ],
+   "n": [
+    "normal",
+    null
+   ],
+   "nn": [
+    "normalizedNormal",
+    null
+   ],
+   "nnx": [
+    "normalizedNormal",
+    0
+   ],
+   "nny": [
+    "normalizedNormal",
+    1
+   ],
+   "nnz": [
+    "normalizedNormal",
+    2
+   ],
+   "normal": [
+    "normal",
+    null
+   ],
+   "normalX": [
+    "normal",
+    0
+   ],
+   "normalY": [
+    "normal",
+    1
+   ],
+   "normalZ": [
+    "normal",
+    2
+   ],
+   "normalizedNormal": [
+    "normalizedNormal",
+    null
+   ],
+   "normalizedNormalX": [
+    "normalizedNormal",
+    0
+   ],
+   "normalizedNormalY": [
+    "normalizedNormal",
+    1
+   ],
+   "normalizedNormalZ": [
+    "normalizedNormal",
+    2
+   ],
+   "normalizedTangent": [
+    "normalizedTangent",
+    null
+   ],
+   "normalizedTangentX": [
+    "normalizedTangent",
+    0
+   ],
+   "normalizedTangentY": [
+    "normalizedTangent",
+    1
+   ],
+   "normalizedTangentZ": [
+    "normalizedTangent",
+    2
+   ],
+   "nt": [
+    "normalizedTangent",
+    null
+   ],
+   "ntx": [
+    "normalizedTangent",
+    0
+   ],
+   "nty": [
+    "normalizedTangent",
+    1
+   ],
+   "ntz": [
+    "normalizedTangent",
+    2
+   ],
+   "nx": [
+    "normal",
+    0
+   ],
+   "ny": [
+    "normal",
+    1
+   ],
+   "nz": [
+    "normal",
+    2
+   ],
+   "p": [
+    "position",
+    null
+   ],
+   "parameter": [
+    "parameter",
+    null
+   ],
+   "position": [
+    "position",
+    null
+   ],
+   "positionX": [
+    "position",
+    0
+   ],
+   "positionY": [
+    "position",
+    1
+   ],
+   "positionZ": [
+    "position",
+    2
+   ],
+   "pr": [
+    "parameter",
+    null
+   ],
+   "px": [
+    "position",
+    0
+   ],
+   "py": [
+    "position",
+    1
+   ],
+   "pz": [
+    "position",
+    2
+   ],
+   "t": [
+    "tangent",
+    null
+   ],
+   "tangent": [
+    "tangent",
+    null
+   ],
+   "tangentX": [
+    "tangent",
+    0
+   ],
+   "tangentY": [
+    "tangent",
+    1
+   ],
+   "tangentZ": [
+    "tangent",
+    2
+   ],
+   "top": [
+    "turnOnPercentage",
+    null
+   ],
+   "turnOnPercentage": [
+    "turnOnPercentage",
+    null
+   ],
+   "tx": [
+    "tangent",
+    0
+   ],
+   "ty": [
+    "tangent",
+    1
+   ],
+   "tz": [
+    "tangent",
+    2
+   ]
+  },
+  "set": [
+   "parameter",
+   "pr",
+   "turnOnPercentage",
+   "top"
+  ],
+  "whole": {}
+ },
+ "quatSlerp": {
+  "get": {
+   "a": "list",
+   "alpha": "scalar",
+   "b": "list",
+   "result": "list"
+  },
+  "into": {
+   "a": "list",
+   "alpha": "scalar",
+   "b": "list"
+  },
+  "part": {
+   "a": [
+    "a",
+    null
+   ],
+   "alpha": [
+    "alpha",
+    null
+   ],
+   "b": [
+    "b",
+    null
+   ],
+   "result": [
+    "result",
+    null
+   ]
+  },
+  "set": [
+   "alpha"
+  ],
+  "whole": {}
  },
  "remapValue": {
   "get": {

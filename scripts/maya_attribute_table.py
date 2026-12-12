@@ -29,7 +29,7 @@ DIFFERENT = {"parentMatrix", "pm", "parentInverseMatrix", "pim"}
 TYPES = ("transform", "joint", "addDoubleLinear", "angleBetween", "blendColors", "blendMatrix", "blendTwoAttr", "blendWeighted", "clamp", "composeMatrix", "condition",
          "curveInfo", "decomposeMatrix", "distanceBetween", "eulerToQuat", "floatConstant", "floatMath", "fourByFourMatrix", "holdMatrix", "inverseMatrix",
          "multDoubleLinear", "multMatrix", "multiplyDivide", "pairBlend", "pickMatrix", "plusMinusAverage", "pointMatrixMult", "quatToEuler", "remapValue",
-         "reverse", "setRange", "transposeMatrix", "unitConversion", "vectorProduct", "wtAddMatrix", "aimMatrix", "addMatrix", "passMatrix", "quatInvert",
+         "reverse", "setRange", "transposeMatrix", "unitConversion", "vectorProduct", "wtAddMatrix", "aimMatrix", "addMatrix", "passMatrix", "quatInvert", "closestPointOnMesh", "motionPath", "nearestPointOnCurve", "pointOnCurveInfo", "choice", "quatSlerp",
          "quatProd", "quatNormalize", "network")
 
 

@@ -55,6 +55,7 @@ CONVERTS = {
     "objectType": ['result = cmds.objectType(j, isType="joint"), cmds.objectType(n)'],
     "objExists": ['result = cmds.objExists(l)'],
     "delete": ['cmds.connectAttr(m + ".output", j + ".r")\ncmds.delete(m)\nresult = cmds.objExists(m)'],
+    "delete ": ["cmds.setAttr(n + '.t', 1, 2, 3)\ncmds.delete(j)\ncmds.delete(l)", 'x = cmds.createNode("transform", name="x", parent=n)\ncmds.connectAttr(x + ".tx", j + ".ty")\ncmds.delete(x)'],
     "rename": ['result = cmds.rename(m, "mm")', 'result = cmds.rename(m, "n")'],
     "group": ['result = cmds.group(em=True, n="grp")', 'result = cmds.group(em=True, n="grp", p=j)', 'result = cmds.group(em=True, w=True, n="a")', 'cmds.group(em=True, n="Group")'],
     "ls": ['result = cmds.ls(type="joint"), cmds.ls(typ="multiplyDivide"), cmds.ls(sl=True, type="joint"), cmds.ls(type="animCurveTL")',
@@ -144,6 +145,7 @@ STAYS = {
     "an object of an earlier turn": 'made = []\nfor i in range(2):\n    x = cmds.createNode("transform", n="x")\n    made.append(x)\n    for q in made:\n        cmds.setAttr(q + ".tx", 1, lock=True)',
     "a mix of objects": 'x = n if cmds.getAttr(n + ".v") else cmds.ls()[0]\nresult = cmds.getAttr(x + ".tx")',
     "a shape": 's = cmds.polyCube(name="box")[0]\nresult = cmds.objExists(cmds.listRelatives(s, shapes=True)[0])',
+    "a group with a child": "cmds.delete(n)",
     "keys cut": 'cmds.setKeyframe(n, at="tx", t=1, v=2)\ncmds.cutKey(n, at="tx", cl=True)\nresult = cmds.getAttr(n + ".tx")',
     "a name written out": 'result = cmds.objExists("persp")',
     "a name Lila refuses": 'result = cmds.createNode("transform", name="a b")',
@@ -177,7 +179,16 @@ class Behaviour(unittest.TestCase):
         from maya import _registry
 
         rules = {n for n, e in _registry.EQUIVALENTS.items() if e.rule}
-        self.assertEqual(rules - set(CONVERTS) - {"redo", "refresh", "showHidden"}, set())
+        self.assertEqual(rules - {n.strip() for n in CONVERTS} - {"redo", "refresh", "showHidden"}, set())
+
+    def test_every_node_type(self):
+        from maya._equivalents import scene
+
+        for kind in sorted(scene.NODES - scene.DAG):
+            piece = (f'x = cmds.createNode("{kind}", name="x", ss=True)\ny = cmds.createNode("{kind}", name="y", ss=True)\ny = cmds.rename(y, "z")\ncmds.delete(x)\n'
+                     f'result = cmds.ls(type="{kind}"), cmds.nodeType(y)')
+            with self.subTest(kind):
+                self.check(piece, "", True)
 
     def test_what_the_analysis_follows(self):
         for piece in FOLLOWED:

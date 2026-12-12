@@ -122,13 +122,28 @@ def overlaps(a, b):
     return whole and (a[1] is None or b[1] is None or a[1] == b[1])
 
 
+# What is kept of an object beside its driven and locked attributes: it feeds something, or holds something.
+MARKS = {"out", "child"}
+
+
+def fills(c, *at):
+    """What parenting does: each argument or flag named by at gets a child. An unknown one may be any object."""
+    out = []
+    for place in at:
+        if isinstance(place, str) and not c.has(place):
+            continue
+        fact = c.fact(place)
+        out.append((fact.site if isinstance(fact, Name) else None, "child"))
+    return out
+
+
 def untouched(c, at):
     """Leaves the call unless nothing can be driving the attribute or have locked it. On one that is driven or locked, the two
     setAttr differ in what they refuse."""
     fact = c.fact(at)
     c.needs(fact.site in c.made, "something may drive or lock the attribute")
     done = c.made[fact.site]
-    c.needs(not any(overlaps(p, d) for p in parts(fact) for d in done if d != "out"), "something may drive or lock the attribute")
+    c.needs(not any(overlaps(p, d) for p in parts(fact) for d in done - MARKS), "something may drive or lock the attribute")
 
 
 def _sets(c):
@@ -232,7 +247,7 @@ def _created(c):
     return Name(kind, site=c.site) if kind in NODES else Name("shape") if kind in SHAPES else Name("node")
 
 
-@equivalent("createNode", returns=_created, does=harmless)
+@equivalent("createNode", returns=_created, does=lambda c: fills(c, "parent"))
 def create_node(c):
     c.only("name", "parent", "skipSelect")
     kind = c.literal_arg(0)
@@ -274,7 +289,11 @@ def object_type(c):
 def delete(c):
     c.only()
     c.needs(len(c.args) == 1, "it deletes what is selected" if not c.args else "it deletes several things")
-    c.types(0, NODES - DAG)
+    if c.types(0, NODES | {"shaped"}) & DAG:
+        # Maya takes the constraints on it and below it along. Lila leaves them.
+        site = c.fact(0).site
+        c.needs(site in c.made and "child" not in c.made[site],
+                "Lila leaves the constraints of what it deletes")
     return c.same()
 
 
@@ -288,7 +307,7 @@ def rename(c):
     return c.same()
 
 
-@equivalent("group", returns=lambda c: Name("transform", site=c.site), does=harmless)
+@equivalent("group", returns=lambda c: Name("transform", site=c.site), does=lambda c: fills(c, "parent"))
 def group(c):
     c.only("empty", "name", "parent", "world")
     c.needs(c.on("empty"), "Maya puts the group's pivot at the middle of what it holds")
@@ -373,7 +392,7 @@ def _copies(c):
     return Seq(Name(*OBJECTS))
 
 
-@equivalent("parent", returns=lambda c: Seq(Name(*OBJECTS)), does=harmless)
+@equivalent("parent", returns=lambda c: Seq(Name(*OBJECTS)), does=lambda c: () if c.has("world") or not c.args else fills(c, len(c.args) - 1))
 def parent(c):
     c.only("world", "relative", "absolute")
     c.needs(c.unused, "Maya leaves what was already there out of the list it gives back")
@@ -485,7 +504,7 @@ def xform(c):
         return c.same(drop=("objectSpace",))
     c.needs(isinstance(fact, Items) and len(fact.items) == 3 and all(is_number(i) for i in fact.items), "what it sets may not be three numbers")
     site = c.fact(0).site
-    c.needs(site in c.made and not any(d != "out" and overlaps(d, (LOCAL[what], None)) for d in c.made[site]), "something may drive or lock the attribute")
+    c.needs(site in c.made and not any(overlaps(d, (LOCAL[what], None)) for d in c.made[site] - MARKS), "something may drive or lock the attribute")
     return c.same(drop=("objectSpace",))
 
 
@@ -568,7 +587,7 @@ def attribute_of(c, at, name):
 def free(c, at, name):
     """Leaves the call unless nothing can be driving or have locked a whole attribute of an argument's object."""
     site = c.fact(at).site
-    c.needs(site in c.made and not any(d != "out" and overlaps(d, (name, None)) for d in c.made[site]), "something may drive or lock the attribute")
+    c.needs(site in c.made and not any(overlaps(d, (name, None)) for d in c.made[site] - MARKS), "something may drive or lock the attribute")
 
 
 @equivalent("duplicate", returns=_copies, does=harmless)
