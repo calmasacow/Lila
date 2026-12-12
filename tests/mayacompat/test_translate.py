@@ -72,6 +72,13 @@ CONVERTS = {
     "currentTime": ["result = cmds.currentTime(q=True) + 1", "x = 3\ncmds.currentTime(x + 2, edit=False)\nresult = cmds.currentTime(q=True)"],
     "playbackOptions": ["result = cmds.playbackOptions(q=True, min=True), cmds.playbackOptions(q=True, maxTime=True), cmds.playbackOptions(q=True, ast=True)",
                         "cmds.playbackOptions(min=3, maxTime=5 + 4)", "cmds.playbackOptions(ast=-3, aet=100)", "result = cmds.playbackOptions(q=True, fps=True)"],
+    "duplicate": ['result = cmds.duplicate(n, rr=True)', 'result = cmds.duplicate(j, name="new", rr=True)', 'result = cmds.duplicate(l)[0]', 'cmds.duplicate(n, n="n")'],
+    "move": ["cmds.move(1, 2, 3, n, r=True)", "cmds.setAttr(n + '.r', 10, 20, 30)\ncmds.move(1, 2.5, 3, j, relative=True)"],
+    "rotate": ["cmds.rotate(10, 20, 30, n)\ncmds.rotate(1, 2, 3, j, a=True)"],
+    "scale": ["cmds.scale(1, 2, 3, n)\ncmds.scale(2, 2, 2, n, r=True)\ncmds.scale(1, 2, 3, j, absolute=True)"],
+    "hide": ["cmds.hide(n)\ncmds.showHidden(n)\ncmds.hide(l)"],
+    "keyframe": ['result = cmds.keyframe(n, q=True, kc=True), cmds.keyframe(n, at="tx", q=True, keyframeCount=True)'],
+    "sets": ['result = cmds.sets(em=True, n="S"), cmds.sets(n, j, name="S"), cmds.sets(l, name="a")'],
     "file": ["cmds.file(new=True, force=True)\nresult = cmds.file(q=True, modified=True)", 'cmds.file(f=1, new=1)\ncmds.createNode("joint", name="x")'],
 }
 
@@ -127,6 +134,7 @@ STAYS = {
     "an object of an earlier turn": 'made = []\nfor i in range(2):\n    x = cmds.createNode("transform", n="x")\n    made.append(x)\n    for q in made:\n        cmds.setAttr(q + ".tx", 1, lock=True)',
     "a mix of objects": 'x = n if cmds.getAttr(n + ".v") else cmds.ls()[0]\nresult = cmds.getAttr(x + ".tx")',
     "a shape": 's = cmds.polyCube(name="box")[0]\nresult = cmds.objExists(cmds.listRelatives(s, shapes=True)[0])',
+    "keys cut": 'cmds.setKeyframe(n, at="tx", t=1, v=2)\ncmds.cutKey(n, at="tx", cl=True)\nresult = cmds.getAttr(n + ".tx")',
     "a name written out": 'result = cmds.objExists("persp")',
     "a name Lila refuses": 'result = cmds.createNode("transform", name="a b")',
     "no name": 'result = cmds.createNode("transform")',
@@ -159,7 +167,7 @@ class Behaviour(unittest.TestCase):
         from maya import _registry
 
         rules = {n for n, e in _registry.EQUIVALENTS.items() if e.rule}
-        self.assertEqual(rules - set(CONVERTS) - {"redo", "refresh"}, set())
+        self.assertEqual(rules - set(CONVERTS) - {"redo", "refresh", "showHidden"}, set())
 
     def test_what_the_analysis_follows(self):
         for piece in FOLLOWED:

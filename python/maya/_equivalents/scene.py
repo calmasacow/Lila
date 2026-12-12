@@ -1,5 +1,6 @@
 """Nodes, attributes, hierarchy and selection."""
 
+import ast
 import json
 import os
 import re
@@ -334,7 +335,6 @@ def _connections(c):
 # ------------------------------------------------------------------------------------------------ what other commands give back
 
 
-@gives("duplicate", does=harmless)
 def _copies(c):
     kinds = c.fact(0)
     if c.has("returnRootsOnly") or c.has("parentOnly"):
@@ -517,7 +517,97 @@ def _counts(c):
     return Num() if len(c.flags) == 1 and set(c.flags) <= {"vertex", "edge", "face", "triangle", "uvcoord", "shell"} else None
 
 
-@gives("keyframe")
 def _keys(c):
     asks = set(c.flags) & {"keyframeCount", "valueChange", "timeChange", "floatChange", "eval"}
     return None if c.mode != "query" or len(asks) != 1 else Num() if asks == {"keyframeCount"} else Seq(Num(), True)
+
+
+# ------------------------------------------------------------------------------------------------ copies, moves, keys, sets
+
+CHANNELS = {f"{v}{a}" for v in ("translate", "rotate", "scale") for a in ("", "X", "Y", "Z")} | {f"{v}{a}" for v in "trs" for a in ("", "x", "y", "z")}
+
+
+def attribute_of(c, at, name):
+    """The text of an argument's attribute: n + ".rotate"."""
+    node = c.args[at]
+    text = c.src(node)
+    return f'{text if isinstance(node, (ast.Name, ast.Attribute, ast.Call, ast.Subscript, ast.Constant)) else f"({text})"} + ".{name}"'
+
+
+def free(c, at, name):
+    """Leaves the call unless nothing can be driving or have locked a whole attribute of an argument's object."""
+    site = c.fact(at).site
+    c.needs(site in c.made and not any(d != "out" and d[0] == name for d in c.made[site]), "something may drive or lock the attribute")
+
+
+@equivalent("duplicate", returns=_copies, does=harmless)
+def duplicate(c):
+    c.only("name", "returnRootsOnly")
+    c.needs(len(c.args) == 1, "it copies what is selected" if not c.args else "it copies several objects")
+    c.types(0, DAG)
+    c.needs(c.fact(0).site in c.made, "the object may carry links or an id that Maya leaves out of a copy")
+    c.needs(c.on("returnRootsOnly") or c.index(0) is not None or c.unused, "Maya lists what is under the copy too")
+    if c.has("name"):
+        plain_name(c)
+    return c.same(drop=("returnRootsOnly",))
+
+
+def _numbers(c):
+    c.needs(len(c.args) == 4 and all(is_number(c.fact(i)) for i in range(3)), "it isn't three numbers and one object")
+    c.types(3, DAG)
+    return f"[{', '.join(c.arg(i) for i in range(3))}]"
+
+
+@equivalent("move", "rotate", "scale", returns=lambda c: Lit(None), does=harmless)
+def move(c):
+    c.only("relative", "absolute")
+    c.needs(c.mode == "create" and c.unused, f"{c.mode} mode")
+    by = _numbers(c)
+    name = {"move": "translate"}.get(c.name, c.name)
+    free(c, 3, name)
+    if c.on("relative"):
+        c.needs(c.name != "rotate" and not c.on("absolute"), "Lila turns it about other axes")
+        return c.becomes(f"{lila(c.name)}({c.arg(3)}, by={by})")
+    c.on("absolute")
+    c.needs(c.name != "move", "Maya moves the pivot to the position, and Lila the origin")
+    return c.becomes(f"{lila('setAttr')}({attribute_of(c, 3, name)}, {by})")
+
+
+@equivalent("hide", "showHidden", returns=lambda c: Lit(None), does=harmless)
+def hide(c):
+    c.only()
+    c.needs(len(c.args) == 1, "it takes what is selected" if not c.args else "it takes several objects")
+    c.types(0, DAG)
+    free(c, 0, "visibility")
+    return c.becomes(f"{lila('setAttr')}({attribute_of(c, 0, 'visibility')}, {c.name != 'hide'})")
+
+
+def _channels(c):
+    """Leaves the call unless it names one object, and channels every transform has."""
+    c.needs(len(c.args) == 1, "it takes what is selected" if not c.args else "it takes several objects")
+    c.types(0, DAG)
+    if c.has("attribute"):
+        fact = c.fact("attribute")
+        texts = [fact] if isinstance(fact, Lit) else fact.items if isinstance(fact, Items) else []
+        c.needs(texts and all(isinstance(t, Lit) and set(t.all()) <= CHANNELS for t in texts), "which attribute it is isn't known")
+
+
+@equivalent("keyframe", returns=_keys, does=harmless)
+def keyframe(c):
+    c.needs(c.mode == "query", f"{c.mode} mode")
+    c.only("keyframeCount", "attribute")
+    c.needs(c.on("keyframeCount"), "it asks for nothing")
+    _channels(c)
+    return c.same(names={"keyframeCount": "keyCount"}, mode=True)
+
+
+@equivalent("sets", returns=lambda c: Name("node") if c.mode == "create" and set(c.flags) <= {"name", "empty", "renderable", "noSurfaceShader"} else None, does=harmless)
+def sets(c):
+    c.only("name", "empty")
+    c.needs(c.mode == "create", f"{c.mode} mode")
+    c.needs(c.has("name"), "Lila names a set differently when no name is given")
+    plain_name(c)
+    c.needs(c.on("empty") != bool(c.args), "it holds what is selected")
+    for i in range(len(c.args)):
+        c.types(i, DAG)
+    return c.same("createSet")

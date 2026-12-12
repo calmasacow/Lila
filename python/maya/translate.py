@@ -26,7 +26,7 @@ def _load():
     from maya import _registry
 
     if not _registry.EQUIVALENTS:
-        for module in ("scene", "system"):
+        for module in ("scene", "system", "left"):
             importlib.import_module(f"maya._equivalents.{module}")
 
 
@@ -104,8 +104,14 @@ def _fields(path):
     return out
 
 
-def folder(path, out):
-    """Translates every .py under a folder into another, copying everything else. Returns {file: report}."""
+def folder(path, out, trace=None):
+    """Translates every .py under a folder into another, copying everything else. Returns {file: report}.
+
+    trace: a recording of the tool running (maya._translate.trace), to say in the report what its dynamic calls came to.
+    """
+    from maya._translate import trace as recorded
+
+    seen = recorded.load(trace) if isinstance(trace, str) else trace or {}
     path, out = os.path.abspath(path), os.path.abspath(out)
     a, b = os.path.normcase(path), os.path.normcase(out)
     if os.path.splitdrive(a)[0] == os.path.splitdrive(b)[0] and os.path.commonpath([a, b]) in (a, b):
@@ -129,6 +135,7 @@ def folder(path, out):
                 shutil.copyfile(full, target)
                 continue
             text, reports[rel] = source(text, frozenset().union(*(names for f, names in fields.items() if f != full)))
+            reports[rel]["left"] = recorded.explain(reports[rel]["left"], seen.get(os.path.normcase(full), {}))
             with open(target, "w", encoding=encoding, newline="") as made:
                 made.write(text)
     return reports

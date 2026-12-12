@@ -178,6 +178,16 @@ def equivalent(*names, returns=None, does=None, note=""):
     return decorate
 
 
+def remark(note, *names):
+    """The reason reported for commands that have no equivalent."""
+    for n in names:
+        if entry(n) is None:
+            raise KeyError(f"{n} isn't in the command table")
+        old = EQUIVALENTS.get(n)
+        if old is None or not old.note:
+            EQUIVALENTS[n] = Equivalent(old.rule if old else None, old.returns if old else None, old.does if old else None, note)
+
+
 def gives(*names, does=None, note=""):
     """For a command with no equivalent: what it gives back, as a fact, over a function of a translate Call."""
 
