@@ -592,6 +592,64 @@ std::optional<glm::dvec3> RetopoDrawTool::symmetrySnap(const glm::dvec3& world, 
     return glm::dvec3(mRetopoWorld * glm::dvec4(snapped, 1.0));
 }
 
+std::optional<glm::dvec3> RetopoDrawTool::mirrorMeet(const glm::dvec3& world, double tolerance) const
+{
+    for (size_t k = 0; const glm::dvec3& image : symmetryImages(world))
+    {
+        if (glm::length(image - world) <= tolerance * 2.0)
+        {
+            // The reference may not be quite symmetric, so the surface point is centred on the plane again.
+            const glm::dvec3 on = onSurface((world + image) * 0.5);
+            return (on + symmetryImages(on)[k]) * 0.5;
+        }
+        ++k;
+    }
+    return std::nullopt;
+}
+
+std::optional<glm::dvec3> RetopoDrawTool::mirrorStop(const glm::dvec3& world, const ViewInfo& view) const
+{
+    const std::vector<glm::dvec3> images = symmetryImages(world);
+    if (images.empty())
+        return std::nullopt;
+    // Half way to the image can be deep inside the reference; the surface in view is along the plane toward the camera.
+    const glm::dvec3 mid = (world + images[0]) * 0.5, across = images[0] - world;
+    glm::dvec3 axis = view.viewDir(mid);
+    if (glm::length(across) > 1e-12)
+        axis -= glm::normalize(across) * glm::dot(axis, glm::normalize(across));
+    const glm::dvec3 on = glm::length(axis) > 1e-3 ? onSurfaceAlong(mid, glm::normalize(axis)) : onSurface(mid);
+    return (on + symmetryImages(on)[0]) * 0.5;
+}
+
+double RetopoDrawTool::partnerTolerance() const
+{
+    const double scale = std::cbrt(std::abs(glm::determinant(glm::dmat3(mRetopoWorld))));
+    // As retopoDrawMove pairs points.
+    return mRetopo ? std::max(1e-4, glm::length(mRetopo->bounds().size()) * 1e-5) * scale : 0.0;
+}
+
+std::vector<Index> RetopoDrawTool::symmetryPartners(Index point) const
+{
+    std::vector<Index> out;
+    if (!mRetopo || !mRetopo->pointValid(point))
+        return out;
+    const double tolerance = partnerTolerance();
+    for (const glm::dvec3& image : symmetryImages(pointWorld(point)))
+    {
+        double best = tolerance;
+        Index at = kInvalid;
+        for (Index q = 0; q < mRetopo->pointCapacity(); ++q)
+            if (mRetopo->pointValid(q) && glm::length(pointWorld(q) - image) <= best)
+            {
+                best = glm::length(pointWorld(q) - image);
+                at = q;
+            }
+        if (at != kInvalid && at != point && std::ranges::find(out, at) == out.end())
+            out.push_back(at);
+    }
+    return out;
+}
+
 std::vector<glm::dvec3> RetopoDrawTool::symmetryImages(const glm::dvec3& world) const
 {
     std::vector<glm::dvec3> out;
@@ -1133,17 +1191,39 @@ bool RetopoDrawTool::mouseMove(QMouseEvent* e, const ViewInfo& view)
         glm::dvec3 hit;
         if (!surfaceHit(e->position(), view, hit))
             break;
-        mMoved.erase(mDragPoint);
+        mMoved.clear();
         mMergeTarget = kInvalid;
+        mPlaneSnap = false;
+        // The point's mirror images follow it, so they are no merge targets: the two meet at the plane instead.
+        const std::vector<Index> partners = symmetryPartners(mDragPoint);
+        const glm::dvec3 start = pointWorld(mDragPoint);
+        const std::vector<glm::dvec3> from = symmetryImages(start);
+        // Past the mirror plane the two halves would fold over each other, so the point stops on it.
+        auto across = [&](const glm::dvec3& w) {
+            return !partners.empty() && !mSymmetry->isRadial() && glm::length(w - from[0]) + partnerTolerance() < glm::length(w - start);
+        };
         auto screen = projectPoints(view);
         double best = kWeldRadius;
         for (Index p = 0; p < screen.size(); ++p)
-            if (p != mDragPoint && screen[p] && distPx(*screen[p], e->position()) < best)
+            if (p != mDragPoint && screen[p] && std::ranges::find(partners, p) == partners.end() && distPx(*screen[p], e->position()) < best &&
+                !across(pointWorld(p)))
             {
                 best = distPx(*screen[p], e->position());
                 mMergeTarget = p;
             }
-        mMoved[mDragPoint] = mMergeTarget != kInvalid ? pointWorld(mMergeTarget) : hit;
+        glm::dvec3 to = mMergeTarget != kInvalid ? pointWorld(mMergeTarget) : hit;
+        if (mMergeTarget == kInvalid)
+            if (auto s = across(hit) ? mirrorStop(hit, view) : mirrorMeet(hit, view.unitsPerPixel(hit) * kWeldRadius))
+            {
+                to = *s;
+                mPlaneSnap = !partners.empty();
+            }
+        mMoved[mDragPoint] = to;
+        const std::vector<glm::dvec3> images = symmetryImages(to);
+        for (Index q : partners)
+            for (size_t k = 0; k < images.size(); ++k)
+                if (glm::length(from[k] - pointWorld(q)) <= partnerTolerance())
+                    mMoved[q] = images[k];
         break;
     }
     case Drag::DotMove:
@@ -1191,6 +1271,7 @@ bool RetopoDrawTool::mouseRelease(QMouseEvent* e, const ViewInfo& view)
     mDotTo.reset();
     mDragDot = -1;
     mMergeTarget = kInvalid;
+    mPlaneSnap = false;
     mMovePoints.clear();
     mMoveEdges.clear();
     refresh();
@@ -1260,6 +1341,8 @@ void RetopoDrawTool::commitDrag(const ViewInfo& view)
             };
             if (mDrag == Drag::Move)
                 std::ranges::for_each(mMovePoints, add);
+            else if (mDrag == Drag::Tweak)
+                add(mDragPoint);
             else
                 for (auto& [p, pos] : mMoved)
                     add(p);
@@ -1267,6 +1350,8 @@ void RetopoDrawTool::commitDrag(const ViewInfo& view)
             // Dropped onto another vertex: mouseMove already snapped to it, and the command welds them.
             if (mDrag == Drag::Tweak && mMergeTarget != kInvalid && mRetopo->pointValid(mMergeTarget))
                 weld = view.unitsPerPixel(pointWorld(mMergeTarget)) * 0.5;
+            else if (mDrag == Drag::Tweak && mPlaneSnap)
+                weld = view.unitsPerPixel(mMoved.at(mDragPoint)) * 0.5;
             run("retopoDrawMove", {{"mesh", mRetopoName}, {"points", points}, {"positions", positions}, {"weld", weld}});
         }
         break;
@@ -1454,13 +1539,14 @@ void RetopoDrawTool::draw(render::FrameState& s, OverlayPainter& p, const ViewIn
         }
 
         auto screen = projectPoints(view);
-        if (mDrag == Drag::Tweak && mMergeTarget < screen.size() && screen[mMergeTarget])
+        const Index meeting = mPlaneSnap ? mDragPoint : mMergeTarget;
+        if (mDrag == Drag::Tweak && meeting < screen.size() && screen[meeting])
         {
             std::vector<QPointF> ring;
             for (int k = 0; k < 32; ++k)
             {
                 double a = k / 32.0 * 6.283185307179586;
-                ring.push_back(*screen[mMergeTarget] + QPointF(std::cos(a), std::sin(a)) * 10.0);
+                ring.push_back(*screen[meeting] + QPointF(std::cos(a), std::sin(a)) * 10.0);
             }
             p.polyline(ring, 2.0f, kHotColor, true);
         }

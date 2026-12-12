@@ -1177,6 +1177,86 @@ TEST_CASE("retopo fill never covers existing faces")
     ui::viewportTools::set(nullptr);
 }
 
+TEST_CASE("retopo draw: a point dragged to the symmetry plane welds with its mirror")
+{
+    setup();
+    meshNode("ref", plane());
+    auto P = [](double x, double z) { return json::array({x, 0.0, z}); };
+    ops::execute("retopoDrawAddFace",
+                 {{"mesh", "retopo"}, {"reference", "ref"}, {"create", true}, {"weld", 0.5}, {"points", {P(0, 0), P(50, 0), P(50, 40), P(20, 40)}}});
+    scene::Graph& g = scene::Graph::current();
+    scene::Node* n = g.find("retopo");
+    g.setValue({n->id(), scene::MeshNode::kSymmetry, -1}, int64_t(1));
+    ops::execute("retopoDrawAddFace",
+                 {{"mesh", "retopo"}, {"reference", "ref"}, {"weld", 0.5}, {"points", {P(50, 0), P(80, 0), P(80, 40), P(50, 40)}}});
+    if (retopoMesh().numFaces() == 3)
+        ops::execute("retopoDrawAddFace",
+                     {{"mesh", "retopo"}, {"reference", "ref"}, {"weld", 0.5}, {"points", {P(0, 0), P(-50, 0), P(-50, 40), P(-20, 40)}}});
+    REQUIRE(retopoMesh().numFaces() == 4);
+    REQUIRE(retopoMesh().numPoints() == 11);
+    ui::viewportTools::set(std::make_unique<ui::RetopoDrawTool>(g.find("ref")->id(), "retopo"));
+    const ui::ViewInfo view = topView();
+    auto spx = [](double x, double z) { return px(x, -z); };
+    auto welded = [&] {
+        CHECK(retopoMesh().numPoints() == 10);
+        CHECK(retopoMesh().numFaces() == 4);
+        const glm::dvec3 mid = retopoMesh().position(nearestPoint({0.0, 0.0, 40.0}));
+        CHECK(std::abs(mid.x) < 1e-9);
+        CHECK(std::abs(mid.z - 40.0) < 1.0);
+    };
+    // From either side: on the plane, a little off it, and right across, where the other one was and beyond.
+    for (double from : {20.0, -20.0})
+        for (double to : {0.0, 4.0, -4.0, from * -1.0, from * -2.5})
+        {
+            CAPTURE(from);
+            CAPTURE(to);
+            drawDrag(Qt::LeftButton, spx(from, 40), spx(to, 40), view);
+            welded();
+            UndoStack::get().undo();
+            REQUIRE(retopoMesh().numPoints() == 11);
+        }
+    // The mirror follows during the drag, and the two are drawn as one point once they meet.
+    {
+        ui::RetopoDrawTool* draw = ui::activeRetopoDraw();
+        auto drawnAt = [&](double x) {
+            render::FrameState fs;
+            std::vector<render::OverlayVertex> verts;
+            ui::OverlayPainter painter(verts, 1.0);
+            draw->draw(fs, painter, view);
+            return std::ranges::any_of(fs.tris3d, [&](const auto& v) { return glm::length(glm::dvec2(v.pos.x, v.pos.z) - glm::dvec2(x, 40.0)) < 1e-3; });
+        };
+        auto moveTo = [&](double x) {
+            QMouseEvent move(QEvent::MouseMove, spx(x, 40), spx(x, 40), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            draw->mouseMove(&move, view);
+        };
+        QMouseEvent press(QEvent::MouseButtonPress, spx(20, 40), spx(20, 40), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        draw->mousePress(&press, view);
+        moveTo(12);
+        CHECK(drawnAt(12));
+        CHECK(drawnAt(-12));
+        CHECK_FALSE(drawnAt(-20));
+        CHECK_FALSE(draw->merging());
+        moveTo(3);
+        CHECK(drawnAt(0));
+        CHECK(draw->merging());
+        moveTo(20);
+        CHECK_FALSE(draw->merging());
+        QMouseEvent release(QEvent::MouseButtonRelease, spx(20, 40), spx(20, 40), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        draw->mouseRelease(&release, view);
+        REQUIRE(retopoMesh().numPoints() == 11);
+        UndoStack::get().undo();
+    }
+    // Clear of the plane the two only move, mirrored.
+    drawDrag(Qt::LeftButton, spx(20, 40), spx(12, 40), view);
+    CHECK(retopoMesh().numPoints() == 11);
+    CHECK(retopoMesh().position(nearestPoint({-12.0, 0.0, 40.0})).x == doctest::Approx(-12.0));
+    UndoStack::get().undo();
+    // Merged into another vertex, the mirrored side merges too.
+    drawDrag(Qt::LeftButton, spx(20, 40), spx(50, 40), view);
+    CHECK(retopoMesh().numPoints() == 9);
+    ui::viewportTools::set(nullptr);
+}
+
 TEST_CASE("retopo draw: Ctrl Shift click deletes an edge, with Alt its loop")
 {
     setup();

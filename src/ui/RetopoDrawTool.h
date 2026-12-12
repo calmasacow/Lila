@@ -75,8 +75,8 @@ public:
         mTabDown = down;
         viewportTools::requestRedraw();
     }
-    /** A vertex drag is over another vertex and welds to it on release. */
-    bool merging() const { return mMergeTarget != geo::kInvalid; }
+    /** A vertex drag is over another vertex, or meets its own mirror, and welds to it on release. */
+    bool merging() const { return mMergeTarget != geo::kInvalid || mPlaneSnap; }
 
     /** Tab Ctrl drag's turn limit, degrees; kept in the general prefs. */
     static double extrudeAngle();
@@ -215,6 +215,14 @@ private:
     std::optional<geo::SymmetrySpec> mSymmetry; // the retopo mesh's, in its object space (mRetopoWorld)
     /** world snapped onto the symmetry plane (or radial axis or mirror plane) when within tolerance of it, world units. */
     std::optional<glm::dvec3> symmetrySnap(const glm::dvec3& world, double tolerance) const;
+    /** Where a point this close to the symmetry plane meets its mirror image: on the plane and the reference. */
+    std::optional<glm::dvec3> mirrorMeet(const glm::dvec3& world, double tolerance) const;
+    /** Where a point dragged across the mirror plane stops: on the plane and the reference, as seen in view. */
+    std::optional<glm::dvec3> mirrorStop(const glm::dvec3& world, const ViewInfo& view) const;
+    /** The other retopo points that are this one's mirror images. */
+    std::vector<geo::Index> symmetryPartners(geo::Index point) const;
+    /** How far from an image's exact place a point still counts as it, world units. */
+    double partnerTolerance() const;
     /** world's images under every symmetry element but the identity. */
     std::vector<glm::dvec3> symmetryImages(const glm::dvec3& world) const;
 
@@ -251,6 +259,8 @@ private:
     std::vector<glm::dvec3> mRunTo;     // per run point: where its new point lands
     glm::dvec3 mRunPull{0.0};           // the grabbed edge's outward direction; the drag's distance is measured along it
     geo::Index mMergeTarget = geo::kInvalid;
+    /** The Tweak drag is on the symmetry plane: the point welds with its mirror when dropped. */
+    bool mPlaneSnap = false;
 
     std::unique_ptr<QObject> mFilter;
 };

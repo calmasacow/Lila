@@ -1656,6 +1656,11 @@ void registerCommands()
                 glm::dvec3 at(toLocal * glm::dvec4(world[i], 1.0));
                 if (map)
                     at = map->constrain(p, at);
+                // Within weld reach of its own mirror image, a point meets it on the plane.
+                const double weldAt = a.get<double>("weld");
+                for (int k = 1; map && weldAt > 0.0 && k < map->order(); ++k)
+                    if (Index q = map->image(k, p); q != geo::kInvalid && q != p && glm::length(map->transform(k, at) - at) <= 2.0 * weldAt)
+                        at = (at + map->transform(k, at)) * 0.5;
                 m.setPosition(p, at);
                 placed[p] = 1;
                 for (int k = 1; map && k < map->order(); ++k)
@@ -1669,15 +1674,18 @@ void registerCommands()
             {
                 // Dropping a point onto another merges them, like Retopo Draw's auto-weld.
                 std::vector<Index> target(m.pointCapacity(), geo::kInvalid);
+                std::vector<uint8_t> taken(m.pointCapacity(), 0);
                 bool any = false;
-                for (Index p : points)
+                // Every placed point, so the mirrored side welds too. One already merged into stays, or welds would chain.
+                for (Index p = 0; p < m.pointCapacity(); ++p)
                 {
-                    if (!m.pointValid(p))
+                    if (!placed[p] || !m.pointValid(p) || taken[p])
                         continue;
                     for (Index q = 0; q < m.pointCapacity(); ++q)
                         if (q != p && m.pointValid(q) && target[q] == geo::kInvalid && glm::length(m.position(q) - m.position(p)) <= weld)
                         {
                             target[p] = q;
+                            taken[q] = 1;
                             any = true;
                             break;
                         }
