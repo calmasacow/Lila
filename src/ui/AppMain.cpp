@@ -350,6 +350,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
         MainWindow window;
         window.show();
         layouts::setWindowReady();
+        telemetry::windowShown();
         // One callback, in order: a -c command must not run inside the scene load's event pumping.
         QTimer::singleShot(0, &window, [&window, &opts, stale, startupScene] {
             // lila.ops and its stubs were built at Python boot, before the UI registered its own commands.

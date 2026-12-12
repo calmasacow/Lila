@@ -23,6 +23,8 @@ namespace fs = std::filesystem;
 inline constexpr const char* kConsentFile = "crash-consent.json";
 /** Under the telemetry folder: {"url", "event"} per running Lila, for sendCrashedSession(). */
 inline constexpr const char* kCrashEventsDir = "crash-events";
+/** Set in a crash-events file once the watchdog has seen that process crash. */
+inline constexpr const char* kCrashSeen = "crashSeen";
 
 struct Consent
 {
@@ -60,7 +62,7 @@ LILA_CRASHKIT_API bool postJson(const std::string& url, const std::string& body,
 /**
  * The crashed session's usage event, which Lila keeps ready in <telemetryDir>/crash-events/<pid>.json while usage
  * statistics are on. POSTs it and, on success, removes it and Lila's session file so the next start doesn't send it again.
- * Returns false when there is nothing to send or the send failed.
+ * Returns false when there is nothing to send or the send failed; the file is then marked kCrashSeen for the next start.
  */
 LILA_CRASHKIT_API bool sendCrashedSession(const fs::path& telemetryDir, unsigned long pid, std::string* error = nullptr);
 #endif

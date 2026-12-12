@@ -1080,8 +1080,11 @@ QComboBox* makeCrashSendCombo(QWidget* parent, bool live)
     return combo;
 }
 
-/** The usage statistics choice and the optional questions; `crashChoice` adds the crash report setting under it. */
-QWidget* makeTelemetryChoice(QWidget* parent, bool crashChoice)
+/**
+ * The usage statistics choice and the optional questions; `crashChoice` adds the crash report setting under it. With
+ * `firstRun` the usage box starts ticked and is only stored by the caller, once setup is finished.
+ */
+QWidget* makeTelemetryChoice(QWidget* parent, bool crashChoice, QCheckBox** firstRun = nullptr)
 {
     auto* box = new QWidget(parent);
     auto* layout = new QVBoxLayout(box);
@@ -1100,7 +1103,13 @@ QWidget* makeTelemetryChoice(QWidget* parent, bool crashChoice)
     layout->addWidget(hint);
     auto* usage = new QCheckBox("Send usage statistics (version, GPU, session length, which commands are used)", box);
     usage->setChecked(PrefStore::get().value<bool>("general", kTelemetryUsagePref, false));
-    QObject::connect(usage, &QCheckBox::toggled, usage, [](bool on) { PrefStore::get().set("general", kTelemetryUsagePref, on); });
+    if (firstRun)
+    {
+        usage->setChecked(PrefStore::get().value<bool>("general", kTelemetryUsagePref, true));
+        *firstRun = usage;
+    }
+    else
+        QObject::connect(usage, &QCheckBox::toggled, usage, [](bool on) { PrefStore::get().set("general", kTelemetryUsagePref, on); });
     layout->addWidget(usage);
     if (crashChoice)
     {
@@ -1302,9 +1311,6 @@ std::string runStartPage(QWidget* parent)
 
 bool runFirstRunSetup(QWidget* parent)
 {
-    // Usage statistics start ticked here, where they are seen; everywhere else an unset pref means off.
-    if (PrefStore::get().value("general", kTelemetryUsagePref).is_null())
-        PrefStore::get().set("general", kTelemetryUsagePref, true);
     SetupDialog dlg(parent);
     dlg.setWindowTitle("Welcome to Lila");
     dlg.setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
@@ -1318,7 +1324,8 @@ bool runFirstRunSetup(QWidget* parent)
     QWidget* chooser = makeThemeChooser(first);
     firstLayout->addWidget(chooser);
     firstLayout->addSpacing(12);
-    firstLayout->addWidget(makeTelemetryChoice(first, false));
+    QCheckBox* usage = nullptr;
+    firstLayout->addWidget(makeTelemetryChoice(first, false, &usage));
     pages->addWidget(first);
     std::function<std::string()> startChoiceOf;
     std::function<void()> applyKeys;
@@ -1358,6 +1365,9 @@ bool runFirstRunSetup(QWidget* parent)
     });
     labelGo();
     dlg.exec();
+    // Storing the answer is what starts collecting, so nothing is sent before it is given.
+    if (!PrefStore::get().isLocked("general", kTelemetryUsagePref))
+        PrefStore::get().set("general", kTelemetryUsagePref, usage->isChecked());
     setThemeChooserDone();
     if (pages->currentIndex() == 1)
     {

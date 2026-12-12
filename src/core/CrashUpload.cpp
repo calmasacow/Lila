@@ -411,6 +411,9 @@ bool sendCrashedSession(const fs::path& telemetryDir, unsigned long pid, std::st
     json pending = readJsonFile(file);
     if (!pending.is_object() || !pending["url"].is_string() || !pending["event"].is_object())
         return false;
+    // Marked first: a Lila restarted during the send reads it too.
+    pending[kCrashSeen] = true;
+    writeJsonFile(file, pending);
     json batch = {{"batch", json::array({pending["event"]})}};
     if (!postJson(pending["url"].get<std::string>(), batch.dump(), error))
         return false;

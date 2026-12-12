@@ -6,6 +6,7 @@
 #include "ui/Theme.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDialog>
 #include <QPushButton>
 #include <QRadioButton>
@@ -80,4 +81,35 @@ TEST_CASE("How do you want to start? offers the lesson only when it is installed
     CHECK(runAndPick("<esc>", &shown).empty());
     CHECK(PrefStore::get().value<bool>("general", ui::kStartPageShownPref, false));
     learn::library::removeSourcesOwned("startPageTest");
+}
+
+TEST_CASE("first-run setup stores the usage statistics choice only once it is finished")
+{
+    PrefStore& prefs = PrefStore::get();
+    for (const bool keep : {true, false})
+    {
+        prefs.remove("general", ui::kTelemetryUsagePref);
+        bool ticked = false, storedEarly = true;
+        QTimer::singleShot(50, [&] {
+            for (QWidget* w : QApplication::topLevelWidgets())
+            {
+                auto* d = qobject_cast<QDialog*>(w);
+                if (!d || !d->isVisible())
+                    continue;
+                for (QCheckBox* box : d->findChildren<QCheckBox*>())
+                    if (box->text().startsWith("Send usage statistics"))
+                    {
+                        ticked = box->isChecked();
+                        box->setChecked(keep);
+                    }
+                storedEarly = !prefs.value("general", ui::kTelemetryUsagePref).is_null();
+                d->accept();
+            }
+        });
+        ui::runFirstRunSetup(nullptr);
+        CHECK(ticked);
+        CHECK_FALSE(storedEarly);
+        CHECK(prefs.value("general", ui::kTelemetryUsagePref) == json(keep));
+    }
+    prefs.remove("general", ui::kTelemetryUsagePref);
 }
