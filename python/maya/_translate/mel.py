@@ -2625,7 +2625,8 @@ class File:
             kind = node.get("kind")
             if kind == "var":
                 return node["name"] == name
-            if kind == "for" and sets(node):
+            # One around the loop counts on from where it leaves the variable.
+            if kind == "for" and sets(node) and not any(n is loop for n in walk(node)):
                 return False
             if kind == "assign" and not node["op"] and node["to"]["kind"] == "var":
                 return reads(node["value"])

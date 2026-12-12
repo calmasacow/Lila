@@ -101,6 +101,8 @@ CONVERTS = {
     "filling at $n++": ("proc int[] go(int $k) { int $a[]; int $n = 0; for ($i = 0; $i < $k; $i++) if ($i % 2) $a[$n++] = $i; return $a; }", ["go(6)"]),
     "a loop over a changing array": ("proc int go() { string $a[] = {\"x\", \"y\"}; int $n = 0; for ($s in $a) { $a[size($a)] = $s; $n++; } return $n "
                                      "* 10 + size($a); }", ["go()"]),
+    "loops with one counter": ("proc string go() { string $s = \"\"; int $i; for ($i = 0; $i < 4; $i++) { $s += $i; for ($i = 1; $i <= 2; $i += 2) "
+                               "$s += \".\"; } return $s; }", ["go()"]),
     "a loop variable kept": ("proc string go(string $a[]) { string $s = \"none\"; for ($s in $a) { } return $s; }", ["go({\"x\", \"y\"})", "go({})"]),
     "a loop variable of another type": ("proc string go() { int $a[] = {1, 2}; string $t; for (string $s in $a) $t += $s; return $t; }", ["go()"]),
     "while and do": ("proc int go(int $n) { int $t = 0; while ($n > 0) { $n--; if ($n == 2) continue; $t += $n; } do { $t++; if ($t > 50) break; } "
