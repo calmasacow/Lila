@@ -179,6 +179,8 @@ STAYS = {
     "a name written out": 'result = cmds.objExists("persp")',
     "something that drives another": 'x = cmds.createNode("transform", name="x1")\ny = cmds.createNode("transform", name="y1")\n'
                                      'cmds.connectAttr(x + ".ty", y + ".rz")\ncmds.delete(x)',
+    "something a try may have deleted": "try:\n    cmds.delete(l)\nexcept RuntimeError:\n    pass\nresult = cmds.objExists(l)",
+    "something deleted with others": "cmds.delete([l, j])\nresult = cmds.objExists(l)",
     "something deleted": "cmds.delete(l)\nresult = cmds.objExists(l)",
     "a set of something deleted": 'cmds.delete(l)\nresult = cmds.sets(l, name="S")',
     "utility nodes of a type": 'result = cmds.ls(type="multiplyDivide")',

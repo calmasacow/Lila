@@ -264,15 +264,16 @@ class Scope:
 
     made: {the call that made an object: what may drive or lock it since}, as a set of attributes, with "out" when it may drive
     something itself. An object missing from it may have had anything done to it.
+    gone: the calls whose object may be deleted since.
     """
 
     def __init__(self, local=(), outer=None, module=False, inner=False):
         self.local, self.outer, self.module, self.inner = local, outer, module, inner
-        self.at, self.made = {}, {}
+        self.at, self.made, self.gone = {}, {}, frozenset()
 
     def copy(self):
         s = Scope(self.local, self.outer, self.module, self.inner)
-        s.at, s.made = dict(self.at), dict(self.made)
+        s.at, s.made, s.gone = dict(self.at), dict(self.made), self.gone
         return s
 
     def home(self):
@@ -283,16 +284,17 @@ class Scope:
         return s
 
     def take(self, other):
-        self.at, self.made = other.at, other.made
+        self.at, self.made, self.gone = other.at, other.made, other.gone
 
     def same(self, other):
-        return self.at == other.at and self.made == other.made
+        return self.at == other.at and self.made == other.made and self.gone == other.gone
 
 
 def merged(scopes):
     """What holds after any of several branches. A name one branch never bound can only be read where another bound it."""
     out = scopes[0].copy()
     for s in scopes[1:]:
+        out.gone |= s.gone
         for k, v in s.at.items():
             out.at[k] = join(out.at[k], v) if k in out.at else v
         # An object one branch lost track of is lost. One it never made can only be used where another made it.
@@ -344,7 +346,11 @@ class Analysis:
 
     def made(self, node):
         """Scope.made as a call finds it."""
-        return self.states.get(id(node), {})
+        return self.states.get(id(node), ({}, frozenset()))[0]
+
+    def gone(self, node):
+        """Scope.gone as a call finds it."""
+        return self.states.get(id(node), ({}, frozenset()))[1]
 
     def of(self, node):
         return self.known.get(id(node))
@@ -554,6 +560,7 @@ class Analysis:
                 broken.at[n] = None
             broken.made = {}
             ended = self._block(s.body, scope)
+            broken.gone |= scope.gone
             ended = self._block(s.orelse, scope) or ended
             branches = [(scope.copy(), ended)]
             for h in s.handlers:
@@ -820,11 +827,13 @@ class Analysis:
     def _maya(self, name, node, scope):
         """A Maya command: its fact, and what it does to the objects made here."""
         home = scope.home()
-        self.states[id(node)] = dict(home.made)
+        self.states[id(node)] = dict(home.made), home.gone
         fact, does = self.command(name, node, self)
         if does is None:
             home.made.clear()
         for site, attribute in does or ():
+            if attribute == "gone":
+                home.gone |= {site}
             for at in home.made if site is None else [site] if site in home.made else []:
                 home.made[at] = home.made[at] | {attribute}
         if id(node) in sites(fact):
@@ -834,6 +843,7 @@ class Analysis:
                 s.at = {k: without(v, id(node)) for k, v in s.at.items()}
                 s = s.outer if s.inner else None
             home.made[id(node)] = frozenset()
+            home.gone -= {id(node)}
         return fact
 
     def _bound(self, name, scope):

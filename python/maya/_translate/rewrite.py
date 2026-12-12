@@ -107,7 +107,7 @@ class Call:
 
     def there(self, fact):
         """Leaves the call when the object it names has been deleted, since another may have its name by now."""
-        self.needs("gone" not in self.made.get(fact.site, ()), "the object is deleted")
+        self.needs(fact.site not in self.analysis.gone(self.node), "the object is deleted")
 
     @property
     def site(self):

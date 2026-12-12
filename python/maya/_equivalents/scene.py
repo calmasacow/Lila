@@ -6,7 +6,7 @@ import os
 import re
 
 from maya._registry import equivalent, gives, harmless
-from maya._translate.facts import Items, Lit, Name, Num, Plug, Seq, Str, is_number, is_text
+from maya._translate.facts import Items, Lit, Name, Num, Plug, Seq, Str, is_number, is_text, sites
 from maya._translate.rewrite import a_kind, lila
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "attributes.json"), encoding="utf-8") as _f:
@@ -313,9 +313,8 @@ def object_type(c):
 
 
 def _deletes(c):
-    """The object itself, when it is one made here. Its name may go to another one after."""
-    fact = c.fact(0) if len(c.args) == 1 and not c.flags else None
-    return [(fact.site, "gone")] if isinstance(fact, Name) and fact.site is not None else ()
+    """Every object made here that it names. Their names may go to other ones after."""
+    return [] if c.flags else [(site, "gone") for i in range(len(c.args)) for site in sites(c.fact(i))]
 
 
 @equivalent("delete", returns=lambda c: Lit(None), does=_deletes)
