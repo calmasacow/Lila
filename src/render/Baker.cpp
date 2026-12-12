@@ -1,6 +1,8 @@
 #include "render/Baker.h"
 #include "render/BakerInternal.h"
 
+#include "core/Log.h"
+
 namespace lila::render
 {
 namespace detail
@@ -708,7 +710,19 @@ std::unique_ptr<bake::Backend> createGpuBakeBackend(GpuTrace trace)
 
 void registerGpuBakeBackend()
 {
-    bake::registerBackend("gpu", [] { return createGpuBakeBackend(GpuTrace::Auto); });
+    bake::registerBackend("gpu", []() -> std::unique_ptr<bake::Backend> {
+        Renderer& r = Renderer::get();
+        constexpr uint32_t kIntel = 0x8086;
+        if (const VulkanContext* vk = r.running() || r.start() ? r.context() : nullptr; vk && !vk->rayQuery && vk->properties.vendorID == kIntel &&
+                                                                                       !std::getenv("LILA_BAKE_GPU_TRACE"))
+        {
+            // Tracing in compute gives wrong maps on these and can hang the GPU, which loses it for the whole app.
+            static std::once_flag told;
+            std::call_once(told, [&] { log::warn("bake: {} has no ray tracing Lila can trust, so maps bake on the CPU", vk->deviceName); });
+            return bake::createBackend("cpu");
+        }
+        return createGpuBakeBackend(GpuTrace::Auto);
+    });
     static std::once_flag commands;
     std::call_once(commands, [] { registerLiveMapCommands(); });
 }
