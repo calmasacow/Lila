@@ -67,12 +67,12 @@ CONVERTS = {
                     'cmds.setAttr(p + ".input3D[0]", 1, 2, 3)\ncmds.connectAttr(p + ".output1D", j + ".tx")', 'cmds.connectAttr(l + ".t", j + ".s")'],
     "nodeType": ['result = [cmds.nodeType(x) for x in (n, j, m)]'],
     "objectType": ['result = cmds.objectType(j, isType="joint"), cmds.objectType(n)'],
-    "objExists": ['result = cmds.objExists(l)'],
-    "delete": ['cmds.connectAttr(m + ".output", j + ".r")\ncmds.delete(m)\nresult = cmds.objExists(m)'],
-    "delete ": ["cmds.setAttr(n + '.t', 1, 2, 3)\ncmds.delete(j)\ncmds.delete(l)", 'x = cmds.createNode("transform", name="x", parent=n)\ncmds.connectAttr(x + ".tx", j + ".ty")\ncmds.delete(x)'],
+    "objExists": ['result = cmds.objExists(l)', 'x = cmds.createNode("joint", name="twin")\ny = cmds.createNode("transform", name="twin", parent=x)\n'
+                  'result = cmds.objExists(x), cmds.objExists(y)'],
+    "delete": ["cmds.setAttr(n + '.t', 1, 2, 3)\ncmds.delete(j)\ncmds.delete(l)", "cmds.delete(m)"],
     "group": ['result = cmds.group(em=True, n="grp")', 'result = cmds.group(em=True, n="grp", p=j)', 'result = cmds.group(em=True, w=True, n="a")', 'cmds.group(em=True, n="Group")'],
-    "ls": ['result = cmds.ls(type="joint"), cmds.ls(typ="multiplyDivide"), cmds.ls(sl=True, type="joint"), cmds.ls(type="animCurveTL")',
-           'result = cmds.ls(type="joint", l=True), cmds.ls(type="multiplyDivide", long=True), cmds.ls(sl=True, type="joint", long=True), cmds.ls(type="joint", long=False)'],
+    "ls": ['result = cmds.ls(type="joint"), cmds.ls(typ="joint", sn=True), cmds.ls(sl=True, type="joint")',
+           'result = cmds.ls(type="joint", l=True), cmds.ls(sl=True, type="joint", long=True), cmds.ls(type="joint", long=False)'],
     "parent": ["cmds.parent(l, j)\ncmds.parent([l], n)\ncmds.parent(l, w=True)", "cmds.parent(l, j, r=True)\ncmds.parent(j, l, a=True)", "cmds.parent(j, n)", "cmds.parent(n, j)",
                "cmds.parent([l, j], n)"],
     "xform": ["cmds.xform(j, t=(1, 2, 3))\ncmds.xform(j, ro=[10, 20, 30], os=True)\ncmds.xform(j, s=(1, 2, 1))\nresult = cmds.xform(j, q=True, t=True), cmds.xform(j, q=True, m=True, ws=True)",
@@ -101,7 +101,7 @@ CONVERTS = {
     "scale": ["cmds.scale(1, 2, 3, n)\ncmds.scale(2, 2, 2, n, r=True)\ncmds.scale(1, 2, 3, j, absolute=True)"],
     "hide": ["cmds.hide(n)\ncmds.showHidden(n)\ncmds.hide(l)"],
     "keyframe": ['result = cmds.keyframe(n, q=True, kc=True), cmds.keyframe(n, at="tx", q=True, keyframeCount=True)'],
-    "sets": ['result = cmds.sets(em=True, n="S"), cmds.sets(n, j, name="S"), cmds.sets(l, name="a")'],
+    "sets": ['result = cmds.sets(em=True, n="S"), cmds.sets(empty=True, name="a")'],
     "file": ["cmds.file(new=True, force=True)\nresult = cmds.file(q=True, modified=True)", 'cmds.file(f=1, new=1)\ncmds.createNode("joint", name="x")'],
 }
 
@@ -177,7 +177,11 @@ STAYS = {
     "a group with a child": "cmds.delete(n)",
     "keys cut": 'cmds.setKeyframe(n, at="tx", t=1, v=2)\ncmds.cutKey(n, at="tx", cl=True)\nresult = cmds.getAttr(n + ".tx")',
     "a name written out": 'result = cmds.objExists("persp")',
+    "something that drives another": 'x = cmds.createNode("transform", name="x1")\ny = cmds.createNode("transform", name="y1")\n'
+                                     'cmds.connectAttr(x + ".ty", y + ".rz")\ncmds.delete(x)',
+    "something deleted": "cmds.delete(l)\nresult = cmds.objExists(l)",
     "a set of something deleted": 'cmds.delete(l)\nresult = cmds.sets(l, name="S")',
+    "utility nodes of a type": 'result = cmds.ls(type="multiplyDivide")',
     "a utility node by an object's name": 'result = cmds.createNode("reverse", name="jj", ss=True), cmds.rename(m, "jj")',
     "a camera's name": 'result = cmds.createNode("transform", name="top")',
     "a shape's name": 'result = cmds.createNode("transform", name="aShape")',
@@ -226,8 +230,7 @@ class Behaviour(unittest.TestCase):
         from maya._equivalents import scene
 
         for kind in sorted(scene.NODES - scene.DAG):
-            piece = (f'x = cmds.createNode("{kind}", name="x", ss=True)\ny = cmds.createNode("{kind}", name="y", ss=True)\ncmds.delete(x)\n'
-                     f'result = cmds.ls(type="{kind}"), cmds.nodeType(y)')
+            piece = (f'x = cmds.createNode("{kind}", name="x", ss=True)\ny = cmds.createNode("{kind}", name="y", ss=True)\ncmds.delete(x)\nresult = cmds.nodeType(y)')
             with self.subTest(kind):
                 self.check(piece, "", True)
 
@@ -237,7 +240,7 @@ class Behaviour(unittest.TestCase):
         self.assertEqual({x[2] for x in report["left"]}, {"ls", "listRelatives", "nodeType", "objectType"}, text)
 
     def test_referenced_objects(self):
-        for piece in ('cmds.delete(cmds.ls(type="multiplyDivide")[0])', 'cmds.parent(cmds.ls(type="joint")[0], w=True)',
+        for piece in ('cmds.parent(cmds.ls(type="joint")[0], w=True)',
                       'cmds.parent(cmds.createNode("joint", name="x"), cmds.ls(type="joint")[0])', 'result = cmds.ls(type="joint", l=True), cmds.getAttr(cmds.ls(type="joint")[0] + ".t")'):
             with self.subTest(piece):
                 self.check(piece, REFERENCED, True)

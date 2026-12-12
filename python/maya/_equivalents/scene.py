@@ -104,10 +104,12 @@ def plug(c, at, what):
     if what == "get" and world_matrix(fact):
         return "list"
     if what == "get" and any_plug(fact):
+        c.there(fact)
         return any_plug(fact)
     if not isinstance(fact, Plug):
         c.needs(not isinstance(fact, Lit), "a name written out can also be a shape's")
         c.needs(False, "what the object is isn't known")
+    c.there(fact)
     other = sorted(fact.types - set(ATTRIBUTES))
     c.needs(not other, f"the object may be {a_kind(other)}" if other else "")
     c.needs(fact.attrs is not None, "which attribute it is isn't known")
@@ -146,7 +148,7 @@ def overlaps(a, b):
     return whole and (a[1] is None or b[1] is None or a[1] == b[1])
 
 
-# What is kept of an object beside its driven and locked attributes: it feeds something, holds something, or may be deleted.
+# What is kept of an object beside its driven and locked attributes: it feeds something, holds something, or is deleted.
 MARKS = {"out", "child", "gone"}
 
 
@@ -288,7 +290,9 @@ def create_node(c):
 @equivalent("objExists", returns=lambda c: Num(), does=harmless)
 def obj_exists(c):
     c.types(0, NODES | {"shaped"})
-    return c.becomes(f"{lila('exists')}({c.arg(0)})")
+    c.only()
+    c.needs(len(c.args) == 1, "it asks about several things")
+    return c.same()
 
 
 @equivalent("nodeType", returns=lambda c: Str() if not c.flags else Seq(Str()), does=harmless)
@@ -309,16 +313,9 @@ def object_type(c):
 
 
 def _deletes(c):
-    """The object itself, or any when others may be under it."""
+    """The object itself, when it is one made here. Its name may go to another one after."""
     fact = c.fact(0) if len(c.args) == 1 and not c.flags else None
-    site = fact.site if isinstance(fact, Name) else None
-    return [(site if site in c.made and "child" not in c.made[site] else None, "gone")]
-
-
-def alive(c, at):
-    """Leaves the call unless the object is one made here that nothing has deleted."""
-    site = c.fact(at).site
-    c.needs(site in c.made and "gone" not in c.made[site], "the object may be gone")
+    return [(fact.site, "gone")] if isinstance(fact, Name) and fact.site is not None else ()
 
 
 @equivalent("delete", returns=lambda c: Lit(None), does=_deletes)
@@ -330,6 +327,7 @@ def delete(c):
         site = c.fact(0).site
         c.needs(site in c.made and "child" not in c.made[site],
                 "Lila leaves the constraints of what it deletes")
+    c.needs("out" not in c.made.get(c.fact(0).site, ()), "what it drives may be left with another value")
     return c.same()
 
 
@@ -388,10 +386,10 @@ def ls(c):
     if c.has("selection"):
         c.needs(is_number(c.fact("selection")), "the value of 'selection' isn't known")
     c.on("shortNames")
-    # What isn't in the hierarchy has one name.
-    if not c.on("long") or kind in NODES - DAG:
+    # Lila tells a node outside the hierarchy from an object of the same name by its path, which Maya never gives one.
+    c.needs(kind == "joint", "Lila may give a path for a node outside the hierarchy")
+    if not c.on("long"):
         return c.same(drop=("long", "shortNames"))
-    c.needs(kind == "joint", f"the full path of type '{kind}' isn't the same in Lila")
     chosen = f"selection={c.flag('selection')}, " if c.has("selection") else ""
     return c.becomes(f"[{lila('node')}(n).full_path for n in {lila('ls')}({chosen}type={c.flag('type')})]")
 
@@ -691,9 +689,6 @@ def sets(c):
     c.needs(c.mode == "create", f"{c.mode} mode")
     c.needs(c.has("name"), "Lila names a set differently when no name is given")
     plain_name(c)
-    c.needs(c.on("empty") != bool(c.args), "it holds what is selected")
-    for i in range(len(c.args)):
-        c.types(i, DAG)
-        # Lila makes the set before it finds that an object is missing.
-        alive(c, i)
+    # With members, Lila makes the set before it finds that one is missing.
+    c.needs(c.on("empty") and not c.args, "a set with members is left half made in Lila when one is missing")
     return c.same("createSet")

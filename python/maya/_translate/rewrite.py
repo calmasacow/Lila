@@ -18,7 +18,7 @@ MODULES = (CMDS, "maya.mel", "maya.utils", "maya.standalone", *PYMEL, *OPENMAYA)
 PYMEL_PLAIN = {"undoInfo", "undo", "redo", "currentTime", "playbackOptions", "warning", "error", "select"}
 QT = {"PySide2": "PySide6", "shiboken2": "shiboken6"}
 # Names of Lila's that come from the package itself, not from its commands.
-PACKAGE = {"exists", "node", "selected", "Node", "undo_chunk", "warning", "info", "error"}
+PACKAGE = {"node", "selected", "Node", "undo_chunk", "warning", "info", "error"}
 
 
 class Left(Exception):
@@ -100,9 +100,14 @@ class Call:
         fact = self.fact(at)
         self.needs(isinstance(fact, facts.Name), "what the object is isn't known")
         self.needs(not fact.none, "there may be no object")
+        self.there(fact)
         other = sorted(fact.types - set(allowed))
         self.needs(not other, f"the object may be {a_kind(other)}" if other else "")
         return fact.types
+
+    def there(self, fact):
+        """Leaves the call when the object it names has been deleted, since another may have its name by now."""
+        self.needs("gone" not in self.made.get(fact.site, ()), "the object is deleted")
 
     @property
     def site(self):
