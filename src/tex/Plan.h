@@ -137,6 +137,11 @@ struct PlanRequest
     double cheapCost = 8.0;
     double tapBudget = 256.0;
     double passBudget = 4096.0;
+    /**
+     * Buffers what each paint layer blends over, so a change to one layer's paint reruns only its own blend and those
+     * above it: for live previews, where a stroke changes one layer many times a second.
+     */
+    bool splitPaint = false;
 };
 
 struct LILA_SCENE_API Plan

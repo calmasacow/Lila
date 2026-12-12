@@ -15,6 +15,7 @@
 #include "geo/Mesh.h"
 #include "geo/Primitives.h"
 #include "ops/Command.h"
+#include "render/PaintGpu.h"
 #include "render/Renderer.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
@@ -700,6 +701,7 @@ void renderAsync(const std::string& material, const Options& o, Done done)
         return;
     }
     enqueue([job, done] {
+        render::paint::waitOutStrokes();
         try
         {
             Result r = execute(*job);

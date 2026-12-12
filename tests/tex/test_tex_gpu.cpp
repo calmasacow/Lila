@@ -603,8 +603,9 @@ TEST_CASE("tex gpu: a texture set drives its material in the viewport, live")
     json status = ui::texLive::status();
     REQUIRE(status.size() == 1);
     CHECK(status[0]["error"] == "");
-    // 256 preview, then the 512 tile.
-    CHECK(status[0]["tiles"][0]["levels"].size() == 2);
+    // Evaluated page by page: a coarse level of the whole tile first, then each of its 16 pages.
+    REQUIRE(status[0]["tiles"][0]["levels"].size() == 1);
+    CHECK(status[0]["tiles"][0]["levels"][0]["pages"]["made"] == 16);
 
     // drawMaterials picks the set's maps up through the material's slot.
     geo::Mesh mesh;

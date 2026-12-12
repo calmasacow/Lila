@@ -6,6 +6,7 @@
 #include "tex/TextureSet.h"
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -257,6 +258,11 @@ LILA_SCENE_API bool followLiveFrame(Graph& g, const SetSettings& settings);
 
 /** The set's stack as its graph stands, with value edits made in the graph folded in. */
 LILA_SCENE_API StackState readStack(const Graph& g, const SetSettings& settings);
+/**
+ * The same for a texture set, remembered until its graph or settings change: panels and tools ask many times per edit, and
+ * a big stack takes tens of milliseconds to read. Throws what readGraph and readSettings throw.
+ */
+LILA_SCENE_API std::shared_ptr<const StackState> readStack(const scene::Node& set);
 
 /**
  * A graph made by hand, as a procedural layer: the Material Output becomes the Group Output and its linked channels the

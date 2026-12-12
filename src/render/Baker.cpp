@@ -198,6 +198,9 @@ void GpuBackend::initDevice(VulkanContext& vk) const
     LILA_ZONE();
 
     mSub.init(vk);
+    if (const double scale = compute::startingRateScale(vk); scale < 1.0)
+        for (std::atomic<double>* rate : {&mProjectRate, &mShadeRate, &mRayRate, &mRasterRate, &mImageRate})
+            *rate = rate->load() * scale;
     struct Module
     {
         std::vector<uint32_t> code;

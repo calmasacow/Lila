@@ -70,7 +70,7 @@ std::optional<tex::StackState> stackOf(const Node& set)
 {
     try
     {
-        tex::StackState st = tex::readStack(tex::readGraph(set), tex::readSettings(set));
+        tex::StackState st = *tex::readStack(set);
         if (st.layered && !st.graphMode)
             return st;
     }

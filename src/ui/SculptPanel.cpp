@@ -165,14 +165,10 @@ QDockWidget* sculptDock(bool create)
     QMainWindow* mw = mainWindow();
     if (!mw)
         return nullptr;
-    // Asked every frame by the viewport: remembered, and looked up among the window's own children (docks are), not its whole tree.
+    // Asked every frame by the viewport: remembered, since only this makes it.
     static QPointer<QDockWidget> found;
-    if (found)
+    if (found || !create)
         return found;
-    if (auto* d = mw->findChild<QDockWidget*>(kSculptDock, Qt::FindDirectChildrenOnly))
-        return found = d;
-    if (!create)
-        return nullptr;
     auto* dock = new QDockWidget("Sculpt", mw);
     dock->setObjectName(kSculptDock);
     found = dock;

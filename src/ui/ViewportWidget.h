@@ -27,6 +27,7 @@ class QMimeData;
 class QTimer;
 class QVariantAnimation;
 
+#include <chrono>
 #include <deque>
 #include <map>
 #include <memory>
@@ -378,6 +379,9 @@ private:
     int mComponentListener = 0;
     int mPlaybackListener = 0;
     int mViewportToolListener = 0;
+    int mToolFrameListener = 0;
+    /** When submit last built a frame, for requestFrame's pacing. */
+    std::chrono::steady_clock::time_point mLastSubmit{};
     int mRenderSettingsListener = 0;
     struct GizmoSlot
     {
