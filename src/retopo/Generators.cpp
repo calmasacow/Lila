@@ -11,6 +11,7 @@
 #include <glm/gtx/rotate_vector.hpp>
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 #include <limits>
 #include <numeric>
@@ -774,6 +775,16 @@ void smoothRing(std::vector<glm::dvec3>& ring, const std::vector<double>& weight
     }
 }
 
+/** Between b and c on the centripetal Catmull-Rom curve through a, b, c, d. */
+glm::dvec3 curveBetween(const glm::dvec3& a, const glm::dvec3& b, const glm::dvec3& c, const glm::dvec3& d, double u)
+{
+    auto knot = [](double t, const glm::dvec3& p, const glm::dvec3& q) { return t + std::max(1e-9, std::sqrt(glm::length(q - p))); };
+    const double t0 = 0.0, t1 = knot(t0, a, b), t2 = knot(t1, b, c), t3 = knot(t2, c, d), t = glm::mix(t1, t2, u);
+    auto lerp = [t](const glm::dvec3& p, double tp, const glm::dvec3& q, double tq) { return glm::mix(p, q, (t - tp) / (tq - tp)); };
+    const glm::dvec3 ab = lerp(a, t0, b, t1), bc = lerp(b, t1, c, t2), cd = lerp(c, t2, d, t3);
+    return lerp(lerp(ab, t0, bc, t2), t1, lerp(bc, t1, cd, t3), t2);
+}
+
 GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
 {
     LILA_ZONE();
@@ -838,6 +849,7 @@ GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
     // With pinchCorners, each point packed in beside a corner on the line closes onto the corner's own point, so the
     // edges out to the outer rings fan from the corner.
     std::vector<Index> pinchTo;
+    const bool pinch = s.pinchCorners && !s.wedgeCorners;
     // The line's corner points, for wedgeCorners.
     std::vector<uint8_t> isCorner;
     for (size_t sp = 0; sp < per.size(); ++sp)
@@ -862,9 +874,9 @@ GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
         {
             first.push_back(closest(ctx, sampleAt(spanFrom[sp] + at[k])));
             Index to = geo::kInvalid;
-            if (s.pinchCorners && cornerAt(sp) && k > 0 && int(k) <= front)
+            if (pinch && cornerAt(sp) && k > 0 && int(k) <= front)
                 to = start;
-            else if (s.pinchCorners && cornerAt((sp + 1) % breaks.size()) && int(at.size() - k) <= back)
+            else if (pinch && cornerAt((sp + 1) % breaks.size()) && int(at.size() - k) <= back)
                 to = next;
             pinchTo.push_back(to);
             isCorner.push_back(k == 0 && cornerAt(sp));
@@ -1022,6 +1034,65 @@ GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
     auto at = [&](size_t k, size_t i) { return Index(k * pts + (k <= lineRing && pinchTo[i] != geo::kInvalid ? pinchTo[i] : i)); };
     for (const std::vector<glm::dvec3>& ring : rings)
         r.positions.insert(r.positions.end(), ring.begin(), ring.end());
+    // Wedge subdivisions: points added inside a column of faces, by the index the column starts at (the corner's for the
+    // V), then by ring.
+    std::map<size_t, std::vector<std::vector<Index>>> split;
+    if (s.wedgeCorners && s.wedgeSubdivisions > 0 && lineAt + 1 < rings.size())
+        for (size_t wc = 0; wc < pts; ++wc)
+        {
+            if (!isCorner[wc] || pts < 6)
+                continue;
+            const size_t wa = (wc + pts - 1) % pts, wb = (wc + 1) % pts, beforeA = (wa + pts - 1) % pts, afterB = (wb + 1) % pts;
+            const std::vector<glm::dvec3>& outer = rings.back();
+            const double sideA = glm::length(outer[wa] - outer[beforeA]), middle = glm::length(outer[wb] - outer[wa]);
+            const double sideB = glm::length(outer[afterB] - outer[wb]);
+            const bool sidesFree = !isCorner[beforeA] && !isCorner[afterB] && !split.contains(beforeA) && !split.contains(wb);
+            // Shared out so the outer ring's edges round the corner come out even, the V never getting fewer than a side.
+            int perSide = 0;
+            double best = std::numeric_limits<double>::max();
+            for (int a = 0; a * 3 <= (sidesFree ? s.wedgeSubdivisions : 0); ++a)
+            {
+                const double cost = (sideA * sideA + sideB * sideB) / (a + 1) + middle * middle / (s.wedgeSubdivisions - 2 * a + 1);
+                if (cost < best * (1.0 - 1e-6))
+                {
+                    best = cost;
+                    perSide = a;
+                }
+            }
+            auto divide = [&](size_t key, size_t i0, size_t i1, size_t i2, size_t i3, int count) {
+                if (count <= 0)
+                    return;
+                std::vector<std::vector<Index>>& byRing = split[key];
+                byRing.resize(rings.size());
+                for (int step = 1; step <= count; ++step)
+                {
+                    const double u = double(step) / (count + 1);
+                    const glm::dvec3 from = closest(ctx, glm::mix(rings[lineAt][i1], rings[lineAt][i2], u));
+                    const glm::dvec3 to = closest(ctx, curveBetween(outer[i0], outer[i1], outer[i2], outer[i3], u));
+                    for (size_t k = 0; k < rings.size(); ++k)
+                    {
+                        // Straight from the line out to the outer ring, like every other edge across the rings.
+                        const double t = k < lineAt ? 0.0 : double(k - lineAt) / double(rings.size() - 1 - lineAt);
+                        byRing[k].push_back(Index(r.positions.size()));
+                        r.positions.push_back(k < lineAt      ? closest(ctx, glm::mix(rings[k][i1], rings[k][i2], u))
+                                              : k == lineAt ? from
+                                              : t >= 1.0    ? to
+                                                            : closest(ctx, glm::mix(from, to, t)));
+                    }
+                }
+            };
+            divide(beforeA, (beforeA + pts - 1) % pts, beforeA, wa, wb, perSide);
+            divide(wc, beforeA, wa, wb, afterB, s.wedgeSubdivisions - 2 * perSide);
+            divide(wb, wa, wb, afterB, (afterB + 1) % pts, perSide);
+        }
+    // A ring's points across one column of faces, ends included.
+    auto across = [&](size_t k, size_t key, size_t from, size_t to) {
+        std::vector<Index> out{at(k, from)};
+        if (auto it = split.find(key); it != split.end())
+            out.insert(out.end(), it->second[k].begin(), it->second[k].end());
+        out.push_back(at(k, to));
+        return out;
+    };
     r.fixed.assign(r.positions.size(), 0);
     // Faces wind so their normals agree with the surface's.
     const glm::dvec3 a = rings[0][0], b = rings[0][1], d = rings[1][0];
@@ -1031,23 +1102,27 @@ GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
             std::reverse(face.begin(), face.end());
         r.faces.push_back(std::move(face));
     };
+    auto addColumn = [&](const std::vector<Index>& near, const std::vector<Index>& far) {
+        for (size_t e = 1; e < near.size(); ++e)
+            addFace({near[e - 1], near[e], far[e], far[e - 1]});
+    };
     for (size_t k = 0; k + 1 < rings.size(); ++k)
         for (size_t i = 0; i < pts; ++i)
         {
-            // Wedge corners: two edges leave the lip points beside the corner in a V and the outer rings cross between
-            // them as rungs, all quads. The edge between the lip points closes the opening's end; the corner point and the
-            // rings' points straight out from it go unused (with inner rings, a triangle joins the corner to that edge).
+            // Wedge corners: two edges leave the lip points beside the corner in a V and every ring crosses between them, all
+            // quads. The innermost ring's crossing closes the opening's end; the corner's own points go unused.
             const size_t nextI = (i + 1) % pts;
-            if (s.wedgeCorners && k >= lineAt && (isCorner[i] || isCorner[nextI]))
+            if (s.wedgeCorners && isCorner[nextI])
+                continue;
+            if (s.wedgeCorners && isCorner[i])
             {
-                const size_t wc = isCorner[i] ? i : nextI, wa = (wc + pts - 1) % pts, wb = (wc + 1) % pts;
-                if (isCorner[nextI] && i == wa)
-                {
-                    if (k == lineAt && lineAt > 0)
-                        addFace({at(k, wa), at(k, wc), at(k, wb)});
-                }
-                else
-                    addFace({at(k, wa), at(k, wb), at(k + 1, wb), at(k + 1, wa)});
+                const size_t before = (i + pts - 1) % pts;
+                addColumn(across(k, i, before, nextI), across(k + 1, i, before, nextI));
+                continue;
+            }
+            if (split.contains(i))
+            {
+                addColumn(across(k, i, i, nextI), across(k + 1, i, i, nextI));
                 continue;
             }
             const Index p0 = at(k, i), p1 = at(k, nextI), q0 = at(k + 1, i), q1 = at(k + 1, nextI);

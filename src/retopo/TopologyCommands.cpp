@@ -376,6 +376,7 @@ ConstructSpec parseConstructSpec(ConstructKind kind, const json& s)
         p.width = s.value("width", 0.0);
         p.pinchCorners = s.value("pinchCorners", false);
         p.wedgeCorners = s.value("wedgeCorners", false);
+        p.wedgeSubdivisions = std::clamp(s.value("wedgeSubdivisions", 0), 0, 50);
         return p;
     }
     }

@@ -191,6 +191,8 @@ struct LoopsSpec
     bool pinchCorners = false;
     /** Two edges leave each corner of the line in a V and the outer rings cross between them, as at the corner of a mouth. */
     bool wedgeCorners = false;
+    /** With wedgeCorners, extra edges fanning out of each corner, shared between the V and the column either side of it. */
+    int wedgeSubdivisions = 0;
     /** How far the outward rings reach from the line, split evenly between them; zero or negative is rings times spacing. */
     double width = 0.0;
 };

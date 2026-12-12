@@ -114,12 +114,19 @@ std::vector<Field> fieldsFor(ConstructKind k)
                 {"cornerPoints", "Corner Points", 'i', 0, 20, 0, -1, "Extra points either side of every corner, so more edges fan out of it. Shift-wheel over a knot adds them there only.", "", true},
                 {"spacing", "Spacing", 'd', 0.01, 1e5, 1, -1, "Distance between rings.", "cm"},
                 {"pinchCorners", "Pinch Corners", 'b', 0, 1, 0, -1, "Every ring closes onto the line's corners, like the corner of a mouth or eye, instead of rounding them off."},
-                {"wedgeCorners", "Wedge Corners", 'b', 0, 1, 0, -1, "Two edges leave each corner in a V and the rings cross between them, as at the corner of a mouth."}};
+                {"wedgeCorners", "Wedge Corners", 'b', 0, 1, 0, -1, "Two edges leave each corner in a V and the rings cross between them, as at the corner of a mouth."},
+                {"wedgeSubdivisions", "Wedge Subdivisions", 'i', 0, 50, 0, -1, "Extra edges fanning out of each wedge corner. Ctrl+Shift-wheel over the loops steps it.", "", true}};
     case ConstructKind::Region:
         return {{"targetFaces", "Faces", 'i', 0, 50000, 0, 0, "Faces the region aims for (Ctrl-wheel over it to step). Editing Edge Length switches back to that."},
                 {"edgeLength", "Edge Length", 'd', 0.01, 1e5, 1, -1, "Edge length the region aims for while Faces is on auto.", "cm"}};
     }
     return {};
+}
+
+/** A field that does nothing while the setting it belongs to is off. */
+bool toolkitFieldEnabled(const retopo::ConstructRecord& r, const Field& f)
+{
+    return std::string_view(f.key) != "wedgeSubdivisions" || r.spec.value("wedgeCorners", false);
 }
 
 /** The value a construct's field shows: the spec's, else its generated count while the spec leaves it on auto. */
@@ -611,6 +618,8 @@ void TopologyToolkit::rebuildConstructPanel()
             for (const Field& f : fieldsFor(active->kind))
             {
                 QWidget* w = mConstructPanel->findChild<QWidget*>(QString("construct/") + f.key);
+                if (w)
+                    w->setEnabled(toolkitFieldEnabled(*active, f));
                 if (!w || w->hasFocus() || w->isAncestorOf(QApplication::focusWidget()))
                     continue;
                 QSignalBlocker block(w);
@@ -700,6 +709,7 @@ void TopologyToolkit::rebuildConstructPanel()
         }
         w->setToolTip(f.tip);
         w->setObjectName(QString("construct/") + f.key);
+        w->setEnabled(toolkitFieldEnabled(*active, f));
         layout->addRow(f.label, w);
     }
     if (active->kind == ConstructKind::Patch)

@@ -294,16 +294,9 @@ TEST_CASE("topology tool: loops ring an opening, corners lined up, the wheel add
     REQUIRE(tool()->editConstruct(records()[0].id, [](nlohmann::json& spec) { spec["pinchCorners"] = false; }));
     CHECK(allQuads(*topoMesh()));
     // Wedge Corners: two edges leave the lip points beside each corner in a V, the rings crossing between them as quads.
-    // With an inner ring a triangle joins the corner to the V's first edge; nothing else is a triangle.
     const size_t quads = topoMesh()->numFaces();
     REQUIRE(tool()->editConstruct(records()[0].id, [](nlohmann::json& spec) { spec["wedgeCorners"] = true; }));
-    {
-        size_t tris = 0;
-        for (geo::Index f = 0; f < topoMesh()->faceCapacity(); ++f)
-            if (topoMesh()->faceValid(f) && topoMesh()->faceSize(f) == 3)
-                ++tris;
-        CHECK(tris == 2);
-    }
+    CHECK(allQuads(*topoMesh()));
     // The wheel still adds rings and corner points with wedges on.
     {
         const size_t wedged = topoMesh()->numFaces();
@@ -316,6 +309,26 @@ TEST_CASE("topology tool: loops ring an opening, corners lined up, the wheel add
         CHECK(records()[0].counts.at(0) == pointsBefore + 2);
         toolWheel(px(knots[corner][0].get<double>() + 25.0, -knots[corner][2].get<double>() + 10.0), -1, view, Qt::ShiftModifier);
         toolWheel(px(0, -12), -1, view, Qt::ControlModifier | Qt::AltModifier);
+        CHECK(topoMesh()->numFaces() == wedged);
+        // Ctrl+Shift-wheel fans more edges out of both corners: quads across every ring, all facing one way.
+        const size_t rings = size_t(records()[0].spec["rings"].get<int>() + records()[0].spec["inner"].get<int>());
+        for (size_t n = 1; n <= 4; ++n)
+        {
+            CAPTURE(n);
+            toolWheel(px(0, -12), 1, view, Qt::ControlModifier | Qt::ShiftModifier);
+            CHECK(records()[0].spec["wedgeSubdivisions"].get<size_t>() == n);
+            const geo::Mesh& fan = *topoMesh();
+            size_t up = 0;
+            for (geo::Index f = 0; f < fan.faceCapacity(); ++f)
+                if (fan.faceValid(f))
+                    up += fan.faceNormal(f).y > 0.5;
+            CHECK(allQuads(fan));
+            CHECK(fan.numFaces() == wedged + n * rings * 2);
+            CHECK((up == fan.numFaces() || up == 0));
+        }
+        toolWheel(px(0, -12), -1, view, Qt::ControlModifier | Qt::ShiftModifier);
+        CHECK(records()[0].spec["wedgeSubdivisions"].get<int>() == 3);
+        REQUIRE(tool()->editConstruct(records()[0].id, [](nlohmann::json& spec) { spec["wedgeSubdivisions"] = 0; }));
         CHECK(topoMesh()->numFaces() == wedged);
     }
     REQUIRE(tool()->editConstruct(records()[0].id, [](nlohmann::json& spec) { spec["wedgeCorners"] = false; }));

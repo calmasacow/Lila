@@ -1177,6 +1177,15 @@ bool TopologyTool::wheel(QWheelEvent* e, const ViewInfo& view)
             const int knot = pickKnot(px, view, &knotConstruct, 200.0);
             if (knot < 0)
                 return true;
+            if (const retopo::ConstructRecord* rec = record(knotConstruct); ctrl && rec && rec->spec.value("wedgeCorners", false))
+            {
+                const int count = std::clamp(rec->spec.value("wedgeSubdivisions", 0) + notches, 0, 50);
+                editConstruct(knotConstruct, [&](json& spec) { spec["wedgeSubdivisions"] = count; });
+                mReadout = std::to_string(count) + " wedge edges";
+                mReadoutUntil = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() + 1.5;
+                QTimer::singleShot(1600, [] { viewportTools::requestRedraw(); });
+                return true;
+            }
             // Loops: extra points packed in round the knot, such as more edges out of a mouth corner.
             editConstruct(knotConstruct, [&](json& spec) {
                 const size_t n = spec["knots"].size();
@@ -1806,6 +1815,7 @@ ToolStatus TopologyTool::status() const
                 .keys = {{"drag knot", "move"},
                          {"double-click knot", "corner"},
                          {"Shift-wheel knot", "points there"},
+                         {"Ctrl+Shift-wheel", "wedge subdivisions"},
                          {"Ctrl-wheel", "points round"},
                          {"Ctrl+Alt-wheel", "rings"}}};
     case TopoMode::Cap:
