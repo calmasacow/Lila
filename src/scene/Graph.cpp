@@ -1751,7 +1751,14 @@ int Graph::addAttr(NodeId id, AttrDef def)
     const std::string group = dot == std::string::npos ? def.name : def.name.substr(0, dot);
     if (dot == std::string::npos ? !t.groupChildren(group).empty() : t.attrIndex(group) >= 0)
         throw std::invalid_argument("'" + n->name() + "' already has an attribute '" + group + "'");
-    def.flags |= AttrUser | AttrInput | AttrStorable;
+    if (def.flags & AttrOutput)
+    {
+        if (!t.registered().userOutputs)
+            throw std::invalid_argument(t.name + " nodes don't take added outputs");
+        def.flags = (def.flags | AttrUser) & ~uint32_t(AttrInput | AttrStorable | AttrKeyable | AttrChannelBox);
+    }
+    else
+        def.flags |= AttrUser | AttrInput | AttrStorable;
     if (def.type == PlugType::Vec3)
         for (int c = 0; c < 3; ++c)
             if (def.childNames[size_t(c)].empty())
@@ -1901,7 +1908,11 @@ void Graph::editAttr(const PlugRef& p, AttrDef def)
                  std::find(t.attrs[i].childShort.begin(), t.attrs[i].childShort.end(), want) != t.attrs[i].childShort.end()))
                 throw std::invalid_argument("'" + n->name() + "' already has an attribute '" + want + "'");
     }
-    def.flags |= AttrUser | AttrInput | AttrStorable;
+    // An added attr keeps its direction: an output stays one, set by the node's compute.
+    if (old.flags & AttrOutput)
+        def.flags = (def.flags | AttrUser | AttrOutput) & ~uint32_t(AttrInput | AttrStorable | AttrKeyable | AttrChannelBox);
+    else
+        def.flags = (def.flags | AttrUser | AttrInput | AttrStorable) & ~uint32_t(AttrOutput);
     if (def.type == PlugType::Vec3 && (def.childNames[0].empty() || (old.type == PlugType::Vec3 && def.childNames == old.childNames &&
                                                                      old.childNames[0] == old.name + "X")))
         for (int c = 0; c < 3; ++c)
@@ -2309,7 +2320,14 @@ void Graph::evaluateDirty(const std::vector<NodeId>* only)
             for (Node* n : level)
                 pull(n);
         else
-            tbb::parallel_for(size_t(0), level.size(), [&](size_t i) { pull(level[i]); }, tbb::simple_partitioner());
+        {
+            std::vector<Node*> spread, here;
+            for (Node* n : level)
+                (n->type().evaluatingThread ? here : spread).push_back(n);
+            tbb::parallel_for(size_t(0), spread.size(), [&](size_t i) { pull(spread[i]); }, tbb::simple_partitioner());
+            for (Node* n : here)
+                pull(n);
+        }
 
         std::vector<Node*> next;
         for (Node* n : level)

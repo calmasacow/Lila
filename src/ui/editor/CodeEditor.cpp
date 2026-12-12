@@ -1945,7 +1945,7 @@ void CodeEditor::requestCompletion(bool manual)
     int ws = text::wordStart(line, col);
     mCompletionStart = c.block().position() + ws;
     mCompletionBase = text::dottedPrefixAt(line, col).base;
-    mInterpreterEntries = interp::complete(mCompletionBase);
+    mInterpreterEntries = completer ? completer(mCompletionBase) : interp::complete(mCompletionBase);
     int generation = ++mCompletionGeneration;
     bool arguments = false;
     if (!manual && ws == col)
