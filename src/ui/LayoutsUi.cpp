@@ -11,6 +11,7 @@
 #include "ui/DockSidebar.h"
 #include "ui/MenuSearch.h"
 #include "ui/Panels.h"
+#include "ui/QtLayoutState.h"
 #include "ui/Icons.h"
 #include "ui/Layouts.h"
 #include "ui/MenuContext.h"
@@ -575,6 +576,7 @@ bool restoreDockState(QMainWindow* window, const QByteArray& state)
     QLayout* layout = window->layout();
     const bool enabled = layout->isEnabled();
     layout->setEnabled(false);
+    forgetRestoredState(window);
     const bool ok = window->restoreState(state);
     layout->setEnabled(enabled);
     layout->activate();
