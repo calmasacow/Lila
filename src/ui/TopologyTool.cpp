@@ -1079,6 +1079,25 @@ bool TopologyTool::mouseMove(QMouseEvent* e, const ViewInfo& view)
     return true;
 }
 
+void TopologyTool::catchUpStroke(QPointF to, const ViewInfo& view)
+{
+    if (mStrokePx.size() < 2 || pencilLazyRadius() <= 0.0 ||
+        (mMode != TopoMode::Stroke && mMode != TopoMode::Patch && mMode != TopoMode::Strip))
+        return;
+    const QPointF from = mStrokePx.back();
+    const int steps = std::max(1, int(distPx(from, to) / 4.0));
+    for (int k = 1; k <= steps; ++k)
+    {
+        const QPointF at = from + (to - from) * (double(k) / steps);
+        mStrokePx.push_back(at);
+        if (glm::dvec3 hit; surfaceHit(at, view, hit))
+        {
+            mStroke.push_back(hit);
+            mStrokeHitPx.push_back(mStrokePx.size() - 1);
+        }
+    }
+}
+
 bool TopologyTool::mouseRelease(QMouseEvent* e, const ViewInfo& view)
 {
     mCursor = e->position();
@@ -1090,7 +1109,10 @@ bool TopologyTool::mouseRelease(QMouseEvent* e, const ViewInfo& view)
     case Drag::RelaxBrush:
     case Drag::RelaxPoint: commitRelax(); break;
     case Drag::Stroke:
-    case Drag::Erase: finishStroke(view, drag == Drag::Erase); break;
+        catchUpStroke(e->position(), view);
+        finishStroke(view, false);
+        break;
+    case Drag::Erase: finishStroke(view, true); break;
     case Drag::Line: commitCylinderLine(mPressPx, e->position(), view); break;
     case Drag::Knot:
     case Drag::Pull:
@@ -1877,6 +1899,11 @@ void TopologyTool::draw(render::FrameState& s, OverlayPainter& p, const ViewInfo
         }
     if (here && mDrag == Drag::Stroke && mMode == TopoMode::Loops)
         drawLoopPreview(p, view);
+    // The border point the stroke would join if it ended here.
+    if (here && mDrag == Drag::Stroke && (mMode == TopoMode::Stroke || mMode == TopoMode::Patch))
+        if (Index join = pickBorderPoint(mCursor, view); join != kInvalid)
+            if (auto sp = view.project(pointWorld(join)))
+                p.disc(*sp, 5.5f, kHotColor, 12);
     if (here && mDrag == Drag::Stroke && pencilLazyRadius() > 0.0)
     {
         p.line(mLazyPx, mCursor, 1.0f, kTopoBrush);

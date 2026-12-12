@@ -636,6 +636,60 @@ TEST_CASE("topology tool: strip, strokes, bridge and sweep")
     ui::viewportTools::set(nullptr);
 }
 
+TEST_CASE("topology tool: a stroke alongside a border fills the band between them")
+{
+    const double lazy = ui::TopologyTool::pencilLazyRadius();
+    // Steadied and not; on to a raised far end, and ending in the open.
+    for (double steady : {0.0, 10.0})
+        for (bool raised : {true, false})
+            for (bool backward : {false, true})
+            {
+                if (backward && !raised)
+                    continue;
+                CAPTURE(steady);
+                CAPTURE(raised);
+                CAPTURE(backward);
+                setup();
+                PrefStore::get().set("general", "/topology/pencil/lazy", steady);
+                meshNode("ref", plane());
+                auto P = [](double x, double y) { return json::array({x, 0.0, y}); };
+                auto face = [&](double x0, double x1, double y0, double y1) {
+                    ops::execute("retopoDrawAddFace", {{"mesh", "topo"}, {"reference", "ref"}, {"create", true}, {"weld", 0.01},
+                                                       {"points", {P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)}}});
+                };
+                // An unevenly spaced row, with a block standing on its left end and maybe one on its right.
+                const std::vector<double> xs{-60, -40, -25, -5, 10, 35, 50, 70};
+                for (size_t i = 0; i + 1 < xs.size(); ++i)
+                    face(xs[i], xs[i + 1], -20, 0);
+                face(-60, -40, 0, 20);
+                if (raised)
+                    face(50, 70, 0, 20);
+                begin(ui::TopoMode::Stroke);
+                const ui::ViewInfo view = topView();
+                std::vector<QPointF> line = path({px(-40, -20), px(5, -22), px(50, -20)});
+                if (backward)
+                    std::reverse(line.begin(), line.end());
+                drag(line, view);
+                REQUIRE(records().size() == 1);
+                CHECK(records()[0].kind == retopo::ConstructKind::Patch);
+                const geo::Mesh& m = *topoMesh();
+                CHECK(allQuads(m));
+                // One quad over each border edge from -40 to 50, and no second points along the border.
+                CHECK(m.numFaces() == xs.size() - 1 + (raised ? 2 : 1) + 5);
+                CHECK(m.numPoints() == xs.size() * 2 + (raised ? 4 : 2) + (raised ? 4 : 5));
+                for (geo::Index e = 0; e < m.edgeCapacity(); ++e)
+                    if (m.edgeValid(e))
+                    {
+                        CHECK(m.edgeFaceCount(e) <= 2);
+                        const glm::dvec3 a = m.position(m.edgePoint(e, 0)), b = m.position(m.edgePoint(e, 1));
+                        if (std::abs(std::min(a.z, b.z)) < 1e-6 && std::max(a.z, b.z) > 1.0)
+                            CHECK(std::abs(a.x - b.x) < 2.0);
+                    }
+            }
+    PrefStore::get().set("general", "/topology/pencil/lazy", lazy);
+    ui::viewportTools::set(nullptr);
+}
+
 TEST_CASE("topology tool: cylinder rings, pencil guides, auto region and handles")
 {
     setup();

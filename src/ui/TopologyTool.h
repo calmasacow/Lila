@@ -203,6 +203,14 @@ private:
     retopo::SurfaceStroke closeLoopStroke(const retopo::SurfaceStroke& s, const ViewInfo& view) const;
     /** Knots along a sketched path every spacing apart, with its corners kept as corner knots. */
     void pathKnots(const retopo::SurfaceStroke& s, double spacing, std::vector<glm::dvec3>& knots, std::vector<int>& corners) const;
+    /** Runs a steadied stroke on from where it trails to where the button came up, so it ends where it was let go. */
+    void catchUpStroke(QPointF to, const ViewInfo& view);
+    /**
+     * The patch between a stroke that starts at border point a and the border running alongside it: the border goes down
+     * from a, turns a corner and follows the stroke. One quad per border edge, the far end closing on b when the border
+     * comes back up to it. Null when the border doesn't run that way.
+     */
+    nlohmann::json strokeBandSides(std::vector<glm::dvec3> path, geo::Index a, geo::Index b) const;
     void commitStroke(const retopo::SurfaceStroke& s, geo::Index a, geo::Index b, const ViewInfo& view);
     void commitCylinderLine(QPointF from, QPointF to, const ViewInfo& view);
     void paintRegion(QPointF px, const ViewInfo& view, bool on);
