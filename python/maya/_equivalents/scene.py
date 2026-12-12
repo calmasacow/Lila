@@ -11,6 +11,7 @@ from maya._translate.rewrite import a_kind, lila
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "attributes.json"), encoding="utf-8") as _f:
     ATTRIBUTES = json.load(_f)
 LISTED = set(ATTRIBUTES.pop("ls"))
+ANYWHERE = ATTRIBUTES.pop("anywhere")
 
 # Types the layer and Lila call by the same name, whose objects are one plain node in both.
 NODES = {t for t in ATTRIBUTES if t not in ("shaped", "network")}
@@ -55,9 +56,19 @@ def plain_name(c, flag="name"):
 # ------------------------------------------------------------------------------------------------ attributes
 
 
+def any_plug(fact):
+    """The shape of an attribute that reads the same on every object but a shape, when the object isn't one. None otherwise."""
+    if not isinstance(fact, Plug) or "shape" in fact.types or not fact.attrs:
+        return None
+    shapes = {ANYWHERE.get(a) for a in fact.attrs}
+    return shapes.pop() if len(shapes) == 1 else None
+
+
 def plug(c, at, what):
     """The shape of the attribute an argument names. Leaves the call unless both read (or set) it alike on every object it may be."""
     fact = c.fact(at)
+    if what == "get" and any_plug(fact):
+        return any_plug(fact)
     if not isinstance(fact, Plug):
         c.needs(not isinstance(fact, Lit), "a name written out can also be a shape's")
         c.needs(False, "what the object is isn't known")
@@ -286,14 +297,20 @@ def _listed(c):
 
 @equivalent("ls", returns=_listed, does=harmless)
 def ls(c):
-    c.only("type", "selection")
+    c.only("type", "selection", "long", "shortNames")
     c.needs(not c.args, "a name can also be a shape's" if c.args else "")
     c.needs(c.has("type"), "shapes and components may be in it")
     kind = c.literal("type")
     c.needs(kind in LISTED, f"type '{kind}' lists other things in Maya")
     if c.has("selection"):
         c.needs(is_number(c.fact("selection")), "the value of 'selection' isn't known")
-    return c.same()
+    c.on("shortNames")
+    # What isn't in the hierarchy has one name.
+    if not c.on("long") or kind in NODES - DAG:
+        return c.same(drop=("long", "shortNames"))
+    c.needs(kind == "joint", f"the full path of type '{kind}' isn't the same in Lila")
+    chosen = f"selection={c.flag('selection')}, " if c.has("selection") else ""
+    return c.becomes(f"[{lila('node')}(n).full_path for n in {lila('ls')}({chosen}type={c.flag('type')})]")
 
 
 def _relatives(c):

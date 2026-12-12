@@ -7,7 +7,8 @@ Writes python/maya/_equivalents/attributes.json, {Maya type: {"get", "set", "par
   whole {attribute: n} for the ones they set alike only from the whole numbers below n, enums mostly
   part  {attribute: [the whole attribute it is of, which part of it or null]}, for both its names
   own   every attribute name Lila's node type uses itself (transform and joint)
-and "ls": the types ls lists alike. With --check it only compares, and fails when the file is out of date.
+and "ls": the types ls lists alike, and "anywhere": {attribute: shape} for the ones of a transform that read alike on whatever
+a name turns out to be but a shape, a constraint or a component included, where both fail. With --check it only compares, and fails when the file is out of date.
 """
 
 import json
@@ -91,6 +92,30 @@ def listed(types):
     return sorted(t for t in types if t in every and made[t] and made[t] == ops.ls(type=t) and cmds.nodeType(made[t][0]) == t == ops.nodeType(made[t][0]))
 
 
+def anywhere(attributes):
+    """The attributes of a transform that read the same, or fail the same, on one of every kind of thing a name can be. A shape is left
+    out: one that is a node of its own in Lila has a transform's attributes there."""
+    cmds.file(new=True, force=True)
+    things = []
+    for maker in SHAPED.values():
+        things.append(maker())
+    things += cmds.parentConstraint(cmds.createNode("joint"), cmds.createNode("transform", name="held"), maintainOffset=True)
+    things += ["thing.vtx[0]", "thing.vtx[0:3]", "thing.f[1]", "thing.tx", "thing.notThere", "nothing", "held", "joint1"]
+    for t in cmds.allNodeTypes():
+        n = tried(lambda: cmds.createNode(t, skipSelect=True))
+        things += [n] if n and tried(lambda: cmds.objectType(n, isAType="shape")) is False else []
+    things += ["persp", "top", "front", "side", "time1", "lambert1", "initialShadingGroup", "defaultRenderGlobals", "defaultResolution", "hardwareRenderingGlobals", "layerManager", "defaultLayer"]
+
+    def alike(a, kind):
+        for n in things:
+            maya, lila = tried(lambda: cmds.getAttr(f"{n}.{a}")), tried(lambda: ops.getAttr(f"{n}.{a}"))
+            if not (maya is None and lila is None) and same(maya, lila) != kind:
+                return False
+        return True
+
+    return {a: kind for a, kind in attributes.items() if alike(a, kind)}
+
+
 SAMPLES = {"scalar": [(1,), (0,), (2,), (2.5,), (-3,), (True,)], "vector": [(1, 2, 3), (0.5, -1, 0)]}
 
 
@@ -158,6 +183,7 @@ def table():
     for t in ("transform", "joint"):
         i = _lila.node_id(new(lambda: cmds.createNode(t)))
         out[t]["own"] = sorted({n for a in _lila.node_attrs(i) for n in (a["name"], a["short"], a["name"].partition(".")[0]) if n and n != "mayaData"})
+    out["anywhere"] = anywhere(bare["get"])
     out["ls"] = listed([*TYPES, "animCurveTL", "animCurveTA", "animCurveTU", "animCurveUU", "skinCluster", "ikHandle", "deltaMush", "parentConstraint",
                         "pointConstraint", "orientConstraint", "aimConstraint", "scaleConstraint", "poleVectorConstraint", "objectSet", "displayLayer"])
     return out

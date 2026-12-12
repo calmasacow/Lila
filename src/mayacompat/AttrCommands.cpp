@@ -98,6 +98,10 @@ std::optional<json> componentValue(const std::string& text)
     if (kind != "vtx" && kind != "cv" && kind != "cp" && kind != "pt" && kind != "controlPoints")
         return std::nullopt;
     const std::string axis = part.size() > part.find(']') + 2 ? part.substr(part.find(']') + 2) : std::string();
+    const bool channel = axis.empty() || axis == "xValue" || axis == "xv" || axis == "x" || axis == "yValue" || axis == "yv" || axis == "y" || axis == "zValue" ||
+                         axis == "zv" || axis == "z" || axis == "controlPointsX";
+    if (!channel)
+        throw CommandError(std::format("No object matches name: {}", text));
     if (kind != "cp" && (part.find(':') != std::string::npos || part.find("[*]") != std::string::npos))
     {
         const json flat = execute("xform", json::array({text.substr(0, text.find(']') + 1)}), {{"query", true}, {"translation", true}, {"objectSpace", true}});
@@ -113,8 +117,6 @@ std::optional<json> componentValue(const std::string& text)
         return std::optional<json>(all[1]);
     if (axis == "zValue" || axis == "zv" || axis == "z")
         return std::optional<json>(all[2]);
-    if (!axis.empty())
-        throw CommandError(std::format("No object matches name: {}", text));
     return json::array({tuple(all)});
 }
 

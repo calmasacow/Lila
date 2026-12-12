@@ -50,7 +50,8 @@ CONVERTS = {
     "delete": ['cmds.connectAttr(m + ".output", j + ".r")\ncmds.delete(m)\nresult = cmds.objExists(m)'],
     "rename": ['result = cmds.rename(m, "mm")', 'result = cmds.rename(m, "n")'],
     "group": ['result = cmds.group(em=True, n="grp")', 'result = cmds.group(em=True, n="grp", p=j)', 'result = cmds.group(em=True, w=True, n="a")', 'cmds.group(em=True, n="Group")'],
-    "ls": ['result = cmds.ls(type="joint"), cmds.ls(typ="multiplyDivide"), cmds.ls(sl=True, type="joint"), cmds.ls(type="animCurveTL")'],
+    "ls": ['result = cmds.ls(type="joint"), cmds.ls(typ="multiplyDivide"), cmds.ls(sl=True, type="joint"), cmds.ls(type="animCurveTL")',
+           'result = cmds.ls(type="joint", l=True), cmds.ls(type="multiplyDivide", long=True), cmds.ls(sl=True, type="joint", long=True), cmds.ls(type="joint", long=False)'],
     "parent": ["cmds.parent(l, j)\ncmds.parent([l], n)\ncmds.parent(l, w=True)", "cmds.parent(l, j, r=True)\ncmds.parent(j, l, a=True)", "cmds.parent(j, n)", "cmds.parent(n, j)",
                "cmds.parent([l, j], n)"],
     "xform": ["cmds.xform(j, t=(1, 2, 3))\ncmds.xform(j, ro=[10, 20, 30], os=True)\ncmds.xform(j, s=(1, 2, 1))\nresult = cmds.xform(j, q=True, t=True), cmds.xform(j, q=True, m=True, ws=True)",
@@ -73,6 +74,45 @@ CONVERTS = {
                         "cmds.playbackOptions(min=3, maxTime=5 + 4)", "cmds.playbackOptions(ast=-3, aet=100)", "result = cmds.playbackOptions(q=True, fps=True)"],
     "file": ["cmds.file(new=True, force=True)\nresult = cmds.file(q=True, modified=True)", 'cmds.file(f=1, new=1)\ncmds.createNode("joint", name="x")'],
 }
+
+# Names that reach a call by way of functions, attributes, lists and loops.
+FOLLOWED = [
+    '''
+def make(name):
+    top = cmds.createNode("transform", name="top")
+    cmds.setAttr(top + ".tx", 3)
+    return top
+
+class Tool:
+    def __init__(self):
+        self.ctl = None
+
+    def go(self):
+        self.ctl = make("x")
+        return cmds.getAttr(self.ctl + ".tx")
+
+t = make("y")
+result = Tool().go(), cmds.getAttr(t + ".tx")
+''',
+    '''
+def _tint(node, axis="x"):
+    return cmds.getAttr("%s.t%s" % (node, axis))
+
+made = [cmds.createNode("transform", name=n) for n in ("a", "b")]
+for i, n in enumerate(made):
+    result = _tint(n), _tint(n, "y")
+first, second = made[0], made[-1]
+result = result, cmds.nodeType(first), [cmds.getAttr(x + ".rx") for x in sorted(made)]
+''',
+    '''
+jnts = cmds.ls(type="joint") or []
+jnts.append(cmds.createNode("joint", name="extra"))
+result = {}
+for j in jnts[1:]:
+    for a in ("jointOrientX", "radius"):
+        result[a] = cmds.getAttr(f"{j}.{a}")
+''',
+]
 
 # Pieces where something has to stay, because Lila's command would do something else there.
 STAYS = {
@@ -120,6 +160,11 @@ class Behaviour(unittest.TestCase):
 
         rules = {n for n, e in _registry.EQUIVALENTS.items() if e.rule}
         self.assertEqual(rules - set(CONVERTS) - {"redo", "refresh"}, set())
+
+    def test_what_the_analysis_follows(self):
+        for piece in FOLLOWED:
+            with self.subTest(piece):
+                self.check(piece, SCENES["busy"], True)
 
     def test_stays(self):
         for name, piece in STAYS.items():
@@ -197,8 +242,23 @@ class Golden(unittest.TestCase):
         self.assertIn("from lila.ui import main_window\n", text)
         self.assertIn("w = main_window()\n", text)
 
+    def test_messages(self):
+        text, report = translate.source("from maya import OpenMaya as om\nom.MGlobal.displayWarning('a %s' % x)\nom.MGlobal.displayInfo('b')\n")
+        self.assertEqual(text, "from lila import info, warning\nwarning('a %s' % x)\ninfo('b')\n")
+
+    def test_pymel(self):
+        text, report = translate.source("import pymel.core as pm\npm.undoInfo(ock=True)\npm.select(cl=True)\npm.error('no')\n")
+        self.assertEqual(text, "from lila.ops import select, undoInfo\nundoInfo(openChunk=True)\nselect(clear=True)\nraise RuntimeError('no')\n")
+        self.assertEqual(report["apis"], {"pymel": [3, 0]})
+
+    def test_fields_set_elsewhere(self):
+        tool = kit.HEAD + "class A:\n    def a(self):\n        self.n = cmds.createNode('joint', name='j')\n    def b(self):\n        return cmds.nodeType(self.n)\n"
+        self.assertEqual(translate.source(tool)[1]["kept"], 0)
+        self.assertEqual(translate.source(tool, {"n"})[1]["kept"], 1)
+        self.assertEqual(translate.source(tool + "A().n = 'x'\n")[1]["kept"], 1)
+
     def test_other_apis_are_counted(self):
-        _, report = translate.source("import pymel.core as pm\nimport maya.api.OpenMaya as om\npm.ls()\npm.select(cl=True)\nom.MVector(1, 2, 3)\n")
+        _, report = translate.source("import pymel.core as pm\nimport maya.api.OpenMaya as om\npm.ls()\npm.select(x)\nom.MVector(1, 2, 3)\n")
         self.assertEqual({k: v[1] for k, v in report["apis"].items()}, {"pymel": 2, "OpenMaya": 1})
 
     def test_not_python_3(self):

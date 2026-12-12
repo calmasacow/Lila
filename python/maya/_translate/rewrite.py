@@ -14,6 +14,8 @@ PYMEL = ("pymel.core", "pymel.all", "pymel")
 OPENMAYA = ("maya.OpenMaya", "maya.OpenMayaUI", "maya.OpenMayaAnim", "maya.OpenMayaFX", "maya.OpenMayaMPx", "maya.OpenMayaRender", "maya.api.OpenMaya",
             "maya.api.OpenMayaUI", "maya.api.OpenMayaAnim", "maya.api.OpenMayaRender")
 MODULES = (CMDS, "maya.mel", "maya.utils", "maya.standalone", *PYMEL, *OPENMAYA)
+# pymel's functions that hand what they are given to the command of the same name and give back what it does.
+PYMEL_PLAIN = {"undoInfo", "undo", "redo", "currentTime", "playbackOptions", "warning", "error", "select"}
 QT = {"PySide2": "PySide6", "shiboken2": "shiboken6"}
 # Names of Lila's that come from the package itself, not from its commands.
 PACKAGE = {"exists", "node", "selected", "Node", "undo_chunk", "warning", "info", "error"}
@@ -97,6 +99,7 @@ class Call:
         """The types of the object an argument names. Leaves the call unless all are allowed."""
         fact = self.fact(at)
         self.needs(isinstance(fact, facts.Name), "what the object is isn't known")
+        self.needs(not fact.none, "there may be no object")
         other = sorted(fact.types - set(allowed))
         self.needs(not other, f"the object may be {a_kind(other)}" if other else "")
         return fact.types
@@ -185,7 +188,7 @@ def lila(name):
 
 
 class Rewriter:
-    def __init__(self, text, tree):
+    def __init__(self, text, tree, foreign=frozenset()):
         self.text, self.tree = text, tree
         self.lines = text.splitlines(keepends=True)
         self.starts = [0]
@@ -199,7 +202,7 @@ class Rewriter:
         self.values = []  # commands used without calling them
         self.modules, self.members = {}, {}
         self._imports()
-        self.analysis = facts.Analysis(tree, self._command, self._fact)
+        self.analysis = facts.Analysis(tree, self._command, self._fact, foreign)
         self.taken = self._taken()
         self.comments = self._comment_places()
 
@@ -407,23 +410,23 @@ class Rewriter:
             return
         module, path = hit
         name = ".".join(path)
-        if module in PYMEL:
-            self.left.append((node.lineno, "pymel", name, "pymel"))
+        if module in PYMEL and name not in PYMEL_PLAIN:
+            self.left.append((node.lineno, "pymel", name, "no rule"))
             return
         if module in OPENMAYA:
-            made = self._other(node)
-            if not made:
+            if not self._message(node, path):
                 self.left.append((node.lineno, "OpenMaya", name, "OpenMaya"))
             return
-        if module != CMDS:
+        if module != CMDS and module not in PYMEL:
             self.left.append((node.lineno, module.split(".")[-1], f"{module.split('.')[-1]}.{name}", "no rule"))
             return
+        api = "cmds" if module == CMDS else "pymel"
         try:
             self._convert(node, name)
-            self.converted["cmds"] += 1
-            self.changed[name] += 1
+            self.converted[api] += 1
+            self.changed[api, name] += 1
         except Left as why:
-            self.left.append((node.lineno, "cmds", name, str(why)))
+            self.left.append((node.lineno, api, name, str(why)))
 
     def _convert(self, node, name):
         call = Call(self, node, name, self.analysis)
@@ -476,6 +479,17 @@ class Rewriter:
             elif i + 1 < len(items):
                 b = self.span(items[i + 1])[0]
             self.replace(a, b, "")
+
+    def _message(self, node, path):
+        """MGlobal.displayWarning and the others, which are Lila's own messages."""
+        kind = {"displayInfo": "info", "displayWarning": "warning", "displayError": "error"}.get(path[-1])
+        if path[:-1] != ["MGlobal"] or not kind or len(node.args) != 1 or node.keywords or not facts.is_text(self.analysis.of(node.args[0])):
+            return False
+        a, b = self.span(node.func)
+        self.edits.append((a, b, lila(kind)))
+        self.uses.add(kind)
+        self.converted["OpenMaya"] += 1
+        return True
 
     def _other(self, node):
         """The main window idiom: wrapInstance(int(MQtUtil.mainWindow()), QWidget)."""
@@ -670,9 +684,9 @@ class Rewriter:
             full = a.name if isinstance(n, ast.Import) else f"{n.module}.{a.name}"
             bound = a.asname or a.name.split(".")[0]
             line = self.lines[n.lineno - 1]
-            if full not in (CMDS, "maya.mel", *OPENMAYA) or bound in live or line.strip() != self.text[slice(*self.span(n))]:
+            if full not in (CMDS, "maya.mel", *OPENMAYA, *PYMEL) or bound in live or line.strip() != self.text[slice(*self.span(n))]:
                 continue
-            if not self.converted["cmds"] and not self.converted["OpenMaya"]:
+            if not any(self.converted[api] for api in ("cmds", "pymel", "OpenMaya")):
                 continue
             self.dropped.append(bound)
             self.edits.append((self.starts[n.lineno - 1], self.starts[n.lineno], ""))

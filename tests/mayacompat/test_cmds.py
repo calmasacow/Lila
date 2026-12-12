@@ -848,8 +848,9 @@ class BesideLila(Case):
 
     def test_a_component_has_no_channels(self):
         cmds.polyCube(name="box")
-        with self.assertRaises(RuntimeError):
-            cmds.getAttr("box.vtx[0].tx")
+        for plug in ("box.vtx[0].tx", "box.vtx[0:3].tx"):
+            with self.assertRaises(RuntimeError):
+                cmds.getAttr(plug)
 
 
 if __name__ == "__main__":

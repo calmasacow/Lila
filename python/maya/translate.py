@@ -34,8 +34,8 @@ def _empty(error=None):
     return {"converted": 0, "kept": 0, "todo": [], "error": error, "apis": {}, "commands": {}, "left": [], "values": []}
 
 
-def source(text):
-    """(translated text, report) of one Python file.
+def source(text, foreign=frozenset()):
+    """(translated text, report) of one Python file. foreign: the attributes the tool's other files set on objects.
 
     The report's keys:
       converted, kept  how many maya.cmds calls changed, and how many stayed
@@ -57,7 +57,7 @@ def source(text):
             tree = ast.parse(text)
         except SyntaxError as e:
             return mark + text, _empty(f"not Python 3: {e.msg} (line {e.lineno})")
-    r = Rewriter(text, tree)
+    r = Rewriter(text, tree, foreign)
     r.run()
     out = r.result()
     left = collections.Counter(api for _, api, _, _ in r.left)
@@ -67,7 +67,7 @@ def source(text):
         "todo": sorted((line, name) for line, api, name, _ in r.left if api == "cmds"),
         "error": None,
         "apis": {api: [r.converted[api], left[api]] for api in {*r.converted, *left}},
-        "commands": {"cmds": dict(r.changed)},
+        "commands": {api: {name: n for (a, name), n in r.changed.items() if a == api} for api, _ in r.changed},
         "left": sorted(r.left),
         "values": sorted(r.values),
     }
@@ -86,13 +86,31 @@ def _read(path):
         return None, None
 
 
+def _fields(path):
+    """{file: the attribute names it sets on objects} for every Python file under a folder."""
+    from maya._translate.facts import stored_fields
+
+    out = {}
+    for base, _, files in os.walk(path):
+        for f in files:
+            text = _read(os.path.join(base, f))[0] if f.endswith(".py") else None
+            if text is not None:
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", SyntaxWarning)
+                        out[os.path.join(base, f)] = frozenset(stored_fields(ast.parse(text.lstrip("\ufeff"))))
+                except SyntaxError:
+                    out[os.path.join(base, f)] = frozenset("*")
+    return out
+
+
 def folder(path, out):
     """Translates every .py under a folder into another, copying everything else. Returns {file: report}."""
     path, out = os.path.abspath(path), os.path.abspath(out)
     a, b = os.path.normcase(path), os.path.normcase(out)
     if os.path.splitdrive(a)[0] == os.path.splitdrive(b)[0] and os.path.commonpath([a, b]) in (a, b):
         raise ValueError("the source and output folders can't be inside one another")
-    reports = {}
+    reports, fields = {}, _fields(path)
     for base, dirs, files in os.walk(path):
         dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git")]
         for f in files:
@@ -110,7 +128,7 @@ def folder(path, out):
                 reports[rel] = _empty("its encoding can't be read")
                 shutil.copyfile(full, target)
                 continue
-            text, reports[rel] = source(text)
+            text, reports[rel] = source(text, frozenset().union(*(names for f, names in fields.items() if f != full)))
             with open(target, "w", encoding=encoding, newline="") as made:
                 made.write(text)
     return reports

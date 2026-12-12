@@ -52,10 +52,11 @@ class Num(Fact):
 
 class Name(Fact):
     """The name of one object, as a command returned it. types: the Maya types it can be. "shaped" is the transform of an
-    object with a shape, which Lila keeps as one node. site: the call that made it, when it is the last object that call made."""
+    object with a shape, which Lila keeps as one node. site: the call that made it, when it is the last object that call made.
+    none: it may be None instead."""
 
-    def __init__(self, *types, site=None):
-        self.types, self.site = frozenset(types), site
+    def __init__(self, *types, site=None, none=False):
+        self.types, self.site, self.none = frozenset(types), site, none
 
 
 class Plug(Fact):
@@ -103,7 +104,7 @@ def without(f, gone=None):
     if not sites(f) & ({gone} if gone else sites(f)):
         return f
     if isinstance(f, Name):
-        return Name(*f.types)
+        return Name(*f.types, none=f.none)
     if isinstance(f, Plug):
         return Plug(f.types, f.attrs)
     return Items(without(i, gone) for i in f.items) if isinstance(f, Items) else Seq(without(f.item, gone), f.none)
@@ -138,7 +139,7 @@ def join(a, b):
     if is_number(a) and is_number(b):
         return Num()
     if isinstance(a, Name) and isinstance(b, Name):
-        return Name(*a.types, *b.types, site=a.site if a.site == b.site else None)
+        return Name(*a.types, *b.types, site=a.site if a.site == b.site else None, none=a.none or b.none)
     if isinstance(a, Plug) and isinstance(b, Plug):
         return Plug(a.types | b.types, None if a.attrs is None or b.attrs is None else a.attrs | b.attrs, a.site if a.site == b.site else None)
     if is_text(a) and is_text(b):
@@ -151,6 +152,8 @@ def join(a, b):
     for x, y in ((a, b), (b, a)):
         if isinstance(x, Lit) and x.all() == [None] and is_list(y):
             return Seq(item_of(y), True)
+        if isinstance(x, Lit) and x.all() == [None] and isinstance(y, Name):
+            return Name(*y.types, site=y.site, none=True)
     return None
 
 
@@ -203,7 +206,7 @@ def shown(fact):
     """str() of something."""
     if isinstance(fact, Lit):
         return Lit(*[str(v) for v in fact.all()])
-    return fact if is_text(fact) else Str()
+    return fact if is_text(fact) and not getattr(fact, "none", False) else Str()
 
 
 def percent(text, given):
@@ -302,24 +305,27 @@ class Analysis:
     """Runs over one module in order, giving facts for its expressions: of(node).
 
     resolve(func) names the Maya command a call's function is, or None. command(name, node, analysis) gives that call's fact, and
-    what it does to the objects made here: [(call that made one, attribute)], or None when it may do anything.
+    what it does to the objects made here: [(call that made one, attribute)], or None when it may do anything. foreign: the
+    attributes other files of the tool set on objects.
     """
 
-    def __init__(self, tree, resolve, command):
+    def __init__(self, tree, resolve, command, foreign=frozenset()):
         self.resolve, self.command = resolve, command
         self.tree = tree
         self.parents = {id(c): p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
         self.shared = {name for n in ast.walk(tree) if isinstance(n, (ast.Global, ast.Nonlocal)) for name in n.names}
         self.defined = {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
-        self.private = private_functions(tree)
+        self.private, self.plain = private_functions(tree), plain_functions(tree)
+        self.fields = steady_fields(tree, foreign)
         self.steady = {}
-        self.globals, self.parameters, self.returns = {}, {}, {}
+        self.globals, self.parameters, self.returns, self.held = {}, {}, {}, {}
         for _ in range(8):
-            before = (self.globals, self.parameters, self.returns)
+            before = (self.globals, self.parameters, self.returns, self.held)
             self._module()
-            if before == (self.globals, self.parameters, self.returns):
+            if before == (self.globals, self.parameters, self.returns, self.held):
                 return
-        self.private, self.globals, self.parameters, self.returns = {}, {}, {}, {}
+        self.private, self.plain, self.fields = {}, {}, set()
+        self.globals, self.parameters, self.returns, self.held = {}, {}, {}, {}
         self.trust_globals = False
         self._module()
 
@@ -336,11 +342,11 @@ class Analysis:
 
     def _module(self):
         self.known, self.states, self.loops, self.returned = {}, {}, [], []
-        self.passed, self.gave, self.assigned = {}, {}, {}
+        self.passed, self.gave, self.assigned, self.put = {}, {}, {}, {}
         body = self.tree.body
         self._block(body, Scope(module=True))
         self.globals = {k: without(v) for k, v in self.assigned.items() if self._steady(k, v)} if self.trust_globals else {}
-        self.parameters, self.returns = self.passed, self.gave
+        self.parameters, self.returns, self.held = self.passed, self.gave, {k: None if is_list(v) else without(v) for k, v in self.put.items()}
 
     def _steady(self, name, fact):
         """Whether code running later finds a name of an outer scope as it was assigned. A list must only ever be read."""
@@ -382,7 +388,7 @@ class Analysis:
             self.returned[-1].append(Lit(None))
         self.loops = loops
         fact = join_all(self.returned.pop())
-        if not isinstance(node, ast.Lambda) and self.private.get(node.name) is node and not generator(node):
+        if not isinstance(node, ast.Lambda) and node in (self.private.get(node.name), self.plain.get(node.name)) and not generator(node):
             # A list it returns may also be held by it.
             self.gave[node.name] = without(fact)
 
@@ -410,9 +416,6 @@ class Analysis:
                 return None
             scope = scope.outer
         return self.globals.get(name)
-
-    def _holds(self, name, scope):
-        return name in scope.at
 
     def _set(self, name, fact, scope):
         if name in self.shared:
@@ -601,6 +604,8 @@ class Analysis:
                 self._target(e, fact.items[i] if exact else item_of(fact), scope)
         else:
             self._ev(t, scope)
+            if isinstance(t, ast.Attribute) and t.attr in self.fields:
+                self.put[t.attr] = join(self.put[t.attr], fact) if t.attr in self.put else fact
             while isinstance(t, (ast.Attribute, ast.Subscript)):
                 t = t.value
             # A list changed in place is no longer known.
@@ -698,6 +703,8 @@ class Analysis:
         if isinstance(node, ast.Call):
             return self._call(node, scope)
         self._children(node, scope)
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load) and node.attr in self.fields:
+            return self.held.get(node.attr)
         if isinstance(node, (ast.Yield, ast.YieldFrom, ast.Await)):
             scope.home().made.clear()
         return None
@@ -758,7 +765,7 @@ class Analysis:
         elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in ("self", "cls"):
             target = self.private.get(func.attr)
         if target is None:
-            return None
+            return self.returns.get(called) if called in self.plain and not self._bound_inside(called, scope) else None
         self._pass(target, node, args, not called)
         return self.returns.get(target.name)
 
@@ -787,6 +794,13 @@ class Analysis:
                 return True
             scope = scope.outer
         return name in self.assigned or name in self.globals
+
+    def _bound_inside(self, name, scope):
+        while scope is not None and not scope.module:
+            if name in scope.at or name in scope.local:
+                return True
+            scope = scope.outer
+        return False
 
     def _builtin(self, called, args):
         if called in NUMBERS:
@@ -894,6 +908,56 @@ def generator(function):
         if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
             stack.extend(ast.iter_child_nodes(n))
     return False
+
+
+def plain_functions(tree):
+    """A module's own functions by name, the ones nothing in the file replaces or wraps. A call by name gives what they return."""
+    found, bound = {}, {}
+    for n in ast.walk(tree):
+        for name in binds(n):
+            bound[name] = bound.get(name, 0) + 1
+    for n in tree.body:
+        if isinstance(n, ast.FunctionDef) and not n.decorator_list and bound.get(n.name) == 1:
+            found[n.name] = n
+    return found
+
+
+def stored_fields(tree):
+    """The attribute names a file sets on objects, "*" when setattr may set any."""
+    out = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Attribute) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            out.add(n.attr)
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "setattr":
+            name = n.args[1] if len(n.args) > 1 else None
+            out.add(name.value if isinstance(name, ast.Constant) else "*")
+    return out
+
+
+def steady_fields(tree, foreign):
+    """The attributes whose every value the file shows: set only as self.name = value, and nowhere else in the tool."""
+    parents = {id(c): p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+    good, bad = set(), set(foreign)
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Attribute) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            ours = isinstance(parents[id(n)], (ast.Assign, ast.AnnAssign)) and isinstance(n.value, ast.Name) and n.value.id == "self"
+            (good if ours else bad).add(n.attr)
+        elif isinstance(n, ast.ClassDef):
+            # A class's own value, a property or a method of that name is another one it can have.
+            bad.update(bound_in(n.body))
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "setattr":
+            name = n.args[1] if len(n.args) > 1 else None
+            bad.add(name.value if isinstance(name, ast.Constant) else "*")
+    if "*" in bad:
+        return set()
+    for n in ast.walk(tree):
+        # A list read for anything but its items may be changed there.
+        if isinstance(n, ast.Attribute) and n.attr in good and isinstance(n.ctx, ast.Load):
+            up = parents[id(n)]
+            if isinstance(up, ast.Attribute) and up.attr in ("append", "extend", "insert", "remove", "pop", "sort", "reverse", "clear") \
+                    or isinstance(up, ast.Subscript) and not isinstance(up.ctx, ast.Load):
+                bad.add(n.attr)
+    return good - bad
 
 
 def private_functions(tree):
