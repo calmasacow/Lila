@@ -212,6 +212,7 @@ lila_module(lila_ui UI
     ToolColors.h ToolkitLayout.h UiCommands.h UiCommon.h ViewportToolMath.h
     UiTools.cpp
     UndoHistory.cpp UndoHistory.h
+    BringBack.cpp BringBack.h
     UnfrozenTransforms.cpp UnfrozenTransforms.h
     UvEditor.cpp UvEditorView.cpp UvEditorDraw.cpp UvEditorPick.cpp UvEditorEdit.cpp UvEditor.h UvEditorInternal.h
     UvTexturePaint.cpp UvTexturePaint.h

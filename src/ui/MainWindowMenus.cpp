@@ -104,7 +104,7 @@ void MainWindow::buildMenus()
     menus::addActions("File", {"file.closeFolder", "", "file.welcome", "", "file.exit"});
 
     menu("Edit", "Edit", Area::MenuBar, {}, "duplicate");
-    menus::addActions("Edit", {"#History", "edit.undo", "edit.redo", "edit.repeatLast", "tool.repeatLast", "adjustLastOp.show", "edit.flushUndo", "edit.flushRedo", "edit.flushAll", "#Selection",
+    menus::addActions("Edit", {"#History", "edit.undo", "edit.redo", "edit.repeatLast", "tool.repeatLast", "adjustLastOp.show", "edit.flushUndo", "edit.flushRedo", "edit.flushAll", "edit.recordHistory", "edit.bringBack", "edit.deleteHistory", "#Selection",
                         "edit.selectAll", "edit.deselect", "edit.invertSelection", "edit.delete"});
     addSubmenu("Edit", "Quick Select Sets", [](QMenu* m) { sets::attachQuickSelectMenu(m); });
     menus::addActions("Edit", {"#Hierarchy", "edit.duplicate", "edit.duplicateWithTransform", "edit.instance", "edit.instanceReference", "edit.array", "edit.bakeArray",
@@ -339,7 +339,7 @@ void MainWindow::buildMenus()
                            "viewport.isolate", "viewport.isolateAdd", "viewport.isolateRemove",
                            "#Object", "display.lock", "display.lockObject", "display.unlockAll", "display.template", "display.boundingBox"});
     addSubmenu("Display", "Rendering", syncChecks);
-    menus::addActions("Display/Rendering", {"display.castShadows", "display.receiveShadows", "display.renderable"});
+    menus::addActions("Display/Rendering", {"display.castShadows", "display.receiveShadows", "display.renderable", "display.alwaysInTimelapse"});
     addSubmenu("Display", "Level of Detail", syncChecks);
     menus::addActions("Display/Level of Detail", {"viewport.lod.screenSize", "viewport.lod.all", "", "viewport.lod.level0", "viewport.lod.level1",
                                                   "viewport.lod.level2", "viewport.lod.level3", "viewport.lod.level4", "viewport.lod.level5",
@@ -379,7 +379,7 @@ void MainWindow::buildMenus()
     menus::addActions("Animation", {"#Retarget", "anim.retarget", "anim.characterize", "window.retargeter"});
 
     menu("Render", "Render", Area::MenuBar, syncChecks, "", {"Texture", "Render", "Level", "Animate", "Effects"});
-    menus::addActions("Render", {"window.renderToolkit", "#Output", "render.frame", "render.sequence", "render.turntable", "render.openLast", "render.showFolder",
+    menus::addActions("Render", {"window.renderToolkit", "#Output", "render.frame", "render.sequence", "render.turntable", "render.timelapse", "render.openLast", "render.showFolder",
                                  "window.renderSettings", "#Look",
                                  "render.postProcess", "render.inkSet", "render.inkBake", "render.skyAtmosphere", "render.colorManagement", "render.exportGradeLut", "window.scopes", "render.lightRig.threePoint", "render.lightRig.rim", "render.lightRig.product", "viewport.toggleRtShadows", "viewport.togglePostEffects", "viewport.toggleTAA", "viewport.toggleDepthOfField", "viewport.toggleMotionBlur", "camera.pickFocus"});
     addSubmenu("Render", "Reflections", syncChecks);

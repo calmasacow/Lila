@@ -84,6 +84,7 @@ MainWindow::MainWindow()
         PrefStore& p = PrefStore::get();
         UndoStack::get().setLimit(p.value<bool>("general", "/undo/infinite", true) ? 0 : size_t(std::max(1.0, p.value<double>("general", "/undo/steps", 500.0))));
         UndoStack::get().setByteBudget(size_t(std::max(0.0, p.value<double>("general", "/undo/memoryMB", 2048.0)) * 1024.0 * 1024.0));
+        io::undoRecord::setRecordByDefault(p.value<bool>("general", io::undoRecord::kRecordByDefaultPref, false));
     };
     applyUndoLimit();
     PrefStore::get().onChanged([self = QPointer<MainWindow>(this), applyUndoLimit](const std::string& file) {

@@ -32,6 +32,7 @@ constexpr Def kDefs[kCount] = {
     {Id::CastShadows, "castShadows", "Cast Shadows", "shadow", "shadow-off", false, true},
     {Id::ReceiveShadows, "receiveShadows", "Receive Shadows", "sun", "sun-off", false, true},
     {Id::Renderable, "renderable", "Renderable", "camera", "camera-off", false, true},
+    {Id::Timelapse, "alwaysInTimelapse", "Always in Timelapse", "movie", "movie", false, false},
 };
 
 od::State displayState(Id id)
@@ -43,6 +44,7 @@ od::State displayState(Id id)
     case Id::BoundingBox: return od::State::BoundingBox;
     case Id::CastShadows: return od::State::NoCast;
     case Id::ReceiveShadows: return od::State::NoReceive;
+    case Id::Timelapse: return od::State::InTimelapse;
     default: return od::State::NoRender;
     }
 }
@@ -226,7 +228,7 @@ QString tooltip(scene::Graph& g, scene::NodeId id, Id state)
         const QString name = from ? QString::fromStdString(from->name()).toHtmlEscaped() : QString("a parent");
         const char* what = state == Id::Visibility ? "Hidden" : state == Id::Lock ? "Locked" : state == Id::Template ? "Template"
                            : state == Id::BoundingBox ? "Bounding Box" : state == Id::CastShadows ? "Casts No Shadows"
-                           : state == Id::ReceiveShadows ? "Receives No Shadows" : "Not Rendered";
+                           : state == Id::ReceiveShadows ? "Receives No Shadows" : state == Id::Timelapse ? "Always in Timelapse" : "Not Rendered";
         return QString("<b>%1</b><br>Set by %2. Change it there.").arg(what, name);
     }
     const bool on = v == Value::On;
@@ -248,6 +250,9 @@ QString tooltip(scene::Graph& g, scene::NodeId id, Id state)
     case Id::Smooth: return on ? "<b>Smooth Preview</b><br>Click to turn off." : "<b>Smooth Preview</b><br>Click to turn on.";
     case Id::CastShadows: return on ? "<b>Casts No Shadows</b><br>Click to cast them." : "<b>Cast Shadows</b><br>Click to turn off.";
     case Id::ReceiveShadows: return on ? "<b>Receives No Shadows</b><br>Click to receive them." : "<b>Receive Shadows</b><br>Click to turn off.";
+    case Id::Timelapse:
+        return on ? "<b>Always in Timelapse</b><br>Every frame shows it as it is now. Click to have it follow the recorded steps."
+                  : "<b>Always in Timelapse</b><br>Click to show it in every frame as it is now, such as a backdrop.";
     default: return on ? "<b>Not Rendered</b><br>Click to include it in renders." : "<b>Renderable</b><br>Click to leave it out of renders.";
     }
 }
@@ -275,7 +280,7 @@ void fillMenu(QMenu* menu, const std::vector<scene::NodeId>& targets)
         addStateItem(menu, id, targets);
     QMenu* render = menu->addMenu(icon("camera"), "Rendering");
     render->setToolTipsVisible(true);
-    for (Id id : {Id::CastShadows, Id::ReceiveShadows, Id::Renderable})
+    for (Id id : {Id::CastShadows, Id::ReceiveShadows, Id::Renderable, Id::Timelapse})
         addStateItem(render, id, targets);
     render->menuAction()->setVisible(!render->isEmpty());
     if (!targets.empty())

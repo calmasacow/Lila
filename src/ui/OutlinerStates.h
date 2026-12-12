@@ -28,6 +28,7 @@ enum class Id
     CastShadows,
     ReceiveShadows,
     Renderable,
+    Timelapse,
     Count,
 };
 inline constexpr int kCount = int(Id::Count);

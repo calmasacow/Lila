@@ -240,6 +240,8 @@ NodeType Transform::makeType()
          .doc = "Off: no shadows fall on the meshes here and under it in Lila's viewport and renders."},
         {.name = "renderable", .shortName = "rnd", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
          .doc = "Off: the meshes here and under it are left out of renders. The viewport still shows them."},
+        {.name = "alwaysInTimelapse", .shortName = "ait", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable,
+         .doc = "Timelapse renders show this object and its children as they are now for the whole video, such as a backdrop."},
     };
     t.create = [] { return std::make_unique<Transform>(); };
     return t;

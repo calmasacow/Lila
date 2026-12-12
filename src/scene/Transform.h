@@ -76,6 +76,7 @@ public:
         kCastsShadows,
         kReceiveShadows,
         kRenderable,
+        kAlwaysInTimelapse,
         kCount
     };
 

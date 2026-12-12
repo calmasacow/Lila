@@ -6,6 +6,7 @@
 #include "core/Profile.h"
 #include "geo/ColorSets.h"
 #include "geo/Symmetry.h"
+#include "io/UndoRecord.h"
 #include "retopo/Retopo.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
@@ -560,11 +561,9 @@ std::shared_ptr<Session> openSession(Node& n, int startLevels)
 }
 
 /** Writes the sculpted level into the mesh and stores the levels on it. Returns the mesh as written. */
-geo::Mesh writeBack(const Session& s, Node& n)
+/** The mesh Exit would leave on `plug`, which holds `mesh` now. */
+geo::Mesh sessionMesh(const Session& s, geo::Mesh mesh)
 {
-    Graph& g = graph();
-    PlugRef plug = scene::modifiers::editPlug(g, n.id());
-    geo::Mesh mesh = storedMesh(plug);
     const geo::Mesh& at = s.sculpt.mesh();
     // The level the mesh was at keeps the mesh itself (its UVs and any edits since), its points moved.
     if (s.base == s.stack->levels[size_t(s.level)] && mesh.pointCapacity() == at.pointCapacity() && mesh.numFaces() == at.numFaces())
@@ -572,10 +571,16 @@ geo::Mesh writeBack(const Session& s, Node& n)
         for (Index p = 0; p < mesh.pointCapacity(); ++p)
             if (mesh.pointValid(p))
                 mesh.setPosition(p, at.position(p));
-        mesh = withPolypaint(std::move(mesh), s.sculpt);
+        return withPolypaint(std::move(mesh), s.sculpt);
     }
-    else
-        mesh = withPolypaint(at, s.sculpt);
+    return withPolypaint(at, s.sculpt);
+}
+
+geo::Mesh writeBack(const Session& s, Node& n)
+{
+    Graph& g = graph();
+    PlugRef plug = scene::modifiers::editPlug(g, n.id());
+    geo::Mesh mesh = sessionMesh(s, storedMesh(plug));
     g.setValue(plug, MeshPtr(std::make_shared<geo::Mesh>(mesh)));
     return mesh;
 }
@@ -681,6 +686,17 @@ void setPivotHandler(std::function<void(const std::optional<glm::dvec3>&)> handl
 void registerCommands()
 {
     using T = ArgType;
+
+    // Strokes live in the session until Exit, so a recorded undo history takes the mesh from there.
+    io::undoRecord::addLiveValues([] {
+        std::vector<io::undoRecord::LiveValue> out;
+        std::shared_ptr<Session> s = activeRef();
+        if (!s || !graph().node(s->node))
+            return out;
+        const PlugRef plug = scene::modifiers::editPlug(graph(), s->node);
+        out.push_back({plug, std::make_shared<const geo::Mesh>(sessionMesh(*s, storedMesh(plug)))});
+        return out;
+    });
 
     graph().addListener([](scene::Change c, NodeId) {
         if (c == scene::Change::Cleared && activeRef())

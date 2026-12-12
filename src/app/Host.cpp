@@ -32,6 +32,7 @@
 #include "io/Samples.h"
 #include "io/Recovery.h"
 #include "io/SceneFile.h"
+#include "io/UndoRecord.h"
 #include "learn/Compat.h"
 #include "learn/LearnCommands.h"
 #include "learn/Verify.h"
@@ -300,6 +301,8 @@ void startCore()
     io::registerCommands();
     io::exportOnSave::registerCommands();
     io::recovery::registerCommands();
+    io::undoRecord::registerCommands();
+    io::undoRecord::install();
     io::examples::registerCommands();
     io::sceneTemplate::registerCommands();
     io::samples::registerCommands();

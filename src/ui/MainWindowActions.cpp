@@ -375,6 +375,11 @@ void MainWindow::registerActions()
     actions::add({"render.turntable", "Render Turntable", "Render", [] { renderRun::run(renderRun::Shot::Turntable); }, nullptr,
                   "Renders a looping turn around the selection (or everything shown) with the Render panel's settings.",
                   "renderTurntable(write=\"video\", frames=120)"});
+    actions::add({.id = "render.timelapse", .label = "Render Timelapse", .category = "Render",
+                  .run = [] { renderRun::run(renderRun::Shot::Timelapse); }, .enabled = [] { return io::undoRecord::recording(); },
+                  .doc = "Renders the scene's recorded history as a video of the work building up, with the Render panel's settings. "
+                         "Needs Record History on.",
+                  .python = "renderTimelapse(write=\"video\", duration=20)", .icon = "movie", .keywords = {"process", "history"}});
     actions::add({.id = "render.openLast", .label = "Open Last Render", .category = "Render", .run = [] { renderRun::openLast(); },
                   .enabled = [] { return !renderRun::last().file.empty(); },
                   .doc = "Opens the last render in the system's viewer: the video, or the last image."});

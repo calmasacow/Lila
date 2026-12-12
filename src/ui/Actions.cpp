@@ -7,6 +7,7 @@
 #include "core/Log.h"
 #include "core/PrefStore.h"
 #include "io/SceneFile.h"
+#include "io/UndoRecord.h"
 #include "python/Python.h"
 #include "scene/ComponentPick.h"
 #include "scene/Duplicate.h"
@@ -16,6 +17,7 @@
 #include "scene/Relocate.h"
 #include "ui/Deletion.h"
 #include "ui/FeatureStatus.h"
+#include "ui/BringBack.h"
 #include "ui/Controls.h"
 #include "ui/Hotkeys.h"
 #include "ui/LocateFlash.h"
@@ -639,6 +641,27 @@ void registerBuiltins()
     cmd("edit.flushUndo", "Flush Undo", "Edit", "flushUndo", json::object(), "Clears the undo history so undo cannot go back past this point.");
     cmd("edit.flushRedo", "Flush Redo", "Edit", "flushUndo", {{"which", "future"}}, "Clears the redo steps, keeping the undo history.");
     cmd("edit.flushAll", "Flush All Undo", "Edit", "flushUndo", {{"which", "all"}}, "Clears both the undo and the redo history.");
+    add({.id = "edit.recordHistory", .label = "Record History", .category = "Edit",
+         .run = [] { ops::execute("undoHistoryRecord", {{"on", !io::undoRecord::recording()}}, CallSource::UI); },
+         .doc = "Records every undo step of this scene into its history file, saved with the scene. The steps come back when it opens "
+                "again, and Render Timelapse replays the work.",
+         .python = "undoHistoryRecord(on=True)",
+         .checked = [] { return io::undoRecord::recording(); },
+         .icon = "history",
+         .keywords = {"timelapse", "undo history", "save undo"}});
+    add({.id = "edit.bringBack", .label = "Bring Back from History...", .category = "Edit",
+         .run = [] { bringBack::open(); },
+         .enabled = [] { return io::undoRecord::recording(); },
+         .doc = "Copies an object out of the scene's recorded history into the scene as it is now, such as a light rig you undid past.",
+         .python = "undoHistoryBringBack(\"|lightRig\")",
+         .icon = "history",
+         .keywords = {"recover", "restore", "lost", "undelete"}});
+    add({.id = "edit.deleteHistory", .label = "Delete Recorded History", .category = "Edit",
+         .run = [] { ops::execute("undoHistoryDelete", json::object(), CallSource::UI); },
+         .enabled = [] { return io::undoRecord::recording(); },
+         .doc = "Stops recording this scene's undo history and deletes its history file.",
+         .python = "undoHistoryDelete()",
+         .icon = "trash"});
     // Delete removes components in component mode, objects otherwise.
     add({"edit.delete", "Delete", "Edit", [] {
              auto scene = [] {
@@ -720,8 +743,10 @@ void registerBuiltins()
         "Stops shadows falling on the selected objects in Lila, or turns them back on.");
     cmd("display.renderable", "Toggle Renderable", "Display", "objectDisplay", {{"toggle", "renderable"}},
         "Leaves the selected meshes out of renders, or puts them back. The viewport still shows them.");
+    cmd("display.alwaysInTimelapse", "Toggle Always in Timelapse", "Display", "objectDisplay", {{"toggle", "alwaysInTimelapse"}},
+        "Shows the selected objects and their children in every frame of a timelapse as they are now, such as a backdrop or a floor.");
     for (const char* id : {"display.lock", "display.lockObject", "display.template", "display.boundingBox", "display.castShadows",
-                           "display.receiveShadows", "display.renderable"})
+                           "display.receiveShadows", "display.renderable", "display.alwaysInTimelapse"})
         setEnabledWhen(id, hasSelection);
     for (const char* id : {"display.hide", "display.show", "display.smoothOff", "display.smoothCage", "display.smoothOn"})
         setEnabledWhen(id, hasSelection);

@@ -6,6 +6,7 @@
 #include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "io/References.h"
+#include "io/UndoRecord.h"
 #include "scene/Diagnostics.h"
 #include "scene/DisplayLayers.h"
 #include "scene/Graph.h"
@@ -15,6 +16,7 @@
 #include "scene/ObjectSets.h"
 #include "ui/AchievementRules.h"
 #include "ui/Actions.h"
+#include "ui/BringBack.h"
 #include "ui/Deletion.h"
 #include "ui/Hotkeys.h"
 #include "ui/IconBars.h"
@@ -1445,6 +1447,8 @@ void Outliner::showContextMenu(const QPoint& pos)
     item("select.children", any && anyChildren);
     item("viewport.frameSelected", any, "Frame in Viewport");
     item("outliner.revealSelected", any);
+    if (io::undoRecord::recording())
+        menu.addAction(icon("history"), "Bring Back from History...", [] { bringBack::open(); });
     menu.addSeparator();
     item("outliner.rename", targets.size() == 1 && clickedItem && (clickedItem->flags() & Qt::ItemIsEditable));
     item("edit.duplicate", any);

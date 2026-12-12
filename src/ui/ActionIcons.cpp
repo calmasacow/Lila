@@ -681,6 +681,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"display.castShadows", "shadow"},
     {"display.receiveShadows", "sun"},
     {"display.renderable", "camera"},
+    {"display.alwaysInTimelapse", "movie"},
     {"viewport.isolate", "focus-2"},
     {"viewport.isolateAdd", "focus"},
     {"viewport.isolateRemove", "focus"},
