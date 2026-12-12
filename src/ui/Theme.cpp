@@ -1390,7 +1390,7 @@ void askCrashReportsOnce(QWidget* parent)
     title->setFont(f);
     layout->addWidget(title);
     auto* hint = new QLabel("Lila is made by one developer, and crash reports are how crashes get found and fixed. A report holds the call "
-                            "stack and a memory snapshot. Your name, computer name and file paths are removed. Change it any time in "
+                            "stack and a memory snapshot. Your name and computer name are blanked out of the file paths in it. Change it any time in "
                             "Preferences > General > Telemetry.",
                             &dlg);
     hint->setForegroundRole(QPalette::PlaceholderText);

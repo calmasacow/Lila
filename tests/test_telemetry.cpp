@@ -229,6 +229,39 @@ TEST_CASE("crash report upload strips identifying details")
     CHECK(out.find("tool: move") != std::string::npos);
 }
 
+TEST_CASE("a minidump's paths lose the user's name and keep their length")
+{
+    auto wide = [](std::string_view s) {
+        std::string out;
+        for (char c : s)
+            out += {c, '\0'};
+        return out;
+    };
+    const std::string nul(1, '\0');
+    auto masked = [&](const std::string& in) {
+        std::string out = in;
+        crash::upload::maskUserNames(out, {"jdoe", "JANE-PC"});
+        CHECK(out.size() == in.size());
+        return out;
+    };
+
+    // The profile folder is often not the account name.
+    const std::string module = R"(C:\Users\Jane Doe\AppData\Local\Programs\Lila\Qt6Core.dll)";
+    const std::string clean = R"(C:\Users\xxxxxxxx\AppData\Local\Programs\Lila\Qt6Core.dll)";
+    CHECK(masked(module + nul) == clean + nul);
+    CHECK(masked(wide(module) + nul + nul) == wide(clean) + nul + nul);
+    CHECK(masked("!" + wide(module) + nul + nul) == "!" + wide(clean) + nul + nul);
+    CHECK(masked(R"({"f":"C:\\Users\\Jane Doe\\a.lila"})") == R"({"f":"C:\\Users\\xxxxxxxx\\a.lila"})");
+    CHECK(masked(R"(c:/users/jane/x)") == R"(c:/users/xxxx/x)");
+    CHECK(masked(wide(R"(D:\JDoe\work)")) == wide(R"(D:\xxxx\work)"));
+    CHECK(masked(wide("USERNAME=jdoe") + nul + nul) == wide("USERNAME=xxxx") + nul + nul);
+    CHECK(masked(R"(\\JANE-PC\share)") == R"(\\xxxxxxx\share)");
+
+    // Only whole names in paths: the same letters in code or other words are left alone.
+    for (const char* other : {"jdoe", R"(C:\Lila\jdoe.dll)", R"(C:\jdoes\a)", "Users"})
+        CHECK(masked(other) == other);
+}
+
 TEST_CASE("crash consent round trip, and sending without asking writes the prefs")
 {
     fs::path dir = telemetryDir("consent");
