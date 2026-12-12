@@ -1,0 +1,506 @@
+"""Nodes, attributes, hierarchy and selection."""
+
+import json
+import os
+import re
+
+from maya._registry import equivalent, gives, harmless
+from maya._translate.facts import Items, Lit, Name, Num, Plug, Seq, Str, is_number, is_text
+from maya._translate.rewrite import a_kind, lila
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "attributes.json"), encoding="utf-8") as _f:
+    ATTRIBUTES = json.load(_f)
+LISTED = set(ATTRIBUTES.pop("ls"))
+
+# Types the layer and Lila call by the same name, whose objects are one plain node in both.
+NODES = {t for t in ATTRIBUTES if t not in ("shaped", "network")}
+DAG = {"transform", "joint", "shaped"}
+# Every kind of thing a command can name.
+OBJECTS = {"node", "shape", "constraint", *NODES, "shaped"}
+ANYTHING = OBJECTS | {"component", "plug"}
+SHAPES = {"mesh", "nurbsCurve", "nurbsSurface", "camera", "locator", "imagePlane", "lattice", "light", "pointLight", "spotLight", "areaLight",
+          "directionalLight", "ambientLight", "shape", "geometryShape", "deformableShape", "controlPoint", "surfaceShape", "curveShape"}
+
+VECTOR = Items([Num(), Num(), Num()])
+
+
+def of_type(kind):
+    """The objects ls -type lists for a Maya type."""
+    if kind == "joint" or kind in NODES - DAG:
+        return {kind}
+    if kind in SHAPES:
+        return {"shape"}
+    if kind == "transform":
+        return {"transform", "joint", "shaped", "constraint", "node"}
+    return OBJECTS
+
+
+def object_types(c, flag="type"):
+    if not c.has(flag):
+        return None
+    fact = c.fact(flag)
+    texts = [fact] if isinstance(fact, Lit) else list(fact.items) if isinstance(fact, Items) else [None]
+    if not texts or not all(isinstance(t, Lit) and t.strings() for t in texts):
+        return OBJECTS
+    return set().union(*(of_type(v) for t in texts for v in t.all()))
+
+
+def plain_name(c, flag="name"):
+    """A name both keep as it is written. Maya's turns what a name can't hold into _, and numbers a #, where Lila's refuses."""
+    fact = c.fact(flag)
+    c.needs(isinstance(fact, Lit) and all(isinstance(v, str) and re.fullmatch(r"[A-Za-z_]\w*", v, re.ASCII) for v in fact.all()),
+            "the name may hold what Lila's names can't")
+
+
+# ------------------------------------------------------------------------------------------------ attributes
+
+
+def plug(c, at, what):
+    """The shape of the attribute an argument names. Leaves the call unless both read (or set) it alike on every object it may be."""
+    fact = c.fact(at)
+    if not isinstance(fact, Plug):
+        c.needs(not isinstance(fact, Lit), "a name written out can also be a shape's")
+        c.needs(False, "what the object is isn't known")
+    other = sorted(fact.types - set(ATTRIBUTES))
+    c.needs(not other, f"the object may be {a_kind(other)}" if other else "")
+    c.needs(fact.attrs is not None, "which attribute it is isn't known")
+    shapes = set()
+    for t in fact.types:
+        for a in fact.attrs:
+            shape = ATTRIBUTES[t]["get"].get(a)
+            if what == "set" and a in ATTRIBUTES[t]["whole"]:
+                shape = "whole"
+            c.needs(shape and (what == "get" or shape == "whole" or a in ATTRIBUTES[t]["set"]), f"attribute '{a}' isn't the same in Lila")
+            shapes.add(shape)
+    if shapes == {"scalar", "whole"}:
+        return "whole"
+    c.needs(len(shapes) == 1, "the attributes hold different kinds of values")
+    return shapes.pop()
+
+
+def parts(fact):
+    """The attributes a plug may be, each as (whole attribute, which part of it)."""
+    return {tuple(ATTRIBUTES[t]["part"][a]) for t in fact.types for a in fact.attrs}
+
+
+def overlaps(a, b):
+    return a[0] == b[0] and (a[1] is None or b[1] is None or a[1] == b[1])
+
+
+def untouched(c, at):
+    """Leaves the call unless nothing can be driving the attribute or have locked it. On one that is driven or locked, the two
+    setAttr differ in what they refuse."""
+    fact = c.fact(at)
+    c.needs(fact.site in c.made, "something may drive or lock the attribute")
+    done = c.made[fact.site]
+    c.needs(not any(overlaps(p, d) for p in parts(fact) for d in done if d != "out"), "something may drive or lock the attribute")
+
+
+def _sets(c):
+    """What setAttr does: locks count as touching, for a name not followed on every object."""
+    if not set(c.flags) & {"lock", "keyable", "channelBox"}:
+        return ()
+    fact = c.fact(0)
+    if not isinstance(fact, Plug) or fact.site is None or fact.attrs is None or not fact.types <= set(ATTRIBUTES):
+        return None
+    return [(fact.site, p) for p in parts(fact)] if all(a in ATTRIBUTES[t]["part"] for t in fact.types for a in fact.attrs) else None
+
+
+def _connects(c):
+    source, target = c.fact(0), c.fact(1)
+    if not isinstance(target, Plug) or target.site is None or target.attrs is None or not target.types <= set(ATTRIBUTES) \
+            or not all(a in ATTRIBUTES[t]["part"] for t in target.types for a in target.attrs):
+        return None
+    return [(source.site if isinstance(source, Plug) else None, "out"), *((target.site, p) for p in parts(target))]
+
+
+def _value_of(c):
+    if c.flags:
+        return Num() if set(c.flags) <= {"lock", "keyable", "channelBox", "settable", "size"} else Str() if set(c.flags) == {"type"} else None
+    shape = plug(c, 0, "get")
+    return Num() if shape == "scalar" else Items([VECTOR]) if shape == "vector" else Seq(Num())
+
+
+@equivalent("getAttr", returns=_value_of, does=harmless)
+def get_attr(c):
+    c.only()
+    c.needs(len(c.args) == 1, "it reads several attributes")
+    shape = plug(c, 0, "get")
+    if shape != "vector":
+        return c.same()
+    # Maya gives a list holding one tuple, Lila the list itself.
+    first = c.index(0)
+    if first is not None:
+        return c.becomes(f"tuple({lila('getAttr')}({c.arg(0)}))", over=first)
+    return c.becomes(f"[tuple({lila('getAttr')}({c.arg(0)}))]")
+
+
+@equivalent("setAttr", returns=lambda c: Lit(None), does=_sets)
+def set_attr(c):
+    c.only("lock", "type")
+    shape = plug(c, 0, "set")
+    values = c.args[1:]
+    if c.has("lock"):
+        c.needs(is_number(c.fact("lock")), "the value of 'lock' isn't known")
+    if c.has("type"):
+        c.needs(c.literal("type") in ("double3", "float3") and shape == "vector" and values, f"type '{c.literal('type')}'")
+    if not values:
+        c.needs(c.has("lock"), "it sets nothing")
+        c.needs(shape in ("scalar", "whole"), "it locks a whole vector")
+    elif shape in ("scalar", "whole"):
+        fact = c.fact(1)
+        c.needs(len(values) == 1 and is_number(fact), "what it sets may not be a number")
+        if shape == "whole":
+            below = min(ATTRIBUTES[t]["whole"].get(a, 64) for t in c.fact(0).types for a in c.fact(0).attrs)
+            c.needs(isinstance(fact, Lit) and all(isinstance(v, int) and 0 <= v < below for v in fact.all()), "Lila takes fewer values for it")
+    else:
+        facts = [c.fact(i + 1) for i in range(len(values))]
+        star = c.fact(1) if len(values) == 1 else None
+        if len(values) == 1 and type(values[0]).__name__ == "Starred":
+            star = c.analysis.of(values[0].value)
+        numbers = isinstance(star, Items) and len(star.items) == 3 and all(is_number(i) for i in star.items)
+        c.needs(numbers or len(values) == 3 and all(is_number(f) for f in facts), "what it sets may not be three numbers")
+    if values:
+        untouched(c, 0)
+    return c.same(drop=("type",))
+
+
+@equivalent("connectAttr", returns=lambda c: Str(), does=_connects)
+def connect_attr(c):
+    c.only("force")
+    c.needs(c.unused, "the text it gives back is used")
+    c.needs(len(c.args) == 2, "it doesn't name two attributes")
+    c.needs(plug(c, 0, "get") == plug(c, 1, "get") and plug(c, 1, "set"), "the attributes hold different kinds of values")
+    if c.has("force"):
+        c.needs(is_number(c.fact("force")), "the value of 'force' isn't known")
+    source, target = c.fact(0), c.fact(1)
+    untouched(c, 1)
+    # Lila refuses a connection that closes a loop, which Maya allows.
+    c.needs("out" not in c.made[target.site], "it may close a loop")
+    c.needs(source.site not in (None, target.site) or not source.types & target.types, "it may connect an object to itself")
+    return c.same()
+
+
+# ------------------------------------------------------------------------------------------------ nodes
+
+
+def _created(c):
+    kind = c.literal_arg(0)
+    return Name(kind, site=c.site) if kind in NODES else Name("shape") if kind in SHAPES else Name("node")
+
+
+@equivalent("createNode", returns=_created, does=harmless)
+def create_node(c):
+    c.only("name", "parent", "skipSelect")
+    kind = c.literal_arg(0)
+    c.needs(kind in NODES, f"node type '{kind}'")
+    c.needs(c.has("name"), "Lila names a node differently when none is given")
+    plain_name(c)
+    if c.has("parent"):
+        c.needs(kind in DAG, "a parent for a node that has none")
+        c.types("parent", DAG)
+    # Maya selects what isn't in the hierarchy too.
+    c.needs(kind in DAG or c.on("skipSelect"), "Lila doesn't select nodes outside the hierarchy")
+    return c.same()
+
+
+@equivalent("objExists", returns=lambda c: Num(), does=harmless)
+def obj_exists(c):
+    c.types(0, NODES | {"shaped"})
+    return c.becomes(f"{lila('exists')}({c.arg(0)})")
+
+
+@equivalent("nodeType", returns=lambda c: Str() if not c.flags else Seq(Str()), does=harmless)
+def node_type(c):
+    c.only()
+    c.types(0, NODES)
+    return c.same()
+
+
+@equivalent("objectType", returns=lambda c: Str() if not c.flags else Num(), does=harmless)
+def object_type(c):
+    c.only("isType")
+    c.types(0, NODES)
+    if c.has("isType"):
+        c.needs(is_text(c.fact("isType")), "the type isn't known")
+        return c.becomes(f"({lila('nodeType')}({c.arg(0)}) == {c.flag('isType')})")
+    return c.same("nodeType")
+
+
+@equivalent("delete", returns=lambda c: Lit(None), does=harmless)
+def delete(c):
+    c.only()
+    c.needs(len(c.args) == 1, "it deletes what is selected" if not c.args else "it deletes several things")
+    c.types(0, NODES - DAG)
+    return c.same()
+
+
+@equivalent("rename", returns=lambda c: c.fact(0) if isinstance(c.fact(0), Name) and len(c.args) == 2 else Name(*OBJECTS), does=harmless)
+def rename(c):
+    c.only()
+    c.needs(len(c.args) == 2, "it renames what is selected")
+    c.types(0, NODES - DAG)
+    fact = c.fact(1)
+    c.needs(isinstance(fact, Lit) and all(re.fullmatch(r"[A-Za-z_]\w*", str(v), re.ASCII) for v in fact.all()), "the name may hold what Lila's names can't")
+    return c.same()
+
+
+@equivalent("group", returns=lambda c: Name("transform", site=c.site), does=harmless)
+def group(c):
+    c.only("empty", "name", "parent", "world")
+    c.needs(c.on("empty"), "Maya puts the group's pivot at the middle of what it holds")
+    c.needs(not c.args, "it groups objects")
+    c.needs(c.has("name"), "Lila names a group differently when no name is given")
+    plain_name(c)
+    if c.has("parent"):
+        c.types("parent", DAG)
+    if c.has("world"):
+        c.needs(not c.has("parent") and is_number(c.fact("world")), "both a parent and the world")
+    return c.same(drop=("world",))
+
+
+@equivalent("spaceLocator", returns=lambda c: Items([Name("shaped", site=c.site)]) if c.mode == "create" else None, does=harmless)
+def space_locator(c):
+    c.only("name")
+    c.needs(c.mode == "create", f"{c.mode} mode")
+    c.needs(c.has("name"), "Lila names a locator differently when no name is given")
+    plain_name(c)
+    made = f"{lila('spaceLocator')}(name={c.flag('name')})"
+    return c.becomes(made, over=c.index(0)) if c.index(0) is not None else c.becomes(made if c.unused else f"[{made}]")
+
+
+# ------------------------------------------------------------------------------------------------ lists
+
+
+def _listed(c):
+    if c.has("uuid"):
+        return Seq(Str())
+    if c.has("showType"):
+        return Seq(None)
+    types = object_types(c)
+    if types is None:
+        types = {"shape"} if c.has("shapes") or c.has("cameras") or c.has("lights") else {"transform", "joint", "shaped", "constraint", "node"} if c.has(
+            "transforms") else OBJECTS if not c.args and not c.has("selection") and not c.has("orderedSelection") and not c.has("hilite") else ANYTHING
+    return Seq(Name(*types))
+
+
+@equivalent("ls", returns=_listed, does=harmless)
+def ls(c):
+    c.only("type", "selection")
+    c.needs(not c.args, "a name can also be a shape's" if c.args else "")
+    c.needs(c.has("type"), "shapes and components may be in it")
+    kind = c.literal("type")
+    c.needs(kind in LISTED, f"type '{kind}' lists other things in Maya")
+    if c.has("selection"):
+        c.needs(is_number(c.fact("selection")), "the value of 'selection' isn't known")
+    return c.same()
+
+
+def _relatives(c):
+    if c.has("shapes"):
+        return Seq(Name("shape"), True)
+    if c.has("parent"):
+        return Seq(Name("transform", "joint", "shaped", "node"), True)
+    return Seq(Name(*(object_types(c) or OBJECTS)), True)
+
+
+gives("listRelatives", does=harmless)(_relatives)
+
+
+@gives("listConnections", does=harmless)
+def _connections(c):
+    if c.has("plugs") and not c.has("connections"):
+        return Seq(Plug(OBJECTS, None), True)
+    return Seq(Name(*(object_types(c) or OBJECTS)), True) if not c.has("connections") and not c.has("plugs") else Seq(None, True)
+
+
+# ------------------------------------------------------------------------------------------------ what other commands give back
+
+
+@gives("duplicate", does=harmless)
+def _copies(c):
+    kinds = c.fact(0)
+    if c.has("returnRootsOnly") or c.has("parentOnly"):
+        return Seq(kinds if isinstance(kinds, Name) and "shape" not in kinds.types else Name(*OBJECTS))
+    return Seq(Name(*OBJECTS))
+
+
+@equivalent("parent", returns=lambda c: Seq(Name(*OBJECTS)), does=harmless)
+def parent(c):
+    c.only("world", "relative", "absolute")
+    c.needs(c.unused, "Maya leaves what was already there out of the list it gives back")
+    if c.has("world"):
+        c.needs(c.on("world") and c.args, "it parents what is selected")
+    else:
+        c.needs(len(c.args) > 1, "it parents what is selected")
+    for flag in ("relative", "absolute"):
+        if c.has(flag):
+            c.needs(is_number(c.fact(flag)), f"the value of '{flag}' isn't known")
+    for i in range(len(c.args)):
+        fact = c.fact(i)
+        if isinstance(fact, Items) and fact.items and i < len(c.args) - (not c.has("world")):
+            c.needs(all(isinstance(f, Name) and f.types <= DAG for f in fact.items), "one of the objects may be a shape")
+        else:
+            c.types(i, DAG)
+    return c.same(drop=("absolute",))
+
+
+@gives("joint")
+def _joint(c):
+    return Name("joint") if c.mode == "create" else None
+
+
+@gives("curve", does=harmless)
+def _curve(c):
+    return Name("shaped", site=c.site) if c.mode == "create" else None
+
+
+@gives("polyCube", "polySphere", "polyCylinder", "polyPlane", "polyCone", "polyTorus", "polyPipe", "circle", does=harmless)
+def _shaped(c):
+    if c.mode != "create":
+        return None
+    if c.has("constructionHistory"):
+        fact = c.fact("constructionHistory")
+        if not (isinstance(fact, Lit) and len(fact.values) == 1):
+            return Seq(Name("shaped", "node"))
+        if not fact.all()[0]:
+            return Items([Name("shaped", site=c.site)])
+    return Items([Name("shaped", site=c.site), Name("node")])
+
+
+@gives("parentConstraint", "pointConstraint", "orientConstraint", "aimConstraint", "scaleConstraint", "poleVectorConstraint")
+def _constraint(c):
+    return Items([Name("constraint")]) if c.mode == "create" else None
+
+
+@gives("skinCluster", "blendShape", "deltaMush")
+def _deformer(c):
+    return Seq(Name("node")) if c.mode == "create" else None
+
+
+@gives("shadingNode", does=harmless)
+def _node(c):
+    return _created(c)
+
+
+@gives("listHistory", does=harmless)
+def _history(c):
+    return Seq(Name(*OBJECTS), True)
+
+
+@gives("listAttr", does=harmless)
+def _attributes(c):
+    return Seq(Str(), True)
+
+
+@gives("attributeQuery", does=harmless)
+def _query(c):
+    asks = set(c.flags) - {"node", "type", "typeExact"}
+    plain = {"exists", "keyable", "hidden", "minExists", "maxExists", "softMinExists", "softMaxExists", "rangeExists", "message", "multi", "enum", "connectable",
+             "readable", "writable", "storable", "channelBox", "usedAsColor"}
+    return Num() if asks and asks <= plain else Str() if asks and asks <= {"longName", "shortName", "niceName", "attributeType"} else None
+
+
+def _placed(c):
+    if c.mode != "query":
+        return Lit(None)
+    asks = set(c.flags) - {"worldSpace", "objectSpace", "absolute"}
+    if len(asks) == 1 and asks <= {"translation", "rotation", "scale", "rotatePivot", "scalePivot", "rotateAxis", "euler"}:
+        # A range of points gives every point's position.
+        fact = c.fact(0)
+        return VECTOR if isinstance(fact, Name) and "component" not in fact.types else Seq(Num())
+    return Seq(Num()) if asks <= {"matrix", "boundingBox", "pivots"} else None
+
+
+LOCAL = {"translation": "translate", "rotation": "rotate", "scale": "scale"}
+
+
+@equivalent("xform", returns=_placed, does=harmless)
+def xform(c):
+    """Local values and matrices. In world space Maya measures a translation from the pivots, and Lila from the origin."""
+    c.only("translation", "rotation", "scale", "matrix", "worldSpace", "objectSpace")
+    c.needs(len(c.args) == 1, "it takes what is selected" if not c.args else "it moves several objects")
+    c.types(0, DAG)
+    asks = set(c.flags) - {"worldSpace", "objectSpace"}
+    world = c.on("worldSpace")
+    c.on("objectSpace")
+    c.needs(len(asks) == 1, "it asks for several things at once")
+    what = asks.pop()
+    c.needs(not world or what == "matrix", f"Lila's {what} in world space isn't measured the same way")
+    if c.mode == "query":
+        c.needs(c.on(what), f"'{what}' is off")
+        return c.same(drop=("objectSpace",), mode=True)
+    c.needs(c.mode == "create", "edit mode")
+    fact = c.fact(what)
+    if what == "matrix":
+        c.needs(isinstance(fact, Items) and len(fact.items) == 16 and all(is_number(i) for i in fact.items), "the matrix may not be 16 numbers")
+        return c.same(drop=("objectSpace",))
+    c.needs(isinstance(fact, Items) and len(fact.items) == 3 and all(is_number(i) for i in fact.items), "what it sets may not be three numbers")
+    site = c.fact(0).site
+    c.needs(site in c.made and not any(d[0] == LOCAL[what] for d in c.made[site]), "something may drive or lock the attribute")
+    return c.same(drop=("objectSpace",))
+
+
+@equivalent("select", returns=lambda c: Lit(None), does=harmless)
+def select(c):
+    c.only("clear")
+    c.needs(c.on("clear"), "Lila keeps selected vertices, edges and faces")
+    c.needs(not c.args, "it clears, and names objects")
+    return c.same()
+
+
+@equivalent("addAttr", returns=lambda c: Lit(None) if c.mode != "query" else None, does=harmless)
+def add_attr(c):
+    c.only("longName", "attributeType", "dataType", "keyable", "defaultValue", "minValue", "maxValue", "enumName")
+    c.needs(c.mode == "create", f"{c.mode} mode")
+    c.needs(c.unused, "what it gives back is used")
+    c.needs(len(c.args) == 1, "it adds to what is selected" if not c.args else "it adds to several objects")
+    types = c.types(0, DAG - {"shaped"})
+    name = c.literal("longName")
+    c.needs(isinstance(name, str) and re.fullmatch(r"[A-Za-z_]\w*", name, re.ASCII), "no long name")
+    # A name Lila's own attributes use goes by another one on the Maya side.
+    c.needs(not any(name in ATTRIBUTES[t]["own"] for t in types), f"Lila's nodes have a '{name}' of their own")
+    if c.has("dataType"):
+        c.needs(c.literal("dataType") == "string" and set(c.flags) <= {"longName", "dataType", "keyable"}, f"type '{c.literal('dataType')}'")
+    else:
+        kind = c.literal("attributeType")
+        c.needs(kind in ("double", "float", "long", "short", "bool", "enum", "doubleAngle", "doubleLinear"), f"type '{kind}'")
+        c.needs(c.has("enumName") == (kind == "enum"), "an enum without its names")
+        if kind == "enum":
+            names = c.literal("enumName")
+            c.needs(isinstance(names, str) and re.fullmatch(r"[^:=]+(:[^:=]+)*", names), "enum names with values")
+    for flag in ("keyable", "defaultValue", "minValue", "maxValue"):
+        if c.has(flag):
+            c.needs(is_number(c.fact(flag)), f"the value of '{flag}' isn't known")
+    return c.same()
+
+
+@gives("pointPosition", does=harmless)
+def _position(c):
+    return VECTOR
+
+
+@gives("exactWorldBoundingBox", does=harmless)
+def _box(c):
+    return Items([Num()] * 6)
+
+
+@gives("namespace", does=harmless)
+def _namespace(c):
+    return Num() if c.has("exists") else Str() if c.mode == "create" else None
+
+
+@gives("fileDialog2", does=harmless)
+def _files(c):
+    return Seq(Str(), True)
+
+
+@gives("polyEvaluate", does=harmless)
+def _counts(c):
+    return Num() if len(c.flags) == 1 and set(c.flags) <= {"vertex", "edge", "face", "triangle", "uvcoord", "shell"} else None
+
+
+@gives("keyframe")
+def _keys(c):
+    asks = set(c.flags) & {"keyframeCount", "valueChange", "timeChange", "floatChange", "eval"}
+    return None if c.mode != "query" or len(asks) != 1 else Num() if asks == {"keyframeCount"} else Seq(Num(), True)

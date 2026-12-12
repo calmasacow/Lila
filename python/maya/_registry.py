@@ -127,3 +127,65 @@ def command(name, *flags, undo=False):
         return run
 
     return decorate
+
+
+class Entry:
+    """One row of the command table. flags: {long or short name: long name}."""
+
+    def __init__(self, name, rows):
+        self.name = name
+        self.flags = {key: row[0] for row in rows for key in (row[1], row[0]) if key}
+
+
+class Equivalent:
+    """What a command becomes in a Lila script (maya.translate).
+
+    rule(call) gives the new call, or None. returns(call) is what the Maya command gives back, as a fact. does(call) is what it may
+    drive or lock, as maya._translate.facts.Analysis reads it: nothing when it gives (), anything when it is left out. note is
+    the reason reported when nothing matches.
+    """
+
+    def __init__(self, rule=None, returns=None, does=None, note=""):
+        self.rule, self.returns, self.does, self.note = rule, returns, does, note
+
+
+def harmless(call):
+    """For a command that drives and locks nothing."""
+    return ()
+
+
+EQUIVALENTS = {}
+_entries = {}
+
+
+def entry(name):
+    """The table's row for a command, or None."""
+    if not _entries:
+        _entries.update({n: Entry(n, rows) for n, rows in _lila.maya.commands().items()})
+    return _entries.get(name)
+
+
+def equivalent(*names, returns=None, does=None, note=""):
+    """Puts the Lila equivalent of a command beside it in the table: @equivalent("rename") over a function of a translate Call."""
+
+    def decorate(rule):
+        for n in names:
+            if entry(n) is None:
+                raise KeyError(f"{n} isn't in the command table")
+            EQUIVALENTS[n] = Equivalent(rule, returns, does, note)
+        return rule
+
+    return decorate
+
+
+def gives(*names, does=None, note=""):
+    """For a command with no equivalent: what it gives back, as a fact, over a function of a translate Call."""
+
+    def decorate(returns):
+        for n in names:
+            if entry(n) is None:
+                raise KeyError(f"{n} isn't in the command table")
+            EQUIVALENTS[n] = Equivalent(None, returns, does, note)
+        return returns
+
+    return decorate

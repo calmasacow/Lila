@@ -1,79 +1,239 @@
-"""maya.translate: golden rewrites, and a tool that does the same before and after."""
+"""maya.translate: what it writes, and that a piece of a tool leaves the same scene, results and undo before and after."""
 
+import os
+import subprocess
 import sys
 import unittest
 
-from maya import cmds, translate
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import translate_kit as kit  # noqa: E402
+from maya import cmds, translate  # noqa: E402
+
+# Objects the pieces below work on, made by the piece itself so the translator can follow them.
+MADE = """n = cmds.createNode("transform", name="n")
+j = cmds.createNode("joint", name="j", parent=n)
+m = cmds.createNode("multiplyDivide", name="m", ss=True)
+l = cmds.spaceLocator(name="loc")[0]
+"""
+
+SCENES = {
+    "empty": "",
+    "busy": """
+g = cmds.createNode("transform", name="grp")
+a = cmds.polyCube(name="a")[0]
+cmds.createNode("joint", name="jj", parent=g)
+cmds.circle(name="ring")
+cmds.createNode("multiplyDivide", name="md", ss=True)
+cmds.setAttr("grp.r", 10, 20, 30)
+cmds.setAttr("grp.t", 1, 2, 3)
+for t, v in ((1, 0), (10, 5)):
+    cmds.setKeyframe("a", attribute="tx", time=t, value=v)
+cmds.playbackOptions(min=1, max=20, ast=0, aet=30)
+cmds.currentTime(4)
+cmds.select("a")
+""",
+}
+
+# Pieces that convert whole.
+CONVERTS = {
+    "getAttr": ['result = cmds.getAttr(n + ".tx")', 'result = cmds.getAttr(f"{n}.matrix")', 'result = cmds.getAttr("%s.t" % n)[0], cmds.getAttr("{}.r".format(j))',
+                'result = [cmds.getAttr(n + "." + a) for a in ("tx", "rotateY", "v")]'],
+    "setAttr": ['cmds.setAttr(n + ".t", 1, 2, 3)', 'cmds.setAttr(n + ".t", 1, 2, 3, type="double3")', 'cmds.setAttr(n + ".tx", 4, lock=True)', 'cmds.setAttr(n + ".v", False)',
+                'for a in "xyz":\n    cmds.setAttr("%s.r%s" % (n, a), 10)\n    cmds.setAttr(n + ".s" + a, lock=True)', 'cmds.setAttr(m + ".operation", 2)',
+                'cmds.setAttr(j + ".t", *cmds.getAttr(n + ".s")[0])'],
+    "connectAttr": ['cmds.connectAttr(n + ".t", j + ".t")\ncmds.setAttr(j + ".rx", 4)', 'cmds.connectAttr(n + ".t", m + ".input1")\ncmds.connectAttr(m + ".output", j + ".r", f=True)',
+                    'cmds.connectAttr(n + ".tx", m + ".input1X")\ncmds.setAttr(m + ".input1Y", 3)\ncmds.setAttr(n + ".tx", 3)\nresult = cmds.getAttr(m + ".outputX")',
+                    'cmds.connectAttr(n + ".v", j + ".tx")', 'cmds.connectAttr(l + ".t", j + ".s")'],
+    "nodeType": ['result = [cmds.nodeType(x) for x in (n, j, m)]'],
+    "objectType": ['result = cmds.objectType(j, isType="joint"), cmds.objectType(n)'],
+    "objExists": ['result = cmds.objExists(l)'],
+    "delete": ['cmds.connectAttr(m + ".output", j + ".r")\ncmds.delete(m)\nresult = cmds.objExists(m)'],
+    "rename": ['result = cmds.rename(m, "mm")', 'result = cmds.rename(m, "n")'],
+    "group": ['result = cmds.group(em=True, n="grp")', 'result = cmds.group(em=True, n="grp", p=j)', 'result = cmds.group(em=True, w=True, n="a")', 'cmds.group(em=True, n="Group")'],
+    "ls": ['result = cmds.ls(type="joint"), cmds.ls(typ="multiplyDivide"), cmds.ls(sl=True, type="joint"), cmds.ls(type="animCurveTL")'],
+    "parent": ["cmds.parent(l, j)\ncmds.parent([l], n)\ncmds.parent(l, w=True)", "cmds.parent(l, j, r=True)\ncmds.parent(j, l, a=True)", "cmds.parent(j, n)", "cmds.parent(n, j)",
+               "cmds.parent([l, j], n)"],
+    "xform": ["cmds.xform(j, t=(1, 2, 3))\ncmds.xform(j, ro=[10, 20, 30], os=True)\ncmds.xform(j, s=(1, 2, 1))\nresult = cmds.xform(j, q=True, t=True), cmds.xform(j, q=True, m=True, ws=True)",
+              "cmds.xform(j, ws=True, m=[1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 4, 5, 6, 1])\nresult = cmds.xform(j, q=True, ro=True, os=True)"],
+    "select": ['cmds.select(cl=True)\nresult = cmds.ls(sl=True, type="joint")'],
+    "addAttr": ['cmds.addAttr(n, ln="foo", at="double", k=True, min=0, max=5, dv=2)\ncmds.addAttr(j, ln="mode", at="enum", en="a:b", k=True)\ncmds.addAttr(j, ln="note", dt="string")',
+                'cmds.addAttr(n, ln="foo", at="long")\ncmds.addAttr(n, ln="foo", at="long")'],
+    "createNode": ['result = cmds.createNode("transform", n="%s")' % n for n in ("transform", "Transform", "a", "aShape", "n")]
+                  + ['result = cmds.createNode("condition", n="%s", ss=True)' % n for n in ("condition", "Condition", "a")]
+                  + ['out = []\nfor i in range(3):\n    x = cmds.createNode("transform", n="x")\n    cmds.setAttr(x + ".tx", i)\n    out.append(x)\nresult = out'],
+    "spaceLocator": ['result = cmds.spaceLocator(n="a")', 'result = cmds.spaceLocator(n="Locator")[0]'],
+    "warning": ['cmds.warning("careful %s" % 3)'],
+    "error": ['cmds.error("no")', 'try:\n    cmds.error("no")\nexcept RuntimeError as e:\n    result = str(e)'],
+    "undoInfo": ['cmds.undoInfo(openChunk=True, chunkName="x")\ntry:\n    cmds.createNode("transform", name="q")\nfinally:\n    cmds.undoInfo(closeChunk=True)',
+                 'cmds.undoInfo(swf=False)\ncmds.createNode("transform", name="q")\nresult = cmds.undoInfo(q=True, swf=True)\ncmds.undoInfo(swf=True)',
+                 "result = cmds.undoInfo(q=True, state=True)"],
+    "undo": ['cmds.createNode("transform", name="q")\ncmds.undo()\ncmds.redo()', "result = cmds.undo()"],
+    "currentTime": ["result = cmds.currentTime(q=True) + 1", "x = 3\ncmds.currentTime(x + 2, edit=False)\nresult = cmds.currentTime(q=True)"],
+    "playbackOptions": ["result = cmds.playbackOptions(q=True, min=True), cmds.playbackOptions(q=True, maxTime=True), cmds.playbackOptions(q=True, ast=True)",
+                        "cmds.playbackOptions(min=3, maxTime=5 + 4)", "cmds.playbackOptions(ast=-3, aet=100)", "result = cmds.playbackOptions(q=True, fps=True)"],
+    "file": ["cmds.file(new=True, force=True)\nresult = cmds.file(q=True, modified=True)", 'cmds.file(f=1, new=1)\ncmds.createNode("joint", name="x")'],
+}
+
+# Pieces where something has to stay, because Lila's command would do something else there.
+STAYS = {
+    "a locked attribute": 'cmds.setAttr(n + ".tx", lock=True)\ncmds.setAttr(n + ".tx", 4)',
+    "a part of it is locked": 'cmds.setAttr(n + ".tx", lock=True)\ncmds.setAttr(n + ".t", 1, 2, 3)',
+    "a driven attribute": 'cmds.connectAttr(n + ".t", j + ".t")\ncmds.setAttr(j + ".tx", 4)',
+    "a constrained one": 'cmds.parentConstraint(n, j)\ncmds.setAttr(j + ".tx", 4)',
+    "an input in use": 'cmds.connectAttr(n + ".tx", j + ".ty")\ncmds.connectAttr(n + ".tz", j + ".ty")',
+    "a loop": 'cmds.connectAttr(m + ".output", j + ".r")\ncmds.connectAttr(j + ".r", m + ".input1")',
+    "an object to itself": 'cmds.connectAttr(n + ".tx", n + ".ty")',
+    "another function may touch it": 'str.lower("x")\ncmds.setAttr(n + ".tx", 4)',
+    "an object of an earlier turn": 'made = []\nfor i in range(2):\n    x = cmds.createNode("transform", n="x")\n    made.append(x)\n    for q in made:\n        cmds.setAttr(q + ".tx", 1, lock=True)',
+    "a mix of objects": 'x = n if cmds.getAttr(n + ".v") else cmds.ls()[0]\nresult = cmds.getAttr(x + ".tx")',
+    "a shape": 's = cmds.polyCube(name="box")[0]\nresult = cmds.objExists(cmds.listRelatives(s, shapes=True)[0])',
+    "a name written out": 'result = cmds.objExists("persp")',
+    "a name Lila refuses": 'result = cmds.createNode("transform", name="a b")',
+    "no name": 'result = cmds.createNode("transform")',
+    "a name of Lila's own": 'cmds.addAttr(n, ln="space", at="double")\nresult = cmds.listAttr(n, ud=True)',
+    "what is selected": 'result = cmds.ls(sl=True)',
+    "pivots in world space": "cmds.xform(n, rp=(1, 2, 3))\nresult = cmds.xform(n, q=True, ws=True, t=True)",
+    "a time given as text": 'cmds.currentTime("10f")\nresult = cmds.currentTime(q=True)',
+}
 
 
-class Translate(unittest.TestCase):
-    def one(self, line, imports="from maya import cmds\n"):
-        text, report = translate.source(imports + line + "\n")
+class Behaviour(unittest.TestCase):
+    def check(self, code, setup, whole):
+        text, report, differs = kit.compare(code, setup)
+        self.assertEqual(differs, [], text)
+        if whole:
+            self.assertEqual(report["left"], [], text)
+            self.assertNotIn("cmds", text)
+        else:
+            self.assertTrue(report["left"], text)
+            self.assertIn("# TODO(lila): maya.cmds.", text)
+
+    def test_converts(self):
+        for name, pieces in CONVERTS.items():
+            for piece in pieces:
+                for scene, setup in SCENES.items():
+                    with self.subTest(name=name, piece=piece, scene=scene):
+                        self.check(MADE + piece, setup, True)
+
+    def test_every_rule_is_tried(self):
+        from maya import _registry
+
+        rules = {n for n, e in _registry.EQUIVALENTS.items() if e.rule}
+        self.assertEqual(rules - set(CONVERTS) - {"redo", "refresh"}, set())
+
+    def test_stays(self):
+        for name, piece in STAYS.items():
+            with self.subTest(name=name):
+                self.check(MADE + piece, SCENES["busy"], False)
+
+
+class Golden(unittest.TestCase):
+    def one(self, line, before=MADE):
+        text, report = translate.source(kit.HEAD + before + line + "\n")
         return text.splitlines()[-1], report
 
-    def test_rules(self):
+    def test_text(self):
         for before, after in (
-            ('cmds.objExists("a")', 'exists("a")'),
-            ('cmds.getAttr(n + ".tx")', 'getAttr(n + ".tx")'),
-            ('cmds.setAttr(f"{n}.t", 1, 2, 3)', 'setAttr(f"{n}.t", 1, 2, 3)'),
+            ('cmds.setAttr("{}.t".format(n), 1, 2, 3, type="double3")', 'setAttr("{}.t".format(n), 1, 2, 3)'),
+            ('x = cmds.getAttr(n + ".t")[0]', 'x = tuple(getAttr(n + ".t"))'),
+            ('x = cmds.getAttr(n + ".t")', 'x = [tuple(getAttr(n + ".t"))]'),
             ('cmds.createNode("transform", n="x", ss=True)', 'createNode("transform", name="x", skipSelect=True)'),
-            ('cmds.xform(n, q=True, ws=True, t=True)', "list(node(n).world_position)"),
-            ('cmds.delete(cmds.createNode("joint"))', 'delete(createNode("joint"))'),
+            ("cmds.parent(j, l, r=True, a=False)", "parent(j, l, relative=True)"),
+            ("cmds.parent(j, w=1)  # why", "parent(j, world=1)  # why"),
+            ("cmds.xform(j, os=True, q=True, t=True)", "xform(j, query=True, translation=True)"),
+            ('cmds.xform(j, t=(1, 2, 3), os=True)', 'xform(j, translation=(1, 2, 3))'),
+            ('x = cmds.spaceLocator(n="a")[0]', 'x = spaceLocator(name="a")'),
             ("cmds.undoInfo(ock=True, cn='x')", "undoInfo(openChunk=True, chunkName='x')"),
+            ('cmds.error("no %s" % n)', 'raise RuntimeError("no %s" % n)'),
+            ("cmds.file(new=True, f=True)", "newScene()"),
+            ("x = cmds.currentTime(q=True)", 'x = currentTime() * playbackOptions(query=True)["fps"]'),
+            ("x = cmds.currentTime(q=True) ** 2", 'x = (currentTime() * playbackOptions(query=True)["fps"]) ** 2'),
         ):
-            line, report = self.one(before)
-            self.assertEqual(line, after)
-            self.assertEqual(report["kept"], 0)
+            with self.subTest(before):
+                line, report = self.one(before)
+                self.assertEqual(line, after)
+                self.assertEqual(report["left"], [])
 
-    def test_left_alone(self):
-        for line in ('cmds.getAttr(n + ".translate")', "cmds.setAttr(plug, **flags)", 'cmds.xform(n, q=True, t=True)', 'cmds.createNode(kind)'):
-            got, report = self.one(line)
-            self.assertTrue(got.startswith(line + "  # TODO(lila): maya.cmds."), got)
-            self.assertEqual(report["kept"], 1)
+    def test_layout_is_kept(self):
+        text, _ = translate.source(kit.HEAD + 'x = cmds.createNode(  # the top\n    "transform",\n    n="top",  # its name\n)\n')
+        self.assertEqual(text, 'from lila.ops import createNode\nx = createNode(  # the top\n    "transform",\n    name="top",  # its name\n)\n')
+
+    def test_marks(self):
+        text, report = translate.source(kit.HEAD + 'x = (cmds.ls(\n    sl=True) +\n     cmds.ls())  # both\ny = """\n%s""" % cmds.ls()\nz = cmds.pointConstraint\n')
+        self.assertIn("x = (cmds.ls(  # TODO(lila): maya.cmds.ls\n", text)
+        self.assertIn("cmds.ls())  # both\n", text)
+        self.assertEqual(report["kept"], 3)
+        self.assertEqual(report["values"], [(7, "maya.cmds", "pointConstraint")])
+        compile(text, "t", "exec")
 
     def test_names_of_its_own(self):
-        text, _ = translate.source('from maya import cmds\n\ndef delete(x):\n    cmds.delete(x)\n')
-        self.assertIn("from lila.ops import delete as lila_delete", text)
-        self.assertIn("    lila_delete(x)", text)
+        text, _ = translate.source(kit.HEAD + 'def build(parent, undoInfo=None):\n    cmds.undoInfo(openChunk=True)\n    cmds.file(new=True, force=True)\n')
+        self.assertIn("from lila.ops import newScene, undoInfo as lila_undoInfo\n", text)
+        self.assertIn("    lila_undoInfo(openChunk=True)\n", text)
 
-    def test_modules(self):
-        line, _ = self.one("from PySide2 import QtWidgets")
-        self.assertEqual(line, "from PySide6 import QtWidgets")
-        text, _ = translate.source("import maya.OpenMayaUI as omui\nfrom shiboken2 import wrapInstance\nw = wrapInstance(int(omui.MQtUtil.mainWindow()), QWidget)\n")
-        self.assertIn("w = _lila_ui.main_window()", text)
+    def test_a_parameter_called_cmds(self):
+        text, report = translate.source("def build(cmds):\n    cmds.undo()\n")
+        self.assertEqual((text, report["converted"], report["kept"]), ("def build(cmds):\n    cmds.undo()\n", 0, 0))
 
-    def test_docstring_and_comments_stay(self):
-        text, _ = translate.source('"""Doc."""\nfrom maya import cmds\n\n# why\ncmds.delete("a")  # this\n')
-        self.assertTrue(text.startswith('"""Doc."""\nfrom lila.ops import delete\n'))
-        self.assertIn('# why\ndelete("a")  # this\n', text)
+    def test_header(self):
+        text, _ = translate.source('#!/usr/bin/env python\n# -*- coding: utf-8 -*-\n"""Doc."""\nfrom __future__ import print_function\n\nfrom maya import cmds\n\n# why\ncmds.undo()  # this\n')
+        self.assertEqual(text, '#!/usr/bin/env python\n# -*- coding: utf-8 -*-\n"""Doc."""\nfrom __future__ import print_function\n\nfrom lila.ops import undo\n\n# why\nundo()  # this\n')
+        text, _ = translate.source("import maya.cmds as mc\r\nmc.undo()\r\n")
+        self.assertEqual(text, "from lila.ops import undo\r\nundo()\r\n")
+
+    def test_qt(self):
+        text, _ = translate.source("from PySide2 import QtWidgets\nb = QtWidgets.QPushButton()\n")
+        self.assertEqual(text, "from PySide6 import QtWidgets\nb = QtWidgets.QPushButton()\n")
+        for left in ("from PySide2 import QtWidgets\na = QtWidgets.QAction()\n", "from PySide2.QtWidgets import *\n", "from PySide2 import QtGui\nQtGui.QFont().setWeight(75)\n",
+                     "try:\n    from PySide6 import QtCore\nexcept ImportError:\n    from PySide2 import QtCore\n"):
+            with self.subTest(left):
+                text, report = translate.source(left)
+                self.assertEqual(text, left)
+                self.assertTrue(report["left"])
+
+    def test_main_window(self):
+        text, _ = translate.source("import maya.OpenMayaUI as omui\nfrom shiboken2 import wrapInstance\nfrom PySide2 import QtWidgets\n"
+                                   "w = wrapInstance(int(omui.MQtUtil.mainWindow()), QtWidgets.QWidget)\n")
+        self.assertIn("from lila.ui import main_window\n", text)
+        self.assertIn("w = main_window()\n", text)
+
+    def test_other_apis_are_counted(self):
+        _, report = translate.source("import pymel.core as pm\nimport maya.api.OpenMaya as om\npm.ls()\npm.select(cl=True)\nom.MVector(1, 2, 3)\n")
+        self.assertEqual({k: v[1] for k, v in report["apis"].items()}, {"pymel": 2, "OpenMaya": 1})
 
     def test_not_python_3(self):
         text, report = translate.source("print 'x'\n")
         self.assertEqual(text, "print 'x'\n")
         self.assertIn("not Python 3", report["error"])
 
-    def test_does_the_same(self):
-        tool = '''
-from maya import cmds
 
-def build():
-    top = cmds.createNode("transform", name="top")
-    kid = cmds.createNode("transform", name="kid", parent=top)
-    cmds.setAttr(top + ".tx", 3)
-    cmds.setAttr(kid + ".t", 1, 2, 0)
-    cmds.rename(kid, "renamed")
-    return [round(v, 6) for v in cmds.xform("renamed", query=True, worldSpace=True, translation=True)], cmds.getAttr("top.tx"), cmds.objExists("kid")
-'''
-        results = []
-        for text in (tool, translate.source(tool)[0]):
-            cmds.file(new=True, force=True)
-            space = {}
-            exec(compile(text, "tool", "exec"), space)
-            results.append(space["build"]())
-        self.assertEqual(results[0], ([4.0, 2.0, 0.0], 3.0, False))
-        self.assertEqual(results[0], results[1])
+class Files(unittest.TestCase):
+    def test_folder(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            source, out = os.path.join(d, "in"), os.path.join(d, "out")
+            os.makedirs(os.path.join(source, "sub"))
+            files = {"a.py": b"\xef\xbb\xbffrom maya import cmds\r\ncmds.undo()\r\n", "sub/b.py": "# -*- coding: latin-1 -*-\nx = '\u00e9'\n".encode("latin-1"), "c.txt": b"kept", "bad.py": b"x = '\xff'\n"}
+            for name, data in files.items():
+                with open(os.path.join(source, name), "wb") as f:
+                    f.write(data)
+            reports = translate.folder(source, out)
+            read = {name: open(os.path.join(out, name), "rb").read() for name in files}
+            self.assertEqual(read, {**files, "a.py": b"\xef\xbb\xbffrom lila.ops import undo\r\nundo()\r\n"})
+            self.assertEqual({name: open(os.path.join(source, name), "rb").read() for name in files}, files)
+            self.assertIn("encoding", reports["bad.py"]["error"])
+            self.assertIn("a.py: maya.cmds 1 converted 0 left", translate.summary(reports))
+            for inside in (source, os.path.join(source, "out"), d):
+                with self.assertRaises(ValueError):
+                    translate.folder(source, inside)
+
+    def test_attribute_table_is_current(self):
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts", "maya_attribute_table.py")
+        done = subprocess.run([sys.executable, "-q", "-b", script, "--check"], capture_output=True, text=True, timeout=280)
+        self.assertEqual(done.returncode, 0, done.stdout[-600:] + done.stderr[-600:])
 
 
-result = unittest.TextTestRunner(stream=sys.stdout).run(unittest.defaultTestLoader.loadTestsFromTestCase(Translate))
+result = unittest.TextTestRunner(stream=sys.stdout).run(unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__]))
 if not result.wasSuccessful():
     raise SystemExit(1)
