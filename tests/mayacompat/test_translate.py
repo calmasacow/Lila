@@ -275,6 +275,45 @@ class Golden(unittest.TestCase):
         self.assertIn("not Python 3", report["error"])
 
 
+class Editor(unittest.TestCase):
+    def test_result(self):
+        made = translate.for_editor(kit.HEAD + "cmds.undo()\ncmds.ls()\n", "<Untitled-1>")
+        self.assertTrue(made["changed"])
+        self.assertIn("undo()\n", made["text"])
+        self.assertEqual(made["report"], "Translated 1 Maya call, 1 left on Maya's modules\n  File \"<Untitled-1>\", line 3: maya.cmds.ls: shapes and components may be in it")
+
+    def test_nothing_to_do(self):
+        self.assertEqual(translate.for_editor("print(1)", "t"), {"text": "print(1)", "changed": False, "report": "No Maya calls to translate"})
+        made = translate.for_editor("print 'x'", "t")
+        self.assertFalse(made["changed"])
+        self.assertIn("Not translated: not Python 3", made["report"])
+
+
+class Recordings(unittest.TestCase):
+    def test_dynamic_calls_are_explained(self):
+        import tempfile
+
+        from maya._translate import trace
+
+        tool = "from maya import cmds\ndef go(**kw):\n    cmds.createNode('joint', **kw)\n    return getattr(cmds, 'l' + 's')()\n"
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "in", "tool.py")
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w") as f:
+                f.write(tool)
+            space = {}
+            exec(compile(tool, path, "exec"), space)
+            before = cmds.createNode
+            with trace.recording() as seen:
+                space["go"](name="a")
+            self.assertIs(cmds.createNode, before)
+            trace.save(seen, os.path.join(d, "seen.json"))
+            report = translate.folder(os.path.dirname(path), os.path.join(d, "out"), trace=os.path.join(d, "seen.json"))["tool.py"]
+        self.assertEqual([why for _, _, _, why in report["left"]],
+                         ["flags come from a dict. When run it was cmds.createNode(name)", "the command's name is made as it runs. When run it was cmds.ls()"])
+        self.assertEqual(report["converted"], 0)
+
+
 class Files(unittest.TestCase):
     def test_folder(self):
         import tempfile

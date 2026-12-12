@@ -172,6 +172,19 @@ def _shown(api, name):
     return f"maya.cmds.{name}" if api == "cmds" else f"{api}.{name}" if api in ("pymel", "OpenMaya") else name
 
 
+def for_editor(text, filename):
+    """What the Script Editor's Translate Maya Script shows: {"text", "changed", "report"}. The report's lines link to the tab."""
+    made, report = source(text)
+    if report["error"]:
+        return {"text": text, "changed": False, "report": f"Not translated: {report['error']}"}
+    if not report["apis"]:
+        return {"text": text, "changed": False, "report": "No Maya calls to translate"}
+    done, left = (sum(row[i] for row in report["apis"].values()) for i in (0, 1))
+    out = [f"Translated {done} Maya call{'s' * (done != 1)}, {left} left on Maya's modules"]
+    out += [f'  File "{filename}", line {line}: {_shown(api, command)}: {why}' for line, api, command, why in report["left"]]
+    return {"text": made, "changed": made != text, "report": "\n".join(out)}
+
+
 def main(argv):
     if len(argv) != 2:
         print("usage: lilabatch --translate-maya <folder> <output folder>")

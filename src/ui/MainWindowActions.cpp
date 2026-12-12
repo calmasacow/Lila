@@ -258,6 +258,12 @@ void MainWindow::registerActions()
                       if (ScriptEditor* e = scriptEditor())
                           e->runCurrent(true);
                   }, nullptr, "Runs the script editor's cell at the caret: the lines between two # %% marker comments."});
+    actions::add({.id = "script.translateMaya", .label = "Translate Maya Script", .category = "Script Editor", .run = [scriptEditor] {
+                      if (ScriptEditor* e = scriptEditor())
+                          e->translateMaya();
+                  },
+                  .doc = "Opens the script editor tab's Maya script rewritten for Lila in a new tab, and lists the calls left on maya.cmds in the output.",
+                  .keywords = {"maya.cmds", "mel", "pymel", "convert"}});
     actions::add({"script.searchApi", "Search Scripting API...", "Script Editor", [this] {
                       QDockWidget* d = findChild<QDockWidget*>(kScriptEditorDock);
                       QPointer<ScriptEditor> editor = d ? qobject_cast<ScriptEditor*>(d->widget()) : nullptr;
