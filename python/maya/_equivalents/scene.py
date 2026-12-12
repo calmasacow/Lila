@@ -295,11 +295,9 @@ def obj_exists(c):
     return c.same()
 
 
-@equivalent("nodeType", returns=lambda c: Str() if not c.flags else Seq(Str()), does=harmless)
-def node_type(c):
-    c.only()
-    c.types(0, NODES)
-    return c.same()
+@gives("nodeType", does=harmless, note="Lila refuses a name two objects share")
+def _node_type(c):
+    return Str() if not c.flags else Seq(Str())
 
 
 @equivalent("objectType", returns=lambda c: Str() if not c.flags else Num(), does=harmless)

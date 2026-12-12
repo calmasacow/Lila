@@ -65,7 +65,6 @@ CONVERTS = {
                     'cmds.connectAttr(x + ".matrixSum", d + ".inputMatrix")\ncmds.connectAttr(d + ".outputTranslate", l + ".t")\ncmds.setAttr(n + ".ty", 3)\nresult = cmds.getAttr(l + ".t")',
                     'p = cmds.createNode("plusMinusAverage", name="p", ss=True)\ncmds.setAttr(p + ".input1D[1]", 3)\ncmds.connectAttr(n + ".tx", p + ".input1D[0]")\n'
                     'cmds.setAttr(p + ".input3D[0]", 1, 2, 3)\ncmds.connectAttr(p + ".output1D", j + ".tx")', 'cmds.connectAttr(l + ".t", j + ".s")'],
-    "nodeType": ['result = [cmds.nodeType(x) for x in (n, j, m)]'],
     "objectType": ['result = cmds.objectType(j, isType="joint"), cmds.objectType(n)'],
     "objExists": ['result = cmds.objExists(l)', 'x = cmds.createNode("joint", name="twin")\ny = cmds.createNode("transform", name="twin", parent=x)\n'
                   'result = cmds.objExists(x), cmds.objExists(y)'],
@@ -132,7 +131,7 @@ made = [cmds.createNode("transform", name=n) for n in ("a", "b")]
 for i, n in enumerate(made):
     result = _tint(n), _tint(n, "y")
 first, second = made[0], made[-1]
-result = result, cmds.nodeType(first), [cmds.getAttr(x + ".rx") for x in sorted(made)]
+result = result, cmds.objectType(first), [cmds.getAttr(x + ".rx") for x in sorted(made)]
 ''',
     '''
 jnts = cmds.ls(type="joint") or []
@@ -179,6 +178,8 @@ STAYS = {
     "a name written out": 'result = cmds.objExists("persp")',
     "something that drives another": 'x = cmds.createNode("transform", name="x1")\ny = cmds.createNode("transform", name="y1")\n'
                                      'cmds.connectAttr(x + ".ty", y + ".rz")\ncmds.delete(x)',
+    "the type of a name two objects share": 'x = cmds.createNode("joint", name="twin")\ncmds.createNode("transform", name="twin", parent=x)\n'
+                                           'result = cmds.nodeType(x)',
     "something a try may have deleted": "try:\n    cmds.delete(l)\nexcept RuntimeError:\n    pass\nresult = cmds.objExists(l)",
     "something deleted with others": "cmds.delete([l, j])\nresult = cmds.objExists(l)",
     "something deleted": "cmds.delete(l)\nresult = cmds.objExists(l)",
@@ -192,7 +193,7 @@ STAYS = {
     "a name of Lila's own": 'cmds.addAttr(n, ln="space", at="double")\nresult = cmds.listAttr(n, ud=True)',
     "what is selected": 'result = cmds.ls(sl=True)',
     "pivots in world space": "cmds.xform(n, rp=(1, 2, 3))\nresult = cmds.xform(n, q=True, ws=True, t=True)",
-    "a list a function inside adds to": 'made = [n]\ndef add():\n    made.append(cmds.ls()[0])\nadd()\nresult = [cmds.getAttr(x + ".tx") for x in made if cmds.nodeType(x) == "transform"]',
+    "a list a function inside adds to": 'made = [n]\ndef add():\n    made.append(cmds.ls()[0])\nadd()\nresult = [cmds.getAttr(x + ".tx") for x in made if cmds.objectType(x) == "transform"]',
     "a generator that locks between turns": 'def gen(x):\n    yield 1\n    cmds.setAttr(x + ".tx", lock=True)\n    yield 2\ng = gen(n)\nk = cmds.createNode("transform", name="k")\n'
                                             'def lock():\n    yield 1\n    cmds.setAttr(k + ".tx", lock=True)\n    yield 2\nfor i in (lambda: lock())():\n    cmds.setAttr(k + ".tx", i)',
     "a property that drives it": 'class P:\n    @property\n    def go(self):\n        cmds.setAttr(k + ".tx", lock=True)\np = P()\nk = cmds.createNode("transform", name="k")\np.go\ncmds.setAttr(k + ".tx", 1)',
@@ -232,7 +233,7 @@ class Behaviour(unittest.TestCase):
         from maya._equivalents import scene
 
         for kind in sorted(scene.NODES - scene.DAG):
-            piece = (f'x = cmds.createNode("{kind}", name="x", ss=True)\ny = cmds.createNode("{kind}", name="y", ss=True)\ncmds.delete(x)\nresult = cmds.nodeType(y)')
+            piece = (f'x = cmds.createNode("{kind}", name="x", ss=True)\ny = cmds.createNode("{kind}", name="y", ss=True)\ncmds.delete(x)\nresult = cmds.objectType(y)')
             with self.subTest(kind):
                 self.check(piece, "", True)
 
@@ -394,7 +395,7 @@ class Golden(unittest.TestCase):
         self.assertEqual(report["apis"], {"pymel": [3, 0]})
 
     def test_fields_set_elsewhere(self):
-        tool = kit.HEAD + "class A:\n    def a(self):\n        self.n = cmds.createNode('joint', name='j')\n    def b(self):\n        return cmds.nodeType(self.n)\n"
+        tool = kit.HEAD + "class A:\n    def a(self):\n        self.n = cmds.createNode('joint', name='j')\n    def b(self):\n        return cmds.objectType(self.n)\n"
         self.assertEqual(translate.source(tool)[1]["kept"], 0)
         self.assertEqual(translate.source(tool, facts.Foreign(fields={"n"}))[1]["kept"], 1)
         self.assertEqual(translate.source(tool + "A().n = 'x'\n")[1]["kept"], 1)
