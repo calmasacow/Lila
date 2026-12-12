@@ -1221,8 +1221,7 @@ QWidget* makeStartPage(QWidget* parent, std::function<std::string()>& choice, st
         const char* tip;
     };
     const std::vector<Choice> choices = {
-        {"Lila", "Lila's own keys"},
-        {"Maya", "Maya's keys: W, E and R for move, rotate and scale, Q to select, and marking menus. Lila's own keys follow Maya's, so this is the same set."},
+        {"Lila (Maya)", "Lila's own keys, which follow Maya's: W, E and R to move, rotate and scale, Q to select, and marking menus."},
         {"Blender", "Blender's keys for the common tools: G, R and S to move, rotate and scale, 1, 2 and 3 for components, E to extrude."},
     };
     for (int i = 0; i < int(choices.size()); ++i)
@@ -1236,11 +1235,16 @@ QWidget* makeStartPage(QWidget* parent, std::function<std::string()>& choice, st
     }
     keys->addStretch(1);
     // Someone who picked Blender's keys before sees that choice kept.
-    group->button(keymaps::active() == "Blender" ? 2 : 0)->setChecked(true);
+    group->button(keymaps::active() == "Blender" ? 1 : 0)->setChecked(true);
     layout->addLayout(keys);
     applyKeys = [group] {
-        if (group->checkedId() != 2)
+        if (group->checkedId() != 1)
+        {
+            // Any other active keymap is the user's own, so it stays.
+            if (keymaps::active() == "Blender")
+                keymaps::use(keymaps::kDefaultName);
             return;
+        }
         const std::filesystem::path preset = paths::resourcesDir() / "keymaps" / "Blender.lilakeys";
         try
         {
