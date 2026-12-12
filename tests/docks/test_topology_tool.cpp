@@ -5,6 +5,7 @@
 #include "core/MainQueue.h"
 #include "core/PrefStore.h"
 #include "geo/Primitives.h"
+#include "geo/Topology.h"
 #include "retopo/RetopoCommands.h"
 #include "retopo/TopologyCommands.h"
 #include "scene/Duplicate.h"
@@ -14,6 +15,8 @@
 #include "scene/SceneCommands.h"
 #include "ui/Actions.h"
 #include "ui/Outliner.h"
+#include "ui/Overlay.h"
+#include "render/FrameState.h"
 #include "ui/RetopoDrawTool.h"
 #include "ui/SurfaceSnap.h"
 #include "ui/TopologyTool.h"
@@ -21,6 +24,8 @@
 #include "ui/ViewportTool.h"
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
@@ -29,6 +34,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <chrono>
 #include <cmath>
 
 using namespace lila;
@@ -282,6 +288,54 @@ TEST_CASE("topology tool: loops ring an opening, corners lined up, the wheel add
     CHECK(records()[0].counts.at(0) == points + 2);
     CHECK(ui::TopologyTool::brushRadius() == doctest::Approx(brush));
     CHECK(allQuads(*topoMesh()));
+    // Pinch Corners closes the line onto its corners, so edges fan out of each corner in triangles.
+    REQUIRE(tool()->editConstruct(records()[0].id, [](nlohmann::json& spec) { spec["pinchCorners"] = true; }));
+    CHECK_FALSE(allQuads(*topoMesh()));
+    REQUIRE(tool()->editConstruct(records()[0].id, [](nlohmann::json& spec) { spec["pinchCorners"] = false; }));
+    CHECK(allQuads(*topoMesh()));
+    // Wedge Corners: two edges leave the lip points beside each corner in a V, the rings crossing between them as quads.
+    // With an inner ring a triangle joins the corner to the V's first edge; nothing else is a triangle.
+    const size_t quads = topoMesh()->numFaces();
+    REQUIRE(tool()->editConstruct(records()[0].id, [](nlohmann::json& spec) { spec["wedgeCorners"] = true; }));
+    {
+        size_t tris = 0;
+        for (geo::Index f = 0; f < topoMesh()->faceCapacity(); ++f)
+            if (topoMesh()->faceValid(f) && topoMesh()->faceSize(f) == 3)
+                ++tris;
+        CHECK(tris == 2);
+    }
+    // The wheel still adds rings and corner points with wedges on.
+    {
+        const size_t wedged = topoMesh()->numFaces();
+        const int ringsBefore = records()[0].spec["rings"].get<int>();
+        toolWheel(px(0, -12), 1, view, Qt::ControlModifier | Qt::AltModifier);
+        CHECK(records()[0].spec["rings"].get<int>() == ringsBefore + 1);
+        CHECK(topoMesh()->numFaces() > wedged);
+        const int pointsBefore = records()[0].counts.at(0);
+        toolWheel(px(knots[corner][0].get<double>() + 25.0, -knots[corner][2].get<double>() + 10.0), 1, view, Qt::ShiftModifier);
+        CHECK(records()[0].counts.at(0) == pointsBefore + 2);
+        toolWheel(px(knots[corner][0].get<double>() + 25.0, -knots[corner][2].get<double>() + 10.0), -1, view, Qt::ShiftModifier);
+        toolWheel(px(0, -12), -1, view, Qt::ControlModifier | Qt::AltModifier);
+        CHECK(topoMesh()->numFaces() == wedged);
+    }
+    REQUIRE(tool()->editConstruct(records()[0].id, [](nlohmann::json& spec) { spec["wedgeCorners"] = false; }));
+    CHECK(topoMesh()->numFaces() == quads);
+    // The rings stay apart at the corners instead of bunching onto the line's corner point.
+    {
+        const geo::Mesh& lm = *topoMesh();
+        double shortest = 1e9, total = 0.0;
+        int edges = 0;
+        for (geo::Index e = 0; e < lm.edgeCapacity(); ++e)
+            if (lm.edgeValid(e))
+            {
+                const double len = glm::length(lm.position(lm.edgePoint(e, 0)) - lm.position(lm.edgePoint(e, 1)));
+                shortest = std::min(shortest, len);
+                total += len;
+                ++edges;
+            }
+        REQUIRE(edges > 0);
+        CHECK(shortest > 0.15 * total / edges);
+    }
     // An open line is not an opening.
     drag(path({px(-30, 50), px(30, 50)}), view);
     CHECK(records().size() == 1);
@@ -801,6 +855,127 @@ TEST_CASE("topology tool: cylinder rings, pencil guides, auto region and handles
     ui::viewportTools::set(nullptr);
 }
 
+TEST_CASE("topology tool: Fill Rest retopologises everything left and joins every border round it")
+{
+    setup();
+    meshNode("ref", plane());
+    begin(ui::TopoMode::Patch);
+    ui::ViewInfo view = topView();
+    auto patchAt = [&](double x) {
+        drag(path({px(x - 15, -15), px(x + 15, -15), px(x + 15, 15), px(x - 15, 15), px(x - 15, -13)}), view);
+        toolKey(Qt::Key_Return);
+    };
+    auto boundaryLoops = [] { return int(geo::boundaryLoops(*topoMesh()).size()); };
+
+    SUBCASE("two patches: the remesh is joined to both")
+    {
+        patchAt(-40.0);
+        patchAt(40.0);
+        REQUIRE(boundaryLoops() == 2);
+        const size_t before = topoMesh()->numFaces();
+        json r = ops::execute("retopoFillRest", {{"mesh", "topo"}, {"targetFaces", 800}});
+        CHECK(r["borders"].get<int>() == 2);
+        CHECK(topoMesh()->numFaces() > before + 200);
+        // Only the reference's own outer edge is left open: both patch borders are joined.
+        CHECK(boundaryLoops() == 1);
+        // Nothing is left to fill.
+        CHECK(ops::execute("retopoFillRest", {{"mesh", "topo"}, {"targetFaces", 800}})["faces"].get<int>() == 0);
+        // One step undoes it all.
+        ops::execute("undo", json::object());
+        CHECK(topoMesh()->numFaces() == before);
+    }
+    SUBCASE("a ring's opening stays open")
+    {
+        PrefStore::get().set("general", "/topology/loopsRings", 2);
+        PrefStore::get().set("general", "/topology/loopsInner", 0);
+        tool()->setMode(ui::TopoMode::Loops);
+        drag(path({px(-30, 0), px(-10, -10), px(10, -10), px(30, 0), px(10, 10), px(-10, 10), px(-29, 1)}), view);
+        REQUIRE(boundaryLoops() == 2);
+        json r = ops::execute("retopoFillRest", {{"mesh", "topo"}, {"targetFaces", 800}});
+        CHECK(r["borders"].get<int>() == 1);
+        // The plane's own edge and the ring's opening.
+        CHECK(boundaryLoops() == 2);
+        CHECK(r["open"].get<int>() == 2);
+    }
+    SUBCASE("a ring denser than the remesh grows rows before it")
+    {
+        PrefStore::get().set("general", "/topology/loopsRings", 2);
+        PrefStore::get().set("general", "/topology/loopsInner", 0);
+        tool()->setMode(ui::TopoMode::Loops);
+        drag(path({px(-30, 0), px(-10, -10), px(10, -10), px(30, 0), px(10, 10), px(-10, 10), px(-29, 1)}), view);
+        // More points round the ring than the remesh would put there.
+        REQUIRE(tool()->editConstruct(records()[0].id, [](nlohmann::json& spec) { spec["points"] = 40; }));
+        json r = ops::execute("retopoFillRest", {{"mesh", "topo"}, {"targetFaces", 150}});
+        CHECK(r["rows"].get<int>() > 0);
+        CHECK(boundaryLoops() == 2);
+        // Off, nothing is grown.
+        ops::execute("undo", json::object());
+        CHECK(ops::execute("retopoFillRest", {{"mesh", "topo"}, {"targetFaces", 150}, {"growBorders", false}})["rows"].get<int>() == 0);
+    }
+    SUBCASE("with symmetry the result is mirrored")
+    {
+        tool()->setMode(ui::TopoMode::Pencil);
+        drag(path({px(60, 60), px(70, 70)}), view);
+        ops::execute("setSymmetry", {{"args", {"topo"}}, {"axis", "x"}});
+        tool()->setMode(ui::TopoMode::Patch);
+        patchAt(40.0);
+        REQUIRE(boundaryLoops() == 2);
+        json r = ops::execute("retopoFillRest", {{"mesh", "topo"}, {"targetFaces", 800}});
+        CHECK(r["faces"].get<int>() > 100);
+        CHECK(boundaryLoops() == 1);
+        const geo::Mesh* m = topoMesh();
+        int unpaired = 0;
+        for (geo::Index p = 0; p < m->pointCapacity(); ++p)
+        {
+            if (!m->pointValid(p))
+                continue;
+            const glm::dvec3 q = m->position(p);
+            bool found = false;
+            for (geo::Index o = 0; o < m->pointCapacity() && !found; ++o)
+                found = m->pointValid(o) && glm::length(m->position(o) - glm::dvec3(-q.x, q.y, q.z)) < 1e-3;
+            unpaired += !found;
+        }
+        CHECK(unpaired == 0);
+    }
+    ui::viewportTools::set(nullptr);
+}
+
+TEST_CASE("retopo draw: a dense retopo mesh draws fast enough to orbit")
+{
+    setup();
+    geo::PlaneOptions o;
+    o.width = o.depth = 160.0;
+    o.subdivX = o.subdivZ = 200;
+    meshNode("ref", geo::makePlane(o));
+    geo::PlaneOptions r = o;
+    r.subdivX = r.subdivZ = 120;
+    scene::Node* retopo = meshNode("retopo", geo::makePlane(r));
+    ops::execute("retopoDrawSetReference", {{"mesh", "retopo"}, {"reference", "ref"}});
+    (void)retopo;
+    ui::viewportTools::set(std::make_unique<ui::RetopoDrawTool>(scene::Graph::current().find("ref")->id(), "retopo"));
+    ui::ViewInfo view = topView();
+    view.ortho = false;
+    view.proj = glm::perspective(glm::radians(50.0), 1.0, 1.0, 1000.0);
+    view.eye = {0.0, 200.0, 50.0};
+    view.view = glm::lookAt(view.eye, glm::dvec3(0.0), glm::dvec3(0.0, 0.0, -1.0));
+    auto frame = [&] {
+        render::FrameState fs;
+        std::vector<render::OverlayVertex> verts;
+        ui::OverlayPainter p(verts, 1.0);
+        auto t0 = std::chrono::steady_clock::now();
+        ui::viewportTools::active()->draw(fs, p, view);
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    };
+    const double first = frame();
+    double still = 0.0;
+    for (int i = 0; i < 5; ++i)
+        still += frame() / 5.0;
+    MESSAGE("dense retopo draw: first " << first << " ms, still view " << still << " ms");
+    // A still view reuses the occlusion pass, so it stays well under a frame at 120 Hz.
+    CHECK(still < 8.0);
+    ui::viewportTools::set(nullptr);
+}
+
 TEST_CASE("topology toolkit lists the constructs and follows the active one")
 {
     setup();
@@ -812,6 +987,19 @@ TEST_CASE("topology toolkit lists the constructs and follows the active one")
     auto* list = kit.findChild<QListWidget*>();
     REQUIRE(list);
     CHECK(list->count() == 1);
+    // Lengths scrub in tenths of a centimetre.
+    QApplication::processEvents();
+    auto* width = kit.findChild<QDoubleSpinBox*>("construct/width");
+    REQUIRE(width);
+    CHECK(width->singleStep() == doctest::Approx(0.1));
+    // Guides hide from the toolkit and come back.
+    auto* guides = kit.findChild<QCheckBox*>("topologyGuides");
+    REQUIRE(guides);
+    CHECK(guides->isChecked());
+    guides->setChecked(false);
+    CHECK_FALSE(ui::showGuides());
+    guides->setChecked(true);
+    CHECK(ui::showGuides());
     ui::viewportTools::set(nullptr);
 }
 

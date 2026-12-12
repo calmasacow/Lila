@@ -178,8 +178,8 @@ void MainWindow::buildMenus()
     menus::addActions("Topology", {"#Session", "retopo.newMesh", "retopo.editExisting", "retopo.pickReference", "retopo.pickMesh",
                                    "retopo.setReference", "retopo.conform", "retopo.smartConform", "retopo.smartInterior", "retopo.smartBorders", "window.topologyToolkit", "#Draw", "retopo.draw", "topo.pencil", "topo.patch",
                                    "topo.strip", "topo.loops", "topo.stroke", "topo.cylinder", "topo.cap", "#Shape", "topo.handles", "topo.relax", "topo.settle", "mesh.relax",
-                                   "#Auto Retopo", "topo.region", "topo.runRegion", "mesh.quadRemesh", "retopo.poles", "mesh.voxelRemesh",
-                                   "#Constructs", "topo.freezeAll", "#Display", "topo.qualityOverlay", "topo.xrayReference", "topo.referenceWire"});
+                                   "#Auto Retopo", "topo.fillRest", "topo.region", "topo.runRegion", "mesh.quadRemesh", "retopo.poles", "mesh.voxelRemesh",
+                                   "#Constructs", "topo.freezeAll", "#Display", "topo.qualityOverlay", "topo.xrayReference", "topo.referenceWire", "topo.showGuides"});
 
     menu("Model", "Model", Area::MenuBar, {}, "", {"Model"});
     menus::addActions("Model", {"#Components", "mesh.extrude", "mesh.inset", "mesh.insetRegion", "mesh.bevel", "mesh.insertLoop", "mesh.splitRings", "mesh.offsetLoop", "mesh.knife", "mesh.bridge",

@@ -28,6 +28,7 @@
        {"action": "retopo.newMesh", "why": "Starts a hand-made retopo mesh that sticks to the selected high poly."},
        {"action": "topo.strip", "why": "Draw strips of quads along the forms."},
        {"action": "topo.patch", "why": "Fill a region with quads from its border."},
+       {"action": "topo.fillRest", "why": "Auto retopologise everything you haven't built by hand, following your Pencil guides."},
        {"action": "topo.relax", "why": "Even out the spacing without pulling off the surface."},
        {"action": "topo.qualityOverlay", "why": "Shows poles, stretched quads and gaps to fix."}
      ]},

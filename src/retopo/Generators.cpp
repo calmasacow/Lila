@@ -29,6 +29,23 @@ glm::dvec3 closest(const GenContext& ctx, const glm::dvec3& p, Index* face = nul
     return c.point;
 }
 
+/**
+ * The surface straight above or below p along n, within reach, else the closest point. Near an opening the closest point
+ * can lie on its far wall, where a point between two rings must not land.
+ */
+glm::dvec3 onSurfaceAlong(const GenContext& ctx, const glm::dvec3& p, const glm::dvec3& n, double reach)
+{
+    if (!ctx.surface || ctx.surface->empty() || glm::length(n) < 1e-12)
+        return closest(ctx, p);
+    geo::BvhHit up, down;
+    const bool u = ctx.surface->raycast(p, n, up, reach), d = ctx.surface->raycast(p, -n, down, reach);
+    if (u && (!d || up.t < down.t))
+        return up.point;
+    if (d)
+        return down.point;
+    return closest(ctx, p);
+}
+
 /** The surface normal under p, else fallback. */
 glm::dvec3 normalAt(const GenContext& ctx, const glm::dvec3& p, const glm::dvec3& fallback)
 {
@@ -673,20 +690,38 @@ std::vector<glm::dvec3> outwardDirs(const std::vector<glm::dvec3>& ring, const G
     for (const glm::dvec3& p : ring)
         centre += p / double(n);
     std::vector<glm::dvec3> dirs(n);
+    // A sharp tip, like a mouth corner, has its neighbours almost behind each other: across them there is no clear
+    // way out, so the tip steps straight on, away from them.
+    std::vector<glm::dvec3> tips(n, glm::dvec3(0.0));
     double side = 0.0;
     for (size_t i = 0; i < n; ++i)
     {
-        glm::dvec3 t = ring[(i + 1) % n] - ring[(i + n - 1) % n];
+        const glm::dvec3 prev = ring[(i + n - 1) % n], next = ring[(i + 1) % n];
         const glm::dvec3 normal = normalAt(ctx, ring[i], glm::dvec3(0.0, 1.0, 0.0));
+        const glm::dvec3 in = ring[i] - prev, out = next - ring[i];
+        const double li = glm::length(in), lo = glm::length(out);
+        glm::dvec3 t = li > 1e-12 && lo > 1e-12 ? in / li + out / lo : next - prev;
+        if (glm::length(t) < 0.5)
+        {
+            glm::dvec3 ahead = ring[i] - (prev + next) * 0.5;
+            ahead -= normal * glm::dot(ahead, normal);
+            if (glm::length(ahead) > 1e-12)
+                tips[i] = glm::normalize(ahead);
+        }
         t -= normal * glm::dot(t, normal);
         glm::dvec3 d = glm::cross(t, normal);
         const double len = glm::length(d);
         dirs[i] = len > 1e-12 ? d / len : glm::dvec3(0.0);
-        side += glm::dot(dirs[i], ring[i] - centre);
+        if (glm::length(tips[i]) == 0.0)
+            side += glm::dot(dirs[i], ring[i] - centre);
     }
     if (side < 0.0)
         for (glm::dvec3& d : dirs)
             d = -d;
+    // Tips point out already; they skip the flip that turns the rest outward.
+    for (size_t i = 0; i < n; ++i)
+        if (glm::length(tips[i]) > 0.0)
+            dirs[i] = tips[i];
     return dirs;
 }
 
@@ -702,8 +737,13 @@ std::vector<double> ringBends(const std::vector<glm::dvec3>& ring, int reach)
     {
         const glm::dvec3 a = ring[i] - ring[(i + n - 1) % n], b = ring[(i + 1) % n] - ring[i];
         const double la = glm::length(a), lb = glm::length(b);
+        // Turns under about 15 degrees count as straight, so the gentle curve of a lip doesn't slide its points along
+        // and kink the edges running across the rings.
         if (la > 1e-12 && lb > 1e-12)
-            turn[i] = std::clamp(std::acos(std::clamp(glm::dot(a, b) / (la * lb), -1.0, 1.0)) / glm::half_pi<double>(), 0.0, 1.0);
+        {
+            const double t = std::clamp(std::acos(std::clamp(glm::dot(a, b) / (la * lb), -1.0, 1.0)) / glm::half_pi<double>(), 0.0, 1.0);
+            turn[i] = std::max(0.0, (t - 0.17) / 0.83);
+        }
     }
     for (size_t i = 0; i < n; ++i)
         for (int d = -reach; d <= reach; ++d)
@@ -761,7 +801,9 @@ GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
     // Extra points packed in on each side of a knot: every corner's, plus the knot's own.
     auto extraAt = [&](int k) {
         const bool corner = k < int(s.corners.size()) && s.corners[k];
-        return std::max(0, (corner ? s.cornerPoints : 0) + (k < int(s.extra.size()) ? s.extra[k] : 0));
+        // Pinching needs points beside the corner to fan out of it; a wedge needs them so its V starts at the corner.
+        const int cornerExtra = corner ? (s.pinchCorners || s.wedgeCorners ? std::max(1, s.cornerPoints) : s.cornerPoints) : 0;
+        return std::max(0, cornerExtra + (k < int(s.extra.size()) ? s.extra[k] : 0));
     };
     std::vector<int> breaks;
     for (int i = 0; i < n; ++i)
@@ -793,6 +835,11 @@ GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
         return glm::mix(c.points[i - 1], c.points[i % m], len > 0.0 ? (at - arc[i - 1]) / len : 0.0);
     };
     std::vector<glm::dvec3> first;
+    // With pinchCorners, each point packed in beside a corner on the line closes onto the corner's own point, so the
+    // edges out to the outer rings fan from the corner.
+    std::vector<Index> pinchTo;
+    // The line's corner points, for wedgeCorners.
+    std::vector<uint8_t> isCorner;
     for (size_t sp = 0; sp < per.size(); ++sp)
     {
         const int front = extraAt(breaks[sp]), back = extraAt(breaks[(sp + 1) % breaks.size()]);
@@ -807,9 +854,25 @@ GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
         for (int k = 1; k <= back; ++k)
             at.push_back(spanLen[sp] - h + h * k / (back + 1));
         std::sort(at.begin(), at.end());
-        for (double a : at)
-            first.push_back(closest(ctx, sampleAt(spanFrom[sp] + a)));
+        const auto cornerAt = [&](size_t span) { return breaks[span] < int(s.corners.size()) && s.corners[size_t(breaks[span])]; };
+        const Index start = Index(first.size());
+        // The span's last points, packed in before the next knot, close onto that knot's point: the next span's first.
+        const Index next = Index(first.size() + at.size());
+        for (size_t k = 0; k < at.size(); ++k)
+        {
+            first.push_back(closest(ctx, sampleAt(spanFrom[sp] + at[k])));
+            Index to = geo::kInvalid;
+            if (s.pinchCorners && cornerAt(sp) && k > 0 && int(k) <= front)
+                to = start;
+            else if (s.pinchCorners && cornerAt((sp + 1) % breaks.size()) && int(at.size() - k) <= back)
+                to = next;
+            pinchTo.push_back(to);
+            isCorner.push_back(k == 0 && cornerAt(sp));
+        }
     }
+    for (Index& to : pinchTo)
+        if (to != geo::kInvalid && to >= Index(first.size()))
+            to = 0;
     const size_t pts = first.size();
     // Points slide along a ring only round its bends, where stepping straight out would bunch or stretch them; along the
     // straighter runs they step straight out, so the edges across the rings stay straight.
@@ -827,6 +890,7 @@ GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
             w *= spread;
         std::vector<glm::dvec3> dirs = outwardDirs(from, ctx);
         std::vector<glm::dvec3> out(pts);
+        std::vector<double> stepOf(pts, 0.0);
         for (size_t i = 0; i < pts; ++i)
         {
             double h = sign > 0.0 && s.width > 0.0 && s.rings > 0 ? s.width / s.rings : spacing;
@@ -834,14 +898,19 @@ GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
             {
                 // Inward, a step never takes more than a third of the way to the far side of the opening.
                 double across = std::numeric_limits<double>::max();
+                // Any point ahead in the step's direction counts, however near along the ring: at a slot's tip the
+                // far side is only two points away.
                 for (size_t j = 0; j < pts; ++j)
                 {
                     const size_t gap = std::min((i + pts - j) % pts, (j + pts - i) % pts);
-                    if (gap > 2)
-                        across = std::min(across, glm::length(from[j] - from[i]));
+                    const glm::dvec3 to = from[j] - from[i];
+                    const double ahead = -glm::dot(to, dirs[i]);
+                    if (gap > 2 || (gap == 2 && ahead > 0.7 * glm::length(to)))
+                        across = std::min(across, gap > 2 ? glm::length(to) : ahead);
                 }
                 h = std::min(h, across / 3.0);
             }
+            stepOf[i] = h;
             out[i] = closest(ctx, from[i] + dirs[i] * (sign * h));
         }
         // Rounding across the ring only (no slide along it) takes the corners off ring by ring, the way the muscle round a
@@ -856,8 +925,21 @@ GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
             if (len > 1e-12)
                 pull -= t / len * glm::dot(pull, t / len);
             rounded[i] = closest(ctx, out[i] + pull * 0.3);
+            // At a sharp tip the pull is straight back toward the last ring, and ring after ring the tips would bunch
+            // up: every point keeps most of its step out.
+            const double made = glm::dot(rounded[i] - from[i], dirs[i] * sign);
+            if (made < 0.8 * stepOf[i])
+                rounded[i] = closest(ctx, rounded[i] + dirs[i] * (sign * (0.8 * stepOf[i] - made)));
         }
         out = std::move(rounded);
+        // Inward, a sharp tip retracts along the slot to between its neighbours, as an inset outline's corner does.
+        if (sign < 0.0)
+            for (size_t i = 0; i < pts; ++i)
+            {
+                const glm::dvec3 in = from[i] - from[(i + pts - 1) % pts], ahead = from[(i + 1) % pts] - from[i];
+                if (glm::length(in) > 1e-12 && glm::length(ahead) > 1e-12 && glm::length(glm::normalize(in) + glm::normalize(ahead)) < 0.5)
+                    out[i] = closest(ctx, (out[(i + pts - 1) % pts] + out[(i + 1) % pts]) * 0.5);
+            }
         smoothRing(out, weights, 4, ctx);
         return out;
     };
@@ -872,21 +954,109 @@ GenResult genLoops(const LoopsSpec& s, const GenContext& ctx)
         r.error = "loops need at least one ring";
         return r;
     }
+    // Each ring's points slide a little round the bends, so stepped ring by ring the edges across the rings zigzag. Every
+    // ring between the line and the outermost (or innermost) one is put back on the straight run between them instead.
+    const size_t lineAt = size_t(std::max(0, s.inner));
+    auto straighten = [&](size_t from, size_t to) {
+        const size_t steps = from > to ? from - to : to - from;
+        for (size_t k = 1; k < steps; ++k)
+        {
+            const size_t ring = from < to ? from + k : from - k;
+            const double t = double(k) / double(steps);
+            for (size_t i = 0; i < pts; ++i)
+            {
+                const glm::dvec3 a = rings[from][i], b = rings[to][i];
+                const glm::dvec3 n = normalAt(ctx, a, glm::dvec3(0.0, 1.0, 0.0)) + normalAt(ctx, b, glm::dvec3(0.0, 1.0, 0.0));
+                rings[ring][i] = onSurfaceAlong(ctx, glm::mix(a, b, t), glm::length(n) > 1e-12 ? glm::normalize(n) : n, glm::length(b - a) + spacing);
+            }
+        }
+    };
+    straighten(lineAt, rings.size() - 1);
+    straighten(lineAt, 0);
+    // Wedge arms: the outer ring meets them 30 degrees either side of straight out from the corner.
+    if (s.wedgeCorners && lineAt + 1 < rings.size())
+        for (size_t wc = 0; wc < pts; ++wc)
+            if (isCorner[wc])
+            {
+                const size_t wa = (wc + pts - 1) % pts, wb = (wc + 1) % pts;
+                const glm::dvec3 corner = rings[lineAt][wc];
+                // Straight out is half way between the lips, read a spacing back from the corner past any packed points.
+                auto lipDir = [&](int stepDir) {
+                    size_t j = wc;
+                    for (size_t g = 1; g + 1 < pts; ++g)
+                    {
+                        j = stepDir < 0 ? (wc + pts - g) % pts : (wc + g) % pts;
+                        if (glm::length(rings[lineAt][j] - corner) >= spacing * 0.9)
+                            break;
+                    }
+                    const glm::dvec3 d = rings[lineAt][j] - corner;
+                    return glm::length(d) > 1e-12 ? glm::normalize(d) : d;
+                };
+                glm::dvec3 out = -(lipDir(-1) + lipDir(1));
+                if (glm::length(out) < 1e-6)
+                    out = rings[lineAt + 1][wc] - corner;
+                const glm::dvec3 up = normalAt(ctx, corner, glm::dvec3(0.0, 1.0, 0.0));
+                out -= up * glm::dot(out, up);
+                if (glm::length(out) < 1e-12)
+                    continue;
+                out = glm::normalize(out);
+                glm::dvec3 side = glm::normalize(glm::cross(up, out));
+                if (glm::dot(side, rings[lineAt][wa] - corner) < 0.0)
+                    side = -side;
+                // Each arm runs straight from the lip point beside the corner to the outer ring, the rings crossing it evenly.
+                const size_t last = rings.size() - 1;
+                const double reach = glm::length(rings[last][wc] - corner);
+                const glm::dvec3 endA = closest(ctx, corner + glm::normalize(out * 0.87 + side * 0.5) * reach);
+                const glm::dvec3 endB = closest(ctx, corner + glm::normalize(out * 0.87 - side * 0.5) * reach);
+                const glm::dvec3 startA = rings[lineAt][wa], startB = rings[lineAt][wb];
+                for (size_t k = lineAt + 1; k <= last; ++k)
+                {
+                    const double t = double(k - lineAt) / double(last - lineAt);
+                    rings[k][wa] = k == last ? endA : closest(ctx, glm::mix(startA, endA, t));
+                    rings[k][wb] = k == last ? endB : closest(ctx, glm::mix(startB, endB, t));
+                }
+            }
 
+    // The line ring and the inner rings take the pinch; the faces between the line and the first outer ring fan from the corner.
+    const size_t lineRing = size_t(std::max(0, s.inner));
+    auto at = [&](size_t k, size_t i) { return Index(k * pts + (k <= lineRing && pinchTo[i] != geo::kInvalid ? pinchTo[i] : i)); };
     for (const std::vector<glm::dvec3>& ring : rings)
         r.positions.insert(r.positions.end(), ring.begin(), ring.end());
     r.fixed.assign(r.positions.size(), 0);
     // Faces wind so their normals agree with the surface's.
     const glm::dvec3 a = rings[0][0], b = rings[0][1], d = rings[1][0];
     const bool flip = glm::dot(glm::cross(b - a, d - a), normalAt(ctx, a, glm::cross(b - a, d - a))) < 0.0;
+    auto addFace = [&](std::vector<Index> face) {
+        if (flip)
+            std::reverse(face.begin(), face.end());
+        r.faces.push_back(std::move(face));
+    };
     for (size_t k = 0; k + 1 < rings.size(); ++k)
         for (size_t i = 0; i < pts; ++i)
         {
-            const Index p0 = Index(k * pts + i), p1 = Index(k * pts + (i + 1) % pts), q0 = Index((k + 1) * pts + i), q1 = Index((k + 1) * pts + (i + 1) % pts);
-            if (flip)
-                r.faces.push_back({p0, q0, q1, p1});
-            else
-                r.faces.push_back({p0, p1, q1, q0});
+            // Wedge corners: two edges leave the lip points beside the corner in a V and the outer rings cross between
+            // them as rungs, all quads. The edge between the lip points closes the opening's end; the corner point and the
+            // rings' points straight out from it go unused (with inner rings, a triangle joins the corner to that edge).
+            const size_t nextI = (i + 1) % pts;
+            if (s.wedgeCorners && k >= lineAt && (isCorner[i] || isCorner[nextI]))
+            {
+                const size_t wc = isCorner[i] ? i : nextI, wa = (wc + pts - 1) % pts, wb = (wc + 1) % pts;
+                if (isCorner[nextI] && i == wa)
+                {
+                    if (k == lineAt && lineAt > 0)
+                        addFace({at(k, wa), at(k, wc), at(k, wb)});
+                }
+                else
+                    addFace({at(k, wa), at(k, wb), at(k + 1, wb), at(k + 1, wa)});
+                continue;
+            }
+            const Index p0 = at(k, i), p1 = at(k, nextI), q0 = at(k + 1, i), q1 = at(k + 1, nextI);
+            std::vector<Index> face = flip ? std::vector<Index>{p0, q0, q1, p1} : std::vector<Index>{p0, p1, q1, q0};
+            face.erase(std::unique(face.begin(), face.end()), face.end());
+            if (face.size() > 1 && face.front() == face.back())
+                face.pop_back();
+            if (face.size() >= 3)
+                r.faces.push_back(std::move(face));
         }
     r.sideCounts = {int(pts), std::max(0, s.rings), std::max(0, s.inner)};
     return r;
@@ -946,38 +1116,67 @@ geo::Mesh regionMesh(const geo::Mesh& src, std::span<const Index> faces)
     return out;
 }
 
-/** The point on a closed polyline nearest p. */
-glm::dvec3 closestOnLoop(std::span<const glm::dvec3> loop, const glm::dvec3& p)
+/** The point on a border nearest p. atEnd says whether it lies past an end of an open run. */
+glm::dvec3 closestOnBorder(const RegionBorder& border, const glm::dvec3& p, bool* atEnd = nullptr)
 {
-    glm::dvec3 best = loop.empty() ? p : loop[0];
-    double bestD = std::numeric_limits<double>::max();
-    for (size_t i = 0; i < loop.size(); ++i)
+    const std::vector<glm::dvec3>& pts = border.points;
+    if (atEnd)
+        *atEnd = false;
+    if (pts.size() < 2)
     {
-        const glm::dvec3& a = loop[i];
-        const glm::dvec3& b = loop[(i + 1) % loop.size()];
+        if (atEnd)
+            *atEnd = !border.closed;
+        return pts.empty() ? p : pts[0];
+    }
+    const size_t segs = border.closed ? pts.size() : pts.size() - 1;
+    glm::dvec3 best = pts[0];
+    double bestD = std::numeric_limits<double>::max();
+    for (size_t i = 0; i < segs; ++i)
+    {
+        const glm::dvec3& a = pts[i];
+        const glm::dvec3& b = pts[(i + 1) % pts.size()];
         glm::dvec3 ab = b - a;
-        double t = std::clamp(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-300), 0.0, 1.0);
-        glm::dvec3 q = a + ab * t;
+        double raw = glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-300);
+        glm::dvec3 q = a + ab * std::clamp(raw, 0.0, 1.0);
         if (double d = glm::length(q - p); d < bestD)
         {
             bestD = d;
             best = q;
+            if (atEnd)
+                *atEnd = !border.closed && ((i == 0 && raw < 0.0) || (i + 1 == segs && raw > 1.0));
         }
     }
     return best;
 }
 
-/**
- * Makes q's border run exactly through the loop points: each loop point takes the border point that is mutually nearest,
- * else splits the nearest border edge; border points left unpaired fold into a paired neighbour. False when a loop point
- * is farther than reach from q's border.
- */
-bool stitchToLoop(geo::Mesh& q, std::span<const glm::dvec3> loop, double reach)
+/** Index of the border nearest p within reach, ignoring points past the ends of open runs; -1 for none. */
+int nearestBorder(std::span<const RegionBorder> borders, const glm::dvec3& p, double reach)
 {
+    int best = -1;
+    double d = reach;
+    for (size_t i = 0; i < borders.size(); ++i)
+    {
+        bool atEnd = false;
+        double l = glm::length(closestOnBorder(borders[i], p, &atEnd) - p);
+        if (!atEnd && l < d)
+        {
+            d = l;
+            best = int(i);
+        }
+    }
+    return best;
+}
+
+} // namespace
+
+bool stitchToBorder(geo::Mesh& q, std::span<const RegionBorder> borders, size_t which, double reach)
+{
+    const std::vector<glm::dvec3>& loop = borders[which].points;
+    auto mine = [&](Index v) { return q.isBoundaryPoint(v) && nearestBorder(borders, q.position(v), reach) == int(which); };
     auto border = [&]() {
         std::vector<Index> out;
         for (Index v = 0; v < q.pointCapacity(); ++v)
-            if (q.pointValid(v) && q.isBoundaryPoint(v))
+            if (q.pointValid(v) && mine(v))
                 out.push_back(v);
         return out;
     };
@@ -1026,16 +1225,47 @@ bool stitchToLoop(geo::Mesh& q, std::span<const glm::dvec3> loop, double reach)
                 bestT = t;
             }
         }
+        // A border point with nothing near stays unjoined; the rest of the border still joins.
         if (bestEdge == geo::kInvalid || bestD > reach)
-            return false;
+            continue;
         paired[i] = q.splitEdge(bestEdge, std::clamp(bestT, 0.05, 0.95));
     }
+    const size_t joined = size_t(std::count_if(paired.begin(), paired.end(), [](Index p) { return p != geo::kInvalid; }));
+    if (joined * 2 < loop.size())
+        return false;
     std::vector<uint8_t> isPaired(q.pointCapacity(), 0);
     for (size_t i = 0; i < loop.size(); ++i)
-    {
-        q.setPosition(paired[i], loop[i]);
-        isPaired[paired[i]] = 1;
-    }
+        if (paired[i] != geo::kInvalid)
+        {
+            q.setPosition(paired[i], loop[i]);
+            isPaired[paired[i]] = 1;
+        }
+    // Every unpaired point along this border folds into the paired point nearer along the border, so runs of them close up too.
+    std::vector<uint8_t> along(q.pointCapacity(), 0);
+    for (Index v : border())
+        along[v] = 1;
+    auto walk = [&](Index from, Index first, double& length) {
+        Index prev = from, cur = first;
+        length = glm::length(q.position(cur) - q.position(from));
+        for (int step = 0; step < 256 && !isPaired[cur]; ++step)
+        {
+            // Folding a long run would drag faces across the seam into a fan; it stays a gap instead.
+            if (!along[cur] || length > reach)
+                return geo::kInvalid;
+            Index next = geo::kInvalid;
+            q.forEachPointEdge(cur, [&](Index e) {
+                Index w = q.edgeOtherPoint(e, cur);
+                if (next == geo::kInvalid && q.isBoundaryEdge(e) && w != prev)
+                    next = w;
+            });
+            if (next == geo::kInvalid)
+                return geo::kInvalid;
+            length += glm::length(q.position(next) - q.position(cur));
+            prev = cur;
+            cur = next;
+        }
+        return isPaired[cur] ? cur : geo::kInvalid;
+    };
     std::vector<Index> target(q.pointCapacity(), geo::kInvalid);
     for (Index v : border())
         if (!isPaired[v])
@@ -1043,10 +1273,12 @@ bool stitchToLoop(geo::Mesh& q, std::span<const glm::dvec3> loop, double reach)
             Index into = geo::kInvalid;
             double d = std::numeric_limits<double>::max();
             q.forEachPointEdge(v, [&](Index e) {
-                Index w = q.edgeOtherPoint(e, v);
-                if (q.isBoundaryEdge(e) && isPaired[w] && q.edgeLength(e) < d)
+                if (!q.isBoundaryEdge(e))
+                    return;
+                double length = 0.0;
+                if (Index w = walk(v, q.edgeOtherPoint(e, v), length); w != geo::kInvalid && length < d)
                 {
-                    d = q.edgeLength(e);
+                    d = length;
                     into = w;
                 }
             });
@@ -1056,7 +1288,6 @@ bool stitchToLoop(geo::Mesh& q, std::span<const glm::dvec3> loop, double reach)
     geo::weldPoints(q, target);
     return true;
 }
-} // namespace
 
 GenResult generateRegion(const RegionSpec& s, const GenContext& ctx)
 {
@@ -1091,39 +1322,44 @@ GenResult generateRegion(const RegionSpec& s, const GenContext& ctx)
         r.error = "about " + std::to_string(int64_t(estimate)) + " faces is over the region limit of 50000. Lower Faces or raise Edge Length";
         return r;
     }
+    const std::vector<RegionBorder>& borders = s.borders;
     QuadRemeshOptions o;
     o.targetEdgeLength = edge;
     o.guides = s.guides;
     o.timeout = ctx.timeout;
     o.adaptivity = 0.0;
     o.pureQuads = false;
-    if (s.border.size() >= 3)
+    const double reach = edge * 1.5;
+    if (!borders.empty())
     {
-        // The region's jagged border is slid onto the retopo loop, and each loop point claims a source point to pin.
-        std::vector<Index> borderPts;
+        // The region's jagged border is slid onto the retopo borders beside it, and each border point claims a source point to pin.
+        std::vector<std::vector<Index>> owned(borders.size());
         for (Index p = 0; p < source.pointCapacity(); ++p)
             if (source.pointValid(p) && source.isBoundaryPoint(p))
-                borderPts.push_back(p);
-        for (Index p : borderPts)
-            source.setPosition(p, closestOnLoop(s.border, source.position(p)));
+                if (int b = nearestBorder(borders, source.position(p), reach); b >= 0)
+                {
+                    owned[b].push_back(p);
+                    source.setPosition(p, closestOnBorder(borders[b], source.position(p)));
+                }
         std::vector<uint8_t> taken(source.pointCapacity(), 0);
-        for (const glm::dvec3& lp : s.border)
-        {
-            Index best = geo::kInvalid;
-            double d = std::numeric_limits<double>::max();
-            for (Index p : borderPts)
-                if (!taken[p])
-                    if (double l = glm::length(source.position(p) - lp); l < d)
-                    {
-                        d = l;
-                        best = p;
-                    }
-            if (best == geo::kInvalid)
-                break;
-            taken[best] = 1;
-            source.setPosition(best, lp);
-            o.pinnedPoints.push_back(lp);
-        }
+        for (size_t b = 0; b < borders.size(); ++b)
+            for (const glm::dvec3& lp : borders[b].points)
+            {
+                Index best = geo::kInvalid;
+                double d = reach;
+                for (Index p : owned[b])
+                    if (!taken[p])
+                        if (double l = glm::length(source.position(p) - lp); l < d)
+                        {
+                            d = l;
+                            best = p;
+                        }
+                if (best == geo::kInvalid)
+                    continue;
+                taken[best] = 1;
+                source.setPosition(best, lp);
+                o.pinnedPoints.push_back(lp);
+            }
     }
     QuadRemeshResult q = quadRemesh(source, o);
     if (!q.ok())
@@ -1131,11 +1367,12 @@ GenResult generateRegion(const RegionSpec& s, const GenContext& ctx)
         r.error = q.error;
         return r;
     }
-    if (s.border.size() >= 3 && !stitchToLoop(q.mesh, s.border, o.targetEdgeLength * 1.5))
-    {
-        r.error = "couldn't join the region to the border around it. Try an edge length closer to the border's";
-        return r;
-    }
+    for (size_t b = 0; b < borders.size(); ++b)
+        if (!stitchToBorder(q.mesh, borders, b, reach))
+        {
+            r.error = "couldn't join the region to the border around it. Try an edge length closer to the border's";
+            return r;
+        }
     q.mesh.compact();
     std::vector<Index> map(q.mesh.pointCapacity(), geo::kInvalid);
     for (Index p = 0; p < q.mesh.pointCapacity(); ++p)
@@ -1145,10 +1382,11 @@ GenResult generateRegion(const RegionSpec& s, const GenContext& ctx)
             r.positions.push_back(q.mesh.position(p));
         }
     r.fixed.assign(r.positions.size(), 0);
-    for (const glm::dvec3& lp : s.border)
-        for (size_t i = 0; i < r.positions.size(); ++i)
-            if (r.positions[i] == lp)
-                r.fixed[i] = 1;
+    for (const RegionBorder& b : borders)
+        for (const glm::dvec3& lp : b.points)
+            for (size_t i = 0; i < r.positions.size(); ++i)
+                if (r.positions[i] == lp)
+                    r.fixed[i] = 1;
     for (Index f = 0; f < q.mesh.faceCapacity(); ++f)
         if (q.mesh.faceValid(f))
         {

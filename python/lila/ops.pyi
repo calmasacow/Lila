@@ -9040,6 +9040,41 @@ def retopoDrawSetReference(mesh: str | None = None, reference: str | None = None
         create: Create the mesh if it doesn't exist (taking the reference's symmetry). Default False.
     """
 
+def retopoFillRest(preset: str | None = None, method: str | None = None, targetFaces: int | None = None, countTolerance: float | None = None, timeout: float | None = None, targetEdgeLength: float | None = None, adaptivity: float | None = None, useHardEdges: bool | None = None, sharpAngle: float | None = None, symmetry: str | None = None, middleSmoothing: float | None = None, guides: Sequence[Any] | None = None, guidePoints: Sequence[Any] | None = None, featureGuides: Sequence[Any] | None = None, featureGuidePoints: Sequence[Any] | None = None, densityHandles: Sequence[Any] | None = None, pureQuads: bool | None = None, jointDensity: float | None = None, jointDensityReach: float | None = None, jointPoleAvoidance: float | None = None, edgesAround: int | None = None, resolveGaps: bool | None = None, poles: Sequence[Any] | None = None, mesh: str | None = None, reference: str | None = None, create: bool | None = None, relaxIterations: int | None = None, growBorders: bool | None = None, growRows: int | None = None) -> Any:
+    """Topology: Quad Remesh the reference while keeping the retopo faces already built. The remesh lays an edge loop on every open border of the retopo mesh and matches its density there, then the faces over existing retopo go and the rest is welded along those borders. Target Faces counts the whole reference, as in Quad Remesh. symmetry=auto follows the retopo mesh's symmetry. Returns {mesh, faces, borders, metrics}.
+
+    Args:
+        preset: Starting settings for what the mesh is for: gameCharacter, midPoly, hero, stylized, hardSurface, prop. Can also be the name of a preset saved from the option box. Flags set to other than their default win. Default 'none'.
+        method: With flow, quads follow the shape and loops run unbroken between a few poles. grid is a straight grid over an open sheet seen from one side (terrain tiles, panels), flow otherwise. One of 'flow', 'grid'. Default 'flow'.
+        targetFaces: Approximate face count. Default 3000.
+        countTolerance: Retry at a corrected size until the face count is within this fraction of targetFaces; 0 takes the first try. Default 0.1.
+        timeout: Seconds before giving up with an error saying how far it got, leaving the scene as it was; 0 waits until done or aborted. Default 0.0.
+        targetEdgeLength: Edge length, cm. Overrides targetFaces when positive. Default 0.0.
+        adaptivity: 0 uniform, 1 much denser where curved. Painted point 'density' multiplies it. Default 0.25.
+        useHardEdges: Follow edges marked hard. Default True.
+        sharpAngle: Also follow creases sharper than this, degrees. Negative turns it off. Default 40.0.
+        symmetry: auto follows the retopo mesh's symmetry; off, x, y or z remesh half and mirror. One of 'auto', 'off', 'x', 'y', 'z'. Default 'auto'.
+        middleSmoothing: With symmetry, fills a groove along the middle edge loop (a sternum, a spine) so the rows cross it level: 0 follows the source, 1 smooths six faces either side. Default 0.0.
+        guides: Curves, or meshes whose edges trace lines, that the edge flow turns to follow. Draw them on the mesh with Curves > Pencil Curve (S draws on the surface).
+        guidePoints: Guide polylines as lists of world [x, y, z].
+        featureGuides: Curves, or meshes whose edges trace lines, that get an edge loop laid exactly on them, like a hard edge. Draw them as for guides.
+        featureGuidePoints: Feature guide polylines as lists of world [x, y, z].
+        densityHandles: Local face size as {position: world [x, y, z], radius, scale}: scale times the edge length at the centre (0.35 to 2.8), easing out to the radius.
+        pureQuads: All quads. False allows a few triangles and pentagons. Default True.
+        jointDensity: Extra faces at joints, armpits and finger webs, where the mesh bends: 0 none, 1 about three times as dense there. Default 0.0.
+        jointDensityReach: How far Joint Density's extra faces reach from a fold, in faces. Lower keeps them tight to the joint. Default 6.0.
+        jointPoleAvoidance: Keeps poles out of joints, armpits and finger webs. Higher pushes them further onto flatter parts. 0 is off. Default 30.0.
+        edgesAround: Thin round parts of a closed shape, like fingers, get at least this many edges round them, at the cost of faces elsewhere; 0 off. Default 12.
+        resolveGaps: Finer where the surface comes close to itself across a gap (a ball in a pocket), so the gap isn't bridged. It adds faces. Default True.
+        poles: The poles the edge flow turns at, as {position: world [x, y, z], valence: 3 or 5}, and nowhere else. Start from retopoPoles. On a closed shell (4 - valence) must sum to what retopoPoles reports.
+        mesh: Retopo mesh.
+        reference: Reference mesh, connected so the topology tools resume on this pair later.
+        create: Create the retopo mesh if it doesn't exist. Default False.
+        relaxIterations: Tangential relax passes on the surface. Default 6.
+        growBorders: Grow rows out from each retopo border first, keeping its point count, until they reach the remesh's edge length or meet other faces. The hand-built loops carry on instead of stopping at a seam. Default True.
+        growRows: Most rows grown from a border. Default 16.
+    """
+
 def retopoPoles(*objects: Any, preset: str | None = None, method: str | None = None, targetFaces: int | None = None, countTolerance: float | None = None, timeout: float | None = None, targetEdgeLength: float | None = None, adaptivity: float | None = None, useHardEdges: bool | None = None, sharpAngle: float | None = None, symmetry: str | None = None, middleSmoothing: float | None = None, guides: Sequence[Any] | None = None, guidePoints: Sequence[Any] | None = None, featureGuides: Sequence[Any] | None = None, featureGuidePoints: Sequence[Any] | None = None, densityHandles: Sequence[Any] | None = None, pureQuads: bool | None = None, jointDensity: float | None = None, jointDensityReach: float | None = None, jointPoleAvoidance: float | None = None, edgesAround: int | None = None, resolveGaps: bool | None = None, poles: Sequence[Any] | None = None) -> Any:
     """The poles quadRemesh's edge flow would turn at with these options, without remeshing: where each one is and its valence (3 or 5). Move, add or remove them and pass them back as quadRemesh(poles=...). Also returns, per closed shell, what (4 - valence) over its poles has to sum to.
 

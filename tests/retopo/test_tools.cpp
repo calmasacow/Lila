@@ -473,7 +473,7 @@ TEST_CASE("retopo draw resumes on its retopo mesh after save and load")
     UndoStack::get().clear();
 }
 
-TEST_CASE("retopo draw: a new retopo mesh gets a draw offset sized to its reference")
+TEST_CASE("retopo draw: a new retopo mesh gets a 1 cm draw offset")
 {
     scene::Graph& g = scene::Graph::current();
     g.clear();
@@ -483,7 +483,7 @@ TEST_CASE("retopo draw: a new retopo mesh gets a draw offset sized to its refere
 
     ops::execute("retopoDrawSetReference", {{"mesh", "ref_retopo"}, {"reference", "ref"}, {"create", true}});
     const double offset = g.find("ref_retopo")->as<double>(scene::MeshNode::kDrawOffset);
-    CHECK(offset == doctest::Approx(std::sqrt(3.0) * 200.0 * 0.002));
+    CHECK(offset == doctest::Approx(1.0));
 
     // Retargeting an existing retopo mesh keeps the offset it was given.
     ops::execute("setAttr", {{"args", {"ref_retopo.drawOffset", 1.5}}});

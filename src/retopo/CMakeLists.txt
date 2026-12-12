@@ -8,6 +8,7 @@ lila_module(lila_retopo Scene
     CommandArgs.h
     Construct.cpp
     Construct.h
+    FillRest.cpp
     Field.cpp
     Generators.cpp
     Grid.cpp

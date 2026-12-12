@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <numeric>
 #include <set>
 
@@ -1134,17 +1135,17 @@ bool TopologyTool::runRegion()
             guides.push_back(vecListJson(mirrored));
         }
     }
-    // A retopo border loop lying along the region's edge is what the region stitches to.
-    json border = json::array();
+    // The runs of retopo border along the region's edge are what the region stitches to.
+    json borders = json::array();
     if (mRetopo)
     {
         std::vector<uint8_t> seen(mRetopo->pointCapacity(), 0);
-        for (Index p = 0; p < mRetopo->pointCapacity() && border.empty(); ++p)
+        for (Index p = 0; p < mRetopo->pointCapacity(); ++p)
         {
             if (!mRetopo->pointValid(p) || !mRetopo->isBoundaryPoint(p) || seen[p])
                 continue;
             BorderLoop loop = borderThrough(p);
-            int near = 0;
+            std::vector<uint8_t> near(loop.points.size(), 0);
             for (size_t i = 0; i < loop.points.size(); ++i)
             {
                 seen[loop.points[i]] = 1;
@@ -1157,14 +1158,18 @@ bool TopologyTool::runRegion()
                             Index g = mRefWorldMesh.oppositeFace(mRefWorldMesh.cornerEdge(corner), c.face);
                             marked |= g != kInvalid && g < mRegion.size() && mRegion[g];
                         });
-                    near += marked;
+                    near[i] = marked;
                 }
             }
-            if (loop.closed && loop.points.size() >= 3 && near >= int(loop.points.size() * 8 / 10))
-                border = vecListJson(loop.world);
+            retopo::RegionBorder whole;
+            whole.points = loop.world;
+            whole.closed = loop.closed;
+            for (const retopo::RegionBorder& run : retopo::borderRuns(whole, near))
+                if (run.points.size() >= (run.closed ? 3u : 2u))
+                    borders.push_back({{"points", vecListJson(run.points)}, {"closed", run.closed}});
         }
     }
-    json spec = {{"faces", faces}, {"referenceFaces", mRefWorldMesh.numFaces()}, {"edgeLength", edge}, {"guides", guides}, {"border", border}};
+    json spec = {{"faces", faces}, {"referenceFaces", mRefWorldMesh.numFaces()}, {"edgeLength", edge}, {"guides", guides}, {"borders", borders}};
     if (!createConstruct(ConstructKind::Region, spec, edge))
         return false;
     clearRegion();
@@ -1478,6 +1483,38 @@ bool TopologyTool::wheelConstruct(int id, int delta, bool second, QPointF px, co
             break;
         }
     });
+}
+
+std::string TopologyTool::wheelReadout(int id, bool second) const
+{
+    const retopo::ConstructRecord* rec = record(id);
+    if (!rec)
+        return {};
+    auto count = [&](size_t i) { return i < rec->counts.size() ? rec->counts[i] : 0; };
+    const json& spec = rec->spec;
+    switch (rec->kind)
+    {
+    case ConstructKind::Patch:
+    {
+        if (second)
+            return "Variant " + std::to_string(spec.value("variant", 0));
+        std::string sides;
+        for (int c : rec->counts)
+            sides += (sides.empty() ? "" : " x ") + std::to_string(c);
+        return sides + " edges";
+    }
+    case ConstructKind::Strip:
+    case ConstructKind::Bridge: return second ? std::to_string(count(1)) + " across" : std::to_string(count(0)) + " along";
+    case ConstructKind::Stroke: return std::to_string(spec.value("divisions", 8)) + " edges";
+    case ConstructKind::Sweep: return second ? std::to_string(count(0)) + " rows" : "Span " + std::to_string(spec.value("span", 1));
+    case ConstructKind::Region: return std::to_string(count(0)) + " faces";
+    case ConstructKind::Loops: return second ? std::to_string(spec.value("rings", 3)) + " rings" : std::to_string(count(0)) + " points";
+    case ConstructKind::Cylinder:
+        if (second)
+            return std::format("Row density {:.1f}", spec.value("rowDensity", 1.0));
+        return std::to_string(spec.value("points", 8)) + " points";
+    }
+    return {};
 }
 
 // Drawing constructs' own controls

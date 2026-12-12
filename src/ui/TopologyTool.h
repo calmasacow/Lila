@@ -215,6 +215,11 @@ private:
     int wheelTarget(QPointF px, const ViewInfo& view) const;
     int mWheelId = 0;
     double mWheelAt = -1e9;
+    /** What the last wheel step set ("36 points"), shown beside the cursor for a moment. */
+    std::string mReadout;
+    double mReadoutUntil = -1e9;
+    /** The count a wheel step just set on a construct, as the readout shows it. */
+    std::string wheelReadout(int id, bool second) const;
     int pickKnot(QPointF px, const ViewInfo& view, int* construct, double reachPx = 9.0) const;
     int pickHandle(QPointF px, const ViewInfo& view) const;
     int pickGuide(QPointF px, const ViewInfo& view) const;
@@ -355,6 +360,9 @@ private:
 /** Whether the retopo tools draw their reference see-through (X-Ray Reference). */
 LILA_UI_API bool xrayReference();
 LILA_UI_API void setXrayReference(bool on);
+/** Whether the retopo tools draw the Pencil guides (on by default). The Pencil always shows them. */
+LILA_UI_API bool showGuides();
+LILA_UI_API void setShowGuides(bool on);
 /** Whether the retopo tools draw the reference's wireframe and selection highlight (Reference Wireframe, off by default). */
 LILA_UI_API bool referenceWire();
 LILA_UI_API void setReferenceWire(bool on);

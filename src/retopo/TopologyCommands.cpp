@@ -157,7 +157,11 @@ void mapSpec(json& spec, ConstructKind kind, const std::function<glm::dvec3(cons
             }
         break;
     case ConstructKind::Region:
-        points(spec["border"]);
+        if (spec.contains("border"))
+            points(spec["border"]);
+        if (spec.contains("borders"))
+            for (json& b : spec["borders"])
+                points(b.is_object() ? b["points"] : b);
         if (spec.contains("guides"))
             for (json& g : spec["guides"])
                 points(g);
@@ -343,7 +347,17 @@ ConstructSpec parseConstructSpec(ConstructKind kind, const json& s)
         p.targetFaces = s.value("targetFaces", 0);
         for (const json& g : s.value("guides", json::array()))
             p.guides.push_back(toVecs(g, "guides"));
-        p.border = toVecs(s.value("border", json::array()), "border");
+        // "border" is one whole loop; "borders" lists loops ([[x, y, z], ...]) or runs ({points, closed}).
+        if (std::vector<glm::dvec3> one = toVecs(s.value("border", json::array()), "border"); one.size() >= 3)
+            p.borders.push_back({std::move(one), true});
+        for (const json& b : s.value("borders", json::array()))
+        {
+            RegionBorder rb;
+            rb.points = toVecs(b.is_object() ? b.value("points", json::array()) : b, "borders");
+            rb.closed = b.is_object() ? b.value("closed", true) : true;
+            if (rb.points.size() >= (rb.closed ? 3u : 2u))
+                p.borders.push_back(std::move(rb));
+        }
         return p;
     }
     case ConstructKind::Loops:
@@ -360,6 +374,8 @@ ConstructSpec parseConstructSpec(ConstructKind kind, const json& s)
         p.inner = s.value("inner", 0);
         p.spacing = s.value("spacing", 0.0);
         p.width = s.value("width", 0.0);
+        p.pinchCorners = s.value("pinchCorners", false);
+        p.wedgeCorners = s.value("wedgeCorners", false);
         return p;
     }
     }
@@ -587,7 +603,9 @@ void registerTopologyCommands()
             if (!gen.faces.empty() && st.faces.empty())
                 throw CommandError(std::string("retopoConstruct ") + constructKindName(kind) +
                                    ": every face would overlap existing faces or make a non-manifold edge");
-            if (int steps = std::clamp(a.get<int>("settle"), 0, 1000); steps > 0 && surface && !st.movable.empty())
+            // Loops are laid out exactly (straight edges across the rings, set ring spacing); relaxing them pulls the corners
+            // in and skews the edges across, so they are left as generated.
+            if (int steps = std::clamp(a.get<int>("settle"), 0, 1000); steps > 0 && surface && !st.movable.empty() && kind != ConstructKind::Loops)
             {
                 std::vector<uint8_t> active(m.pointCapacity(), 0);
                 for (Index p : st.movable)

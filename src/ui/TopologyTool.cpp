@@ -41,6 +41,7 @@ constexpr const char* kQualityPref = "/topology/qualityOverlay";
 constexpr const char* kXrayPref = "/topology/xrayReference";
 constexpr float kXrayOpacity = 0.35f;
 constexpr const char* kReferenceWirePref = "/topology/referenceWire";
+constexpr const char* kShowGuidesPref = "/topology/showGuides";
 constexpr const char* kEvenSizePref = "/topology/relax/evenSize";
 constexpr const char* kSquarenessPref = "/topology/relax/squareness";
 constexpr const char* kStiffnessPref = "/topology/relax/stiffness";
@@ -1235,7 +1236,14 @@ bool TopologyTool::wheel(QWheelEvent* e, const ViewInfo& view)
     }
     mWheelId = id;
     mWheelAt = now;
-    return wheelConstruct(id, notches, alt, px, view);
+    const bool changed = wheelConstruct(id, notches, alt, px, view);
+    if (changed)
+    {
+        mReadout = wheelReadout(id, alt);
+        mReadoutUntil = now + 1.5;
+        QTimer::singleShot(1600, [] { viewportTools::requestRedraw(); });
+    }
+    return changed;
 }
 
 int TopologyTool::wheelTarget(QPointF px, const ViewInfo& view) const
@@ -1468,6 +1476,14 @@ void setXrayReference(bool on)
     viewportTools::requestRedraw();
 }
 
+bool showGuides() { return PrefStore::get().value<bool>("general", kShowGuidesPref, true); }
+
+void setShowGuides(bool on)
+{
+    PrefStore::get().set("general", kShowGuidesPref, on);
+    viewportTools::requestRedraw();
+}
+
 bool referenceWire() { return PrefStore::get().value<bool>("general", kReferenceWirePref, false); }
 
 void setReferenceWire(bool on)
@@ -1582,6 +1598,8 @@ void drawVisiblePolyline(OverlayPainter& p, const ViewInfo& view, const std::vec
 
 void TopologyTool::drawGuides(OverlayPainter& p, const ViewInfo& view) const
 {
+    if (!showGuides() && mMode != TopoMode::Pencil)
+        return;
     drawRetopoGuides(
         p, view, mGuides,
         [this](const glm::dvec3& w) { return mSymmetry ? std::vector<glm::dvec3>{mSymmetry->reflect(w)} : std::vector<glm::dvec3>{}; },
@@ -1823,6 +1841,9 @@ void TopologyTool::draw(render::FrameState& s, OverlayPainter& p, const ViewInfo
     drawGuides(p, view);
     drawConstructs(s, p, view, here);
     drawQuality(p, view);
+    if (here && !mReadout.empty() &&
+        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() < mReadoutUntil)
+        p.label(mCursor + QPointF(18.0, -14.0), QString::fromStdString(mReadout));
 
     if (here && !mStrokePx.empty() && (mDrag == Drag::Stroke || mDrag == Drag::Erase) && mMode != TopoMode::Region)
     {
@@ -2052,6 +2073,16 @@ void registerTopologyActions()
         .keywords = {"xray", "x-ray", "see-through", "transparent", "ghost"},
     });
     actions::add({
+        .id = "topo.showGuides",
+        .label = "Show Guides",
+        .category = "Topology",
+        .run = [] { setShowGuides(!showGuides()); },
+        .doc = "Shows the Pencil guides while a topology tool runs. The Pencil shows them either way.",
+        .python = "lila.prefs.set(\"general\", \"/topology/showGuides\", False)",
+        .checked = [] { return showGuides(); },
+        .keywords = {"guides", "pencil", "hide", "show", "lines", "planning"},
+    });
+    actions::add({
         .id = "topo.referenceWire",
         .label = "Reference Wireframe",
         .category = "Topology",
@@ -2073,6 +2104,26 @@ void registerTopologyActions()
         },
         .doc = "Auto retopologises the area marked with Auto Region and stitches it to the retopo faces around it.",
         .python = "lila.ui.run_action(\"topo.runRegion\")",
+    });
+    actions::add({
+        .id = "topo.fillRest",
+        .label = "Fill Rest",
+        .category = "Topology",
+        .run = [] {
+            std::optional<retopo::RetopoDrawTargets> t = retopoSession();
+            scene::Node* n = t ? findNode(t->retopo) : nullptr;
+            if (!n)
+            {
+                log::warn("Fill Rest: start a retopo mesh on a reference first");
+                return;
+            }
+            runUiWithOptions("retopoFillRest", {{"mesh", n->path()}});
+        },
+        .doc = "Quad Remeshes the reference around the retopo faces you built, with Quad Remesh's settings. The remesh follows the "
+               "Pencil guides and is welded to your faces along their borders.",
+        .python = "retopoFillRest()",
+        .command = "retopoFillRest",
+        .keywords = {"auto", "fill", "remaining", "rest", "finish", "complete", "uncovered", "region"},
     });
 }
 } // namespace lila::ui

@@ -9,10 +9,13 @@
 #include "core/Progress.h"
 #include "curve/CurveNodes.h"
 #include "curve/Tessellate.h"
+#include "geo/Knife.h"
 #include "geo/Ops.h"
 #include "geo/Symmetry.h"
 #include "geo/Topology.h"
 #include "retopo/CommandArgs.h"
+#include "retopo/Construct.h"
+#include "retopo/LiveRelax.h"
 #include "retopo/Retopo.h"
 #include "retopo/TopologyCommands.h"
 #include "scene/Components.h"
@@ -25,6 +28,7 @@
 #include <glm/gtc/matrix_inverse.hpp>
 
 #include <algorithm>
+#include <format>
 #include <map>
 #include <optional>
 
@@ -468,13 +472,193 @@ Index addOrientedFace(geo::Mesh& m, std::vector<Index> pts)
     return m.addFace(pts);
 }
 
-/** A new retopo mesh's drawOffset: enough to clear the reference where it bulges between the new mesh's vertices. */
-double defaultDrawOffset(Graph& g, const Node& reference)
+/** Minimum corner angle of a polygon, degrees. */
+double polygonMinAngle(const geo::Mesh& m, std::span<const Index> pts)
 {
-    g.evaluate();
-    const geo::Bounds b = scene::worldBounds(g, reference.id());
-    return glm::length(b.size()) * 0.002;
+    double worst = 180.0;
+    for (size_t i = 0; i < pts.size(); ++i)
+    {
+        const glm::dvec3 b = m.position(pts[i]);
+        const glm::dvec3 u = m.position(pts[(i + pts.size() - 1) % pts.size()]) - b, v = m.position(pts[(i + 1) % pts.size()]) - b;
+        if (glm::length(u) > 1e-12 && glm::length(v) > 1e-12)
+            worst = std::min(worst, glm::degrees(std::acos(std::clamp(glm::dot(u, v) / (glm::length(u) * glm::length(v)), -1.0, 1.0))));
+    }
+    return worst;
 }
+
+/** The quads an even polygon splits into with the best worst corner, by cutting a quad off it at a time. */
+std::vector<std::vector<Index>> bestQuads(const geo::Mesh& m, const std::vector<Index>& poly, double& worst)
+{
+    if (poly.size() == 4)
+    {
+        worst = polygonMinAngle(m, poly);
+        return {poly};
+    }
+    std::vector<std::vector<Index>> best;
+    worst = -1.0;
+    for (size_t i = 0; i < poly.size(); ++i)
+    {
+        std::vector<Index> quad, rest;
+        for (size_t k = 0; k < 4; ++k)
+            quad.push_back(poly[(i + k) % poly.size()]);
+        for (size_t k = 3; k <= poly.size(); ++k)
+            rest.push_back(poly[(i + k) % poly.size()]);
+        double restWorst = 0.0;
+        std::vector<std::vector<Index>> split = bestQuads(m, rest, restWorst);
+        const double w = std::min(polygonMinAngle(m, quad), restWorst);
+        if (w > worst)
+        {
+            worst = w;
+            split.push_back(quad);
+            best = std::move(split);
+        }
+    }
+    return best;
+}
+
+/**
+ * Merges each new pentagon with a neighbouring triangle or pentagon and splits the pair into quads, where the quads come
+ * out no worse than 25 degrees at a corner. Faces below handFaces are the artist's and stay.
+ */
+void pairOddFaces(geo::Mesh& m, Index handFaces)
+{
+    for (Index f = handFaces; f < m.faceCapacity(); ++f)
+    {
+        if (!m.faceValid(f) || m.faceSize(f) != 5)
+            continue;
+        const std::vector<Index> a = m.facePoints(f);
+        for (size_t k = 0; k < a.size(); ++k)
+        {
+            const Index u = a[k], v = a[(k + 1) % a.size()];
+            const Index e = m.findEdge(u, v);
+            if (e == geo::kInvalid || m.edgeFaceCount(e) != 2)
+                continue;
+            Index g = geo::kInvalid;
+            m.forEachEdgeCorner(e, [&](Index c) {
+                if (m.cornerFace(c) != f)
+                    g = m.cornerFace(c);
+            });
+            if (g == geo::kInvalid || g < handFaces || (m.faceSize(g) != 3 && m.faceSize(g) != 5))
+                continue;
+            std::vector<Index> b = m.facePoints(g);
+            // One shared edge only, or the merged outline would run back over itself.
+            if (std::count_if(b.begin(), b.end(), [&](Index p) { return std::find(a.begin(), a.end(), p) != a.end(); }) != 2)
+                continue;
+            std::vector<Index> merged;
+            for (size_t i = 0; i < a.size(); ++i)
+                merged.push_back(a[(k + 1 + i) % a.size()]);
+            const size_t at = size_t(std::find(b.begin(), b.end(), u) - b.begin());
+            for (size_t i = 1; i + 1 < b.size(); ++i)
+                merged.push_back(b[(at + i) % b.size()]);
+            double worst = 0.0;
+            const std::vector<std::vector<Index>> quads = bestQuads(m, merged, worst);
+            if (worst < 25.0)
+                continue;
+            // The split's inner edges must not raise any point to six edges or more.
+            std::map<Index, int> gain{{u, -1}, {v, -1}};
+            for (const std::vector<Index>& q : quads)
+                for (size_t i = 0; i < 4; ++i)
+                {
+                    const Index p0 = q[i], p1 = q[(i + 1) % 4];
+                    const size_t i0 = size_t(std::find(merged.begin(), merged.end(), p0) - merged.begin());
+                    if (merged[(i0 + 1) % merged.size()] != p1 && merged[(i0 + merged.size() - 1) % merged.size()] != p1)
+                        ++gain[p0];
+                }
+            if (std::any_of(gain.begin(), gain.end(), [&](const auto& g2) { return g2.second > 0 && int(m.pointValence(g2.first)) + g2.second >= 6; }))
+                continue;
+            m.removeFace(f);
+            m.removeFace(g);
+            for (const std::vector<Index>& q : quads)
+                m.addFace(q);
+            break;
+        }
+    }
+    m.removeAllLoose();
+}
+
+/**
+ * Welds a new point into any other point of one of its faces closer than minLength (a built point when there is one),
+ * so a seam point the stitch left a hair from its partner doesn't leave a sliver or folded face.
+ */
+void weldShortEdges(geo::Mesh& m, Index handPoints, double minLength)
+{
+    std::vector<Index> target(m.pointCapacity(), geo::kInvalid);
+    std::vector<uint8_t> touched(m.pointCapacity(), 0);
+    bool any = false;
+    for (Index f = 0; f < m.faceCapacity(); ++f)
+    {
+        if (!m.faceValid(f))
+            continue;
+        const std::vector<Index> pts = m.facePoints(f);
+        for (size_t i = 0; i < pts.size(); ++i)
+            for (size_t j = i + 1; j < pts.size(); ++j)
+            {
+                Index a = pts[i], b = pts[j];
+                if ((a < handPoints && b < handPoints) || touched[a] || touched[b])
+                    continue;
+                if (glm::length(m.position(a) - m.position(b)) >= minLength)
+                    continue;
+                if (a < handPoints || (b >= handPoints && a < b))
+                    std::swap(a, b);
+                target[a] = b;
+                touched[a] = touched[b] = 1;
+                any = true;
+            }
+    }
+    if (any)
+    {
+        geo::weldPoints(m, target);
+        m.removeAllLoose();
+    }
+}
+
+/**
+ * Evens out the faces where the remesh, the grown rows and the zipped strips meet: thin or odd-sided faces and two rings
+ * of points round them, on the reference. Points the artist built (below handPoints) stay put.
+ */
+void relaxSeams(geo::Mesh& m, const geo::Mesh& reference, const glm::dmat4& refToRetopo, Index handPoints, double edge)
+{
+    std::vector<uint8_t> active(m.pointCapacity(), 0);
+    for (Index f = 0; f < m.faceCapacity(); ++f)
+    {
+        if (!m.faceValid(f))
+            continue;
+        const std::vector<Index> pts = m.facePoints(f);
+        double worst = 180.0;
+        for (size_t i = 0; i < pts.size(); ++i)
+        {
+            const glm::dvec3 a = m.position(pts[(i + pts.size() - 1) % pts.size()]), b = m.position(pts[i]), c = m.position(pts[(i + 1) % pts.size()]);
+            const glm::dvec3 u = a - b, v = c - b;
+            if (glm::length(u) > 1e-12 && glm::length(v) > 1e-12)
+                worst = std::min(worst, glm::degrees(std::acos(std::clamp(glm::dot(u, v) / (glm::length(u) * glm::length(v)), -1.0, 1.0))));
+        }
+        if (pts.size() != 4 || worst < 40.0)
+            for (Index p : pts)
+                active[p] = 1;
+    }
+    for (int ring = 0; ring < 2; ++ring)
+    {
+        std::vector<uint8_t> grown = active;
+        for (Index p = 0; p < m.pointCapacity(); ++p)
+            if (active[p] && m.pointValid(p))
+                m.forEachPointEdge(p, [&](Index e) { grown[m.edgeOtherPoint(e, p)] = 1; });
+        active = std::move(grown);
+    }
+    for (Index p = 0; p < handPoints && p < active.size(); ++p)
+        active[p] = 0;
+    geo::Mesh surface = reference;
+    surface.compact();
+    for (glm::dvec3& q : surface.positions())
+        q = glm::dvec3(refToRetopo * glm::dvec4(q, 1.0));
+    const geo::MeshBvh bvh(surface);
+    LiveRelaxOptions o;
+    o.targetLength = edge;
+    o.evenSize = 0.3;
+    settleMesh(m, &bvh, o, 30, active);
+}
+
+/** A new retopo mesh's drawOffset, cm: enough to clear the reference where it bulges between the new mesh's vertices. */
+constexpr double kDefaultDrawOffset = 1.0;
 
 /** The retopo mesh, created on demand. With reference=, that mesh's outMesh is connected as its Retopo Draw reference. */
 Node& retopoDrawTarget(const Args& a, const char* cmd, bool create)
@@ -522,7 +706,7 @@ Node& retopoDrawTarget(const Args& a, const char* cmd, bool create)
                              int(MeshNode::kRadialMirror), int(MeshNode::kRadialPhase)})
                 g.setValue({n->id(), attr, -1}, ref->value(attr));
         if (created || (firstReference && scene::drawOffset(*n) == 0.0))
-            g.setValue({n->id(), MeshNode::kDrawOffset, -1}, defaultDrawOffset(g, *ref));
+            g.setValue({n->id(), MeshNode::kDrawOffset, -1}, kDefaultDrawOffset);
     }
     return *n;
 }
@@ -655,6 +839,323 @@ void registerCommands()
             if (o.poles)
                 result["poles"] = std::move(poles);
             return result;
+        },
+    });
+
+    {
+        namespace opt = ops::options;
+        opt::Override o = opt::findOverride("retopoFillRest") ? *opt::findOverride("retopoFillRest") : opt::Override{};
+        o.hidden = {"preset", "mesh", "reference", "create", "method", "guides", "guidePoints", "featureGuides", "featureGuidePoints", "densityHandles", "poles"};
+        o.docs = "topology";
+        for (const RemeshPreset& p : remeshPresets())
+            o.fills.push_back({p.label, p.tip, [values = p.values] { return values; }});
+        opt::setOverride("retopoFillRest", o);
+    }
+
+    ops::registerCommand({
+        .name = "retopoFillRest",
+        .doc = "Topology: Quad Remesh the reference while keeping the retopo faces already built. The remesh lays an edge loop "
+               "on every open border of the retopo mesh and matches its density there, then the faces over existing retopo go "
+               "and the rest is welded along those borders. Target Faces counts the whole reference, as in Quad Remesh. "
+               "symmetry=auto follows the retopo mesh's symmetry. Returns {mesh, faces, borders, metrics}.",
+        .flags = flagsWith(
+            [] {
+                std::vector<FlagDef> f = remeshFlags("off");
+                for (FlagDef& d : f)
+                    if (d.name == "symmetry")
+                    {
+                        d.defaultValue = "auto";
+                        d.choices = {"auto", "off", "x", "y", "z"};
+                        d.doc = "auto follows the retopo mesh's symmetry; off, x, y or z remesh half and mirror.";
+                    }
+                return f;
+            }(),
+            {nodeFlag({"mesh", "", T::String, nullptr, "Retopo mesh."}, "mesh"),
+             nodeFlag({"reference", "", T::String, nullptr, "Reference mesh, connected so the topology tools resume on this pair later."}, "mesh"),
+             {"create", "", T::Bool, false, "Create the retopo mesh if it doesn't exist."},
+             {"relaxIterations", "", T::Int, 6, "Tangential relax passes on the surface.", {}, {}, 0.0, 100.0},
+             {"growBorders", "", T::Bool, true,
+              "Grow rows out from each retopo border first, keeping its point count, until they reach the remesh's edge length or "
+              "meet other faces. The hand-built loops carry on instead of stopping at a seam."},
+             {"growRows", "", T::Int, 16, "Most rows grown from a border.", {}, {}, 1.0, 64.0}}),
+        .run = [](const Args& given) -> json {
+            Graph& g = Graph::current();
+            Node& n = retopoDrawTarget(given, "retopoFillRest", given.get<bool>("create"));
+            Node* ref = g.node(retopoDrawReference(g, n.id()));
+            if (!ref)
+                throw CommandError("retopoFillRest: " + n.path() + " has no reference. Give reference=");
+            g.evaluate();
+            MeshPtr refMesh = ref->as<MeshPtr>(MeshNode::kOutMesh);
+            if (!refMesh || refMesh->numFaces() == 0)
+                throw CommandError("retopoFillRest: " + ref->path() + " has no faces");
+
+            Args a = given;
+            if (a.get<std::string>("symmetry", "auto") == "auto")
+            {
+                const int64_t axis = n.as<int64_t>(MeshNode::kSymmetry);
+                a.flags["symmetry"] = axis >= 1 && axis <= 3 ? std::string(1, char('x' + axis - 1)) : std::string("off");
+            }
+            // The Pencil guides steer the flow, mirrored when the result is.
+            const std::string sym = a.get<std::string>("symmetry");
+            json guidePoints = a.has("guidePoints") && a.flags["guidePoints"].is_array() ? a.flags["guidePoints"] : json::array();
+            const glm::dmat4 refWorld = worldOf(*ref);
+            // The remesh mirrors its guides itself, so each guide goes in once, on the side the remesh keeps.
+            for (const Guide& guide : retopoGuides(n))
+            {
+                const int axis = sym == "off" ? -1 : sym[0] - 'x';
+                double side = 0.0;
+                if (axis >= 0)
+                    for (const glm::dvec3& p : guide.points)
+                        side += glm::dvec3(glm::inverse(refWorld) * glm::dvec4(p, 1.0))[axis];
+                json pts = json::array();
+                for (const glm::dvec3& p : guide.points)
+                {
+                    glm::dvec3 w = p;
+                    if (side < 0.0)
+                    {
+                        glm::dvec3 l = glm::dvec3(glm::inverse(refWorld) * glm::dvec4(p, 1.0));
+                        l[axis] = -l[axis];
+                        w = glm::dvec3(refWorld * glm::dvec4(l, 1.0));
+                    }
+                    pts.push_back({w.x, w.y, w.z});
+                }
+                guidePoints.push_back(pts);
+            }
+            a.flags["guidePoints"] = guidePoints;
+            QuadRemeshOptions o = remeshOptions(a, *ref, "retopoFillRest");
+            o.relaxIterations = std::clamp(a.get<int>("relaxIterations"), 0, 100);
+
+            // Everything runs in the reference's space, where the remesh is made.
+            PlugRef base = scene::modifiers::editPlug(g, n.id());
+            geo::Mesh m = baseMesh(base);
+            const size_t startFaces = m.numFaces();
+            const Index handPoints = m.pointCapacity();
+            const Index handFaces = m.faceCapacity();
+            const glm::dmat4 retopoToRef = glm::inverse(refWorld) * worldOf(n);
+            const glm::dmat4 refToRetopo = glm::inverse(retopoToRef);
+            geo::Mesh mRef = m;
+            for (Index p = 0; p < mRef.pointCapacity(); ++p)
+                if (mRef.pointValid(p))
+                    mRef.setPosition(p, glm::dvec3(retopoToRef * glm::dvec4(m.position(p), 1.0)));
+
+            double area = 0.0;
+            for (Index f = 0; f < refMesh->faceCapacity(); ++f)
+                if (refMesh->faceValid(f))
+                    area += refMesh->faceArea(f);
+            const double halves = o.symmetryAxis >= 0 ? 2.0 : 1.0;
+            const double h0 = o.targetEdgeLength > 0.0 ? o.targetEdgeLength : std::sqrt(area / halves / std::max(8.0, double(o.targetFaces) / halves));
+            // The openings are the inner borders of what was built by hand; growing and bridging leave them as they are.
+            std::vector<uint8_t> openingPoint(mRef.pointCapacity(), 0);
+            {
+                const std::vector<geo::EdgePath> loops = geo::boundaryLoops(mRef);
+                const std::vector<uint8_t> inner = openingLoops(mRef, loops);
+                for (size_t l = 0; l < loops.size(); ++l)
+                    if (inner[l])
+                        for (Index p : loops[l].points)
+                            openingPoint[p] = 1;
+            }
+            int grown = 0, bridges = 0;
+            if (a.get<bool>("growBorders"))
+            {
+                // Rows grown out from the borders carry the hand-built loops on until they reach the remesh's size.
+                const Index before = mRef.pointCapacity();
+                std::optional<geo::SymmetryPlane> plane;
+                if (o.symmetryAxis >= 0)
+                    plane = geo::axisPlane(o.symmetryAxis);
+                const geo::MeshBvh refBvh(*refMesh);
+                grown = growBorders(mRef, refBvh, h0, plane, a.get<int>("growRows"));
+                // Where grown rows stopped short of each other, the strip between them is bridged instead of remeshed.
+                bridges = bridgeFacingBorders(mRef, h0, openingPoint);
+                geo::Mesh grownLocal = mRef;
+                for (Index p = 0; p < grownLocal.pointCapacity(); ++p)
+                    if (grownLocal.pointValid(p))
+                        grownLocal.setPosition(p, p < before ? m.position(p) : glm::dvec3(refToRetopo * glm::dvec4(mRef.position(p), 1.0)));
+                m = std::move(grownLocal);
+            }
+            // The borders the remesh is cut along and welded to; openings (eye sockets, the mouth) stay open.
+            const std::vector<geo::EdgePath> oldLoops = geo::boundaryLoops(mRef);
+            std::vector<uint8_t> opening(oldLoops.size(), 0);
+            for (size_t l = 0; l < oldLoops.size(); ++l)
+                opening[l] = std::all_of(oldLoops[l].points.begin(), oldLoops[l].points.end(),
+                                         [&](Index p) { return p < openingPoint.size() && openingPoint[p]; });
+
+            QuadRemeshResult r;
+            {
+                progress::Scope scope("Fill Rest on " + ref->name(), 1.0, progress::Cancellable);
+                progress::runOnWorker([&] { r = quadRemesh(*refMesh, o); });
+            }
+            if (!r.ok())
+                throw CommandError("retopoFillRest: " + r.error + (r.error.rfind("gave up", 0) == 0 ? "; raise timeout= or lower targetFaces" : ""));
+            for (const std::string& note : r.notes)
+                log::warn("retopoFillRest {}: {}", ref->path(), note);
+
+            // The remesh goes where the retopo mesh isn't, and its cut edge is welded onto the retopo borders.
+            geo::Mesh q = std::move(r.mesh);
+            double qEdge = 0.0;
+            for (Index e = 0; e < q.edgeCapacity(); ++e)
+                if (q.edgeValid(e))
+                    qEdge += q.edgeLength(e);
+            qEdge /= std::max<double>(1.0, double(q.numEdges()));
+            // The remesh is cut along each retopo border first, so what is left of it ends exactly on that border.
+            for (const geo::EdgePath& loop : oldLoops)
+            {
+                geo::MeshBvh qBvh(q);
+                std::vector<geo::KnifePoint> cut;
+                for (Index p : loop.points)
+                    if (geo::BvhClosest c; qBvh.closestPoint(mRef.position(p), c, qEdge))
+                        cut.push_back(geo::KnifePoint::face(c.face, c.point));
+                if (cut.size() >= 2)
+                    geo::knifeCut(q, cut, {.closed = loop.closed});
+            }
+            {
+                std::vector<glm::dvec3> centres, normals;
+                std::vector<Index> ids;
+                for (Index f = 0; f < q.faceCapacity(); ++f)
+                    if (q.faceValid(f))
+                    {
+                        centres.push_back(q.faceCentroid(f));
+                        normals.push_back(q.faceNormal(f));
+                        ids.push_back(f);
+                    }
+                const std::vector<uint8_t> over = overRetopo(centres, normals, mRef, qEdge);
+                std::vector<Index> drop;
+                for (size_t i = 0; i < ids.size(); ++i)
+                    if (over[i])
+                        drop.push_back(ids[i]);
+                geo::deleteFaces(q, drop);
+            }
+            // What the remesh put inside an opening, such as an eye socket or the mouth, goes: openings stay open.
+            {
+                std::vector<RegionBorder> openings;
+                for (size_t l = 0; l < oldLoops.size(); ++l)
+                    if (opening[l])
+                    {
+                        RegionBorder b;
+                        for (Index p : oldLoops[l].points)
+                            b.points.push_back(mRef.position(p));
+                        openings.push_back(std::move(b));
+                    }
+                dropInsideOpenings(q, openings);
+            }
+            dropSmallShells(q, 3);
+            q.removeAllLoose();
+            q.compact();
+            if (q.numFaces() == 0)
+            {
+                if (grown > 0)
+                {
+                    m.compact();
+                    g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
+                }
+                log::info("retopoFillRest {}: the retopo mesh already covers the reference", n.path());
+                return {{"mesh", n.path()}, {"faces", 0}, {"borders", 0}, {"metrics", metricsJson(r.metrics)}};
+            }
+
+            std::vector<RegionBorder> borders;
+            std::vector<std::vector<glm::dvec3>> bordersLocal;
+            for (const geo::EdgePath& loop : oldLoops)
+            {
+                RegionBorder b;
+                b.closed = loop.closed;
+                std::vector<glm::dvec3> local;
+                for (Index p : loop.points)
+                {
+                    b.points.push_back(mRef.position(p));
+                    local.push_back(m.position(p));
+                }
+                borders.push_back(std::move(b));
+                bordersLocal.push_back(std::move(local));
+            }
+            int joined = 0;
+            for (size_t b = 0; b < borders.size(); ++b)
+            {
+                if (opening[b])
+                    continue;
+                if (stitchToBorder(q, borders, b, qEdge * 1.5))
+                    ++joined;
+                else
+                    log::warn("retopoFillRest {}: a retopo border of {} points had no remesh close enough to join", n.path(), borders[b].points.size());
+            }
+
+            GenResult gen;
+            std::vector<Index> map(q.pointCapacity(), geo::kInvalid);
+            for (Index p = 0; p < q.pointCapacity(); ++p)
+                if (q.pointValid(p))
+                {
+                    map[p] = Index(gen.positions.size());
+                    gen.positions.push_back(glm::dvec3(refToRetopo * glm::dvec4(q.position(p), 1.0)));
+                    gen.fixed.push_back(0);
+                    // A point on a border welds onto that border's own point, exactly.
+                    for (size_t b = 0; b < borders.size() && !gen.fixed.back(); ++b)
+                        for (size_t i = 0; i < borders[b].points.size(); ++i)
+                            if (borders[b].points[i] == q.position(p))
+                            {
+                                gen.positions.back() = bordersLocal[b][i];
+                                gen.fixed.back() = 1;
+                                break;
+                            }
+                }
+            for (Index f = 0; f < q.faceCapacity(); ++f)
+                if (q.faceValid(f))
+                {
+                    std::vector<Index> pts = q.facePoints(f);
+                    for (Index& p : pts)
+                        p = map[p];
+                    gen.faces.push_back(std::move(pts));
+                }
+            stitchConstruct(m, gen, 0, 1e-6, std::nullopt);
+            m.removeAllLoose();
+            weldShortEdges(m, handPoints, qEdge * 0.15);
+            relaxSeams(m, *refMesh, refToRetopo, handPoints, qEdge);
+
+            // Small gaps the weld left along a seam get a face each; larger holes are openings and stay.
+            std::vector<uint8_t> onOpening(m.pointCapacity(), 0);
+            for (size_t l = 0; l < oldLoops.size(); ++l)
+                if (opening[l])
+                    for (Index p : oldLoops[l].points)
+                        onOpening[p] = 1;
+            int gaps = 0;
+            auto closeGaps = [&] {
+                for (const geo::EdgePath& hole : geo::boundaryLoops(m))
+                    if (hole.closed && hole.points.size() >= 3 && hole.points.size() <= 12 &&
+                        !std::all_of(hole.points.begin(), hole.points.end(), [&](Index p) { return p < onOpening.size() && onOpening[p]; }))
+                        gaps += closeGap(m, hole.points);
+            };
+            closeGaps();
+            pairOddFaces(m, handFaces);
+            // The two sides weld their seams separately, so the kept side is mirrored to keep the mesh symmetric.
+            if (const int64_t axis = n.as<int64_t>(MeshNode::kSymmetry); axis >= 1 && axis <= 3)
+            {
+                std::vector<glm::dvec3> openingAt;
+                for (Index p = 0; p < m.pointCapacity() && p < onOpening.size(); ++p)
+                    if (m.pointValid(p) && onOpening[p])
+                        openingAt.push_back(m.position(p));
+                geo::symmetrizeTopology(m, int(axis - 1), 1, qEdge * 0.01, scene::symmetryOffset(n, int(axis - 1)));
+                // A gap across the middle was cut in half by the mirror; it closes again whole. Openings move with their points.
+                onOpening.assign(m.pointCapacity(), 0);
+                const geo::SymmetryPlane plane = geo::axisPlane(int(axis - 1), scene::symmetryOffset(n, int(axis - 1)));
+                for (Index p = 0; p < m.pointCapacity(); ++p)
+                    if (m.pointValid(p))
+                        for (const glm::dvec3& at : openingAt)
+                            if (glm::length(m.position(p) - at) < qEdge * 0.01 || glm::length(plane.reflect(m.position(p)) - at) < qEdge * 0.01)
+                            {
+                                onOpening[p] = 1;
+                                break;
+                            }
+                closeGaps();
+            }
+            m.compact();
+            const int open = int(geo::boundaryLoops(m).size());
+            const size_t added = m.numFaces() - startFaces;
+            g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
+            scene::components::clear();
+            log::info("retopoFillRest {}: {} faces added, {} rows grown from the borders, {} gap(s) bridged, {} border(s) joined", n.path(), added, grown,
+                      bridges, joined);
+            if (gaps > 0)
+                log::info("retopoFillRest {}: closed {} small gap(s) along the seams", n.path(), gaps);
+            if (open > 0)
+                log::info("retopoFillRest {}: {} opening(s) left open, such as a mouth or eye socket", n.path(), open);
+            return {{"mesh", n.path()}, {"faces", added}, {"rows", grown}, {"borders", joined}, {"gaps", gaps}, {"open", open}, {"metrics", metricsJson(r.metrics)}};
         },
     });
 
@@ -1112,7 +1613,9 @@ void registerCommands()
                 dissolve = map->expandEdges(m, dissolve);
             // Dissolving a border edge joins nothing but would still clean its points off the outline.
             std::erase_if(dissolve, [&](Index e) { return m.isBoundaryEdge(e); });
-            geo::dissolveEdges(m, dissolve, true);
+            if (!dissolve.empty() && geo::dissolveEdges(m, dissolve, true).empty())
+                log::warn("retopoDrawDelete: couldn't dissolve those edges. An edge there has more than two faces, which Mesh > Repair "
+                          "Mesh fixes");
             geo::deleteFaces(m, faces, map ? &*map : nullptr);
             geo::deletePoints(m, points, map ? &*map : nullptr);
             m.compact();

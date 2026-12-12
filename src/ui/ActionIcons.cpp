@@ -240,6 +240,8 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"mesh.relax", "wave-sine"},
     {"topo.region", "marquee"},
     {"topo.runRegion", "grid-scan"},
+    {"topo.fillRest", "layout-grid-add"},
+    {"topo.showGuides", "route"},
     {"mesh.quadRemesh", "grid-4x4"},
     {"retopo.poles", "star"},
     {"mesh.voxelRemesh", "box-padding"},
