@@ -586,6 +586,8 @@ void deleteObject(const Obj& o)
         return;
     if (o.shape && !isShapeOnly(*g.node(o.id)))
     {
+        if (g.node(o.id)->referenceId() != 0)
+            throw CommandError(std::format("Object '{}' is from a referenced file and can't be deleted.", nameOf(o)));
         splitShape(o.id);
         g.deleteNode(o.id);
         return;
@@ -594,6 +596,9 @@ void deleteObject(const Obj& o)
     std::vector<NodeId> doomed{o.id};
     for (NodeId d : g.descendants(o.id))
         doomed.push_back(d);
+    for (NodeId d : doomed)
+        if (g.node(d)->referenceId() != 0)
+            throw CommandError(std::format("Object '{}' is from a referenced file and can't be deleted.", g.path(d)));
     if (beforeDelete())
         for (NodeId d : doomed)
             beforeDelete()(d);

@@ -838,6 +838,23 @@ class BesideLila(Case):
             self.assertEqual(cmds.file(query=True, sceneName=True), mine)
             ops.newScene()
 
+    def test_a_reference_keeps_its_objects(self):
+        from lila import ops
+
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "kit.lila").replace("\\", "/")
+            cmds.polyCube(name="box")
+            cmds.createNode("joint", name="jnt", parent=cmds.createNode("transform", name="grp"))
+            ops.saveScene(path)
+            ops.newScene()
+            ops.createReference(path, namespace="kit")
+            before = cmds.ls()
+            for name in ("kit:grp", "kit:jnt", "kit:box", "kit:boxShape"):
+                with self.assertRaisesRegex(RuntimeError, "referenced file"):
+                    cmds.delete(name)
+            self.assertEqual(cmds.ls(), before)
+            ops.newScene()
+
     def test_undo_after_clearing_in_a_chunk(self):
         cmds.undoInfo(openChunk=True)
         cmds.rename(cmds.createNode("transform", name="a"), "b")
