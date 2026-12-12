@@ -13,6 +13,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMimeData>
+#include <QPushButton>
 
 #include <set>
 
@@ -169,8 +170,13 @@ void MainWindow::reloadScene()
     if (io::modified())
     {
         bringToFront(this);
-        if (QMessageBox::question(this, "Reload Scene", "Discard unsaved changes and reload " + QString::fromStdString(io::displayName()) + " from disk?") !=
-            QMessageBox::Yes)
+        QMessageBox box(QMessageBox::Warning, "Reload Scene",
+                        QString::fromStdString(io::displayName()) + " has unsaved changes. Reloading it from disk loses them.", QMessageBox::Cancel, this);
+        QPushButton* discard = box.addButton("&Discard && Reload", QMessageBox::DestructiveRole);
+        box.setDefaultButton(QMessageBox::Cancel);
+        box.button(QMessageBox::Cancel)->setText("&Cancel");
+        box.exec();
+        if (box.clickedButton() != discard)
             return;
     }
     try
