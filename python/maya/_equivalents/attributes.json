@@ -480,6 +480,8 @@
   "whole": {}
  },
  "anywhere": {
+  "ait": "scalar",
+  "alwaysInTimelapse": "scalar",
   "bbd": "scalar",
   "boundingBoxDisplay": "scalar",
   "castsShadows": "scalar",
@@ -2627,6 +2629,8 @@
  },
  "joint": {
   "get": {
+   "ait": "scalar",
+   "alwaysInTimelapse": "scalar",
    "bbd": "scalar",
    "boundingBoxDisplay": "scalar",
    "castsShadows": "scalar",
@@ -2775,6 +2779,8 @@
    "visibility": "scalar"
   },
   "into": {
+   "ait": "scalar",
+   "alwaysInTimelapse": "scalar",
    "bbd": "scalar",
    "boundingBoxDisplay": "scalar",
    "castsShadows": "scalar",
@@ -2921,6 +2927,8 @@
    "visibility": "scalar"
   },
   "own": [
+   "ait",
+   "alwaysInTimelapse",
    "bbd",
    "boundingBoxDisplay",
    "castsShadows",
@@ -3019,6 +3027,14 @@
    "worldMatrix"
   ],
   "part": {
+   "ait": [
+    "alwaysInTimelapse",
+    null
+   ],
+   "alwaysInTimelapse": [
+    "alwaysInTimelapse",
+    null
+   ],
    "bbd": [
     "boundingBoxDisplay",
     null
@@ -3681,6 +3697,8 @@
    "rcsh",
    "renderable",
    "rnd",
+   "alwaysInTimelapse",
+   "ait",
    "jointOrient",
    "jo",
    "jointOrientX",
@@ -5985,6 +6003,8 @@
  },
  "shaped": {
   "get": {
+   "ait": "scalar",
+   "alwaysInTimelapse": "scalar",
    "bbd": "scalar",
    "boundingBoxDisplay": "scalar",
    "castsShadows": "scalar",
@@ -6071,6 +6091,8 @@
    "visibility": "scalar"
   },
   "into": {
+   "ait": "scalar",
+   "alwaysInTimelapse": "scalar",
    "bbd": "scalar",
    "boundingBoxDisplay": "scalar",
    "castsShadows": "scalar",
@@ -6155,6 +6177,14 @@
    "visibility": "scalar"
   },
   "part": {
+   "ait": [
+    "alwaysInTimelapse",
+    null
+   ],
+   "alwaysInTimelapse": [
+    "alwaysInTimelapse",
+    null
+   ],
    "bbd": [
     "boundingBoxDisplay",
     null
@@ -6568,7 +6598,9 @@
    "receiveShadows",
    "rcsh",
    "renderable",
-   "rnd"
+   "rnd",
+   "alwaysInTimelapse",
+   "ait"
   ],
   "whole": {
    "ro": 64,
@@ -6579,6 +6611,8 @@
  },
  "transform": {
   "get": {
+   "ait": "scalar",
+   "alwaysInTimelapse": "scalar",
    "bbd": "scalar",
    "boundingBoxDisplay": "scalar",
    "castsShadows": "scalar",
@@ -6665,6 +6699,8 @@
    "visibility": "scalar"
   },
   "into": {
+   "ait": "scalar",
+   "alwaysInTimelapse": "scalar",
    "bbd": "scalar",
    "boundingBoxDisplay": "scalar",
    "castsShadows": "scalar",
@@ -6749,6 +6785,8 @@
    "visibility": "scalar"
   },
   "own": [
+   "ait",
+   "alwaysInTimelapse",
    "bbd",
    "boundingBoxDisplay",
    "castsShadows",
@@ -6803,6 +6841,14 @@
    "worldMatrix"
   ],
   "part": {
+   "ait": [
+    "alwaysInTimelapse",
+    null
+   ],
+   "alwaysInTimelapse": [
+    "alwaysInTimelapse",
+    null
+   ],
    "bbd": [
     "boundingBoxDisplay",
     null
@@ -7216,7 +7262,9 @@
    "receiveShadows",
    "rcsh",
    "renderable",
-   "rnd"
+   "rnd",
+   "alwaysInTimelapse",
+   "ait"
   ],
   "whole": {
    "ro": 64,
