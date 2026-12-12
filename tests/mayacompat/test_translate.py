@@ -8,6 +8,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import translate_kit as kit  # noqa: E402
 from maya import cmds, translate  # noqa: E402
+from maya._translate import facts  # noqa: E402
 
 # Objects the pieces below work on, made by the piece itself so the translator can follow them.
 MADE = """n = cmds.createNode("transform", name="n")
@@ -33,6 +34,19 @@ cmds.currentTime(4)
 cmds.select("a")
 """,
 }
+
+# Objects of a referenced file, which keep their names and can't be deleted.
+REFERENCED = """
+import os, tempfile
+from lila import ops
+path = os.path.join(tempfile.gettempdir(), "lila_translate_kit.lila").replace("\\\\", "/")
+cmds.createNode("multiplyDivide", name="md", ss=True)
+cmds.createNode("joint", name="jnt", parent=cmds.createNode("transform", name="grp"))
+ops.saveScene(path)
+ops.newScene()
+ops.createReference(path, namespace="kit")
+cmds.createNode("transform", name="mine")
+"""
 
 # Pieces that convert whole.
 CONVERTS = {
@@ -153,6 +167,14 @@ STAYS = {
     "a name of Lila's own": 'cmds.addAttr(n, ln="space", at="double")\nresult = cmds.listAttr(n, ud=True)',
     "what is selected": 'result = cmds.ls(sl=True)',
     "pivots in world space": "cmds.xform(n, rp=(1, 2, 3))\nresult = cmds.xform(n, q=True, ws=True, t=True)",
+    "a list a function inside adds to": 'made = [n]\ndef add():\n    made.append(cmds.ls()[0])\nadd()\nresult = [cmds.getAttr(x + ".tx") for x in made if cmds.nodeType(x) == "transform"]',
+    "a generator that locks between turns": 'def gen(x):\n    yield 1\n    cmds.setAttr(x + ".tx", lock=True)\n    yield 2\ng = gen(n)\nk = cmds.createNode("transform", name="k")\n'
+                                            'def lock():\n    yield 1\n    cmds.setAttr(k + ".tx", lock=True)\n    yield 2\nfor i in (lambda: lock())():\n    cmds.setAttr(k + ".tx", i)',
+    "a property that drives it": 'class P:\n    @property\n    def go(self):\n        cmds.setAttr(k + ".tx", lock=True)\np = P()\nk = cmds.createNode("transform", name="k")\np.go\ncmds.setAttr(k + ".tx", 1)',
+    "a context that drives it": 'class P:\n    def __enter__(self):\n        cmds.setAttr(k + ".tx", lock=True)\n    def __exit__(self, *a):\n        pass\np = P()\n'
+                                'k = cmds.createNode("transform", name="k")\nwith p:\n    cmds.setAttr(k + ".tx", 1)',
+    "a key function that drives it": 'def key(x):\n    cmds.setAttr(k + ".tx", lock=True)\n    return x\nk = cmds.createNode("transform", name="k")\nsorted([1, 2], key=key)\ncmds.setAttr(k + ".tx", 1)',
+    "code run from text": 'x = n\nexec("x = cmds.listRelatives(l, shapes=True)[0]")\nresult = cmds.getAttr(x + ".v"), cmds.ls(x)',
     "a time given as text": 'cmds.currentTime("10f")\nresult = cmds.currentTime(q=True)',
 }
 
@@ -189,6 +211,12 @@ class Behaviour(unittest.TestCase):
                      f'result = cmds.ls(type="{kind}"), cmds.nodeType(y)')
             with self.subTest(kind):
                 self.check(piece, "", True)
+
+    def test_referenced_objects(self):
+        for piece in ('cmds.delete(cmds.ls(type="multiplyDivide")[0])', 'cmds.rename(cmds.ls(type="multiplyDivide")[0], "x")', 'cmds.parent(cmds.ls(type="joint")[0], w=True)',
+                      'cmds.parent(cmds.createNode("joint", name="x"), cmds.ls(type="joint")[0])', 'result = cmds.ls(type="joint", l=True), cmds.getAttr(cmds.ls(type="joint")[0] + ".t")'):
+            with self.subTest(piece):
+                self.check(piece, REFERENCED, True)
 
     def test_what_the_analysis_follows(self):
         for piece in FOLLOWED:
@@ -337,7 +365,7 @@ class Golden(unittest.TestCase):
     def test_fields_set_elsewhere(self):
         tool = kit.HEAD + "class A:\n    def a(self):\n        self.n = cmds.createNode('joint', name='j')\n    def b(self):\n        return cmds.nodeType(self.n)\n"
         self.assertEqual(translate.source(tool)[1]["kept"], 0)
-        self.assertEqual(translate.source(tool, {"n"})[1]["kept"], 1)
+        self.assertEqual(translate.source(tool, facts.Foreign(fields={"n"}))[1]["kept"], 1)
         self.assertEqual(translate.source(tool + "A().n = 'x'\n")[1]["kept"], 1)
 
     def test_other_apis_are_counted(self):
@@ -348,6 +376,23 @@ class Golden(unittest.TestCase):
         for text in ("x = " + " + ".join(["a"] * 2500) + "\ncmds.undo()\n", "if a == 0:\n    pass\n" + "".join(f"elif a == {i}:\n    pass\n" for i in range(1, 1500)) + "cmds.undo()\n"):
             made, report = translate.source(kit.HEAD + text)
             self.assertEqual((report["error"], report["converted"]), (None, 1))
+
+    def test_separators_that_end_no_line(self):
+        tool = kit.HEAD + "x = 'a\u2028b\x0cc\x85'\n\x0ccmds.undo()\ny = 'é'; cmds.undo()\n"
+        text, _ = translate.source(tool)
+        self.assertEqual(text, tool.replace(kit.HEAD, "from lila.ops import undo\n").replace("cmds.", ""))
+
+    def test_a_command_the_file_replaces(self):
+        text, report = translate.source(kit.HEAD + "cmds.undo = print\ncmds.undo()\ncmds.redo()\n")
+        self.assertEqual(report["left"], [(3, "cmds", "undo", "the file replaces it with its own")])
+        self.assertIn("\nredo()\n", text)
+
+    def test_files_that_take_from_each_other(self):
+        tool = kit.HEAD + "cmds.undo()\n"
+        self.assertNotIn("import cmds", translate.source(tool, module="util")[0])
+        self.assertIn("import cmds", translate.source(tool, facts.Foreign(names={"cmds"}), "util")[0])
+        text, _ = translate.source(tool, facts.Foreign(names={"*"}, stars={"util"}), "util")
+        self.assertIn("from lila.ops import undo as _lila_undo\nfrom maya import cmds\n_lila_undo()\n", text)
 
     def test_not_python_3(self):
         text, report = translate.source("print 'x'\n")

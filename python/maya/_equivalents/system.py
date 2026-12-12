@@ -141,7 +141,7 @@ def file(c):
     return c.becomes(f"{lila('newScene')}()")
 
 
-@equivalent("refresh", returns=lambda c: Lit(None), does=harmless)
+@equivalent("refresh", returns=lambda c: Lit(None))
 def refresh(c):
     c.needs(False, "Lila draws on its own, and has no command for it")
 

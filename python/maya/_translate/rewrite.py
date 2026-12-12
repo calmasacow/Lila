@@ -205,9 +205,11 @@ def lila(name):
 
 
 class Rewriter:
-    def __init__(self, text, tree, foreign=frozenset()):
+    def __init__(self, text, tree, foreign=None, module=""):
         self.text, self.tree = text, tree
-        self.lines = text.splitlines(keepends=True)
+        self.foreign, self.module = foreign or facts.Foreign(), module
+        # Only what Python ends a line at: a form feed or a Unicode separator is part of one.
+        self.lines = re.findall(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+", text)
         self.starts = [0]
         for line in self.lines:
             self.starts.append(self.starts[-1] + len(line))
@@ -219,8 +221,9 @@ class Rewriter:
         self.values = []  # commands used without calling them
         self.modules, self.members = {}, {}
         self._imports()
-        self.analysis = facts.Analysis(tree, self._command, self._fact, foreign)
+        self.analysis = facts.Analysis(tree, self._command, self._fact, self.foreign.fields)
         self.taken = self._taken()
+        self.patched = {".".join(self.resolve(n)[1]) for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and self.resolve(n)}
         self.comments = self._comment_places()
 
     # ------------------------------------------------------------------------------------------ text
@@ -461,6 +464,7 @@ class Rewriter:
     def _convert(self, node, name):
         call = Call(self, node, name, self.analysis)
         call.needs(not call.problem, call.problem)
+        call.needs(name not in self.patched, "the file replaces it with its own")
         equivalent = _registry.EQUIVALENTS.get(name)
         call.needs(equivalent and equivalent.rule, equivalent.note if equivalent and equivalent.note else "no rule")
         made = equivalent.rule(call)
@@ -702,6 +706,9 @@ class Rewriter:
         star = any(isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in ast.walk(self.tree))
         for n in sorted(self.uses):
             names[n] = f"lila_{n}" if n in self.taken or star else n
+            # A file taking everything from this one would get these too, over names of its own. It doesn't get underscored ones.
+            if self.module in self.foreign.stars:
+                names[n] = f"_lila_{n}"
         self._mark_left()
         self._drop_imports()
         header = []
@@ -782,6 +789,8 @@ class Rewriter:
             full = a.name if isinstance(n, ast.Import) else f"{n.module}.{a.name}"
             bound = a.asname or a.name.split(".")[0]
             line = self.lines[n.lineno - 1]
+            if bound in self.foreign.names or self.module in self.foreign.stars:
+                continue
             if full not in (CMDS, "maya.mel", *OPENMAYA, *PYMEL) or bound in live or line.strip() != self.text[slice(*self.span(n))]:
                 continue
             if not any(self.converted[api] for api in ("cmds", "pymel", "OpenMaya")):

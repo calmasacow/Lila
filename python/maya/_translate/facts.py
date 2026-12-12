@@ -255,6 +255,9 @@ READERS = {"len", "enumerate", "zip", "reversed", "sorted", "set", "list", "tupl
            "min", "max", "sum", "type", "dict", "frozenset"}
 
 
+GOES_THROUGH = {"enumerate", "zip", "reversed", "sorted", "set", "list", "tuple", "any", "all", "min", "max", "sum", "dict", "frozenset"}
+
+
 class Scope:
     """Names of one function (or the module) and what they hold at the point the analysis is at.
 
@@ -310,11 +313,15 @@ class Analysis:
     attributes other files of the tool set on objects.
     """
 
-    def __init__(self, tree, resolve, command, foreign=frozenset()):
+    def __init__(self, tree, resolve, command, foreign=()):
         self.resolve, self.command = resolve, command
         self.tree = tree
         self.parents = {id(c): p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
         self.shared = {name for n in ast.walk(tree) if isinstance(n, (ast.Global, ast.Nonlocal)) for name in n.names}
+        self.captured = captured(tree)
+        # Code run from text can change any of the file's names.
+        self.opaque = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("exec", "execfile") for n in ast.walk(tree))
+        self.reflects = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("globals", "locals", "vars") for n in ast.walk(tree))
         self.defined = {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
         self.private, self.plain = private_functions(tree), plain_functions(tree)
         self.fields = steady_fields(tree, foreign)
@@ -351,7 +358,7 @@ class Analysis:
 
     def _steady(self, name, fact):
         """Whether code running later finds a name of an outer scope as it was assigned. A list must only ever be read."""
-        if name in self.shared or fact is None:
+        if name in self.shared or fact is None or self.opaque or self.reflects:
             return False
         if not is_list(fact):
             return True
@@ -419,7 +426,10 @@ class Analysis:
         return self.globals.get(name)
 
     def _set(self, name, fact, scope):
-        if name in self.shared:
+        if name in self.shared or self.opaque:
+            fact = None
+        # A list that a function inside this one, or any function for the module's, could add to.
+        if is_list(fact) and name in self.captured and not self._steady(name, fact):
             fact = None
         scope.at[name] = fact
         if scope.module:
@@ -511,7 +521,14 @@ class Analysis:
             return all(ends)
         elif isinstance(s, (ast.For, ast.AsyncFor)):
             fact = self._ev(s.iter, scope)
-            self._loop(s, scope, lambda inner: self._target(s.target, item_of(fact), inner))
+
+            def turn(inner):
+                # What isn't known to be a list may be a generator, which runs its own code at each turn.
+                if fact is None:
+                    inner.home().made.clear()
+                self._target(s.target, item_of(fact), inner)
+
+            self._loop(s, scope, turn)
         elif isinstance(s, ast.While):
             self._loop(s, scope, lambda inner: self._ev(s.test, inner))
         elif isinstance(s, (ast.With, ast.AsyncWith)):
@@ -519,6 +536,7 @@ class Analysis:
                 self._ev(item.context_expr, scope)
                 if item.optional_vars:
                     self._target(item.optional_vars, None, scope)
+            scope.home().made.clear()
             ended = self._block(s.body, scope)
             scope.home().made.clear()
             if ended:
@@ -605,6 +623,10 @@ class Analysis:
                 self._target(e, fact.items[i] if exact else item_of(fact), scope)
         else:
             self._ev(t, scope)
+            # Setting something on another object, or a property here, can run code.
+            if not (isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == "self" and t.attr not in self.defined):
+                if not (isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name)):
+                    scope.home().made.clear()
             if isinstance(t, ast.Attribute) and t.attr in self.fields:
                 self.put[t.attr] = join(self.put[t.attr], fact) if t.attr in self.put else fact
             while isinstance(t, (ast.Attribute, ast.Subscript)):
@@ -687,7 +709,10 @@ class Analysis:
             # Twice, because each turn finds what the one before did to the scene.
             for _ in range(2):
                 for g in node.generators:
-                    self._target(g.target, item_of(self._ev(g.iter, inner)), inner)
+                    items = self._ev(g.iter, inner)
+                    if items is None:
+                        inner.home().made.clear()
+                    self._target(g.target, item_of(items), inner)
                     for test in g.ifs:
                         self._ev(test, inner)
                 facts = [self._ev(e, inner) for e in elements]
@@ -704,6 +729,10 @@ class Analysis:
         if isinstance(node, ast.Call):
             return self._call(node, scope)
         self._children(node, scope)
+        if isinstance(node, ast.Attribute) and node.attr in self.defined:
+            parent = self.parents[id(node)]
+            if not (isinstance(parent, ast.Call) and parent.func is node):
+                scope.home().made.clear()  # it may be a property
         if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load) and node.attr in self.fields:
             return self.held.get(node.attr)
         if isinstance(node, (ast.Yield, ast.YieldFrom, ast.Await)):
@@ -747,6 +776,9 @@ class Analysis:
             return self._maya(name, node, scope)
         called = func.id if isinstance(func, ast.Name) else ""
         if called in READERS | NUMBERS and called not in self.defined and not self._bound(called, scope):
+            # These can run code: a key function, or a generator read to its end.
+            if node.keywords or called in GOES_THROUGH and any(a is None for a in args):
+                scope.home().made.clear()
             return self._builtin(called, args)
         if isinstance(func, ast.Attribute):
             named = {k.arg: self.of(k.value) for k in node.keywords}
@@ -911,6 +943,26 @@ def generator(function):
     return False
 
 
+def captured(tree):
+    """Names that functions use without binding them, which are some outer scope's."""
+    out = set()
+    for f in ast.walk(tree):
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            body = f.body if isinstance(f.body, list) else [f.body]
+            own = {a.arg for a in ast.walk(f.args) if isinstance(a, ast.arg)}
+            stack = list(body)
+            used = set()
+            while stack:
+                n = stack.pop()
+                own.update(binds(n))
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+                    used.add(n.id)
+                if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                    stack.extend(ast.iter_child_nodes(n))
+            out |= used - own
+    return out
+
+
 def plain_functions(tree):
     """A module's own functions by name, the ones nothing in the file replaces or wraps. A call by name gives what they return."""
     found, bound = {}, {}
@@ -933,6 +985,27 @@ def stored_fields(tree):
             name = n.args[1] if len(n.args) > 1 else None
             out.add(name.value if isinstance(name, ast.Constant) else "*")
     return out
+
+
+class Foreign:
+    """What the tool's other files do with one of its files. fields: the attributes they set on objects. names: what they take from
+    modules that aren't Maya's. stars: the modules they import everything from."""
+
+    def __init__(self, fields=(), names=(), stars=()):
+        self.fields, self.names, self.stars = frozenset(fields), frozenset(names), frozenset(stars)
+
+
+def seen_from_outside(tree):
+    """What one file does with the tool's others, as Foreign."""
+    names, stars = set(), set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom) and (n.level or (n.module or "").split(".")[0] not in ("maya", "pymel")):
+            names.update(a.name for a in n.names)
+            if any(a.name == "*" for a in n.names):
+                stars.add((n.module or "").split(".")[-1])
+        elif isinstance(n, ast.Attribute) and not (isinstance(n.value, ast.Name) and n.value.id in ("maya", "pymel")):
+            names.add(n.attr)
+    return Foreign(stored_fields(tree), names, stars)
 
 
 def steady_fields(tree, foreign):

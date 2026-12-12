@@ -15,11 +15,20 @@ import collections
 import contextlib
 import importlib
 import os
+import re
 import shutil
 import sys
 import warnings
 
 APIS = {"procs": "MEL procs", "cmds from MEL": "maya.cmds calls from MEL", "cmds": "maya.cmds", "pymel": "pymel", "OpenMaya": "OpenMaya", "PySide2": "PySide2 imports", "mel": "maya.mel", "utils": "maya.utils"}
+
+
+_WORDS = re.compile(r"\w+")
+
+
+def _module_name(path):
+    stem = os.path.splitext(os.path.basename(path))[0]
+    return os.path.basename(os.path.dirname(path)) if stem == "__init__" else stem
 
 
 def _load():
@@ -47,8 +56,8 @@ def _deep():
         sys.setrecursionlimit(before)
 
 
-def source(text, foreign=frozenset()):
-    """(translated text, report) of one Python file. foreign: the attributes the tool's other files set on objects.
+def source(text, foreign=None, module=""):
+    """(translated text, report) of one Python file. foreign: what the tool's other files do with it (facts.Foreign), by its module name.
 
     The report's keys:
       converted, kept  how many maya.cmds calls changed, and how many stayed
@@ -72,7 +81,7 @@ def source(text, foreign=frozenset()):
             return mark + text, _empty(f"not Python 3: {e.msg} (line {e.lineno})")
     try:
         with _deep():
-            r = Rewriter(text, tree, foreign)
+            r = Rewriter(text, tree, foreign, module)
             r.run()
             out = r.result()
     except RecursionError:
@@ -148,9 +157,9 @@ def _mel_file(full, target, beside):
     return report
 
 
-def _fields(path):
-    """{file: the attribute names it sets on objects} for every Python file under a folder."""
-    from maya._translate.facts import stored_fields
+def _seen(path):
+    """{file: what it does with the tool's other files} for every Python file under a folder."""
+    from maya._translate.facts import Foreign, seen_from_outside
 
     out = {}
     for base, _, files in os.walk(path):
@@ -160,10 +169,25 @@ def _fields(path):
                 try:
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore", SyntaxWarning)
-                        out[os.path.join(base, f)] = frozenset(stored_fields(ast.parse(text.lstrip("\ufeff"))))
+                        out[os.path.join(base, f)] = seen_from_outside(ast.parse(text.lstrip("\ufeff")))
                 except SyntaxError:
-                    out[os.path.join(base, f)] = frozenset("*")
+                    out[os.path.join(base, f)] = Foreign(fields="*", names=_WORDS.findall(text), stars=_WORDS.findall(text) if "import *" in text else ())
     return out
+
+
+def _by_others(seen):
+    """A function giving what every file but one does, from what each does."""
+    from maya._translate.facts import Foreign
+
+    kinds = ("fields", "names", "stars")
+    counts = {k: collections.Counter(n for s in seen.values() for n in getattr(s, k)) for k in kinds}
+    every = {k: frozenset(c) for k, c in counts.items()}
+
+    def others(path):
+        own = seen.get(path) or Foreign()
+        return Foreign(*(every[k] - {n for n in getattr(own, k) if counts[k][n] == 1} for k in kinds))
+
+    return others
 
 
 def folder(path, out, trace=None):
@@ -178,7 +202,7 @@ def folder(path, out, trace=None):
     a, b = os.path.normcase(path), os.path.normcase(out)
     if os.path.splitdrive(a)[0] == os.path.splitdrive(b)[0] and os.path.commonpath([a, b]) in (a, b):
         raise ValueError("the source and output folders can't be inside one another")
-    reports, fields = {}, _fields(path)
+    reports, by_others = {}, _by_others(_seen(path))
     for base, dirs, files in os.walk(path):
         dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git")]
         for f in files:
@@ -196,7 +220,7 @@ def folder(path, out, trace=None):
                 reports[rel] = _empty("its encoding can't be read")
                 shutil.copyfile(full, target)
                 continue
-            text, reports[rel] = source(text, frozenset().union(*(names for f, names in fields.items() if f != full)))
+            text, reports[rel] = source(text, by_others(full), _module_name(full))
             reports[rel]["left"] = recorded.explain(reports[rel]["left"], seen.get(os.path.normcase(full), {}))
             with open(target, "w", encoding=encoding, newline="") as made:
                 made.write(text)

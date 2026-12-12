@@ -9,6 +9,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import translate_kit as kit  # noqa: E402
 from maya import cmds, mel, utils  # noqa: E402
+from maya._translate import mel as translator  # noqa: E402
 from maya._translate.mel import python_of  # noqa: E402
 
 BUSY = """
@@ -45,7 +46,7 @@ CONVERTS = {
                     ["go(\"a\", \"b\")", "go(\"b\", \"b\")", "go(\"x\", \"B\")"]),
     "a number compared with text": ("proc int go(int $i) { return $i == \"3\"; }", ["go(3)", "go(4)"]),
     "truth": ("proc int go(int $i, float $f) { if ($i && !$f) return 1; if ($i || $f) return 2; return !$i; }", ["go(1, 0)", "go(0, 0.5)", "go(0, 0)", "go(2, 2)"]),
-    "truth as a number": ("proc int go(int $i, float $f) { int $n = $i && $f; return $n * 10 + ($i || $f); }", ["go(5, 0)", "go(5, 2.5)", "go(0, 0)"]),
+    "truth as a number": ("proc int go(int $i, float $f) { int $n = $i && $f; return $n * 10 + ($i || $f) + !(!$i) * 100; }", ["go(5, 0)", "go(5, 2.5)", "go(0, 0)"]),
     "a ?:": ("proc string go(int $i) { string $s = $i > 2 ? \"big\" : $i; float $f = $i ? 1 : 0.5; return $s + $f; }", ["go(1)", "go(3)", "go(0)"]),
     "nothing given a value": ("proc string go() { int $i; float $f; string $s; string $a[]; vector $v; return $i + \" \" + $f + \" \" + $s + size($a) + ($v.x); }", ["go()"]),
     "falling off the end": ("proc int go(int $i) { if ($i) return 3; }", ["go(0)", "go(1)"]),
@@ -154,6 +155,7 @@ STAYS = {
     "an unknown flag": ("ls -notAFlag;", "flag -notAFlag"),
     "an attribute of any type": ('float $f = `getAttr "grp.something"`;', "isn't known (getAttr)"),
     "growth past 32 bits": ("int $h = 7; for ($i = 0; $i < 40; $i++) $h = $h * 31 + $i; print $h;", "32 bits"),
+    "growth by adding": ("int $h = 1; int $k; for ($i = 0; $i < 40; $i++) { $k = $h; $h += $k; } print $h;", "32 bits"),
     "a product of unknowns": ("int $n = size(`ls`); print($n * $n * $n);", "32 bits"),
     "a case that runs on": ("int $i = 1; switch ($i) { case 1: print 1; case 2: print 2; break; }", "runs on"),
     "a variable of a closed block": ("if (1) { $x = 3; } print $x;", "outside the block"),
@@ -161,6 +163,7 @@ STAYS = {
     "a switch flag given any number": ("int $n = size(`ls`); string $g = `group -em`; setAttr -lock $n ($g + \".tx\");", "0 or 1"),
     "MEL text naming a proc": ('eval("other()");', "names other"),
     "a first value for a global": ("global int $gFirst = 3;", "first value"),
+    "a flag the interpreter misreads": ("xform -m 1 0 0 0 0 1 0 0 0 0 1 0 4 5 6 1 persp;", "xform -matrix"),
     "a matrix": ("matrix $m[2][2];", "matrices"),
     "text that may be a flag": ('string $f = "-sl"; ls $f;', "spell one of its flags"),
     "a command's unknown answer": ('string $s = `optionVar -q "x"`;', "isn't known (optionVar)"),
@@ -345,6 +348,85 @@ class Behaviour(unittest.TestCase):
                 self.assertIn("calls go, which stays in MEL", report["left"][1][2])
 
 
+class Returns(unittest.TestCase):
+    """What the translator takes each command to return is what it returns."""
+
+    OBJECTS = {
+        "createNode": ["transform"], "shadingNode": ["multiplyDivide"], "rename": ["a", "b"], "skinCluster": ["jj", "a"], "isConnected": ["a.tx", "grp.tx"], "pointPosition": ["a.vtx[0]"],
+        "arclen": ["cv"], "setAttr": ["grp.tx", 1], "connectAttr": ["grp.tx", "a.tx"], "addAttr": ["grp"], "deleteAttr": ["grp.note"], "pluginInfo": ["fbxmaya"], "attributeQuery": ["tx"],
+        "getAttr": ["a.tx"], "connectionInfo": ["a.tx"], "disconnectAttr": ["a.ty", "free.ty"], **dict.fromkeys(translator.CONSTRAINTS, ["grp", "a"]),
+        **dict.fromkeys("group nodeType duplicate cluster objExists exactWorldBoundingBox select delete listRelatives listConnections listHistory listAttr xform polyEvaluate objectType".split(), ["a"]),
+    }
+    FLAGS = {"shadingNode": {"asUtility": True}, "curve": {"degree": 1, "point": [(0, 0, 0), (1, 1, 1)]}, "addAttr": {"longName": "foo", "attributeType": "double"},
+             "ikHandle": {"startJoint": "jj", "endEffector": "end"}}
+    VALUES = {"isType": "joint", "isAType": "joint", "exists": "x"}
+
+    def check(self, what, kind, name, *objects, **flags):
+        with self.subTest(what=what):
+            cmds.file(new=True, force=True)
+            exec(kit.HEAD + BUSY, {})
+            cmds.curve(degree=1, point=[(0, 0, 0), (1, 1, 1)], name="cv")
+            cmds.setAttr("kk.tx", 2)
+            cmds.setAttr("kk.rz", 10)
+            cmds.setAttr(cmds.createNode("joint", name="end", parent="kk") + ".tx", 2)
+            cmds.connectAttr("a.ty", cmds.createNode("transform", name="free") + ".ty")
+            self.check_value(getattr(cmds, name)(*objects, **flags), *kind[:2])
+
+    def check_value(self, value, kind, py):
+        if py == "maybe" and value is None:
+            return
+        if py == "triple":
+            self.assertEqual(len(value), 1)
+            value, py = list(value[0]), "three"
+        if py == "three":
+            self.assertEqual(len(value), 3)
+        if kind.endswith("[]"):
+            self.assertIs(type(value), list)
+            self.assertLessEqual({type(x) for x in value}, {{"string[]": str, "float[]": float}[kind]})
+        elif kind == "number":
+            self.assertIn(type(value), (int, float, bool))
+        else:
+            self.assertIs(type(value), bool if py == "bool" else {"none": type(None), "int": int, "float": float, "string": str}[kind])
+
+    def test_commands(self):
+        for name, kind in translator.CREATES.items():
+            self.check(name, kind, name, *self.OBJECTS.get(name, []), **self.FLAGS.get(name, {}))
+        for name, flags in translator.QUERIES.items():
+            for flag, kind in flags.items():
+                self.check(f"{name} -q {flag}", kind, name, *self.OBJECTS.get(name, []), query=True, **({flag: True} if flag else {}))
+        for name, flags in translator.ASKED.items():
+            for flag, kind in flags.items():
+                given = {flag: self.VALUES.get(flag, True) if name != "attributeQuery" else True} if flag else {}
+                self.check(f"{name} {flag}", kind, name, *self.OBJECTS.get(name, []), **given, **({"node": "a"} if name == "attributeQuery" else {}))
+        for attr, kind in (("tx", translator.NUMBER), ("visibility", translator.NUMBER), ("translate", translator.TRIPLE), ("matrix", translator.FLOATS)):
+            self.check(f"getAttr .{attr}", kind, "getAttr", f"grp.{attr}")
+
+    def test_controls(self):
+        try:
+            from maya._ui import core
+        except ImportError:
+            self.skipTest("no Qt in this build")
+        body = translator.Body(translator.File(""))
+        for name in sorted(set(core.classes) - {"control", "layout", "dockControl", "window", "workspaceControl"}):
+            cmds.window()
+            cmds.columnLayout()
+            if name == "menuItem":
+                cmds.popupMenu()
+            table = translator.flags_of(name)
+            made = getattr(cmds, name)()
+            self.check_value(made, *body.returns(name, "create", [], table, [])[:2])
+            for flag in {f.name: f for f in table.values()}.values():
+                kind, py, _ = body.returns(name, "query", [flag.name], table, [])
+                if kind == "any" or flag.query_value or flag.name == "exists":
+                    continue
+                with self.subTest(control=name, flag=flag.name):
+                    try:
+                        value = getattr(cmds, name)(made, query=True, **{flag.name: True})
+                    except RuntimeError:
+                        continue
+                    self.check_value(value, kind, py)
+
+
 class Text(unittest.TestCase):
     maxDiff = None
 
@@ -415,7 +497,7 @@ proc made(string $n, int $i) { group -em -n ($n + $i); }
 proc string go(int $i) {
     if (`window -exists trWindow`) deleteUI trWindow;
     window trWindow;
-    columnLayout;
+    columnLayout trCol;
     string $f = `textField -text "abc" trField`;
     intField -value 4 trInt;
     checkBox -label "on" -value ($i == 3) -changeCommand "made(\\"changed\\", 1)" trCheck;
@@ -427,9 +509,9 @@ proc string go(int $i) {
     string $t = `textField -q -text $f`;
     int $n = `intField -q -value trInt`;
     int $c = `checkBox -q -value trCheck`;
-    string $kids[] = `columnLayout -q -childArray trWindow`;
+    string $kids[] = `columnLayout -q -childArray trCol`;
     int $w = `window -q -exists trWindow`;
-    return $t + $n + $c + $w + `columnLayout -q -numberOfChildren trWindow`;
+    return $t + $n + $c + $w + $kids[0] + `columnLayout -q -numberOfChildren trCol`;
 }
 """
 
@@ -438,13 +520,13 @@ proc string go(int $i) {
             from maya._ui import core
         except ImportError:
             self.skipTest("no Qt in this build")
-        source = self.SOURCE.replace("`columnLayout -q -childArray trWindow`", "{}").replace(" + `columnLayout -q -numberOfChildren trWindow`", "")
+        source = self.SOURCE
         text, report = python_of(source)
         self.assertEqual(report["left"], [], text)
 
         def pressed(result):
             for name in ("trA", "trB", "trC", "trD", "trE"):
-                core.fire(core.resolve_item(name).script("command") if hasattr(core, "resolve_item") else item(name).script("command"), False)
+                core.fire(item(name).script("command"), False)
             core.fire(item("trCheck").script("changeCommand"), True)
             return result
 
