@@ -113,6 +113,8 @@ std::optional<json> componentValue(const std::string& text)
         return std::optional<json>(all[1]);
     if (axis == "zValue" || axis == "zv" || axis == "z")
         return std::optional<json>(all[2]);
+    if (!axis.empty())
+        throw CommandError(std::format("No object matches name: {}", text));
     return json::array({tuple(all)});
 }
 

@@ -904,7 +904,7 @@ std::vector<Obj> selectedObjects()
     return out;
 }
 
-void selectObjects(const std::vector<Obj>& objs)
+void selectObjects(const std::vector<Obj>& objs, bool keepComponents)
 {
     std::vector<NodeId> ids;
     std::set<NodeId> shapes;
@@ -916,6 +916,11 @@ void selectObjects(const std::vector<Obj>& objs)
             shapes.insert(o.id);
         if (std::ranges::find(ids, o.id) == ids.end())
             ids.push_back(o.id);
+    }
+    if (!keepComponents && ids != graph().selection() && scene::components::mode() != scene::ComponentMode::Object)
+    {
+        scene::components::clear();
+        scene::components::setModeUndoable(scene::ComponentMode::Object);
     }
     graph().select(ids);
     selectedShapes() = {graph().selectionSerial(), std::move(shapes)};

@@ -91,13 +91,13 @@ def _flush(c):
 
 # ---------------------------------------------------------------------------------------------- script jobs
 
-EVENTS = {"SelectionChanged": "selectionChanged", "timeChanged": "timeChanged", "SceneOpened": "sceneOpened", "NewSceneOpened": "newScene",
-          "SceneSaved": "sceneSaved", "PostSceneRead": "sceneOpened", "Undo": "undo", "Redo": "redo", "playbackRangeChanged": "playbackRangeChanged",
-          "NameChanged": "renamed", "DagObjectCreated": "nodeAdded", "idle": "idle", "quitApplication": "quit", "ToolChanged": "toolChanged",
-          "linearUnitChanged": None, "timeUnitChanged": None, "workspaceChanged": "workspaceChanged", "modelEditorChanged": None,
-          "SelectModeChanged": "modeChanged", "deleteAll": "newScene", "NewSceneOpenedCheck": None, "SelectTypeChanged": None,
+EVENTS = {"SelectionChanged": "selectionChanged", "timeChanged": "timeChanged", "SceneOpened": "sceneOpened", "NewSceneOpened": "sceneNew",
+          "SceneSaved": "sceneSaved", "PostSceneRead": "sceneOpened", "Undo": "undo", "Redo": "redo", "playbackRangeChanged": None,
+          "NameChanged": "renamed", "DagObjectCreated": "nodeAdded", "idle": "idle", "quitApplication": "quit", "ToolChanged": "viewportToolChanged",
+          "linearUnitChanged": None, "timeUnitChanged": None, "workspaceChanged": None, "modelEditorChanged": None,
+          "SelectModeChanged": "modeChanged", "deleteAll": "sceneNew", "NewSceneOpenedCheck": None, "SelectTypeChanged": None,
           "readOnlyStateChanged": None, "ColorIndexChanged": None, "RecentCommandChanged": None, "ChannelBoxLabelSelected": None,
-          "SceneImported": None, "displayLayerChange": None, "displayLayerManagerChange": None, "renderLayerChange": None,
+          "SceneImported": "sceneImported", "displayLayerChange": None, "displayLayerManagerChange": None, "renderLayerChange": None,
           "renderLayerManagerChange": None, "cameraChange": None, "glFrameTrigger": None, "animLayerRebuild": None, "animLayerRefresh": None}
 CONDITIONS = {"SomethingSelected": lambda: bool(cmds.ls(selection=True)), "playingBack": lambda: False, "busy": lambda: False,
               "UndoAvailable": lambda: not cmds.undoInfo(query=True, undoQueueEmpty=True),
@@ -133,18 +133,18 @@ def _hook(kind, fn):
     if kind in ("renamed", "nodeAdded"):
         token = _lila.maya.om_callback_add(kind, lambda *a: fn())
         return lambda: _lila.maya.om_callback_remove(token)
-    if kind in ("undo", "redo", "idle"):
+    if kind == "idle":
         return lambda: None
-    from lila import events
+    if kind == "quit":
+        # While the windows are still there. Lila's own shutdown event comes after they are gone.
+        from PySide6 import QtCore
 
-    try:
-        known = events.names()
-    except Exception:
-        known = []
-    if kind in known:
-        sub = events.subscribe(kind, lambda e: fn())
-        return lambda: events.unsubscribe(sub)
-    token = _lila.maya.om_callback_add("scene:" + kind, lambda *a: fn())
+        app = QtCore.QCoreApplication.instance()
+        if app is None:
+            return lambda: None
+        app.aboutToQuit.connect(fn)
+        return lambda: app.aboutToQuit.disconnect(fn)
+    token = _lila.maya.om_callback_add("event:" + kind, lambda *a: fn())
     return lambda: _lila.maya.om_callback_remove(token)
 
 
@@ -307,21 +307,6 @@ def _pump_idle():
 
         _idle[0].timeout.connect(tick)
         _idle[0].start()
-
-
-def _watch_undo():
-    """Undo and Redo reach jobs by way of the execute hooks lila.events has for them, or not at all."""
-    try:
-        from lila import events
-
-        for name, kind in (("Undo", "undo"), ("Redo", "redo")):
-            if kind in events.names():
-                events.subscribe(kind, lambda e, n=name: fire_event(n))
-    except Exception:
-        pass
-
-
-_watch_undo()
 
 
 @command("condition", *flags("delete:delete::c state:st::ceq initialize:i::c script:s:s:c dependency:d:s*:c"))

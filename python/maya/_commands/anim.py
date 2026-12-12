@@ -72,7 +72,6 @@ def _current_time(c):
         return lila("currentTime") * fps()
     t = frames(c.objects[0])
     lila("currentTime", t / fps())
-    _lila.maya.om_fire("time")
     return t
 
 

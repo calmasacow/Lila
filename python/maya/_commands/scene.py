@@ -24,6 +24,24 @@ def lila(name, /, *args, **kwargs):
 # ---------------------------------------------------------------------------------------------- files
 
 
+def _outside(kind):
+    """Lila opened, saved or cleared the scene itself: its menu, or a script of its own. cmds.file keeps track of what it does."""
+
+    def told():
+        if any(_lila.maya.om_busy(what) for what in ("newing", "opening", "saving")):
+            return
+        _state.update(name="", renamed="")
+        if kind != "Save":
+            _state["namespace"] = ":"
+        _lila.maya.om_fire(f"scene:After{kind}")
+
+    return told
+
+
+for _event, _kind in (("sceneNew", "New"), ("sceneOpened", "Open"), ("sceneSaved", "Save")):
+    _lila.maya.om_callback_add(f"event:{_event}", _outside(_kind))
+
+
 def scene_path():
     return _state["renamed"] or _state["name"] or (lila("sceneInfo") or {}).get("path", "") or ""
 

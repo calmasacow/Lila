@@ -927,7 +927,7 @@ json select(Call& c)
     if (c.on("clear") || (c.on("deselect") && c.names().empty() && !c.on("all") && !c.on("allDagObjects")))
     {
         comp::clear();
-        selectObjects({});
+        selectObjects({}, true);
         return nullptr;
     }
     std::vector<std::string> names = c.names();
@@ -1037,7 +1037,7 @@ json select(Call& c)
             if (std::ranges::find(now, o) == now.end())
                 now.push_back(o);
     }
-    selectObjects(now);
+    selectObjects(now, true);
     return nullptr;
 }
 
