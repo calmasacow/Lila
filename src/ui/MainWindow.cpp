@@ -344,6 +344,8 @@ void MainWindow::createPanelDock(const panels::Panel& p)
         d->setProperty(kPanelIconProperty, QString::fromStdString(p.icon));
     if (!p.docs.empty())
         setDockDocs(d, p.docs);
+    if (p.floatFirst)
+        dockOnlyWithCtrl(d);
     if (p.ownColumn)
         keepOwnColumn(d);
     // A saved window state that predates this dock never places it, so it joins its side's tab group now instead of a split of its own.

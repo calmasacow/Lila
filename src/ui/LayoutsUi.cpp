@@ -569,6 +569,9 @@ void LayoutController::applyColumns(const json& columns)
 
 bool restoreDockState(QMainWindow* window, const QByteArray& state)
 {
+    // Qt frees the layout's items here, and mid-drag its drop preview still holds them.
+    if (dockDragActive())
+        return false;
     QLayout* layout = window->layout();
     const bool enabled = layout->isEnabled();
     layout->setEnabled(false);
