@@ -5,9 +5,10 @@ Writes python/maya/_equivalents/attributes.json, {Maya type: {"get", "set", "par
   get   {attribute: "scalar", "vector" or "list"}, what reading it gives
   set   the attributes both set alike
   whole {attribute: n} for the ones they set alike only from the whole numbers below n, enums mostly
+  into  {attribute: shape} for the ones a connection goes into alike
   part  {attribute: [the whole attribute it is of, which part of it or null]}, for both its names
   own   every attribute name Lila's node type uses itself (transform and joint)
-and "ls": the types ls lists alike, and "anywhere": {attribute: shape} for the ones of a transform that read alike on whatever
+An element of an array is "input1D[]", whatever its index. "ls" has the types ls lists alike, and "anywhere" {attribute: shape} for the ones of a transform that read alike on whatever
 a name turns out to be but a shape, a constraint or a component included, where both fail. With --check it only compares, and fails when the file is out of date.
 """
 
@@ -119,6 +120,37 @@ def anywhere(attributes):
 SAMPLES = {"scalar": [(1,), (0,), (2,), (2.5,), (-3,), (True,)], "vector": [(1, 2, 3), (0.5, -1, 0)]}
 
 
+SOURCES = {"scalar": "from.tx", "vector": "from.t", "list": "from.matrix"}
+
+
+def elements(node):
+    """The first element of each array attribute and of each child of a compound array, by its own name."""
+    out = []
+    for a in cmds.listAttr(node) or []:
+        if cmds.attributeQuery(a.split(".")[-1], node=node, exists=True) and tried(lambda: cmds.attributeQuery(a, node=node, multi=True)):
+            children = cmds.attributeQuery(a, node=node, listChildren=True) or []
+            out += [f"{a}[0]"] if "." not in a else []
+            out += [f"{a}[0].{c.split('.')[-1]}" for c in children] if "." not in a else []
+        elif "." in a:
+            out.append(a.replace(".", "[0].", 1))
+    return list(dict.fromkeys(out))
+
+
+def both_connect(maker, a, source):
+    """Connects a transform's channel to an attribute through each, and gives both outcomes."""
+    seen = []
+    for module in (cmds, ops):
+        node = new(maker)
+        cmds.createNode("transform", name="from", skipSelect=True)
+        error = False
+        try:
+            module.connectAttr(source, f"{node}.{a}")
+        except RuntimeError:
+            error = True
+        seen.append((error, dump(node), ops.listConnections(node, plugs=True, connections=True, destination=False), cmds.ls()))
+    return seen
+
+
 def both_set(maker, a, value):
     """Sets an attribute through each on a node of its own: the last node, [(whether it failed, the node after)] and whether it changed."""
     seen, changed = [], False
@@ -142,6 +174,20 @@ def probe(maker):
         if kind:
             get[a] = kind
     put, parts = [], {a: part(node, a) for a in get}
+    into = {}
+    for a in [*get, *elements(node)]:
+        for kind in [get[a]] if a in get else SOURCES:
+            seen = both_connect(maker, a, SOURCES[kind])
+            if seen[0] == seen[1] and not seen[0][0] and seen[0][2]:
+                into[a.replace("[0]", "[]")] = kind
+                break
+    for a in elements(new(maker)):
+        for kind, value in (("scalar", (2.5,)), ("vector", (1, 2, 3))):
+            node, seen, changed = both_set(maker, a, value)
+            if seen[0] == seen[1] and not seen[0][0] and changed and same(tried(lambda: cmds.getAttr(f"{node}.{a}")), tried(lambda: ops.getAttr(f"{node}.{a}"))) == kind:
+                put.append(a.replace("[0]", "[]"))
+                into.setdefault(a.replace("[0]", "[]"), kind)
+                break
     whole = {}
     for a, kind in list(get.items()):
         ok, changed = kind in SAMPLES, False
@@ -166,7 +212,7 @@ def probe(maker):
                 n += 1
             if n > 1:
                 whole[a] = n
-    return {"get": get, "set": put, "whole": whole, "part": parts}
+    return {"get": get, "set": put, "whole": whole, "into": into, "part": parts}
 
 
 def table():
@@ -179,7 +225,8 @@ def table():
     # Only a transform's own attributes: the rest belong to the shape.
     out["shaped"] = {"get": {a: k for a, k in bare["get"].items() if all(p["get"].get(a) == k for p in parts)},
                      "set": [a for a in bare["set"] if all(a in p["set"] for p in parts)], "part": bare["part"],
-                     "whole": {a: n for a, n in bare["whole"].items() if all(p["whole"].get(a) == n for p in parts)}}
+                     "whole": {a: n for a, n in bare["whole"].items() if all(p["whole"].get(a) == n for p in parts)},
+                     "into": {a: k for a, k in bare["into"].items() if all(p["into"].get(a) == k for p in parts)}}
     for t in ("transform", "joint"):
         i = _lila.node_id(new(lambda: cmds.createNode(t)))
         out[t]["own"] = sorted({n for a in _lila.node_attrs(i) for n in (a["name"], a["short"], a["name"].partition(".")[0]) if n and n != "mayaData"})
@@ -197,4 +244,4 @@ if "--check" in sys.argv:
 else:
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
-    print({t: (len(v["get"]), len(v["set"])) if isinstance(v, dict) else v for t, v in json.loads(text).items()})
+    print({t: (len(v["get"]), len(v["set"])) if "get" in v else len(v) for t, v in json.loads(text).items()})

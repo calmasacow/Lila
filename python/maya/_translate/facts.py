@@ -219,7 +219,8 @@ def percent(text, given):
             parts.append(Lit("%"))
         elif m.group(1) in ("s", "d", "i") and values:
             value = values.pop(0)
-            parts.append(shown(value) if m.group(1) == "s" else Str())
+            whole = isinstance(value, Lit) and all(type(v) is int for v in value.all())
+            parts.append(shown(value) if m.group(1) == "s" or whole else Str())
         else:
             return Str()
     parts.append(Lit(text[last:]))

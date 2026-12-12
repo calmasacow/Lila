@@ -37,6 +37,10 @@ def scene():
 def run(text, setup):
     """What running it gives: its result or error, the scene after, and the scene after undoing it."""
     cmds.file(new=True, force=True)
+    # What a new scene keeps from the one before.
+    ops.playbackOptions(fps=30)
+    ops.autoKeyframe(state=False)
+    ops.undoInfo(state=True)
     exec(compile(HEAD + setup, "setup", "exec"), {})
     before = scene()
     ops.flushUndo()

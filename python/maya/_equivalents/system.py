@@ -32,11 +32,15 @@ def undo_info(c):
         c.only("state", "stateWithoutFlush")
         return c.becomes(f'{lila("undoInfo")}()["state"]')
     c.needs(c.mode == "create", "edit mode")
-    if c.has("state") or c.has("stateWithoutFlush"):
-        c.only("state", "stateWithoutFlush")
-        c.needs(len(c.flags) == 1, "it sets the state twice")
-        c.needs(is_number(c.fact(next(iter(c.flags)))), "the state isn't known")
-        return c.same(names={"stateWithoutFlush": "state"})
+    if set(c.flags) & {"state", "stateWithoutFlush", "infinity", "length"}:
+        c.only("state", "stateWithoutFlush", "infinity", "length")
+        c.needs(not (c.has("state") and c.has("stateWithoutFlush")) and not (c.has("infinity") and c.has("length")), "it sets one thing twice")
+        c.needs(all(is_number(c.fact(f)) for f in c.flags), "the state isn't known")
+        if c.has("infinity"):
+            c.needs(c.on("infinity"), "it turns off a limit that isn't there")
+            kept = next((f for f in ("state", "stateWithoutFlush") if c.has(f)), None)
+            return c.becomes(f"{lila('undoInfo')}({f'state={c.flag(kept)}, ' if kept else ''}limit=0)")
+        return c.same(names={"stateWithoutFlush": "state", "length": "limit"})
     c.only("openChunk", "closeChunk", "chunkName")
     c.needs(c.on("openChunk") != c.on("closeChunk"), "it opens and closes a chunk at once")
     if c.has("chunkName"):
@@ -44,7 +48,7 @@ def undo_info(c):
     return c.same()
 
 
-@equivalent("undo", "redo", returns=lambda c: Lit(None))
+@equivalent("undo", "redo", "flushUndo", returns=lambda c: Lit(None))
 def undo(c):
     c.only()
     c.needs(not c.args, "it is given something")
@@ -59,7 +63,6 @@ def current_time(c):
     if c.mode == "query":
         c.only()
         return c.becomes(f"({lila('currentTime')}() * {FPS})")
-    c.needs(c.mode == "create", "edit mode")
     c.only("update")
     c.needs(not c.has("update") or c.on("update"), "Maya's update=False keeps every object as it was")
     c.needs(c.unused, "the frame it gives back is used")
@@ -73,6 +76,29 @@ def divided(c, at):
     text = c.src(node)
     simple = isinstance(node, (ast.Constant, ast.Name, ast.Attribute, ast.Call, ast.Subscript)) or text.startswith("(") and text.endswith(")")
     return text if simple else f"({text})"
+
+
+RATES = {"game": 15, "film": 24, "pal": 25, "ntsc": 30, "show": 48, "palf": 50, "ntscf": 60}
+
+
+@equivalent("currentUnit", returns=lambda c: Str(), does=harmless)
+def current_unit(c):
+    c.needs(c.mode != "query", "Lila works in centimetres and degrees, and has a rate where Maya has a time unit")
+    c.only("time")
+    c.needs(c.unused, "the unit it gives back is used")
+    unit = c.literal("time")
+    c.needs(unit in RATES, f"time unit '{unit}'")
+    return c.becomes(f"{lila('playbackOptions')}(fps={RATES[unit]})")
+
+
+@equivalent("autoKeyframe", returns=lambda c: Num() if c.mode == "query" else Lit(None), does=harmless)
+def auto_keyframe(c):
+    c.only("state")
+    if c.mode == "query":
+        c.needs(c.on("state"), "it asks for nothing")
+        return c.becomes(f"{lila('autoKeyframe')}()")
+    c.needs(c.has("state") and is_number(c.fact("state")), "the state isn't known")
+    return c.becomes(f"{lila('autoKeyframe')}(state={c.flag('state')})")
 
 
 @equivalent("playbackOptions", returns=lambda c: Num() if c.mode == "query" and set(c.flags) <= {*RANGES, "framesPerSecond", "by"} else Lit(None) if c.mode != "query" else None,

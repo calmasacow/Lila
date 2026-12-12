@@ -60,22 +60,35 @@ def block_maya():
     """Maya's packages stop being importable from the tool's own files. The driver, which builds the test scene, keeps them."""
     import builtins
 
+    from maya import mel
+
     real, home, seen = builtins.__import__, os.path.normcase(os.path.abspath(folder)), set()
+    files = {os.path.normcase(f) for _, _, names in os.walk(folder) for f in names if f.endswith(".py")}
     state["needs"] = []
 
+    def refuse(whats, path):
+        for what in whats:
+            if (what, path) not in seen:
+                seen.add((what, path))
+                state["needs"].append([what, path])
+        raise ImportError(f"{whats[0]} is blocked")
+
     def guarded(name, globals=None, locals=None, fromlist=(), level=0):
-        root = name.partition(".")[0]
-        if level == 0 and root in ("maya", "pymel") and globals:
-            path = os.path.normcase(os.path.abspath(globals.get("__file__") or ""))
-            if path.startswith(home + os.sep):
-                for what in [f"{name}.{f}" for f in fromlist or ()] or [name]:
-                    if (what, path) not in seen:
-                        seen.add((what, path))
-                        state["needs"].append([what, os.path.relpath(path, home)])
-                raise ImportError(f"{name} is blocked")
+        if level == 0 and name.partition(".")[0] in ("maya", "pymel"):
+            # By the code's own file, since a driver may run a tool's source without importing it.
+            path = os.path.normcase(sys._getframe(1).f_code.co_filename)
+            if os.path.abspath(path).startswith(home + os.sep) or not os.path.dirname(path) and path in files:
+                refuse([f"{name}.{f}" for f in fromlist or ()] or [name], os.path.basename(path))
         return real(name, globals, locals, fromlist, level)
 
-    builtins.__import__ = guarded
+    run_mel = mel.eval
+
+    def guarded_mel(command):
+        if home.replace("\\", "/") in os.path.normcase(str(command)).replace("\\", "/"):
+            refuse(["MEL"], str(command)[-60:])
+        return run_mel(command)
+
+    builtins.__import__, mel.eval = guarded, guarded_mel
 
 
 if os.environ.get("LILA_BLOCK_MAYA"):

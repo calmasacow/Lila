@@ -65,9 +65,20 @@ def any_plug(fact):
     return shapes.pop() if len(shapes) == 1 else None
 
 
+WORLD = {"worldMatrix[0]", "wm[0]"}
+
+
+def world_matrix(fact):
+    """Whether a plug is the world matrix as Maya numbers it. Lila's isn't an array."""
+    return isinstance(fact, Plug) and fact.types <= DAG and fact.attrs is not None and len(fact.attrs) == 1 and fact.attrs <= WORLD
+
+
 def plug(c, at, what):
-    """The shape of the attribute an argument names. Leaves the call unless both read (or set) it alike on every object it may be."""
+    """The shape of the attribute an argument names. Leaves the call unless both read it ("get"), set it ("set") or connect into it
+    ("into") alike on every object it may be."""
     fact = c.fact(at)
+    if what == "get" and world_matrix(fact):
+        return "list"
     if what == "get" and any_plug(fact):
         return any_plug(fact)
     if not isinstance(fact, Plug):
@@ -79,10 +90,11 @@ def plug(c, at, what):
     shapes = set()
     for t in fact.types:
         for a in fact.attrs:
-            shape = ATTRIBUTES[t]["get"].get(a)
-            if what == "set" and a in ATTRIBUTES[t]["whole"]:
-                shape = "whole"
-            c.needs(shape and (what == "get" or shape == "whole" or a in ATTRIBUTES[t]["set"]), f"attribute '{a}' isn't the same in Lila")
+            table, name = ATTRIBUTES[t], element(a)
+            shape = table["get"].get(name) if what == "get" else table["into"].get(name)
+            if what == "set":
+                shape = "whole" if name in table["whole"] else table["get"].get(name, shape) if name in table["set"] else None
+            c.needs(shape, f"attribute '{a}' isn't the same in Lila")
             shapes.add(shape)
     if shapes == {"scalar", "whole"}:
         return "whole"
@@ -90,13 +102,24 @@ def plug(c, at, what):
     return shapes.pop()
 
 
+def element(a):
+    """An attribute as the table has it: every element of an array is the same one."""
+    return re.sub(r"\[\d+\]", "[]", a)
+
+
 def parts(fact):
-    """The attributes a plug may be, each as (whole attribute, which part of it)."""
-    return {tuple(ATTRIBUTES[t]["part"][a]) for t in fact.types for a in fact.attrs}
+    """The attributes a plug may be, each as (whole attribute, which part of it). An array element is whole by itself."""
+    return {(a, None) if "[" in a else tuple(ATTRIBUTES[t]["part"][a]) for t in fact.types for a in fact.attrs}
+
+
+def has_parts(fact):
+    """Whether the table can say which attributes a plug may be."""
+    return fact.attrs is not None and fact.types <= set(ATTRIBUTES) and all("[" in a or a in ATTRIBUTES[t]["part"] for t in fact.types for a in fact.attrs)
 
 
 def overlaps(a, b):
-    return a[0] == b[0] and (a[1] is None or b[1] is None or a[1] == b[1])
+    whole = "*" in (a[0], b[0]) or a[0] == b[0] or a[0].partition("[")[0] == b[0] or b[0].partition("[")[0] == a[0] or a[0].startswith(b[0] + ".") or b[0].startswith(a[0] + ".")
+    return whole and (a[1] is None or b[1] is None or a[1] == b[1])
 
 
 def untouched(c, at):
@@ -113,17 +136,16 @@ def _sets(c):
     if not set(c.flags) & {"lock", "keyable", "channelBox"}:
         return ()
     fact = c.fact(0)
-    if not isinstance(fact, Plug) or fact.site is None or fact.attrs is None or not fact.types <= set(ATTRIBUTES):
+    if not isinstance(fact, Plug) or fact.site is None:
         return None
-    return [(fact.site, p) for p in parts(fact)] if all(a in ATTRIBUTES[t]["part"] for t in fact.types for a in fact.attrs) else None
+    return [(fact.site, p) for p in (parts(fact) if has_parts(fact) else [("*", None)])]
 
 
 def _connects(c):
     source, target = c.fact(0), c.fact(1)
-    if not isinstance(target, Plug) or target.site is None or target.attrs is None or not target.types <= set(ATTRIBUTES) \
-            or not all(a in ATTRIBUTES[t]["part"] for t in target.types for a in target.attrs):
+    if not isinstance(target, Plug) or target.site is None:
         return None
-    return [(source.site if isinstance(source, Plug) else None, "out"), *((target.site, p) for p in parts(target))]
+    return [(source.site if isinstance(source, Plug) else None, "out"), *((target.site, p) for p in (parts(target) if has_parts(target) else [("*", None)]))]
 
 
 def _value_of(c):
@@ -135,9 +157,16 @@ def _value_of(c):
 
 @equivalent("getAttr", returns=_value_of, does=harmless)
 def get_attr(c):
-    c.only()
+    c.only("lock")
     c.needs(len(c.args) == 1, "it reads several attributes")
     shape = plug(c, 0, "get")
+    if c.has("lock"):
+        c.needs(c.on("lock") and "shape" not in c.fact(0).types and c.fact(0).types <= set(ATTRIBUTES), "the object may be something else")
+        c.needs(not world_matrix(c.fact(0)), "Lila's world matrix isn't an array")
+        return c.same()
+    if world_matrix(c.fact(0)):
+        c.ends(0, next(iter(c.fact(0).attrs)), "worldMatrix")
+        return c.same()
     if shape != "vector":
         return c.same()
     # Maya gives a list holding one tuple, Lila the list itself.
@@ -182,7 +211,7 @@ def connect_attr(c):
     c.only("force")
     c.needs(c.unused, "the text it gives back is used")
     c.needs(len(c.args) == 2, "it doesn't name two attributes")
-    c.needs(plug(c, 0, "get") == plug(c, 1, "get") and plug(c, 1, "set"), "the attributes hold different kinds of values")
+    c.needs(plug(c, 0, "get") == plug(c, 1, "into"), "the attributes hold different kinds of values")
     if c.has("force"):
         c.needs(is_number(c.fact("force")), "the value of 'force' isn't known")
     source, target = c.fact(0), c.fact(1)
@@ -190,6 +219,8 @@ def connect_attr(c):
     # Lila refuses a connection that closes a loop, which Maya allows.
     c.needs("out" not in c.made[target.site], "it may close a loop")
     c.needs(source.site not in (None, target.site) or not source.types & target.types, "it may connect an object to itself")
+    if world_matrix(source):
+        c.ends(0, next(iter(source.attrs)), "worldMatrix")
     return c.same()
 
 
@@ -454,7 +485,7 @@ def xform(c):
         return c.same(drop=("objectSpace",))
     c.needs(isinstance(fact, Items) and len(fact.items) == 3 and all(is_number(i) for i in fact.items), "what it sets may not be three numbers")
     site = c.fact(0).site
-    c.needs(site in c.made and not any(d[0] == LOCAL[what] for d in c.made[site]), "something may drive or lock the attribute")
+    c.needs(site in c.made and not any(d != "out" and overlaps(d, (LOCAL[what], None)) for d in c.made[site]), "something may drive or lock the attribute")
     return c.same(drop=("objectSpace",))
 
 
@@ -537,7 +568,7 @@ def attribute_of(c, at, name):
 def free(c, at, name):
     """Leaves the call unless nothing can be driving or have locked a whole attribute of an argument's object."""
     site = c.fact(at).site
-    c.needs(site in c.made and not any(d != "out" and d[0] == name for d in c.made[site]), "something may drive or lock the attribute")
+    c.needs(site in c.made and not any(d != "out" and overlaps(d, (name, None)) for d in c.made[site]), "something may drive or lock the attribute")
 
 
 @equivalent("duplicate", returns=_copies, does=harmless)

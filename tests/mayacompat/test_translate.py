@@ -37,13 +37,20 @@ cmds.select("a")
 # Pieces that convert whole.
 CONVERTS = {
     "getAttr": ['result = cmds.getAttr(n + ".tx")', 'result = cmds.getAttr(f"{n}.matrix")', 'result = cmds.getAttr("%s.t" % n)[0], cmds.getAttr("{}.r".format(j))',
-                'result = [cmds.getAttr(n + "." + a) for a in ("tx", "rotateY", "v")]'],
+                'result = [cmds.getAttr(n + "." + a) for a in ("tx", "rotateY", "v")]',
+                'cmds.setAttr(n + ".t", 1, 2, 3)\nresult = cmds.getAttr(n + ".worldMatrix[0]"), cmds.getAttr(f"{j}.wm[0]"), cmds.getAttr("%s.worldMatrix[0]" % l)',
+                'cmds.setAttr(n + ".tx", lock=True)\nresult = cmds.getAttr(n + ".tx", lock=True), cmds.getAttr(n + ".t", l=True), cmds.getAttr(n + ".ty", lock=True)'],
     "setAttr": ['cmds.setAttr(n + ".t", 1, 2, 3)', 'cmds.setAttr(n + ".t", 1, 2, 3, type="double3")', 'cmds.setAttr(n + ".tx", 4, lock=True)', 'cmds.setAttr(n + ".v", False)',
                 'for a in "xyz":\n    cmds.setAttr("%s.r%s" % (n, a), 10)\n    cmds.setAttr(n + ".s" + a, lock=True)', 'cmds.setAttr(m + ".operation", 2)',
                 'cmds.setAttr(j + ".t", *cmds.getAttr(n + ".s")[0])'],
     "connectAttr": ['cmds.connectAttr(n + ".t", j + ".t")\ncmds.setAttr(j + ".rx", 4)', 'cmds.connectAttr(n + ".t", m + ".input1")\ncmds.connectAttr(m + ".output", j + ".r", f=True)',
                     'cmds.connectAttr(n + ".tx", m + ".input1X")\ncmds.setAttr(m + ".input1Y", 3)\ncmds.setAttr(n + ".tx", 3)\nresult = cmds.getAttr(m + ".outputX")',
-                    'cmds.connectAttr(n + ".v", j + ".tx")', 'cmds.connectAttr(l + ".t", j + ".s")'],
+                    'cmds.connectAttr(n + ".v", j + ".tx")',
+                    'x = cmds.createNode("multMatrix", name="x", ss=True)\nd = cmds.createNode("decomposeMatrix", name="d", ss=True)\n'
+                    'cmds.connectAttr(n + ".worldMatrix[0]", x + ".matrixIn[0]")\ncmds.connectAttr(j + ".matrix", "%s.matrixIn[%d]" % (x, 1))\n'
+                    'cmds.connectAttr(x + ".matrixSum", d + ".inputMatrix")\ncmds.connectAttr(d + ".outputTranslate", l + ".t")\ncmds.setAttr(n + ".ty", 3)\nresult = cmds.getAttr(l + ".t")',
+                    'p = cmds.createNode("plusMinusAverage", name="p", ss=True)\ncmds.setAttr(p + ".input1D[1]", 3)\ncmds.connectAttr(n + ".tx", p + ".input1D[0]")\n'
+                    'cmds.setAttr(p + ".input3D[0]", 1, 2, 3)\ncmds.connectAttr(p + ".output1D", j + ".tx")', 'cmds.connectAttr(l + ".t", j + ".s")'],
     "nodeType": ['result = [cmds.nodeType(x) for x in (n, j, m)]'],
     "objectType": ['result = cmds.objectType(j, isType="joint"), cmds.objectType(n)'],
     "objExists": ['result = cmds.objExists(l)'],
@@ -67,9 +74,12 @@ CONVERTS = {
     "error": ['cmds.error("no")', 'try:\n    cmds.error("no")\nexcept RuntimeError as e:\n    result = str(e)'],
     "undoInfo": ['cmds.undoInfo(openChunk=True, chunkName="x")\ntry:\n    cmds.createNode("transform", name="q")\nfinally:\n    cmds.undoInfo(closeChunk=True)',
                  'cmds.undoInfo(swf=False)\ncmds.createNode("transform", name="q")\nresult = cmds.undoInfo(q=True, swf=True)\ncmds.undoInfo(swf=True)',
-                 "result = cmds.undoInfo(q=True, state=True)"],
+                 "result = cmds.undoInfo(q=True, state=True)", "cmds.undoInfo(state=True, infinity=True)", "cmds.undoInfo(length=50)"],
+    "flushUndo": ["cmds.flushUndo()"],
+    "currentUnit": ['cmds.currentUnit(time="%s")' % u for u in ("film", "ntsc", "palf")],
+    "autoKeyframe": ["cmds.autoKeyframe(state=True)\nresult = cmds.autoKeyframe(q=True, state=True)", "cmds.autoKeyframe(e=True, st=False)"],
     "undo": ['cmds.createNode("transform", name="q")\ncmds.undo()\ncmds.redo()', "result = cmds.undo()"],
-    "currentTime": ["result = cmds.currentTime(q=True) + 1", "x = 3\ncmds.currentTime(x + 2, edit=False)\nresult = cmds.currentTime(q=True)"],
+    "currentTime": ["result = cmds.currentTime(q=True) + 1", "cmds.currentTime(9, e=True)", "x = 3\ncmds.currentTime(x + 2, edit=False)\nresult = cmds.currentTime(q=True)"],
     "playbackOptions": ["result = cmds.playbackOptions(q=True, min=True), cmds.playbackOptions(q=True, maxTime=True), cmds.playbackOptions(q=True, ast=True)",
                         "cmds.playbackOptions(min=3, maxTime=5 + 4)", "cmds.playbackOptions(ast=-3, aet=100)", "result = cmds.playbackOptions(q=True, fps=True)"],
     "duplicate": ['result = cmds.duplicate(n, rr=True)', 'result = cmds.duplicate(j, name="new", rr=True)', 'result = cmds.duplicate(l)[0]', 'cmds.duplicate(n, n="n")'],
@@ -249,6 +259,15 @@ class Golden(unittest.TestCase):
                                    "w = wrapInstance(int(omui.MQtUtil.mainWindow()), QtWidgets.QWidget)\n")
         self.assertIn("from lila.ui import main_window\n", text)
         self.assertIn("w = main_window()\n", text)
+
+    def test_main_window_in_a_variable(self):
+        head = "import maya.OpenMayaUI as omui\nfrom shiboken6 import wrapInstance\nfrom PySide6 import QtWidgets\ndef top():\n    ptr = omui.MQtUtil.mainWindow()\n"
+        text, report = translate.source(head + "    if ptr is not None:\n        return wrapInstance(int(ptr), QtWidgets.QWidget)\n")
+        self.assertIn("    ptr = main_window()\n    if ptr is not None:\n        return ptr\n", text)
+        self.assertEqual(report["left"], [])
+        text, report = translate.source(head + "    print(int(ptr))\n    return wrapInstance(int(ptr), QtWidgets.QWidget)\n")
+        self.assertEqual(text.count("mainWindow()"), 1)
+        self.assertEqual(len(report["left"]), 1)
 
     def test_messages(self):
         text, report = translate.source("from maya import OpenMaya as om\nom.MGlobal.displayWarning('a %s' % x)\nom.MGlobal.displayInfo('b')\n")

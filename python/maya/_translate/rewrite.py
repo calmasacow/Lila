@@ -143,6 +143,23 @@ class Call:
         """The call replaced by an expression, its Lila names written lila("name"). over: a node around the call to replace instead."""
         return New(text, over)
 
+    def ends(self, at, old, new):
+        """Changes the end of the string an argument is: n + ".worldMatrix[0]". Leaves the call when its text isn't there to change."""
+        node = self.args[at]
+        while not isinstance(node, ast.Constant):
+            if isinstance(node, ast.BinOp):
+                node = node.right if isinstance(node.op, ast.Add) else node.left
+            elif isinstance(node, ast.JoinedStr) and node.values:
+                node = node.values[-1]
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
+                node = node.func.value
+            else:
+                raise Left("the attribute's name is put together")
+        a, b = self._rewriter.span(node)
+        start = self._rewriter.text.rfind(old, a, b)
+        self.needs(start >= 0 and isinstance(node.value, str) and node.value.endswith(old), "the attribute's name is put together")
+        self._rewriter.edits.append((start, start + len(old), new))
+
     def index(self, number):
         """When the call is only indexed by this number, the node doing it; None otherwise."""
         up = self.parent
@@ -382,6 +399,10 @@ class Rewriter:
     # ------------------------------------------------------------------------------------------ calls
 
     def run(self):
+        self.windows = set()
+        for n in ast.walk(self.tree):
+            if isinstance(n, ast.Call) and self._is_main_window(n):
+                self._held_window(n)
         self._visit(self.tree)
         self._rename_qt()
 
@@ -412,6 +433,8 @@ class Rewriter:
         name = ".".join(path)
         if module in PYMEL and name not in PYMEL_PLAIN:
             self.left.append((node.lineno, "pymel", name, "no rule"))
+            return
+        if id(node) in self.windows:
             return
         if module in OPENMAYA:
             if not self._message(node, path):
@@ -491,20 +514,55 @@ class Rewriter:
         self.converted["OpenMaya"] += 1
         return True
 
-    def _other(self, node):
-        """The main window idiom: wrapInstance(int(MQtUtil.mainWindow()), QWidget)."""
-        func = node.func
+    def _is_main_window(self, node):
+        hit = self.resolve(node.func) if isinstance(node, ast.Call) else None
+        return bool(hit) and hit[1][-2:] == ["MQtUtil", "mainWindow"]
+
+    def _wrapped(self, node):
+        """What a call of wrapInstance(int(x), QWidget) wraps, or None."""
+        func = node.func if isinstance(node, ast.Call) else None
         name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-        if name != "wrapInstance" or not node.args:
-            return False
+        if name != "wrapInstance" or len(node.args) != 2 or (self._dotted(node.args[1]) or "").split(".")[-1] not in ("QWidget", "QMainWindow"):
+            return None
         inner = node.args[0]
         while isinstance(inner, ast.Call) and isinstance(inner.func, ast.Name) and inner.func.id in ("int", "long") and len(inner.args) == 1:
             inner = inner.args[0]
-        hit = self.resolve(inner.func) if isinstance(inner, ast.Call) else None
-        if not hit or hit[1][-2:] != ["MQtUtil", "mainWindow"]:
-            return False
-        kind = self._dotted(node.args[1]) if len(node.args) > 1 else ""
-        if not kind or kind.split(".")[-1] not in ("QWidget", "QMainWindow"):
+        return inner
+
+    def _held_window(self, node):
+        """ptr = MQtUtil.mainWindow(), then wrapInstance(int(ptr), QWidget): ptr is the window itself when nothing else uses it."""
+        up, home = self.parents.get(id(node)), self._function_of(node)
+        if home is self.tree or not isinstance(up, ast.Assign) or len(up.targets) != 1 or not isinstance(up.targets[0], ast.Name):
+            return
+        wraps = []
+        for n in ast.walk(home):
+            if not isinstance(n, ast.Name) or n.id != up.targets[0].id or n is up.targets[0]:
+                continue
+            over = [n]
+            while len(over) < 4 and isinstance(self.parents.get(id(over[-1])), ast.Call):
+                over.append(self.parents[id(over[-1])])
+            wrap = next((w for w in over if self._wrapped(w) is n), None)
+            test = self.parents.get(id(n))
+            asked = isinstance(test, ast.Compare) and isinstance(test.ops[0], (ast.Is, ast.IsNot)) or isinstance(test, (ast.If, ast.IfExp)) and test.test is n \
+                or isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not)
+            again = isinstance(n.ctx, ast.Store) and isinstance(test, ast.Assign) and isinstance(self._wrapped(test.value), ast.Name)
+            if wrap:
+                wraps.append((wrap, n.id))
+            elif not asked and not again:
+                return
+        if not wraps:
+            return
+        self.windows.add(id(node))
+        self.replace(*self.span(node), "main_window\0()")
+        for wrap, name in wraps:
+            self.replace(*self.span(wrap), name)
+        self.uses.add("main_window")
+        self.converted["OpenMaya"] += 1
+
+    def _other(self, node):
+        """The main window idiom in one line: wrapInstance(int(MQtUtil.mainWindow()), QWidget)."""
+        inner = self._wrapped(node)
+        if inner is None or not self._is_main_window(inner):
             return False
         a, b = self.span(node)
         self.replace(a, b, "main_window\0()")

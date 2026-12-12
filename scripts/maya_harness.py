@@ -121,6 +121,11 @@ def beside(args, tools):
         os.makedirs(at.out, exist_ok=True)
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
             runs.append(list(pool.map(lambda t: run_tool(t, at), tools)))
+    left = {}
+    numbers = os.path.join(os.path.dirname(args.translation), "translation.json")
+    if os.path.exists(numbers):
+        with open(numbers, encoding="utf-8") as f:
+            left = {t: {api: n for api, (_, n) in row["apis"].items() if n and api != "PySide2"} for t, row in json.load(f)["tools"].items()}
     worse = same = passed = clean = 0
     for a, b in zip(*runs):
         before, after = ({s["name"]: s for s in r["steps"]} for r in (a, b))
@@ -130,18 +135,21 @@ def beside(args, tools):
         worse += bool(lost)
         same += not lost
         passed += b["state"] == "pass"
-        clean += not b.get("needs")
+        # A step that never reaches a Maya call says nothing about the rest of the tool.
+        clean += b["state"] == "pass" and not b.get("needs") and not left.get(a["tool"])
         ok = sum(s["ok"] for s in b["steps"])
         print(f"{'worse' if lost else 'same':6} {a['tool']:26} {sum(s['ok'] for s in a['steps'])} then {ok} of {len(a['steps'])}")
         for n in lost + (changed if args.verbose else []):
             print(f"         {n}: {after.get(n, {}).get('error', 'not run')[: 2000 if args.verbose else 260]}")
         if gained:
             print(f"         now passes: {', '.join(gained)}")
+        if args.no_maya and left.get(a["tool"]):
+            print(f"         left in it: {', '.join(f'{n} {api}' for api, n in left[a['tool']].items())} calls")
         if args.no_maya and b.get("needs"):
             needs = collections.Counter(what for what, _ in b["needs"])
             print(f"         needs {', '.join(f'{w} in {n} files' if n > 1 else w for w, n in needs.most_common(8))}")
     print(f"\n{same}/{len(tools)} translated tools do what their originals do, {passed} pass every step"
-          + (f", {clean} import nothing of Maya's" if args.no_maya else ""))
+          + (f", {clean} without a Maya call left" if args.no_maya else ""))
     return not worse
 
 
