@@ -382,6 +382,8 @@ void UndoStack::clear()
 {
     mDone.clear();
     mUndone.clear();
+    // A chunk still open would otherwise undo edits to what is gone.
+    mOpen.actions.clear();
     resetAccounting();
     mBaseId = mNextId++;
     ++mSerial;
