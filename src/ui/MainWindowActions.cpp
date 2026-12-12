@@ -353,11 +353,16 @@ void MainWindow::registerActions()
             log::error("{}", e.what());
         }
     };
-    actions::add({"viewport.toggleResolutionGate", "Resolution Gate", "View", [toggleGate] { toggleGate("gate", "resolutionGate"); },
-                  nullptr, "Shows the render resolution's frame in the active view, darkening outside it.",
-                  "lila.ops.cameraSettings(\"persp\", gate=True)"});
-    actions::add({"viewport.toggleFilmGate", "Film Gate", "View", [toggleGate] { toggleGate("filmGate", "filmGate"); }, nullptr,
-                  "Shows the camera's film back in the active view.", "lila.ops.cameraSettings(\"persp\", filmGate=True)"});
+    auto gateOn = [this](const char* key) {
+        return mViewports->active() && scene::renderSettings().camera(mViewports->active()->viewName()).toJson()[key].get<bool>();
+    };
+    actions::add({.id = "viewport.toggleResolutionGate", .label = "Resolution Gate", .category = "View",
+                  .run = [toggleGate] { toggleGate("gate", "resolutionGate"); },
+                  .doc = "Shows the render resolution's frame in the active view, darkening outside it.",
+                  .python = "lila.ops.cameraSettings(\"persp\", gate=True)", .checked = [gateOn] { return gateOn("resolutionGate"); }});
+    actions::add({.id = "viewport.toggleFilmGate", .label = "Film Gate", .category = "View",
+                  .run = [toggleGate] { toggleGate("filmGate", "filmGate"); }, .doc = "Shows the camera's film back in the active view.",
+                  .python = "lila.ops.cameraSettings(\"persp\", filmGate=True)", .checked = [gateOn] { return gateOn("filmGate"); }});
     actions::add({"viewport.cameraSettings", "Camera Settings...", "View",
                   [this] { RenderSettingsDialog::open(this, mViewports->active()->viewName()); }, nullptr,
                   "The active view's camera gates, film fit, overscan and gate mask."});

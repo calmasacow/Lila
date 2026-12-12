@@ -1059,13 +1059,6 @@ void registerBuiltins()
                       PrefStore::get().set("general", "/viewport/wireOnShaded", !on);
                   },
                   .doc = "Draws mesh edges over the shaded surfaces."});
-    actions::add({.id = "viewport.toggleAO", .label = "Ambient Occlusion", .category = "Display", .run = [] {
-                      bool on = PrefStore::get().value<bool>("general", "/viewport/ao/enabled", true);
-                      PrefStore::get().set("general", "/viewport/ao/enabled", !on);
-                  },
-                  .doc = "Darkens creases and contact areas, so forms read better.",
-                  .python = "lila.prefs.set(\"general\", \"/viewport/ao/enabled\", not lila.prefs.get(\"general\", \"/viewport/ao/enabled\", True))"});
-
     namespace vd = viewportDisplay;
     auto togglePref = [](const char* id, const char* label, const char* key, bool fallback, const char* doc) {
         std::string k = key;
@@ -1077,6 +1070,7 @@ void registerBuiltins()
                       .checked = [k, fallback] { return PrefStore::get().value<bool>("general", k, fallback); }});
     };
     togglePref("viewport.toggleAA", "Antialiasing", vd::kAaEnabled, true, "Multisample antialiasing in every viewport.");
+    togglePref("viewport.toggleAO", "Ambient Occlusion", "/viewport/ao/enabled", true, "Darkens creases and contact areas, so forms read better.");
     togglePref("viewport.toggleRtShadows", "Ray-Traced Shadows", vd::kRtShadows, true,
                "Shadows traced against the scene for up to four lights: exact contacts, soft by each light's size (GPUs with ray tracing).");
     togglePref("viewport.toggleSafeFrames", "Safe Frames", vd::kSafeFrames, false,
