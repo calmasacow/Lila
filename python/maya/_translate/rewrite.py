@@ -221,7 +221,7 @@ class Rewriter:
         self.values = []  # commands used without calling them
         self.modules, self.members = {}, {}
         self._imports()
-        self.analysis = facts.Analysis(tree, self._command, self._fact, self.foreign.fields)
+        self.analysis = facts.Analysis(tree, self._command, self._fact, self.foreign.fields, self._asks_type)
         self.taken = self._taken()
         self.patched = {".".join(self.resolve(n)[1]) for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and self.resolve(n)}
         self.comments = self._comment_places()
@@ -382,6 +382,38 @@ class Rewriter:
         """The Maya command a call's function is, for the analysis."""
         hit = self.resolve(func)
         return hit[1][0] if hit and hit[0] == CMDS and len(hit[1]) == 1 else None
+
+    def _asks_type(self, test, analysis):
+        """A test of cmds.nodeType(x) or objectType(x) against types the source spells, as facts.Analysis reads it."""
+        call, wanted, turned = test, None, False
+        if isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], (ast.Eq, ast.NotEq, ast.In, ast.NotIn)):
+            call, other = test.left, test.comparators[0]
+            turned = isinstance(test.ops[0], (ast.NotEq, ast.NotIn))
+            fact = analysis.of(other)
+            if isinstance(test.ops[0], (ast.In, ast.NotIn)):
+                each = fact.items if isinstance(fact, facts.Items) else ()
+                wanted = [i.all()[0] for i in each if isinstance(i, facts.Lit) and len(i.values) == 1] if each else None
+                if wanted is not None and len(wanted) != len(each):
+                    return None
+            else:
+                wanted = fact.all() if isinstance(fact, facts.Lit) and len(fact.values) == 1 else None
+        name = self._command(call.func) if isinstance(call, ast.Call) else None
+        if name not in ("nodeType", "objectType") or len(call.args) != 1 or not isinstance(call.args[0], ast.Name):
+            return None
+        asked = Call(self, call, name, analysis)
+        if asked.problem or asked.mode != "create":
+            return None
+        if wanted is None and name == "objectType" and set(asked.flags) == {"isType"} and call is test:
+            fact = asked.fact("isType")
+            wanted = fact.all() if isinstance(fact, facts.Lit) and len(fact.values) == 1 else None
+        elif asked.flags:
+            return None
+        if not wanted or not all(isinstance(t, str) for t in wanted):
+            return None
+        from maya._equivalents import scene
+
+        is_one, is_none = scene.types_named(wanted, name)
+        return (call.args[0].id, is_none, is_one) if turned else (call.args[0].id, is_one, is_none)
 
     def _fact(self, name, node, analysis):
         """What a command gives back, and what it does to the objects made here."""

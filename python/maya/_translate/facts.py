@@ -311,10 +311,12 @@ class Analysis:
 
     resolve(func) names the Maya command a call's function is, or None. command(name, node, analysis) gives that call's fact, and
     what it does to the objects made here: [(call that made one, attribute)], or None when it may do anything. foreign: the
-    attributes other files of the tool set on objects.
+    attributes other files of the tool set on objects. asks_type(test, analysis) is what an if's test asks about an object's type, as
+    (variable, the types it can be when true, when false), or None.
     """
 
-    def __init__(self, tree, resolve, command, foreign=()):
+    def __init__(self, tree, resolve, command, foreign=(), asks_type=None):
+        self.asks_type = asks_type
         self.resolve, self.command = resolve, command
         self.tree = tree
         self.parents = {id(c): p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
@@ -609,8 +611,20 @@ class Analysis:
         if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
             for v in test.values:
                 self._narrow(v, yes, no.copy())
-        if isinstance(test, ast.Name) and isinstance(yes.at.get(test.id), Seq) and yes.at[test.id].none:
-            yes.at[test.id] = Seq(yes.at[test.id].item)
+        if isinstance(test, ast.Name):
+            fact = yes.at.get(test.id)
+            if isinstance(fact, Seq) and fact.none:
+                yes.at[test.id] = Seq(fact.item)
+            elif isinstance(fact, Name) and fact.none:
+                yes.at[test.id] = Name(*fact.types, site=fact.site)
+        # if cmds.nodeType(x) == "joint": the file's own word on what x is.
+        asked = self.asks_type(test, self) if self.asks_type else None
+        if asked:
+            name, is_one, is_none = asked
+            for scope, types in ((yes, is_one), (no, is_none)):
+                fact = scope.at.get(name)
+                if isinstance(fact, Name) and types and fact.types & types:
+                    scope.at[name] = Name(*(fact.types & types), site=fact.site)
 
     def _target(self, t, fact, scope):
         if isinstance(t, ast.Name):

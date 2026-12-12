@@ -37,6 +37,20 @@ def of_type(kind):
     return OBJECTS
 
 
+def types_named(wanted, command):
+    """What an object can be when nodeType or objectType gives one of these types, and when it gives another."""
+    # nodeType looks past a plug's attribute. A component is its object's, and only what has a shape has any.
+    is_one = {"plug"} if command == "nodeType" else set()
+    if not all(t in NODES - {"transform"} for t in wanted):
+        is_one.add("component")
+    for t in wanted:
+        is_one |= {"transform", "shaped"} if t == "transform" else {t} if t in NODES else {"shape"} if t in SHAPES else {"node", "constraint", "shape"}
+    # Only these say all there is to say about a type: "shape" and "node" stand for many.
+    ruled_out = {"transform", "shaped"} if "transform" in wanted else set()
+    ruled_out |= {t for t in wanted if t in NODES}
+    return is_one, ANYTHING - ruled_out
+
+
 def object_types(c, flag="type"):
     if not c.has(flag):
         return None
@@ -241,8 +255,7 @@ def connect_attr(c):
         c.needs(is_number(c.fact("force")), "the value of 'force' isn't known")
     source, target = c.fact(0), c.fact(1)
     untouched(c, 1)
-    # Lila refuses a connection that closes a loop, which Maya allows.
-    # One through the hierarchy counts: what is under an object follows it.
+    # Lila refuses a connection that closes a loop, which Maya allows. One through the hierarchy counts too.
     c.needs(not c.made[target.site] & MARKS, "it may close a loop")
     c.needs(source.site not in (None, target.site) or not source.types & target.types, "it may connect an object to itself")
     if world_matrix(source):
@@ -263,13 +276,12 @@ def create_node(c):
     c.only("name", "parent", "skipSelect")
     kind = c.literal_arg(0)
     c.needs(kind in NODES, f"node type '{kind}'")
+    # Maya numbers one whose name an object anywhere in the hierarchy has, and selects it.
+    c.needs(kind in DAG, "Lila names a node outside the hierarchy differently when an object has its name")
     c.needs(c.has("name"), "Lila names a node differently when none is given")
     plain_name(c)
     if c.has("parent"):
-        c.needs(kind in DAG, "a parent for a node that has none")
         c.types("parent", DAG)
-    # Maya numbers one whose name an object anywhere in the hierarchy has, and selects it.
-    c.needs(kind in DAG, "Lila names a node outside the hierarchy differently when an object has its name")
     return c.same()
 
 
@@ -361,7 +373,8 @@ def _listed(c):
     types = object_types(c)
     if types is None:
         types = {"shape"} if c.has("shapes") or c.has("cameras") or c.has("lights") else {"transform", "joint", "shaped", "constraint", "node"} if c.has(
-            "transforms") else OBJECTS if not c.args and not c.has("selection") and not c.has("orderedSelection") and not c.has("hilite") else ANYTHING
+            "transforms") else OBJECTS if not c.args and not c.has("selection") and not c.has("orderedSelection") and not c.has("hilite") \
+            else ANYTHING if c.args else OBJECTS | {"component"}
     return Seq(Name(*types))
 
 

@@ -144,6 +144,21 @@ for j in jnts[1:]:
 ''',
 ]
 
+# What the tool's own checks say an object is. The lists stay, and what is done with their objects converts.
+CHECKED = '''
+result = []
+for x in cmds.ls(long=True):
+    if cmds.nodeType(x) == "joint":
+        result.append(cmds.getAttr(x + ".radius"))
+for x in cmds.listRelatives(cmds.createNode("transform", name="none"), children=True) or []:
+    if not cmds.objectType(x, isType="joint"):
+        continue
+    result.append(cmds.getAttr(x + ".jointOrientX"))
+for x in cmds.ls(sl=True):
+    if cmds.objectType(x) in ("joint", "multiplyDivide"):
+        result.append(cmds.objExists(x))
+'''
+
 # Pieces where something has to stay, because Lila's command would do something else there.
 STAYS = {
     "a locked attribute": 'cmds.setAttr(n + ".tx", lock=True)\ncmds.setAttr(n + ".tx", 4)',
@@ -215,6 +230,11 @@ class Behaviour(unittest.TestCase):
                      f'result = cmds.ls(type="{kind}"), cmds.nodeType(y)')
             with self.subTest(kind):
                 self.check(piece, "", True)
+
+    def test_checked_types(self):
+        text, report, differs = kit.compare(CHECKED, SCENES["busy"])
+        self.assertEqual(differs, [], text)
+        self.assertEqual({x[2] for x in report["left"]}, {"ls", "listRelatives", "nodeType", "objectType"}, text)
 
     def test_referenced_objects(self):
         for piece in ('cmds.delete(cmds.ls(type="multiplyDivide")[0])', 'cmds.parent(cmds.ls(type="joint")[0], w=True)',
