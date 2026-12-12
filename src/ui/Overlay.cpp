@@ -493,12 +493,20 @@ void OverlayPainter::disc(QPointF center, float radius, const glm::vec4& color, 
         mShadow = true;
         return;
     }
+    // Dots are drawn by the thousand (retopo points), so the circle's corners come from a table per segment count.
+    static thread_local std::vector<std::vector<QPointF>> unit;
+    segments = std::clamp(segments, 3, 256);
+    if (unit.size() <= size_t(segments))
+        unit.resize(size_t(segments) + 1);
+    std::vector<QPointF>& ring = unit[size_t(segments)];
+    if (ring.empty())
+        for (int i = 0; i <= segments; ++i)
+        {
+            const double a = 2.0 * std::numbers::pi * i / segments;
+            ring.push_back(QPointF(std::cos(a), std::sin(a)));
+        }
     for (int i = 0; i < segments; ++i)
-    {
-        double a0 = 2.0 * std::numbers::pi * i / segments, a1 = 2.0 * std::numbers::pi * (i + 1) / segments;
-        triangle(center, center + QPointF(std::cos(a0), std::sin(a0)) * radius, center + QPointF(std::cos(a1), std::sin(a1)) * radius,
-                 color);
-    }
+        triangle(center, center + ring[size_t(i)] * radius, center + ring[size_t(i) + 1] * radius, color);
 }
 
 void OverlayPainter::sector(QPointF center, double r0, double r1, double fromDeg, double toDeg, const glm::vec4& inner,

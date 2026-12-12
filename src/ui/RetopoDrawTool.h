@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/FrameState.h"
 #include "core/Export.h"
 
 #include "geo/Bvh.h"
@@ -104,6 +105,7 @@ private:
         Extend,
         ExtendRun,
         DeleteClick,
+        DeletePiece, // the second click of a Ctrl+Shift double-click: the piece the first click's face was in
         FillClick,
         DotClick,
     };
@@ -133,6 +135,29 @@ private:
     std::optional<glm::dvec3> anchorWorld() const;
     void drawLineSnap(OverlayPainter& p, const ViewInfo& view) const;
     std::vector<std::optional<QPointF>> projectPoints(const ViewInfo& view) const;
+    /**
+     * Whether the reference under p faces away from the view by more than slack (a cosine): the far side of the head
+     * seen through an opening such as a mouth slot, which picking skips unless X-Ray Reference is on.
+     */
+    bool facesAway(const glm::dvec3& p, const ViewInfo& view, double slack = 0.0) const;
+    /** projectPoints' last answer and what it was for, so a still view with a dense mesh doesn't trace every point each frame. */
+    struct ProjectedCache
+    {
+        std::vector<std::optional<QPointF>> points;
+        glm::dmat4 viewProj{0.0};
+        double width = 0.0, height = 0.0;
+        scene::MeshPtr mesh;
+        glm::dmat4 world{0.0};
+        bool xray = false;
+        double drawOffset = 0.0;
+        size_t moved = 0;
+        /** The same points as GPU dots, hidden where projectPoints hides them. */
+        std::shared_ptr<const render::PointCloud> dots;
+    };
+    mutable ProjectedCache mProjected;
+    /** World corners of the face the last delete click took, so a double-click can take the rest of its piece. */
+    std::vector<glm::dvec3> mDeletedCorners;
+    void deletePiece();
     /** Whether p is drawn and can be picked: not behind the reference, or anywhere with X-Ray Reference on. */
     bool visible(const glm::dvec3& p, const ViewInfo& view) const;
     bool behindReference(const glm::dvec3& p, const ViewInfo& view) const;
