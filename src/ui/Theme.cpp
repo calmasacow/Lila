@@ -486,6 +486,7 @@ QString appStyleSheet(const themes::Theme& t)
         QPushButton:checked { background: $sel; color: $selText; }
         QPushButton:disabled { color: $disabled; }
         QPushButton:default { background: $sel; color: $selText; }
+        QPushButton:default:disabled { background: $raised; color: $disabled; }
         QPushButton:flat { background: transparent; }
         QPushButton:flat:hover { background: $hover; }
 
