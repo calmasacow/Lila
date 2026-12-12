@@ -52,7 +52,7 @@ struct Flag
     uint8_t modes = Create;
     /** May be given several times: the value is always a list. */
     bool multi = false;
-    /** Values a Tuple flag takes. */
+    /** Values a Tuple flag takes, and how many MEL gives an Any one. */
     int count = 1;
     /** Takes its value in query mode too (attributeQuery -node). */
     bool queryValue = false;

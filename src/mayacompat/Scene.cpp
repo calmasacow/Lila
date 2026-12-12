@@ -359,6 +359,8 @@ const json& meta(NodeId id)
 
 void setMeta(NodeId id, const std::string& key, json value)
 {
+    if (!graph().node(id))
+        throw CommandError("A default node of Maya's can't be changed in Lila.");
     json m = meta(id);
     if (value.is_null())
         m.erase(key);

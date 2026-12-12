@@ -764,6 +764,48 @@ class Expressions(Case):
             cmds.expression(string="if (frame > 5) a.tx = 1;")
 
 
+class OneName(Case):
+    def test_utility_nodes_are_numbered(self):
+        cmds.createNode("transform", name="arm", parent=cmds.createNode("transform", name="top"))
+        self.assertEqual(cmds.createNode("multiplyDivide", name="arm"), "arm1")
+        self.assertEqual(cmds.createNode("network", name="arm"), "arm2")
+        self.assertEqual(cmds.rename("arm2", "arm"), "arm2")
+        self.assertEqual(cmds.rename("arm2", "arm1"), "arm2")
+        self.assertEqual(cmds.rename("arm2", "leg"), "leg")
+        self.assertEqual(cmds.createNode("transform", name="arm"), "|arm")
+
+
+class FlagsOfSeveralValues(Case):
+    def test_matrix_from_mel(self):
+        cmds.createNode("transform", name="a")
+        mel.eval("xform -ws -m 1 0 0 0 0 1 0 0 0 0 1 0 4 5 6 1 a")
+        self.assertEqual(self.world("a"), [4, 5, 6])
+        mel.eval("float $m[] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 7,8,9,1}; xform -matrix $m[0] $m[1] $m[2] $m[3] $m[4] $m[5] $m[6] $m[7] $m[8] $m[9] $m[10] $m[11] $m[12] $m[13] $m[14] $m[15] a;")
+        self.assertEqual(self.world("a"), [7, 8, 9])
+        cmds.xform("a", matrix=[(1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (1, 2, 3, 1)])
+        self.assertEqual(self.world("a"), [1, 2, 3])
+
+    def test_jobs_from_mel(self):
+        from lila import ops
+
+        job = mel.eval('global int $gHeard; $gHeard = 0; scriptJob -event "timeChanged" "global int $gHeard; $gHeard += 1;";')
+        ops.currentTime(1)
+        ops.currentTime(2)
+        self.assertEqual(mel.eval("$x = $gHeard"), 2)
+        self.assertIn("timeChanged", [j for j in cmds.scriptJob(listJobs=True) if j.startswith(f"{job}:")][0])
+        mel.eval(f"scriptJob -kill {job}")
+        ops.currentTime(3)
+        self.assertEqual(mel.eval("$x = $gHeard"), 2)
+
+
+class DefaultNodes(Case):
+    def test_they_refuse_changes(self):
+        for change in (lambda: cmds.lockNode("top", lock=True), lambda: cmds.group("persp"), lambda: cmds.delete("persp"), lambda: cmds.parent("persp", world=True)):
+            with self.assertRaises(RuntimeError):
+                change()
+        self.assertIsNone(cmds.delete("perspShape", constructionHistory=True))
+
+
 class BesideLila(Case):
     """What a Maya script sees of a scene Lila's own commands and window change too."""
 

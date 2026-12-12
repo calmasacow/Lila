@@ -1050,7 +1050,7 @@ void registerTransformCommands()
     };
     registerCommand({"xform",
                      {flag("translation", "t", T::Vec3, AllModes), flag("translate", "tr_", T::Vec3, AllModes), flag("rotation", "ro", T::Vec3, AllModes), flag("scale", "s", T::Vec3, AllModes),
-                      flag("shear", "sh", T::Vec3, AllModes), flag("matrix", "m", T::Any, AllModes), flag("pivots", "piv", T::List, AllModes),
+                      flag("shear", "sh", T::Vec3, AllModes), Flag{"matrix", "m", T::Any, AllModes, false, 16}, flag("pivots", "piv", T::List, AllModes),
                       flag("rotatePivot", "rp", T::Vec3, AllModes), flag("scalePivot", "sp", T::Vec3, AllModes),
                       flag("rotateTranslation", "rt", T::Vec3, Query), flag("scaleTranslation", "st", T::Vec3, Query),
                       flag("rotateAxis", "ra", T::Vec3, AllModes), flag("rotateOrder", "roo", T::String, AllModes),

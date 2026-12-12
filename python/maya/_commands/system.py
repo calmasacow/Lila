@@ -148,10 +148,21 @@ def _hook(kind, fn):
     return lambda: _lila.maya.om_callback_remove(token)
 
 
+def _mel_script(text):
+    """A job's script given in MEL, which stays MEL when it runs."""
+
+    def run():
+        from maya import mel
+
+        return mel.eval(text)
+
+    return run
+
+
 @command("scriptJob", *flags("""
-    event:e_:a:c event:e:a:c conditionTrue:ct:a:c conditionFalse:cf:a:c conditionChange:cc:a:c attributeChange:ac:a:c
-    attributeAdded:aa:a:c attributeDeleted:ad:a:c connectionChange:con:a:c nodeDeleted:nd:a:c nodeNameChanged:nnc:a:c
-    allChildren:ac_::c uiDeleted:uid:a:c timeChange:tc:a:c idleEvent:ie:a:c runOnce:ro::c kill:k:i:c killAll:ka::c
+    event:e_:a2:c event:e:a2:c conditionTrue:ct:a2:c conditionFalse:cf:a2:c conditionChange:cc:a2:c attributeChange:ac:a2:c
+    attributeAdded:aa:a2:c attributeDeleted:ad:a2:c connectionChange:con:a2:c nodeDeleted:nd:a2:c nodeNameChanged:nnc:a2:c
+    allChildren:ac_::c uiDeleted:uid:a2:c timeChange:tc:a:c idleEvent:ie:a:c runOnce:ro::c kill:k:i:c killAll:ka::c
     killWithScene:kws::c protected:pro::c compressUndo:cu::c replacePrevious:rp::c parent:p:s:c force:f::c
     exists:ex:i:c listJobs:lj::c listEvents:le::c listConditions:lc::c disregardIndex:dri::c permanent:per::c
     undoConnection:uc::c
@@ -201,6 +212,8 @@ def _script_job(c):
         value = c.get(kind)
         name, script = value if isinstance(value, (list, tuple)) else (None, value)
         job["text"] = f"-{kind} {name!r} {script!r}"
+        if isinstance(script, str) and _lila.maya.mel_running():
+            script = _mel_script(script)
         if kind == "event":
             if not EVENTS.get(name):
                 raise maya.unsupported(f"cmds.scriptJob: event '{name}'")

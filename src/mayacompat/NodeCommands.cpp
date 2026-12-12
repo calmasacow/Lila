@@ -500,13 +500,30 @@ std::string cleanName(std::string name)
     return name;
 }
 
+/**
+ * A name for a node outside the hierarchy. Such a node goes by its name alone, so Maya numbers one that anything else has, wherever
+ * that is in the hierarchy.
+ */
+std::string ownName(const std::string& name, NodeId self = kNoNode)
+{
+    const auto taken = [&](const std::string& n) { return std::ranges::any_of(findObjects(n), [&](const Obj& o) { return o.id != self || o.builtin >= 0; }); };
+    if (name.empty() || !taken(name))
+        return name;
+    size_t digits = name.size();
+    while (digits > 0 && std::isdigit(uint8_t(name[digits - 1])))
+        --digits;
+    for (int n = digits < name.size() ? std::atoi(name.c_str() + digits) + 1 : 1;; ++n)
+        if (std::string candidate = name.substr(0, digits) + std::to_string(n); !taken(candidate))
+            return candidate;
+}
+
 Obj createObject(const std::string& type, std::string name, NodeId parent)
 {
     Graph& g = graph();
     name = cleanName(name);
     if (const auto it = inertTypes().find(type); it != inertTypes().end())
     {
-        const Obj o{makeNode("mayaNode", name.empty() ? numbered(type) : name)};
+        const Obj o{makeNode("mayaNode", name.empty() ? numbered(type) : ownName(name))};
         setMeta(o.id, "type", type);
         for (const InertAttr& a : it->second)
             addInert(o, a);
@@ -519,7 +536,7 @@ Obj createObject(const std::string& type, std::string name, NodeId parent)
     const bool shape = t->dag && (t->isA("mesh") || t->isA("curve") || t->isA("camera") || t->isA("light") || t->isA("locator") || t->isA("imagePlane"));
     if (!shape)
     {
-        const Obj o{makeNode(lila, name.empty() ? numbered(type) : name, t->dag ? parent : kNoNode)};
+        const Obj o{makeNode(lila, name.empty() ? numbered(type) : t->dag ? name : ownName(name), t->dag ? parent : kNoNode)};
         if (type == "shadingEngine")
             tagShadingEngine(o.id);
         else if (lila == "material" && type != "lambert")
@@ -639,7 +656,7 @@ json deleteNodes(Call& c)
             throw Unsupported("cmds.delete: flag 'all'");
         for (const Obj& o : objects(names))
             for (const Obj& s : o.shape ? std::vector<Obj>{o} : shapesOf(o))
-                if (graph().node(s.id)->type().isA("mesh"))
+                if (const Node* n = graph().node(s.id); n && n->type().isA("mesh"))
                     ops::execute("applyAllModifiers", {{"args", {graph().path(s.id)}}});
         return nullptr;
     }
@@ -707,6 +724,8 @@ json rename(Call& c)
         setMeta(o.id, "shape", to == defaultShapeName(g.node(o.id)->name()) ? json() : json(to));
         return nameOf(o);
     }
+    if (!g.node(o.id)->type().dag)
+        to = ownName(to, o.id);
     const bool keepShape = !o.shape && bearsShape(*g.node(o.id)) && (c.on("ignoreShape") || meta(o.id).contains("shape"));
     const std::string shape = keepShape ? shapeName(o.id) : std::string();
     const std::string old = g.node(o.id)->name();
@@ -813,6 +832,9 @@ json group(Call& c)
     std::vector<Obj> objs = c.on("empty") ? std::vector<Obj>() : objects(names);
     if (objs.empty() && !c.on("empty"))
         throw CommandError("group: Not enough objects specified or selected.");
+    for (const Obj& o : objs)
+        if (o.builtin >= 0)
+            throw CommandError(std::format("{} is a default node and can't be grouped", nameOf(o)));
     NodeId parentId = kNoNode;
     if (c.has("parent"))
         parentId = object(c.get<std::string>("parent")).id;
