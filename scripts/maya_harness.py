@@ -1,6 +1,10 @@
 """Runs every corpus tool's driver in lilabatch and reports what passes and what Lila lacks.
 
 maya_harness.py [tools...] --lilabatch <exe> [--root X:/maya-corpus] [--out <dir>] [--jobs 8] [--timeout 180] [--verbose]
+                [--translated | --no-maya]
+
+--translated runs the tools scripts/maya_translate_corpus.py translated, beside the originals, and lists what does worse.
+--no-maya does the same with the maya package blocked from the tools' own imports, and lists what each still needs it for.
 
 A driver (tests/mayacompat/drivers/<tool>.py) is a list of steps, each a function taking the tool's folder, that does what a
 user of the tool would and asserts the result. A tool passes when every step does. The report ranks what was missing.
@@ -12,6 +16,7 @@ import concurrent.futures
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -34,6 +39,9 @@ def run_tool(tool, args):
     config = os.path.abspath(os.path.join(args.out, "config", tool["name"]))
     os.makedirs(config, exist_ok=True)
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", LILA_CRASH_NO_UI="1", LILA_CONFIG_DIR=config, LILA_LOG_LEVEL="warning")
+    env["LILA_MAYA_DEPS"] = os.path.join(args.corpus, "_deps")
+    if args.no_maya:
+        env["LILA_BLOCK_MAYA"] = "1"
     command = [os.path.abspath(args.lilabatch), "-q", "-b", RUNNER, driver, os.path.join(args.root, tool["name"]), result]
     log_path = os.path.join(args.out, tool["name"] + ".log")
     crashed = None
@@ -102,6 +110,46 @@ def report(results, args):
     return len(passed) == len(ran)
 
 
+def beside(args, tools):
+    """Runs the originals and their translations, and compares them step by step."""
+    runs = []
+    for translated in (False, True):
+        at = argparse.Namespace(**vars(args))
+        at.root = args.translation if translated else args.corpus
+        at.no_maya = args.no_maya and translated
+        at.out = os.path.join(args.out, ("blocked" if args.no_maya else "translated") + ("-after" if translated else "-before"))
+        os.makedirs(at.out, exist_ok=True)
+        with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+            runs.append(list(pool.map(lambda t: run_tool(t, at), tools)))
+    worse = same = passed = clean = 0
+    for a, b in zip(*runs):
+        before, after = ({s["name"]: s for s in r["steps"]} for r in (a, b))
+        lost = [n for n, s in before.items() if s["ok"] and not after.get(n, {}).get("ok")]
+        gained = [n for n, s in before.items() if not s["ok"] and after.get(n, {}).get("ok")]
+        changed = [n for n, s in before.items() if not s["ok"] and n in after and not after[n]["ok"] and _plain(s["error"]) != _plain(after[n]["error"])]
+        worse += bool(lost)
+        same += not lost
+        passed += b["state"] == "pass"
+        clean += not b.get("needs")
+        ok = sum(s["ok"] for s in b["steps"])
+        print(f"{'worse' if lost else 'same':6} {a['tool']:26} {sum(s['ok'] for s in a['steps'])} then {ok} of {len(a['steps'])}")
+        for n in lost + (changed if args.verbose else []):
+            print(f"         {n}: {after.get(n, {}).get('error', 'not run')[: 2000 if args.verbose else 260]}")
+        if gained:
+            print(f"         now passes: {', '.join(gained)}")
+        if args.no_maya and b.get("needs"):
+            needs = collections.Counter(what for what, _ in b["needs"])
+            print(f"         needs {', '.join(f'{w} in {n} files' if n > 1 else w for w, n in needs.most_common(8))}")
+    print(f"\n{same}/{len(tools)} translated tools do what their originals do, {passed} pass every step"
+          + (f", {clean} import nothing of Maya's" if args.no_maya else ""))
+    return not worse
+
+
+def _plain(error):
+    """An error without the line it came from, which a translation may move."""
+    return re.sub(r"\(?[\w.]+\.(py|mel):\d+\)?|line \d+|0x[0-9a-fA-F]+", "", error)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("tools", nargs="*")
@@ -111,7 +159,10 @@ def main():
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--translated", action="store_true")
+    parser.add_argument("--no-maya", action="store_true")
     args = parser.parse_args()
+    args.corpus, args.translation = args.root, os.path.join(args.out, "translated", "tools")
     sys.path.insert(0, os.path.join(REPO, "scripts"))
     import maya_corpus
 
@@ -120,6 +171,8 @@ def main():
         return 0
     os.makedirs(args.out, exist_ok=True)
     tools = [t for t in maya_corpus.load()["tools"] if (t["name"] in args.tools if args.tools else not t.get("excluded"))]
+    if args.translated or args.no_maya:
+        return 0 if beside(args, tools) else 1
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(lambda t: run_tool(t, args), tools))
     return 0 if report(results, args) else 1
