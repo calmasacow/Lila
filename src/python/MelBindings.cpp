@@ -80,6 +80,9 @@ void bindMel(nb::module_& r)
         "mel_eval", [](const std::string& source, const std::string& filename) { return toPython(mel::eval(source, filename)); }, nb::arg("source"),
         nb::arg("filename") = "");
     r.def("mel_source", [](const std::string& path) { return toPython(mel::sourceFile(paths::fromUtf8(path))); }, nb::arg("path"));
+    r.def(
+        "mel_parse", [](const std::string& source, const std::string& filename) { return toPython(mel::dump(source, filename)); }, nb::arg("source"),
+        nb::arg("filename") = "");
     r.def("mel_global", [](const std::string& name) { return toPython(mel::global(name)); }, nb::arg("name"));
     r.def("mel_set_global", [](const std::string& name, nb::handle value) { mel::setGlobal(name, toJson(value)); }, nb::arg("name"), nb::arg("value"));
     r.def("mel_callable", &mel::callable, nb::arg("name"));

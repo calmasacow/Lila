@@ -12,12 +12,14 @@ The equivalents are in maya._equivalents and join the command table's own flags.
 
 import ast
 import collections
+import contextlib
 import importlib
 import os
 import shutil
+import sys
 import warnings
 
-APIS = {"cmds": "maya.cmds", "pymel": "pymel", "OpenMaya": "OpenMaya", "PySide2": "PySide2 imports", "mel": "maya.mel", "utils": "maya.utils"}
+APIS = {"procs": "MEL procs", "cmds from MEL": "maya.cmds calls from MEL", "cmds": "maya.cmds", "pymel": "pymel", "OpenMaya": "OpenMaya", "PySide2": "PySide2 imports", "mel": "maya.mel", "utils": "maya.utils"}
 
 
 def _load():
@@ -32,6 +34,17 @@ def _load():
 
 def _empty(error=None):
     return {"converted": 0, "kept": 0, "todo": [], "error": error, "apis": {}, "commands": {}, "left": [], "values": []}
+
+
+@contextlib.contextmanager
+def _deep():
+    """Room for a long elif chain or a string added up over hundreds of lines, each step of which is one level deeper."""
+    before = sys.getrecursionlimit()
+    sys.setrecursionlimit(max(before, 30000))
+    try:
+        yield
+    finally:
+        sys.setrecursionlimit(before)
 
 
 def source(text, foreign=frozenset()):
@@ -57,9 +70,13 @@ def source(text, foreign=frozenset()):
             tree = ast.parse(text)
         except SyntaxError as e:
             return mark + text, _empty(f"not Python 3: {e.msg} (line {e.lineno})")
-    r = Rewriter(text, tree, foreign)
-    r.run()
-    out = r.result()
+    try:
+        with _deep():
+            r = Rewriter(text, tree, foreign)
+            r.run()
+            out = r.result()
+    except RecursionError:
+        return mark + text, _empty("it is nested too deeply")
     left = collections.Counter(api for _, api, _, _ in r.left)
     return mark + out, {
         "converted": r.converted["cmds"],
@@ -84,6 +101,51 @@ def _read(path):
             return f.read(), encoding
     except (UnicodeDecodeError, SyntaxError, LookupError):
         return None, None
+
+
+def mel_source(text, name=""):
+    """(Python, report) of a MEL script: its procs as functions, and what they call as source() has it.
+
+    The report is source()'s, with the procs under "procs" in "apis" and "left", and the calls under "cmds from MEL". What can't be
+    written in Python exactly stays in MEL, and the MEL file still has to be there for it.
+    """
+    _load()
+    from maya._translate import mel
+
+    try:
+        with _deep():
+            python, told = mel.python_of(text, name)
+    except RecursionError:
+        return "", _empty("it is nested too deeply")
+    if told["error"]:
+        return "", _empty(told["error"])
+    report = _empty()
+    if python:
+        python, report = source(python)
+        if "cmds" in report["apis"]:
+            report["apis"]["cmds from MEL"] = report["apis"].pop("cmds")
+        if "cmds" in report["commands"]:
+            report["commands"]["cmds from MEL"] = report["commands"].pop("cmds")
+        report["left"] = [(line, "cmds from MEL" if api == "cmds" else api, command, why) for line, api, command, why in report["left"]]
+    report["apis"]["procs"] = [len(told["procs"]), len({proc for _, proc, _ in told["left"] if proc})]
+    report["left"] = [(line, "procs", proc or "the script itself", why) for line, proc, why in told["left"]] + report["left"]
+    return python, report
+
+
+def _mel_file(full, target, beside):
+    """Writes a .mel file's Python beside its copy, as tool.py or tool_mel.py when there is a tool.py. The .mel keeps its own callers."""
+    try:
+        with open(full, encoding="utf-8", newline="") as f:
+            text = f.read()
+    except UnicodeDecodeError:
+        return _empty("its encoding can't be read")
+    python, report = mel_source(text, os.path.basename(full))
+    if python:
+        stem = os.path.splitext(target)[0]
+        taken = os.path.basename(stem) + ".py" in beside
+        with open(f"{stem}_mel.py" if taken else f"{stem}.py", "w", encoding="utf-8", newline="\n") as made:
+            made.write(python)
+    return report
 
 
 def _fields(path):
@@ -125,7 +187,7 @@ def folder(path, out, trace=None):
             target = os.path.join(out, rel)
             os.makedirs(os.path.dirname(target), exist_ok=True)
             if f.endswith(".mel"):
-                reports[rel] = _empty("MEL is not translated. It runs as it is")
+                reports[rel] = _mel_file(full, target, files)
             if not f.endswith(".py"):
                 shutil.copyfile(full, target)
                 continue
@@ -169,7 +231,7 @@ def summary(reports):
 
 
 def _shown(api, name):
-    return f"maya.cmds.{name}" if api == "cmds" else f"{api}.{name}" if api in ("pymel", "OpenMaya") else name
+    return f"maya.cmds.{name}" if api in ("cmds", "cmds from MEL") else f"{api}.{name}" if api in ("pymel", "OpenMaya") else name
 
 
 def for_editor(text, filename):

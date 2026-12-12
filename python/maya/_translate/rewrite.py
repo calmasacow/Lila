@@ -431,7 +431,7 @@ class Rewriter:
             return
         module, path = hit
         name = ".".join(path)
-        if module in PYMEL and name not in PYMEL_PLAIN:
+        if module in PYMEL and name not in PYMEL_PLAIN and name != "mel.eval":
             self.left.append((node.lineno, "pymel", name, "no rule"))
             return
         if id(node) in self.windows:
@@ -439,6 +439,13 @@ class Rewriter:
         if module in OPENMAYA:
             if not self._message(node, path):
                 self.left.append((node.lineno, "OpenMaya", name, "OpenMaya"))
+            return
+        if module in ("maya.mel", *PYMEL) and name in ("eval", "mel.eval"):
+            try:
+                self._evaluated(node)
+                self.converted["mel"] += 1
+            except Left as why:
+                self.left.append((node.lineno, "mel", "mel.eval", str(why)))
             return
         if module != CMDS and module not in PYMEL:
             self.left.append((node.lineno, module.split(".")[-1], f"{module.split('.')[-1]}.{name}", "no rule"))
@@ -472,6 +479,37 @@ class Rewriter:
             raise Left("there is a comment inside the call")
         self.replace(a, b, made.text)
         self.uses.update(re.findall(r"(\w+)\0", made.text))
+
+    def _evaluated(self, node):
+        """mel.eval of MEL the source spells, whose every statement has a Lila equivalent. What it sets would be MEL's own variables."""
+        fact = self.analysis.of(node.args[0]) if len(node.args) == 1 and not node.keywords else None
+        if not isinstance(fact, facts.Lit) or len(fact.values) != 1 or not fact.strings():
+            raise Left("the MEL is made as it runs")
+        if not isinstance(self.parents.get(id(node)), ast.Expr):
+            raise Left("what the MEL gives back is used")
+        from maya._translate import mel
+
+        text, report = mel.python_of(fact.all()[0])
+        if report["error"] or report["left"] or not text:
+            raise Left("the MEL has no exact Python" + (f": {report['left'][0][2]}" if report["left"] else ""))
+        tree = ast.parse(text)
+        steps = [n for n in tree.body if not isinstance(n, ast.ImportFrom)]
+        if not steps or not all(isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) for n in steps):
+            raise Left("the MEL sets variables or does more than run commands")
+        inner = Rewriter(text, tree)
+        inner.run()
+        if inner.left:
+            raise Left(f"its {inner.left[0][2]}: {inner.left[0][3]}")
+        a, b = self.span(node)
+        if any(a <= c < b for c in self.comments):
+            raise Left("there is a comment inside the call")
+        start = self.starts[node.lineno - 1]
+        indent = self.text[start:a]
+        if len(steps) > 1 and indent.strip():
+            raise Left("other code is on its line")
+        newline = "\r\n" if self.lines[0].endswith("\r\n") else "\n"
+        self.replace(a, b, (newline + indent).join(inner.source(n) for n in steps))
+        self.uses |= inner.uses
 
     def _same(self, node, call, made):
         """Edits the function's name and the flags' names in place, so the call keeps its layout and comments."""

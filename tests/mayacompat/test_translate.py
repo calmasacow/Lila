@@ -201,6 +201,51 @@ class Behaviour(unittest.TestCase):
                 self.check(MADE + piece, SCENES["busy"], False)
 
 
+class Mel(unittest.TestCase):
+    """MEL inside a Python tool, and beside it."""
+
+    def test_spelled_out(self):
+        for piece in ("mel.eval('select -cl  ;')", "def f():\n    if True:\n        mel.eval('file -f -new; undoInfo -state 0; currentTime 7')\nf()",
+                      "mel.eval('warning \"careful\"')", "mel.eval('playbackOptions -min 3 -max 9;')"):
+            with self.subTest(piece):
+                text, report, differs = kit.compare("from maya import mel\n" + piece, SCENES["busy"])
+                self.assertEqual((report["left"], differs), ([], []), text)
+                self.assertNotIn("mel.eval", text)
+
+    def test_stays(self):
+        for piece, why in (("mel.eval('select -r a')", "its select: "), ("x = mel.eval('ls')", "what the MEL gives back is used"), ("mel.eval('$x = 3')", "the MEL sets variables"),
+                           ("mel.eval(cmd)", "the MEL is made as it runs"), ("mel.eval('myOwnProc 1')", "the MEL has no exact Python")):
+            with self.subTest(piece):
+                text, report = translate.source("from maya import mel\n" + piece + "\n")
+                self.assertIn(piece + "  # TODO(lila): maya.mel.eval", text)
+                self.assertTrue(report["left"][0][3].startswith(why), report["left"])
+
+    def test_file(self):
+        import tempfile
+
+        script = "// the top\nglobal proc string top() {\n    undoInfo -openChunk;\n    string $n = `createNode \"transform\" -n \"top\"`;\n    undoInfo -closeChunk;\n    return $n;\n}\n"
+        with tempfile.TemporaryDirectory() as d:
+            source, out = os.path.join(d, "in"), os.path.join(d, "out")
+            os.makedirs(source)
+            for name, text in (("a.mel", script), ("b.mel", script), ("b.py", "x = 1\n"), ("bad.mel", "proc {")):
+                with open(os.path.join(source, name), "w", newline="\n") as f:
+                    f.write(text)
+            reports = translate.folder(source, out)
+            self.assertEqual(sorted(os.listdir(out)), ["a.mel", "a.py", "b.mel", "b.py", "b_mel.py", "bad.mel"])
+            with open(os.path.join(out, "a.mel"), newline="") as f:
+                self.assertEqual(f.read(), script)
+            with open(os.path.join(out, "a.py")) as f:
+                made = f.read()
+        self.assertIn("# the top", made)
+        self.assertNotIn("cmds", made)
+        space = {}
+        cmds.file(new=True, force=True)
+        exec(compile(made, "a.py", "exec"), space)
+        self.assertEqual(space["top"](), "top")
+        self.assertEqual(reports["a.mel"]["apis"], {"procs": [1, 0], "cmds from MEL": [3, 0]})
+        self.assertTrue(reports["bad.mel"]["error"])
+
+
 class Golden(unittest.TestCase):
     def one(self, line, before=MADE):
         text, report = translate.source(kit.HEAD + before + line + "\n")
@@ -298,6 +343,11 @@ class Golden(unittest.TestCase):
     def test_other_apis_are_counted(self):
         _, report = translate.source("import pymel.core as pm\nimport maya.api.OpenMaya as om\npm.ls()\npm.select(x)\nom.MVector(1, 2, 3)\n")
         self.assertEqual({k: v[1] for k, v in report["apis"].items()}, {"pymel": 2, "OpenMaya": 1})
+
+    def test_deep(self):
+        for text in ("x = " + " + ".join(["a"] * 2500) + "\ncmds.undo()\n", "if a == 0:\n    pass\n" + "".join(f"elif a == {i}:\n    pass\n" for i in range(1, 1500)) + "cmds.undo()\n"):
+            made, report = translate.source(kit.HEAD + text)
+            self.assertEqual((report["error"], report["converted"]), (None, 1))
 
     def test_not_python_3(self):
         text, report = translate.source("print 'x'\n")
