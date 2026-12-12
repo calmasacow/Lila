@@ -9,7 +9,6 @@
 #include "scene/Transform.h"
 
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtx/matrix_decompose.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -95,10 +94,10 @@ struct Trs
 /** translate/rotate/scale whose local matrix (with the node's pivots, orient and axis) is local; rotate nearest ref. */
 Trs valuesFor(const Node& n, const glm::dmat4& local, const glm::dvec3& ref)
 {
-    glm::dvec3 scale, translation, skew;
+    glm::dvec3 scale;
     glm::dquat q;
-    glm::dvec4 perspective;
-    glm::decompose(local, scale, q, translation, skew, perspective);
+    if (!scaleAndRotation(local, scale, q))
+        return {n.as<glm::dvec3>(Transform::kTranslate), n.as<glm::dvec3>(Transform::kRotate), n.as<glm::dvec3>(Transform::kScale)};
     const auto& xf = static_cast<const Transform&>(n);
     const auto order = RotateOrder(n.as<int64_t>(Transform::kRotateOrder));
     const glm::dmat4 pre = xf.preRotation();
