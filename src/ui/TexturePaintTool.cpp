@@ -1752,8 +1752,12 @@ public:
             mLimitGroup->addItem("Any");
             const std::string setName = currentTextureSet();
             if (scene::Node* set = setName.empty() ? nullptr : tex::findSet(scene::Graph::current(), setName))
-                for (const auto& [name, g] : tex::readSettings(*set).faceGroups.items())
+            {
+                // Held: items() only refers to the settings it iterates.
+                const tex::SetSettings settings = tex::readSettings(*set);
+                for (const auto& [name, g] : settings.faceGroups.items())
                     mLimitGroup->addItem(QString::fromStdString(name));
+            }
             mLimitGroup->setCurrentText(QString::fromStdString(s.limits.value("group", std::string("Any"))));
         }
         {
@@ -1762,8 +1766,12 @@ public:
             mViews->addItem("Current");
             const std::string setName = currentTextureSet();
             if (scene::Node* set = setName.empty() ? nullptr : tex::findSet(scene::Graph::current(), setName))
-                for (const auto& [name, v] : tex::readSettings(*set).projectionViews.items())
+            {
+                // Held: items() only refers to the settings it iterates.
+                const tex::SetSettings settings = tex::readSettings(*set);
+                for (const auto& [name, v] : settings.projectionViews.items())
                     mViews->addItem(QString::fromStdString(name));
+            }
         }
         mSelectMode->setCurrent(s.selectMode == "polygon" ? 1 : s.selectMode == "rect" ? 2 : 0);
         mReveal->setText(s.revealImage.empty() ? QString("None") : QFileInfo(QString::fromStdString(s.revealImage)).completeBaseName());
@@ -1781,8 +1789,12 @@ public:
             mGroups->clear();
             const std::string setName = currentTextureSet();
             if (scene::Node* set = setName.empty() ? nullptr : tex::findSet(scene::Graph::current(), setName))
-                for (const auto& [name, g] : tex::readSettings(*set).faceGroups.items())
+            {
+                // Held: items() only refers to the settings it iterates.
+                const tex::SetSettings settings = tex::readSettings(*set);
+                for (const auto& [name, g] : settings.faceGroups.items())
                     mGroups->addItem(QString::fromStdString(name));
+            }
             mGroups->setCurrentText(keep);
             mLock->setChecked(s.lockedGroups.contains(mGroups->currentText().toStdString()));
             mLock->setEnabled(mGroups->count() > 0);
