@@ -781,6 +781,9 @@ class Rewriter:
             if isinstance(n, ast.Attribute) and (n.attr in _pyside2.QT5_MEMBERS or n.attr == "width" and "ontMetrics" in text
                                                  or n.attr == "pos" and "wheelEvent" in text):
                 return f"it uses .{n.attr}, which Qt 6 changed"
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "setPixmap" and n.args and not (
+                    isinstance(n.args[0], ast.Call) and (self._dotted(n.args[0].func) or "").split(".")[-1] in ("QPixmap", "QImage")):
+                return "setPixmap may be given a path, which only Lila's PySide2 takes"
             if isinstance(n, ast.Call) and (self._dotted(n.func) or "").split(".")[-1] == "wrapInstance" and n.args and id(n) not in self.unwrapped:
                 if not (isinstance(n.args[0], ast.Call) and isinstance(n.args[0].func, ast.Name) and n.args[0].func.id == "int"):
                     return "wrapInstance isn't given an int"

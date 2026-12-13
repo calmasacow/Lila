@@ -364,7 +364,7 @@ class Golden(unittest.TestCase):
     def test_qt(self):
         text, _ = translate.source("from PySide2 import QtWidgets\nb = QtWidgets.QPushButton()\n")
         self.assertEqual(text, "from PySide6 import QtWidgets\nb = QtWidgets.QPushButton()\n")
-        for left in ("from PySide2 import QtWidgets\na = QtWidgets.QAction()\n", "from PySide2.QtWidgets import *\n", "from PySide2 import QtGui\nQtGui.QFont().setWeight(75)\n",
+        for left in ("from PySide2 import QtWidgets\na = QtWidgets.QAction()\n", "from PySide2.QtWidgets import *\n", "from PySide2 import QtGui\nQtGui.QFont().setWeight(75)\n", "from PySide2 import QtWidgets\nQtWidgets.QLabel().setPixmap('a.png')\n",
                      "try:\n    from PySide6 import QtCore\nexcept ImportError:\n    from PySide2 import QtCore\n"):
             with self.subTest(left):
                 text, report = translate.source(left)
