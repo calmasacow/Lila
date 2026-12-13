@@ -1329,7 +1329,10 @@ bool runFirstRunSetup(QWidget* parent)
     pages->addWidget(first);
     std::function<std::string()> startChoiceOf;
     std::function<void()> applyKeys;
-    pages->addWidget(makeStartPage(pages, startChoiceOf, applyKeys));
+    // Left out without the day-one lesson, and not marked as shown, so it comes up once the lesson is installed.
+    const bool startPage = apprentice::firstLessonInstalled();
+    if (startPage)
+        pages->addWidget(makeStartPage(pages, startChoiceOf, applyKeys));
     layout->addWidget(pages);
     layout->addSpacing(8);
     auto* buttons = new QDialogButtonBox(&dlg);
@@ -1349,7 +1352,7 @@ bool runFirstRunSetup(QWidget* parent)
         QObject::connect(radio, &QRadioButton::toggled, go, labelGo);
     QObject::connect(go, &QPushButton::clicked, &dlg, [&] {
         // A restart for the renderer comes first; the start page waits for the next run's welcome instead.
-        if (pages->currentIndex() == 1 || basicRenderer::needsRestart(basicPicked()))
+        if (!startPage || pages->currentIndex() == 1 || basicRenderer::needsRestart(basicPicked()))
         {
             dlg.accept();
             return;

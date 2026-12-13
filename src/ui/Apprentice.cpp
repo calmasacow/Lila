@@ -373,22 +373,24 @@ void registerActions()
                   .icon = "player-stop",
                   .keywords = {"stop", "record", "lesson"}});
     actions::setEnabledWhen("help.apprentice.stopRecording", [] { return learn::recorder::active(); });
-    actions::add({.id = "help.apprentice.startPage",
-                  .label = "Getting Started...",
-                  .category = "Help",
-                  .run =
-                      [] {
-                          const std::string choice = runStartPage(gWindow);
-                          if (choice == "lesson")
-                              startLesson(kFirstLesson, true);
-                          else if (choice == "sample")
-                              actions::run("file.welcome");
-                      },
-                  .doc = "The first-run choice again: learn the basics with a lesson, explore a sample scene or start empty, and "
-                         "pick whose keys to use.",
-                  .python = "lila.ui.run_action(\"help.apprentice.startPage\")",
-                  .icon = "school",
-                  .keywords = {"start", "getting started", "welcome", "keymap", "first run", "learn"}});
+    // The start page is built around the day-one lesson, so it isn't offered without it.
+    if (firstLessonInstalled())
+        actions::add({.id = "help.apprentice.startPage",
+                      .label = "Getting Started...",
+                      .category = "Help",
+                      .run =
+                          [] {
+                              const std::string choice = runStartPage(gWindow);
+                              if (choice == "lesson")
+                                  startLesson(kFirstLesson, true);
+                              else if (choice == "sample")
+                                  actions::run("file.welcome");
+                          },
+                      .doc = "The first-run choice again: learn the basics with a lesson, explore a sample scene or start empty, and "
+                             "pick whose keys to use.",
+                      .python = "lila.ui.run_action(\"help.apprentice.startPage\")",
+                      .icon = "school",
+                      .keywords = {"start", "getting started", "welcome", "keymap", "first run", "learn"}});
     actions::add({.id = "help.apprentice.markersOnly",
                   .label = "Steps From Markers Only",
                   .category = "Help",
@@ -434,7 +436,8 @@ void registerActions()
 
     menus::addItem({.menu = "Help", .kind = menus::Kind::Submenu, .label = "Apprentice", .after = "Help/help.guide"});
     // At the top of Help, where someone who closed it at startup looks for it again.
-    menus::addItem({.menu = "Help", .action = "help.apprentice.startPage", .before = "Help/help.guide"});
+    if (firstLessonInstalled())
+        menus::addItem({.menu = "Help", .action = "help.apprentice.startPage", .before = "Help/help.guide"});
     menus::addActions("Help/Apprentice", {"help.apprentice", "help.apprentice.step", "help.apprentice.next", "help.apprentice.hint",
                                           "help.apprentice.showMe", "help.apprentice.doIt", "", "help.apprentice.record",
                                           "help.apprentice.stopRecording", "help.apprentice.marker", "help.apprentice.markersOnly", "help.apprentice.editor"});

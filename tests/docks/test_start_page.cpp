@@ -102,6 +102,9 @@ TEST_CASE("first-run setup stores the usage statistics choice only once it is fi
                         ticked = box->isChecked();
                         box->setChecked(keep);
                     }
+                // No day-one lesson here, so setup has no start page.
+                for (QRadioButton* r : d->findChildren<QRadioButton*>())
+                    CHECK_FALSE(r->text().startsWith("Explore a sample scene"));
                 storedEarly = !prefs.value("general", ui::kTelemetryUsagePref).is_null();
                 d->accept();
             }
