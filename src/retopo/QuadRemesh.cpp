@@ -1786,6 +1786,24 @@ bool withoutFlatFaces(const Surface& s, double h, std::vector<uint8_t>& body, st
 /** Working triangles per quad for the stock stages, which size their quads off the triangles' mean edge. */
 constexpr double kStockTriangles = 6.0;
 
+/** The source's painted point "density" onto the working triangles, which the stock stages make without it. */
+void takePaintedDensity(Surface& iso, const Work& w)
+{
+    const std::span<const float> painted = w.src.pointAttrs().get<float>("density");
+    if (painted.empty())
+        return;
+    const geo::Triangulation& tris = w.bvh->triangles();
+    tbb::parallel_for(size_t(0), iso.pos.size(), [&](size_t v) {
+        geo::BvhClosest hit;
+        if (!w.bvh->closestPoint(iso.pos[v], hit) || hit.triangle == kInvalid)
+            return;
+        double d = 0.0;
+        for (int k = 0; k < 3; ++k)
+            d += hit.bary[k] * double(painted[w.src.cornerPoint(tris.corners[size_t(hit.triangle) * 3 + size_t(k)])]);
+        iso.density[v] = std::max(0.05f, float(d));
+    });
+}
+
 /**
  * The stock stages' working triangles. False when the simplified surface turns out to have creases to hold, which the
  * stock isotropic pass can't be told about; s is then spent and has to be read again. Creases that are only the rims
@@ -1885,6 +1903,7 @@ bool prepareStock(Work& w, const QuadRemeshOptions& opts, double faces, double h
         w.simpleBvh.emplace(w.simple);
     }
     fill(w.iso, vertices, triangles);
+    takePaintedDensity(w.iso, w);
     // Kept caps go on first, so the chain on the symmetry plane runs across them too.
     if (creased && !capBorders(w.iso, w.caps, w.iso.hard, &w.border, 0.75 * w.h0, &w.keptCaps))
     {

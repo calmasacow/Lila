@@ -103,6 +103,25 @@ TEST_CASE("quad remesh density handles change face size where they sit")
     }
 }
 
+TEST_CASE("quad remesh painted density makes a smooth shape finer where it is painted")
+{
+    geo::Mesh sphere = controlSphere();
+    std::span<float> density = sphere.pointAttrs().getOrAdd<float>("density");
+    for (Index p = 0; p < sphere.pointCapacity(); ++p)
+        if (sphere.pointValid(p))
+            density[size_t(p)] = sphere.position(p).x > 0.0 ? 4.0f : 1.0f;
+    retopo::QuadRemeshOptions o;
+    o.targetFaces = 1500;
+    o.adaptivity = 0.0;
+    retopo::QuadRemeshResult r = retopo::quadRemesh(sphere, o);
+    REQUIRE(r.ok());
+    const double painted = controlMeanEdgeNear(r.mesh, [](const glm::dvec3& p) { return p.x > 30.0; });
+    const double plain = controlMeanEdgeNear(r.mesh, [](const glm::dvec3& p) { return p.x < -30.0; });
+    INFO("painted " << painted << " plain " << plain);
+    // Unpainted the two halves come out within a few percent; relaxing evens edges out, so the change is gentler than asked.
+    CHECK(painted < 0.9 * plain);
+}
+
 TEST_CASE("quad remesh feature guides put an edge loop on the curve")
 {
     // A loop round the tube at an angle nothing else picks out.
