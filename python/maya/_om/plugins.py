@@ -12,6 +12,15 @@ from .core import ns1, ns2, unsupported
 LOADED = {}
 
 
+class _Constants(type):
+    """Constants a tool reads off these classes that Lila has no use for read as 0, as the placeholders before them did."""
+
+    def __getattr__(cls, name):
+        if name[:1] == "k" and name[1:2].isupper():
+            return 0
+        raise AttributeError(name)
+
+
 class Loaded:
     """The plug-in object initializePlugin and uninitializePlugin get: its module, file and what it registered."""
 
@@ -23,7 +32,7 @@ class Loaded:
         return False
 
 
-class MFnPlugin:
+class MFnPlugin(metaclass=_Constants):
     def __init__(self, obj=None, vendor=None, version=None, apiVersion="Any"):
         if not isinstance(obj, Loaded):
             raise RuntimeError("MFnPlugin takes the plug-in object initializePlugin was given")
@@ -91,7 +100,7 @@ def _command(name, creator, syntax):
     return run
 
 
-class MPxCommand:
+class MPxCommand(metaclass=_Constants):
     """The class a plug-in's commands subclass."""
 
     def __init__(self, *args, **kwargs):
@@ -150,7 +159,7 @@ class MPxCommand:
     setResult_ = setResult
 
 
-class MArgList:
+class MArgList(metaclass=_Constants):
     """A command's arguments as Maya passes them: flags as "-name" words followed by their values, then the objects."""
 
     def __init__(self, items=None):
@@ -203,7 +212,7 @@ class MArgList:
         return self
 
 
-class MSyntax:
+class MSyntax(metaclass=_Constants):
     kNoArg, kBoolean, kLong, kDouble, kString, kUnsigned, kDistance, kAngle, kTime, kSelectionItem = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
     kInvalidArgType, kLastArgType = 0, 11
     kNone, kStringObjects, kSelectionList, kLastObjectFormat = 1, 2, 3, 4
@@ -251,7 +260,7 @@ class MSyntax:
         return len(spec["types"]) if spec else None
 
 
-class MArgParser:
+class MArgParser(metaclass=_Constants):
     def __init__(self, syntax, args):
         self._syntax, self._args = syntax, args
         self._values, self._objects, self._query, self._edit = {}, [], False, False
