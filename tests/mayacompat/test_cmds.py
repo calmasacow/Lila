@@ -1319,6 +1319,16 @@ class MayaExamples(Case):
         cmds.bakeResults("jt*", t=(1, 3), simulation=True)
         self.assertEqual(cmds.keyframe("jt2.tx", query=True, keyframeCount=True), 3)
 
+    def test_move_and_rotate_values_with_units(self):
+        import math
+        n = cmds.createNode("transform", name="u")
+        cmds.move("1in", "2cm", "0.5m", n)
+        self.assertEqual([round(v, 6) for v in cmds.getAttr(n + ".t")[0]], [2.54, 2.0, 50.0])
+        cmds.rotate("-10deg", "1rad", 0, n)
+        self.assertEqual([round(v, 6) for v in cmds.getAttr(n + ".r")[0]], [-10.0, round(math.degrees(1), 6), 0.0])
+        with self.assertRaises(RuntimeError):
+            cmds.rotate("1in", 0, 0, n)
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
