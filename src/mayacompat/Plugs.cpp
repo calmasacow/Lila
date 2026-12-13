@@ -2108,6 +2108,9 @@ std::string connectPlugs(const Plug& src, const Plug& dst, bool force)
         splitShape(dst.obj.id);
         to = {dst.obj, *infoOf(dst.obj, "visibility"), -1};
     }
+    // Computed plugs that take a set value (shear, a deformer's weights) have nothing to connect into.
+    if (to.info.kind == AttrKind::Derived)
+        throw Unsupported(std::format("connecting into '{}'", plugName(to)));
     if (to.info.kind == AttrKind::Extra)
     {
         if (to.info.name == "inheritsTransform")

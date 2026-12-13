@@ -1166,6 +1166,19 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class ConnectIntoComputed(Case):
+    def test_connecting_into_shear_or_weights_is_unsupported(self):
+        d = cmds.createNode("decomposeMatrix")
+        cmds.createNode("transform", name="t")
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.connectAttr(d + ".outputShear", "t.shear", force=True)
+        cmds.polySphere(name="ball")
+        node = cmds.cluster("ball")[0]
+        cmds.addAttr("t", longName="w", attributeType="double")
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.connectAttr("t.w", node + ".weightList[0].weights[0]")
+
+
 class DeformerNames(Case):
     def test_deformers_take_mayas_default_names(self):
         cmds.polySphere(name="ball")
