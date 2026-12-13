@@ -959,6 +959,26 @@ json curveArrays(const Plug& p)
     return p.element >= 0 ? (size_t(p.element) < out.size() ? json(out[size_t(p.element)]) : json(0.0)) : out;
 }
 
+/** The nodes with a type of their own (helpers, Maya-made nodes, nodes with added attrs), found again after each edit. */
+std::vector<NodeId> userTypedNodes()
+{
+    static uint64_t structure = 0, version = 0;
+    static const Graph* of = nullptr;
+    static std::vector<NodeId> cached;
+    Graph& g = graph();
+    if (&g != of || g.structure() != structure || g.editVersion() != version)
+    {
+        cached.clear();
+        for (NodeId id : g.nodes())
+            if (const Node* n = g.node(id); n && n->type().userOf)
+                cached.push_back(id);
+        of = &g;
+        structure = g.structure();
+        version = g.editVersion();
+    }
+    return cached;
+}
+
 bool skinObject(const Obj& o)
 {
     return o.builtin < 0 && graph().node(o.id) && graph().node(o.id)->type().registered().name == "skinCluster";
@@ -1187,7 +1207,7 @@ PlugRef derivedSource(const Plug& p)
     if (name != "worldInverseMatrix" && name != "inverseMatrix" && !parentSide)
         throw Unsupported(std::format("connecting from '{}'", plugName(p)));
     const std::string role = p.obj.shape && parentSide ? "worldInverseMatrix" : name;
-    for (NodeId h : g.nodes())
+    for (NodeId h : userTypedNodes())
         if (g.node(h)->type().userOf && meta(h).value("helper", "") == role && ownerOf(h) == id)
             return {h, g.node(h)->type().attrIndex("outputMatrix")};
     const NodeId h = makeHelper("inverseMatrix", g.node(id)->name() + "_" + role, role, kNoNode);
@@ -1497,7 +1517,7 @@ std::vector<Plug> shadingGroupsOf(const Obj& shape)
         const std::vector<NodeId> found = i < names.size() && !names[i].empty() ? g.findAll(names[i]) : std::vector<NodeId>();
         bool listed = false;
         for (NodeId m : found)
-            for (NodeId n : g.nodes())
+            for (NodeId n : userTypedNodes())
                 if (g.node(n)->type().userOf && meta(n).value("type", "") == "shadingEngine")
                     if (const AttrInfo* ss = infoOf({n}, "surfaceShader"))
                         if (const std::optional<Plug> s = sourceOf({{n}, *ss, -1}); s && s->obj.id == m)
@@ -2230,7 +2250,7 @@ std::vector<Connection> outgoingOf(const Obj& o)
     if (o.shape && g.node(o.id)->type().isA("mesh"))
         for (const Plug& sg : shadingGroupsOf(o))
             out.push_back({{o, *infoOf(o, "instObjGroups"), 0}, sg});
-    for (NodeId h : g.nodes())
+    for (NodeId h : userTypedNodes())
     {
         const Node* n = g.node(h);
         if (!n->type().userOf)
@@ -2431,7 +2451,7 @@ bool disconnectPlugs(const Plug& src, const Plug& dst)
 void refreshParentHelpers(NodeId id)
 {
     Graph& g = graph();
-    for (NodeId h : g.nodes())
+    for (NodeId h : userTypedNodes())
     {
         const Node* n = g.node(h);
         if (!n->type().userOf || !meta(h).contains("helper") || ownerOf(h) != id)
