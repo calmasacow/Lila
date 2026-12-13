@@ -1167,6 +1167,13 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class ExpressionNoise(Case):
+    def test_noise_is_unsupported(self):
+        cmds.createNode("transform", name="t")
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.expression(string="t.tx = noise(time);")
+
+
 class InertShapes(Case):
     def test_a_render_sphere_holds_data_and_draws_nothing(self):
         shape = cmds.createNode("renderSphere")
