@@ -10,6 +10,10 @@ import collections
 import os
 import sys
 
+# Tools' tests change preferences as they would Maya's (up axis, playback speed): never in someone's own Lila config.
+if not os.environ.get("LILA_CONFIG_DIR"):
+    sys.exit("maya_tool_tests.py: set LILA_CONFIG_DIR to a scratch folder first; the tools' tests change preferences")
+
 deps = os.environ.get("LILA_MAYA_DEPS") or "X:/maya-corpus/_deps"
 sys.path.insert(0, deps)
 

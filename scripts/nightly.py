@@ -172,6 +172,48 @@ def run_maya_corpus():
                          f"to {past[-1]['passed']} tools, {past[-1]['stepsPassed']} steps")
     except (OSError, ValueError, KeyError):
         pass
+    return lines + run_tool_suites(root)
+
+
+# Tools' own test suites run against Maya Compatibility: (name, folder under the corpus, pytest arguments).
+TOOL_SUITES = [
+    ("mgear core", "mgear/tests", ["test_mgear/test_core"]),
+    ("mgear rigbits", "mgear/tests", ["test_mgear/test_rigbits"]),
+    ("mgear animbits", "mgear/tests", ["test_mgear/test_animbits"]),
+    ("studiolibrary", "studiolibrary/src", ["mutils/tests", "-o", "pythonpath=mutils/tests"]),
+]
+
+
+def run_tool_suites(root):
+    """How many of each tool's own tests pass, against last night's."""
+    exe = os.path.join(REPO, BUILD_DIR, "bin", CONFIG, "lilabatch.exe")
+    path = os.path.join(OUT, "maya", "tool_tests.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            last = json.load(f)
+    except (OSError, ValueError):
+        last = {}
+    now, lines = {}, []
+    for name, folder, args in TOOL_SUITES:
+        if not os.path.isdir(os.path.join(root, folder)):
+            continue
+        # A config of its own: the tools' tests change preferences (up axis, playback speed) as they would in Maya.
+        config = os.path.join(OUT, "maya", "config", name.replace(" ", "_"))
+        os.makedirs(config, exist_ok=True)
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", LILA_CRASH_NO_UI="1", LILA_CONFIG_DIR=config, LILA_NO_TELEMETRY="1",
+                   LILA_NO_UPDATE_CHECK="1", LILA_MAYA_DEPS=os.path.join(root, "_deps"))
+        process = subprocess.run([exe, "-q", "-b", os.path.join("scripts", "maya_tool_tests.py"), os.path.join(root, folder), *args], cwd=REPO,
+                                 env=env, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW, timeout=1800)
+        output = process.stdout + process.stderr
+        found = re.search(r"(\d+) passed", output)
+        now[name] = int(found.group(1)) if found else 0
+        line = f"  {name}: {now[name]} passed"
+        if name in last and now[name] < last[name]:
+            line += f"  WARNING: was {last[name]}"
+        lines.append(line)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(now, f, indent=1)
     return lines
 
 
