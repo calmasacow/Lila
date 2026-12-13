@@ -29,9 +29,12 @@
 #include <format>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <unordered_set>
 #include <format>
@@ -135,8 +138,15 @@ void orientUp(geo::Mesh& m, int64_t axis)
 /** Numbers the mesh as Maya does where the node asks for it; only Maya Compatibility makes nodes that do. */
 geo::Mesh ordered(const Node& n, geo::Mesh m, geo::PrimitiveKind kind, const glm::ivec3& subdivisions)
 {
-    if (b(n, "mayaOrder"))
-        geo::mayaOrder(m, kind, subdivisions);
+    if (b(n, "mayaOrder") && !geo::mayaOrder(m, kind, subdivisions))
+    {
+        // Said once per node and settings: an edit can reach settings whose Maya numbering isn't known.
+        static std::mutex lock;
+        static std::set<std::pair<NodeId, std::array<int, 3>>> said;
+        const std::lock_guard hold(lock);
+        if (said.insert({n.id(), {subdivisions.x, subdivisions.y, subdivisions.z}}).second)
+            log::warn("{}: Maya's numbering of these settings isn't known; the points, edges and faces keep Lila's", n.name());
+    }
     return m;
 }
 
