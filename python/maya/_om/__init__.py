@@ -7,6 +7,7 @@ import maya
 
 from . import one, stubs
 from . import plugins  # noqa: E402,F401  after stubs, whose placeholders it replaces
+from . import image  # noqa: E402,F401
 from .core import ns1, ns2
 
 _ANIM = set(stubs.ANIM) | {"MFnAnimCurve", "MAnimControl", "MAnimCurveChange", "MAnimUtil", "MFnGeometryFilter", "MFnSkinCluster"}

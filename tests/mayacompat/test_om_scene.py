@@ -39,6 +39,27 @@ class Scene(unittest.TestCase):
             self.assertAlmostEqual(x, y, places)
 
 
+class Images(unittest.TestCase):
+    def test_image_files(self):
+        import os
+        import tempfile
+
+        from maya.api import OpenMaya as om2
+
+        image = om2.MImage()
+        image.create(40, 20)
+        self.assertEqual(image.getSize(), [40, 20])
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.png")
+            image.writeToFile(path, "png")
+            again = om2.MImage()
+            again.readFromFile(path)
+            again.resize(20, 20, True)
+            self.assertEqual(again.getSize(), [20, 10])
+            with self.assertRaises(RuntimeError):
+                again.readFromFile(os.path.join(folder, "missing.png"))
+
+
 class CommandResults(Scene):
     def test_a_result_is_typed_as_mel_typed_it(self):
         r = om1.MCommandResult()

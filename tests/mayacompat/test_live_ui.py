@@ -81,6 +81,25 @@ class LiveUi(unittest.TestCase):
         self.assertTrue(cmds.getPanel(all=True))
         self.assertTrue(cmds.getPanel(type="modelPanel"))
 
+    def test_view_colour_buffer(self):
+        import os
+        import tempfile
+
+        from maya import OpenMaya as om1
+        from maya import OpenMayaUI as omui1
+
+        view = omui1.M3dView.active3dView()
+        image = om1.MImage()
+        view.readColorBuffer(image, True)
+        w, h = om1.MScriptUtil(), om1.MScriptUtil()
+        wp, hp = w.asUintPtr(), h.asUintPtr()
+        image.getSize(wp, hp)
+        self.assertEqual((om1.MScriptUtil.getUint(wp), om1.MScriptUtil.getUint(hp)), (view.portWidth(), view.portHeight()))
+        image.resize(64, 64, True)
+        with tempfile.TemporaryDirectory() as folder:
+            image.writeToFile(os.path.join(folder, "thumb.jpg"), "jpg")
+            self.assertTrue(os.path.getsize(os.path.join(folder, "thumb.jpg")) > 0)
+
     def test_main_window_from_qt(self):
         import maya.OpenMayaUI as omui
         from PySide6 import QtWidgets
