@@ -73,15 +73,26 @@ def _undo_info(c):
 
 @command("undo")
 def _undo(c):
+    """Inside an open chunk, reverts what the chunk has gathered so far and keeps it open, so a script can undo its own edits."""
+    is_open, edits, _ = _lila.maya.om_undo_mark()
+    if is_open:
+        if edits:
+            _lila.maya.om_undo_rollback(0)
+            return None
     try:
         lila("undo")
     except RuntimeError:
-        raise RuntimeError("There are no more commands to undo.") from None
+        cmds.warning("There are no more commands to undo.")
+    return None
 
 
 @command("redo")
 def _redo(c):
-    lila("redo")
+    try:
+        lila("redo")
+    except RuntimeError:
+        cmds.warning("There are no more commands to redo.")
+    return None
 
 
 @command("flushUndo")
