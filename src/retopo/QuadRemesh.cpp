@@ -6,6 +6,7 @@
 #include "geo/Normals.h"
 #include "geo/Ops.h"
 #include "geo/Topology.h"
+#include "geo/Triangulate.h"
 #include "retopo/Internal.h"
 #include "retopo/IntegerGrid.h"
 #include "retopo/Isotropic.h"
@@ -5084,6 +5085,179 @@ void matchPoles(const QuadRemeshOptions& opts, QuadRemeshResult& result)
         result.poleMatches.push_back(match);
     }
 }
+/** How far off the result, in quads, a source triangle counts as cut flat. */
+constexpr double kCutFlatReach = 0.25;
+/** Cut-flat parts under this share of the surface are left as they are. */
+constexpr double kCutFlatShare = 0.005;
+/** Denser regions over this share of the surface are not tried: the rest would starve to pay for them. */
+constexpr double kCutFlatRegion = 0.15;
+/** How far round a cut-flat triangle, in quads, the density goes up. */
+constexpr double kCutFlatSpread = 1.5;
+/** About how many source triangles the cut-flat test measures. */
+constexpr size_t kCutFlatTested = 200000;
+/** The edge density each try multiplies by there. */
+constexpr double kCutFlatBoost = 2.0;
+
+struct CutFlat
+{
+    /** The source's area lying over kCutFlatReach quads off the result, and the area round it, as shares of the whole. */
+    double share = 0.0, regionShare = 0.0;
+    /** Per source point, whether it is in that region. */
+    std::vector<uint8_t> region;
+};
+
+/** Where the result cuts small parts of the source flat (lips, an ear), and the region round them that wants more quads. */
+CutFlat cutFlat(const geo::Mesh& source, const geo::Triangulation& tris, const geo::Mesh& result)
+{
+    LILA_ZONE();
+
+    CutFlat out;
+    double edge = 0.0;
+    Index edges = 0;
+    for (Index e = 0; e < result.edgeCapacity(); ++e)
+        if (result.edgeValid(e))
+        {
+            edge += result.edgeLength(e);
+            ++edges;
+        }
+    if (edges == 0)
+        return out;
+    const double h = edge / double(edges);
+    const geo::MeshBvh onResult(result);
+    const size_t count = tris.faces.size();
+    std::vector<double> area(count);
+    std::vector<glm::dvec3> centre(count);
+    std::vector<uint8_t> off(count, 0);
+    // A dense sculpt is tested on an even spread of its triangles: the shares come out the same, far sooner.
+    const size_t stride = std::max<size_t>(1, count / kCutFlatTested);
+    tbb::parallel_for(size_t(0), count, [&](size_t t) {
+        glm::dvec3 p[3];
+        for (int k = 0; k < 3; ++k)
+            p[k] = source.position(source.cornerPoint(tris.corners[3 * t + size_t(k)]));
+        centre[t] = (p[0] + p[1] + p[2]) / 3.0;
+        area[t] = 0.5 * glm::length(glm::cross(p[1] - p[0], p[2] - p[0]));
+        geo::BvhClosest hit;
+        off[t] = t % stride == 0 && !onResult.closestPoint(centre[t], hit, kCutFlatReach * h);
+    });
+    double total = 0.0, tested = 0.0, offArea = 0.0;
+    for (size_t t = 0; t < count; ++t)
+    {
+        total += area[t];
+        tested += t % stride == 0 ? area[t] : 0.0;
+        offArea += off[t] ? area[t] : 0.0;
+    }
+    if (tested <= 0.0 || offArea <= 0.0)
+        return out;
+    out.share = offArea / tested;
+
+    const double reach = kCutFlatSpread * h;
+    auto cell = [&](const glm::dvec3& p) { return glm::ivec3(glm::floor(p / reach)); };
+    auto key = [](const glm::ivec3& c) { return (uint64_t(uint32_t(c.x) & 0x1fffff) << 42) | (uint64_t(uint32_t(c.y) & 0x1fffff) << 21) | uint64_t(uint32_t(c.z) & 0x1fffff); };
+    std::unordered_map<uint64_t, std::vector<glm::dvec3>> grid;
+    for (size_t t = 0; t < count; ++t)
+        if (off[t])
+            grid[key(cell(centre[t]))].push_back(centre[t]);
+    out.region.assign(source.pointCapacity(), 0);
+    tbb::parallel_for(Index(0), source.pointCapacity(), [&](Index p) {
+        if (!source.pointValid(p))
+            return;
+        const glm::dvec3 at = source.position(p);
+        const glm::ivec3 c = cell(at);
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dz = -1; dz <= 1; ++dz)
+                {
+                    const auto it = grid.find(key(c + glm::ivec3(dx, dy, dz)));
+                    if (it == grid.end())
+                        continue;
+                    for (const glm::dvec3& q : it->second)
+                        if (glm::distance(at, q) < reach)
+                        {
+                            out.region[p] = 1;
+                            return;
+                        }
+                }
+    });
+    double regionArea = 0.0;
+    for (size_t t = 0; t < count; ++t)
+        for (int k = 0; k < 3; ++k)
+            if (out.region[source.cornerPoint(tris.corners[3 * t + size_t(k)])])
+            {
+                regionArea += area[t];
+                break;
+            }
+    out.regionShare = regionArea / total;
+    return out;
+}
+
+/** The source with its point "density" raised by kCutFlatBoost over the region. */
+geo::Mesh denserOver(const geo::Mesh& source, const std::vector<uint8_t>& region)
+{
+    geo::Mesh out = source;
+    const bool painted = out.pointAttrs().has("density");
+    std::span<float> density = out.pointAttrs().getOrAdd<float>("density");
+    if (!painted)
+        std::fill(density.begin(), density.end(), 1.0f);
+    constexpr float kFaces = float(kCutFlatBoost * kCutFlatBoost);
+    for (size_t p = 0; p < region.size() && p < density.size(); ++p)
+        if (region[p])
+            density[p] = std::min(16.0f, density[p] * kFaces);
+    return out;
+}
+
+/**
+ * Where the quads cut small parts of the source flat (lips, an ear), the edge density there goes up by half and the
+ * layout is laid again, up to three times, while those parts are over kCutFlatShare of the surface and the region round
+ * them under kCutFlatRegion. A retry is kept when it cuts less flat and is no less clean. Returns the source the kept
+ * layout was laid on, which is `denser` when a retry was kept.
+ */
+const geo::Mesh& fillCutFlat(const geo::Mesh& source, const QuadRemeshOptions& opts, QuadRemeshResult& result, int asked, geo::Mesh& denser)
+{
+    if (!result.ok() || !opts.pinnedPoints.empty() || opts.method != RemeshMethod::Flow || std::getenv("LILA_QR_NO_CUT_FLAT"))
+        return source;
+    const geo::Triangulation tris = geo::triangulate(source);
+    CutFlat flat = cutFlat(source, tris, result.mesh);
+    QuadRemeshOptions again = opts;
+    again.targetFaces = asked;
+    geo::Mesh trial;
+    bool kept = false;
+    double lastTook = 0.0;
+    for (int attempt = 0; attempt < 3; ++attempt)
+    {
+        if (std::getenv("LILA_STAGE_LOG"))
+            std::fprintf(stderr, "cut flat: %.4f of the surface, region %.4f\n", flat.share, flat.regionShare);
+        // Once started, it goes on to half the share it starts at, so the parts it began on come out whole.
+        if (flat.share <= (kept ? 0.5 : 1.0) * kCutFlatShare || flat.regionShare > kCutFlatRegion)
+            break;
+        if (lastTook > 0.0 && Budget::remaining() < 2.0 * lastTook)
+            break;
+        trial = denserOver(attempt == 0 ? source : trial, flat.region);
+        const auto started = std::chrono::steady_clock::now();
+        QuadRemeshResult r = quadRemeshOnce(trial, again);
+        lastTook = secondsSince(started);
+        if (!r.ok())
+            break;
+        const CutFlat now = cutFlat(source, tris, r.mesh);
+        const auto nonQuads = [](const QuadRemeshResult& x) { return x.metrics.triangles + x.metrics.ngons; };
+        // Denser hands and fingers can trade the flat parts for many more poles, or starve the rest off the count.
+        const auto off = [&](const QuadRemeshResult& x) { return std::abs(double(x.mesh.numFaces()) / double(opts.targetFaces) - 1.0); };
+        const bool take = now.share < flat.share && r.defects <= std::max(result.defects + 2, result.defects * 5 / 4) &&
+                          nonQuads(r) <= nonQuads(result) + 2 && r.metrics.irregular <= result.metrics.irregular * 6 / 5 + 4 &&
+                          off(r) <= std::max(off(result), opts.countTolerance);
+        if (std::getenv("LILA_STAGE_LOG"))
+            std::fprintf(stderr, "cut flat retry: %.4f, defects %d (was %d), %s\n", now.share, r.defects, result.defects, take ? "kept" : "dropped");
+        keepOrMerge(result, std::move(r), take);
+        if (!take)
+            break;
+        flat = now;
+        denser = trial;
+        kept = true;
+    }
+    if (!kept)
+        return source;
+    result.notes.push_back("Denser where the quads cut small parts flat");
+    return denser;
+}
 } // namespace
 
 static QuadRemeshResult quadRemeshWithin(const geo::Mesh& source, const QuadRemeshOptions& opts)
@@ -5102,7 +5276,9 @@ static QuadRemeshResult quadRemeshWithin(const geo::Mesh& source, const QuadReme
     }
     int asked = laid.targetFaces;
     keepOrMerge(result, cleanest(source, laid, asked), true);
-    fitCount(source, laid, result, asked);
+    geo::Mesh denser;
+    const geo::Mesh& laidOn = fillCutFlat(source, laid, result, asked, denser);
+    fitCount(laidOn, laid, result, asked);
     if (!gridNote.empty() && result.ok())
         result.notes.insert(result.notes.begin(), gridNote);
     matchPoles(laid, result);
