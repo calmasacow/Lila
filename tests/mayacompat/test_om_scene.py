@@ -53,6 +53,24 @@ class CommandResults(Scene):
         self.assertEqual((v.x, v.y, v.z), (1, 2, 3))
 
 
+class CommandOutput(Scene):
+    def test_output_warnings_and_errors_reach_the_callback(self):
+        from maya import cmds, mel
+
+        heard = []
+        cb = om1.MCommandMessage.addCommandOutputCallback(lambda text, kind, data: heard.append((kind, text)), None)
+        cmds.warning("careful")
+        try:
+            mel.eval('error "bad"')
+        except RuntimeError:
+            pass
+        om1.MMessage.removeCallback(cb)
+        cmds.warning("after")
+        self.assertIn((om1.MCommandMessage.kWarning, "careful"), heard)
+        self.assertTrue(any(k == om1.MCommandMessage.kError and "bad" in t for k, t in heard))
+        self.assertFalse(any("after" in t for k, t in heard))
+
+
 class Handles(Scene):
     def test_types(self):
         t, s = cmds.polyCube(constructionHistory=False)[0], "pCubeShape1"

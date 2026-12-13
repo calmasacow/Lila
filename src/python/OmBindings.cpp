@@ -1,4 +1,6 @@
 #include "core/Events.h"
+#include "core/Log.h"
+#include "core/MainQueue.h"
 #include "curve/CurveNodes.h"
 #include "geo/Attribute.h"
 #include "geo/Mesh.h"
@@ -648,6 +650,40 @@ void bindOm(nb::module_& r)
         const Obj o = objOf(id, shape);
         setMeta(o.id, o.shape && !isShapeOnly(*graph().node(o.id)) ? "shapeUuid" : "uuid", uuid);
     });
+    r.def(
+        "om_log_listen",
+        [](nb::callable fn) {
+            // Main thread only, and not again while one runs: a listener that prints would hear itself.
+            // Dropped without a decref once Python has shut down: the sink can outlive it until the process exits.
+            auto held = std::shared_ptr<nb::callable>(new nb::callable(std::move(fn)), [](nb::callable* c) {
+                if (Py_IsInitialized())
+                {
+                    nb::gil_scoped_acquire gil;
+                    delete c;
+                }
+            });
+            return log::addSink([held](const LogEntry& e) {
+                static bool busy = false;
+                if (!mainq::isMainThread() || busy)
+                    return;
+                busy = true;
+                {
+                    nb::gil_scoped_acquire gil;
+                    try
+                    {
+                        (*held)(int(e.level), e.text);
+                    }
+                    catch (nb::python_error& err)
+                    {
+                        err.restore();
+                        PyErr_Print();
+                    }
+                }
+                busy = false;
+            });
+        },
+        nb::arg("fn"), "Calls fn(level, text) for each log entry written on the main thread. Returns an id for om_log_unlisten.");
+    r.def("om_log_unlisten", [](int id) { log::removeSink(id); });
     r.def("om_undo_mark", [] {
         UndoStack& u = UndoStack::get();
         return nb::make_tuple(u.chunkOpen(), u.openEdits(), u.newestId());
