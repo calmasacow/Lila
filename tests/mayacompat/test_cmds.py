@@ -1167,6 +1167,15 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class PrimitiveAxis(Case):
+    def test_an_x_or_z_axis_keeps_history(self):
+        cube, node = cmds.polyCylinder(axis=(1, 0, 0), height=4)
+        self.near(cmds.exactWorldBoundingBox(cube)[0::3], [-2, 2], 5)
+        cmds.setAttr(node + ".height", 6)
+        self.near(cmds.exactWorldBoundingBox(cube)[0::3], [-3, 3], 5)
+        self.assertEqual(cmds.polyCylinder(axis=(0, 0, 1))[1], "polyCylinder2")
+
+
 class ExpressionNoise(Case):
     def test_noise_is_unsupported(self):
         cmds.createNode("transform", name="t")

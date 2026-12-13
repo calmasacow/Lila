@@ -319,7 +319,7 @@ def _primitive(c, kind, attrs, defaults):
     axis = list(c.get("axis", (0, 1, 0)))
     cmds.select(top, replace=True)
     if axis != [0, 1, 0]:
-        _reaxis(top, axis)
+        _reaxis(top, axis, kind)
     if c.has("constructionHistory") and not c.get("constructionHistory"):
         cmds.delete(top, constructionHistory=True)
         return [top]
@@ -342,9 +342,14 @@ def _number(kind, top, call):
         cmds.warning(f"{kind}: Lila numbers the vertices, edges and faces of this one differently from Maya.")
 
 
-def _reaxis(top, axis):
+def _reaxis(top, axis, kind):
     """Turns a primitive's points so its own up runs along another axis."""
     n = vec.normal(axis)
+    # Along +x or +z the primitive's own upAxis turns it the same way, and keeps its history.
+    node = next((h for h in cmds.listHistory(top) or [] if cmds.objectType(h) == kind), None)
+    if node and n in ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]):
+        lila("setAttr", _lila.maya.lila_plug(f"{node}.upAxis"), 0 if n[0] else 2)
+        return
     shape = mesh_shape(top)
     if n == [1.0, 0.0, 0.0]:
         rows = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
