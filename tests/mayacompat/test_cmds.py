@@ -1182,6 +1182,22 @@ class MayaExamples(Case):
         cmds.createNode("blendShape", name="blender")
         self.assertEqual(cmds.aliasAttr("smile", "blender.w[0]", "frown", "blender.w[1]"), 2)
 
+    def test_triangulate_and_soften_take_objects_and_faces(self):
+        cmds.polyCube(n="plg1", sx=3, sy=3, sz=3)
+        cmds.polyTriangulate("plg1.f[0:3]")
+        self.assertEqual(cmds.polyEvaluate("plg1", f=True), 58)
+        cmds.polyCube(n="plg2")
+        cmds.polyTriangulate("plg2")
+        self.assertEqual(cmds.polyEvaluate("plg2", f=True), 12)
+        cmds.polySoftEdge("plg2", a=180)
+
+    def test_poly_normal_reverses_objects_and_faces(self):
+        cmds.polyPlane(n="flat", sx=1, sy=1, ch=False)
+        cmds.polyNormal("flat", normalMode=0)
+        self.assertIn("-1.0", cmds.polyInfo("flat.f[0]", faceNormals=True)[0])
+        cmds.polyNormal("flat.f[0]", normalMode=0)
+        self.assertNotIn("-1.0", cmds.polyInfo("flat.f[0]", faceNormals=True)[0])
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")

@@ -742,7 +742,8 @@ def _bake(c, names):
 def _triangulate(c):
     names = c.targets()
     for n in names:
-        lila("polyTriangulate", _lila_name(mesh_shape(n)))
+        cmds.select(n, replace=True)
+        lila("polyTriangulate")
     _bake(c, names)
     return None
 
@@ -754,11 +755,8 @@ def _soft_edge(c):
     names = c.targets()
     angle = c.get("angle", 30.0)
     for n in names:
-        if "." in n:
-            cmds.select(n, replace=True)
-            lila("polySoftEdge", angle=angle)
-        else:
-            lila("polySoftEdge", _lila_name(mesh_shape(n)), angle=angle)
+        cmds.select(n, replace=True)
+        lila("polySoftEdge", angle=angle)
     return None
 
 
@@ -791,7 +789,8 @@ def _normal(c):
     if c.get("normalMode", 0) not in (0, 1):
         c.unsupported("normalMode")
     for n in c.targets():
-        lila("polyFlip", _lila_name(mesh_shape(n)))
+        cmds.select(n, replace=True)
+        lila("polyFlip")
 
 
 @command("polyReduce", *flags(_HISTORY + " percentage:p:f:c version:ver:i:c keepBorder:kb::c termination:trm:i:c triangleCount:tct:i:c vertexCount:vct:i:c replaceOriginal:rpo::c"), undo=True)
