@@ -1067,6 +1067,8 @@ json select(Call& c)
                 continue;
             }
             auto [lo, hi] = indexRange(part, componentCount(*o, kind));
+            if (lo < 0 || lo >= componentCount(*o, kind))
+                throw CommandError(std::format("No object matches name: {}", n));
             for (int64_t i = lo; i <= std::min(hi, componentCount(*o, kind) - 1); ++i)
                 ids.push_back(uint32_t(i));
             continue;

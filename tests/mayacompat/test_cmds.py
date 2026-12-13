@@ -1346,6 +1346,16 @@ class MayaExamples(Case):
         self.assertAlmostEqual(cmds.getAttr(node + ".falloffRadius"), 3.0)
         self.assertEqual(len(cmds.ls(type="softMod")), 1)
 
+    def test_selecting_a_component_that_is_not_there(self):
+        cmds.polyCube(name="sc")
+        cmds.select(clear=True)
+        for name in ("sc.vtx[99]", "sc.vtx[-1]"):
+            with self.assertRaisesRegex(RuntimeError, "No object matches name"):
+                cmds.select(name)
+        self.assertEqual(cmds.ls(selection=True), [])
+        cmds.select("sc.vtx[6:99]")
+        self.assertEqual(cmds.ls(selection=True), ["sc.vtx[6:7]"])
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
