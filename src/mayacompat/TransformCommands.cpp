@@ -1036,8 +1036,10 @@ json exactWorldBoundingBox(Call& c)
                 grow(v, matrixAt(p->node, Transform::kWorldMatrix));
             continue;
         }
+        // Nodes outside the hierarchy have no box and add nothing to it.
         for (const Obj& o : objects({n}, false))
-            add(transformOf(o));
+            if (o.builtin >= 0 ? builtins()[size_t(o.builtin)].dag : g.node(o.id)->type().dag)
+                add(transformOf(o));
     }
     if (lo.x > hi.x)
         return json::array({1e20, 1e20, 1e20, -1e20, -1e20, -1e20});

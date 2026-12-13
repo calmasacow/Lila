@@ -1166,6 +1166,13 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class BoxOfDependencyNodes(Case):
+    def test_nodes_outside_the_hierarchy_add_nothing(self):
+        cmds.polyCube(name="box")
+        net = cmds.createNode("network")
+        self.near(cmds.exactWorldBoundingBox(["box", net]), [-0.5, -0.5, -0.5, 0.5, 0.5, 0.5], 5)
+
+
 class MixedSelection(Case):
     def test_objects_and_components_in_one_select(self):
         loc = cmds.spaceLocator(name="loc")[0]
