@@ -42,7 +42,9 @@ def _curve_args(points, degree, periodic, knots, weights=None):
     replace:r::ce worldSpace:ws::c objectSpace:os::c bezier:bez::c
     """), undo=True)
 def _curve(c):
-    c.unsupported("append", "replace", "bezier")
+    c.unsupported("append", "bezier")
+    if c.get("replace") and c.get("worldSpace"):
+        c.unsupported("worldSpace")
     if c.edit:
         raise maya.unsupported("cmds.curve in edit mode")
     degree = c.get("degree", 3)
@@ -64,6 +66,14 @@ def _curve(c):
     if len(points) < degree + 1:
         raise RuntimeError(f"curve: {len(points)} points can't make a degree {degree} curve")
     args = _curve_args(points, degree, bool(c.get("periodic")), c.get("knot"), weights)
+    if c.get("replace"):
+        target = c.names()[0] if c.names() else None
+        shapes = target and (cmds.listRelatives(target, shapes=True, type="nurbsCurve", fullPath=True) or
+                             cmds.ls(target, type="nurbsCurve", long=True))
+        if not shapes:
+            raise RuntimeError("curve: -replace needs an existing curve")
+        cmds.setAttr(shapes[0] + ".create", *args, type="nurbsCurve")
+        return target
     node = cmds.createNode("transform", name=name)
     shape = cmds.createNode("nurbsCurve", name=node.split("|")[-1] + "Shape", parent=node, skipSelect=True)
     cmds.setAttr(shape + ".create", *args, type="nurbsCurve")

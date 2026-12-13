@@ -1294,6 +1294,12 @@ class MayaExamples(Case):
         cmds.connectAttr(n + ".axisAngle.angle", "out.rx")
         self.assertAlmostEqual(cmds.getAttr("out.rx"), 90.0)
 
+    def test_curve_replace_as_in_mayas_example(self):
+        cmds.curve(p=[(0, 0, 0), (3, 5, 6), (5, 6, 7), (9, 9, 9)])
+        self.assertEqual(cmds.curve("curve1", r=True, p=[(0, 0, 0), (3, 5, 6), (10, 12, 14), (9, 9, 9)]), "curve1")
+        self.assertEqual([round(v, 6) for v in cmds.getAttr("curve1.cv[2]")[0]], [10, 12, 14])
+        self.assertEqual(cmds.getAttr("curve1.spans"), 1)
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
