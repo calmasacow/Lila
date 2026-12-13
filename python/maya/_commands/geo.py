@@ -38,7 +38,7 @@ def _curve_args(points, degree, periodic, knots, weights=None):
 
 
 @command("curve", *flags("""
-    point:p:v*:ce editPoint:ep:v*:c pointWeight:pw:a*:c degree:d:i:c knot:k:f*:c periodic:per::c name:n:s:c append:a::ce
+    point:p:v*:ce editPoint:ep:v*:c pointWeight:pw:a*:c degree:d:f:c knot:k:f*:c periodic:per::c name:n:s:c append:a::ce
     replace:r::ce worldSpace:ws::c objectSpace:os::c bezier:bez::c
     """), undo=True)
 def _curve(c):
@@ -46,6 +46,9 @@ def _curve(c):
     if c.edit:
         raise maya.unsupported("cmds.curve in edit mode")
     degree = c.get("degree", 3)
+    if degree != int(degree):
+        raise RuntimeError(f"curve: degree {degree} isn't a whole number")
+    degree = int(degree)
     points = [list(p) for p in c.get("point") or []]
     weights = None
     if c.has("pointWeight"):

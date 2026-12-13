@@ -1161,15 +1161,23 @@ def _deformer(c):
     return getattr(cmds, known[c.get("type")])(*names, **({"name": c.get("name")} if c.has("name") else {}))
 
 
-@command("percent", *flags("value:v:f:cq relative:r::c multiplyPercent:mp:f:c addPercent:ap:f:c dropoffPosition:dp:v:c"), undo=True)
+@command("percent", *flags("value:v:f:cq relative:r::c multiplyPercent:mp::c addPercent:ap::c dropoffPosition:dp:v:c"), undo=True)
 def _percent(c):
     names = c.names()
     node, ids = names[0], vertices(names[1:] or cmds.ls(selection=True))
+    w = lila("deformerWeights", node) or []
     if c.query:
-        w = lila("deformerWeights", node) or []
         return [float(w[i]) if i < len(w) else 1.0 for i in ids]
-    c.unsupported("multiplyPercent", "addPercent", "dropoffPosition", "relative")
-    lila("setDeformerWeights", node, points=ids, value=c.get("value"))
+    c.unsupported("dropoffPosition", "relative")
+    value = c.get("value", 1.0)
+    if c.get("multiplyPercent") or c.get("addPercent"):
+        # Each point's weight times the value, or plus it.
+        whole = list(w) + [1.0] * (max(ids, default=-1) + 1 - len(w))
+        for i in ids:
+            whole[i] = whole[i] * value if c.get("multiplyPercent") else whole[i] + value
+        lila("setDeformerWeights", node, weights=whole)
+        return None
+    lila("setDeformerWeights", node, points=ids, value=value)
     return None
 
 

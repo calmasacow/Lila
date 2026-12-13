@@ -1167,6 +1167,18 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class FlagTypes(Case):
+    def test_maya_flag_types(self):
+        c = cmds.curve(d=3.0, p=[(0, 0, 0), (1, 0, 0), (2, 1, 0), (3, 0, 0)])
+        self.assertEqual(cmds.getAttr(cmds.listRelatives(c, shapes=True)[0] + ".degree"), 3)
+        ball = cmds.polySphere()[0]
+        node = cmds.cluster(ball)[0]
+        cmds.percent(node, ball + ".vtx[0]", v=0.5)
+        cmds.percent(node, ball + ".vtx[0]", v=0.5, multiplyPercent=True)
+        cmds.percent(node, ball + ".vtx[0]", v=0.1, addPercent=True)
+        self.assertAlmostEqual(cmds.percent(node, ball + ".vtx[0]", query=True, v=True)[0], 0.35, 5)
+
+
 class MayaFlagNames(Case):
     def test_short_and_long_names_are_mayas(self):
         cmds.createNode("transform", name="t")
