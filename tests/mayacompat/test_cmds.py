@@ -1021,6 +1021,17 @@ class PrimitiveNumbering(Case):
         self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
 
 
+class Shear(Case):
+    def test_zero_sets_and_more_is_unsupported(self):
+        cmds.createNode("transform", name="t")
+        self.assertTrue(cmds.attributeQuery("shearXY", node="t", writable=True))
+        cmds.setAttr("t.shearXY", 0)
+        cmds.setAttr("t.shear", 0, 0, 0)
+        self.assertEqual(cmds.getAttr("t.shear"), [(0.0, 0.0, 0.0)])
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.setAttr("t.shearXY", 0.5)
+
+
 class RecursiveLs(Case):
     def test_a_plain_name_is_found_in_namespaces(self):
         cmds.namespace(add="char")

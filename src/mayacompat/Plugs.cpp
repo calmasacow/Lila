@@ -490,7 +490,12 @@ void addDerived(std::vector<AttrInfo>& out, const Obj& o, const Node& n)
         vec("boundingBoxSize", "bbsi", {"boundingBoxSizeX", "boundingBoxSizeY", "boundingBoxSizeZ"}, {"bbsx", "bbsy", "bbsz"}, "boundingBox");
         vec("center", "c", {"boundingBoxCenterX", "boundingBoxCenterY", "boundingBoxCenterZ"}, {"bcx", "bcy", "bcz"});
         if (!o.shape)
+        {
             vec("shear", "sh", {"shearXY", "shearXZ", "shearYZ"}, {"shxy", "shxz", "shyz"});
+            // Maya's shear is writable. Lila's transforms have none, so only zero can be set.
+            for (auto it = out.end() - 4; it != out.end(); ++it)
+                it->writable = true;
+        }
     }
     if (n.type().registered().name == "curveInfo")
     {
@@ -1570,6 +1575,18 @@ void setValue(const Plug& p, const json& value)
         }
         if (!p.info.writable)
             throw CommandError(std::format("setAttr: The attribute {} cannot be modified", quoteError(p)));
+        if (p.info.name.starts_with("shear"))
+        {
+            json v = value;
+            while (v.is_array() && v.size() == 1)
+                v = json(v[0]);
+            if (v.is_object() && v.contains("__tuple__"))
+                v = json(v["__tuple__"]);
+            const auto zero = [](const json& x) { return x.is_number() && x.get<double>() == 0.0; };
+            if (zero(v) || (v.is_array() && std::ranges::all_of(v, zero)))
+                return;
+            throw Unsupported("shear on a transform");
+        }
         throw Unsupported(std::format("setting '{}'", plugName(p)));
     default: break;
     }
