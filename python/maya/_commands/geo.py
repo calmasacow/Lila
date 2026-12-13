@@ -168,6 +168,16 @@ def _params(curve, per_span):
     return [lo + (hi - lo) * i / count for i in range(count + 1)]
 
 
+def _shape_of_type(name, kind):
+    """The node itself when it is of the type, or its shape of the type; Maya's error otherwise."""
+    if cmds.objectType(name) == kind:
+        return name
+    shapes = cmds.listRelatives(name, shapes=True, fullPath=True, type=kind)
+    if not shapes:
+        raise RuntimeError(f"{name} is not a {kind}")
+    return shapes[0]
+
+
 def _curve_shape(name):
     node = name.split(".")[0]
     if cmds.objectType(node) == "nurbsCurve":
@@ -253,7 +263,7 @@ def _camera(c):
     if c.query or c.edit:
         n = (names or cmds.ls(selection=True))[0]
         startup = n.split("|")[-1].replace("Shape", "") in ("persp", "top", "front", "side")
-        shape = n if cmds.objectType(n) == "camera" else cmds.listRelatives(n, shapes=True, fullPath=True)[0]
+        shape = _shape_of_type(n, "camera")
         if c.query:
             if c.has("startupCamera"):
                 return startup
@@ -898,13 +908,13 @@ def _image_plane(c):
     c.unsupported("showInAllViews", "lookThrough", "detach")
     names = c.names()
     if c.query:
-        shape = names[0] if cmds.objectType(names[0]) == "imagePlane" else cmds.listRelatives(names[0], shapes=True, fullPath=True)[0]
+        shape = _shape_of_type(names[0], "imagePlane")
         for f, a in (("fileName", "imageName"), ("width", "width"), ("height", "height")):
             if c.get(f):
                 return cmds.getAttr(f"{shape}.{a}")
         return None
     if c.edit:
-        shape = names[0] if cmds.objectType(names[0]) == "imagePlane" else cmds.listRelatives(names[0], shapes=True, fullPath=True)[0]
+        shape = _shape_of_type(names[0], "imagePlane")
         for f, a in (("width", "width"), ("height", "height")):
             if c.has(f):
                 cmds.setAttr(f"{shape}.{a}", c.get(f))

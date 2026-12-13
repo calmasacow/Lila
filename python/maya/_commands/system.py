@@ -957,6 +957,8 @@ def _controller(c):
     if c.edit:
         if c.get("parent"):
             child, parent = tag(names[0]), tag(names[1])
+            if child is None or parent is None:
+                raise RuntimeError(f"controller: {names[0] if child is None else names[1]} is not a controller")
             cmds.connectAttr(parent + ".message", child + ".parent", force=True)
             cmds.connectAttr(child + ".message", parent + ".children", nextAvailable=True)
         return None
