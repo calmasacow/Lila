@@ -110,6 +110,18 @@ LILA_SCENE_API std::vector<const Command*> all();
  */
 LILA_SCENE_API json execute(std::string_view name, json objects, json flags);
 
+/** Maya's current namespace, "" for the root. */
+LILA_SCENE_API void setCurrentNamespace(std::string ns);
+LILA_SCENE_API const std::string& currentNamespace();
+/**
+ * Bracket one command call. When the outermost call ends with a namespace current, the nodes it made with no namespace of
+ * their own move into it, as Maya names them at creation; endCall gives the renames, old short name to new.
+ */
+LILA_SCENE_API void beginCall();
+/** A name given from the root (":name"): what this call makes under it stays out of the current namespace. */
+LILA_SCENE_API void keepAtRoot(const std::string& name);
+LILA_SCENE_API std::vector<std::pair<std::string, std::string>> endCall();
+
 inline json tuple(json values)
 {
     json t = json::object();

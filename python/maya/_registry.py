@@ -82,6 +82,27 @@ def flags(spec):
     return out
 
 
+def _renamed(value, renames):
+    if isinstance(value, str):
+        head, dot, rest = value.partition(".")
+        return "|".join(renames.get(p, p) for p in head.split("|")) + dot + rest
+    if isinstance(value, (list, tuple)):
+        return type(value)(_renamed(v, renames) for v in value)
+    return value
+
+
+def _named(fn, call):
+    """Runs fn as one call: nodes the outermost call makes go into the current namespace, and its result names them so."""
+    _lila.maya.begin_call()
+    try:
+        result = fn(call)
+    except BaseException:
+        _lila.maya.end_call()
+        raise
+    renames = dict(_lila.maya.end_call())
+    return _renamed(result, renames) if renames else result
+
+
 def command(name, *flags, undo=False):
     """Registers a function as a command. With undo, everything one call changes is one undo step."""
     table = {}
@@ -113,11 +134,13 @@ def command(name, *flags, undo=False):
                         value = [value]
                 parsed[f.name] = value
             call = Call(name, mode, list(objects), parsed)
-            if not undo or query:
+            if query:
                 return fn(call)
+            if not undo:
+                return _named(fn, call)
             _lila.execute("undoInfo", {"openChunk": True, "chunkName": name})
             try:
-                return fn(call)
+                return _named(fn, call)
             finally:
                 _lila.execute("undoInfo", {"closeChunk": True})
 

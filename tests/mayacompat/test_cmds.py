@@ -1166,6 +1166,26 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class CurrentNamespace(Case):
+    def tearDown(self):
+        cmds.namespace(set=":")
+
+    def test_new_nodes_go_into_the_current_namespace(self):
+        cmds.namespace(add="char01")
+        cmds.namespace(set="char01")
+        npo = cmds.createNode("transform", name="arm_npo")
+        ctl = cmds.createNode("transform", name="arm_ctl", parent=npo)
+        box = cmds.polyCube(name="box")
+        rooted = cmds.createNode("transform", name=":rooted")
+        self.assertEqual((npo, ctl, box[0], rooted), ("char01:arm_npo", "char01:arm_ctl", "char01:box", "rooted"))
+        self.assertEqual(cmds.listRelatives(box[0], shapes=True), ["char01:boxShape"])
+        self.assertEqual(mel.eval('createNode "transform" -n "fromMel"'), "char01:fromMel")
+        cmds.undo()
+        self.assertFalse(cmds.objExists("char01:fromMel") or cmds.objExists("fromMel"))
+        cmds.namespace(set=":")
+        self.assertEqual(cmds.createNode("transform", name="later"), "later")
+
+
 class RecursiveLs(Case):
     def test_a_plain_name_is_found_in_namespaces(self):
         cmds.namespace(add="char")

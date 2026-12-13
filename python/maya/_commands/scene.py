@@ -14,6 +14,11 @@ FILE_TYPES = {".ma": "mayaAscii", ".mb": "mayaBinary", ".fbx": "FBX", ".obj": "O
 _state = {"name": "", "namespace": ":", "renamed": ""}
 
 
+def _set_current(ns):
+    _state["namespace"] = ns
+    _lila.maya.set_current_namespace(ns.strip(":"))
+
+
 def lila(name, /, *args, **kwargs):
     call = dict(kwargs)
     if args:
@@ -32,7 +37,7 @@ def _outside(kind):
             return
         _state.update(name="", renamed="")
         if kind != "Save":
-            _state["namespace"] = ":"
+            _set_current(":")
             _declared.clear()
         _lila.maya.om_fire(f"scene:After{kind}")
 
@@ -76,7 +81,8 @@ def _open(path):
     else:
         lila("newScene")
         lila("importFile", path)
-    _state.update(name=path, renamed="", namespace=":")
+    _state.update(name=path, renamed="")
+    _set_current(":")
     _declared.clear()
 
 
@@ -205,7 +211,8 @@ def _file_run(c):
     path = names[0] if names else ""
     if c.get("new"):
         lila("newScene")
-        _state.update(name="", renamed="", namespace=":")
+        _state.update(name="", renamed="")
+        _set_current(":")
         _declared.clear()
         return "untitled"
     if c.get("rename") is not None:
@@ -430,7 +437,7 @@ def _namespace(c):
         full = _absolute(ns) if ns != ":" else ""
         if full and full not in namespaces():
             raise RuntimeError(f"The namespace '{ns}' does not exist.")
-        _state["namespace"] = ":" + full
+        _set_current(":" + full)
         return _state["namespace"]
     if c.has("add"):
         ns = c.get("add")
@@ -462,7 +469,7 @@ def _namespace(c):
         for d in [d for d in _declared if d == ns or d.startswith(ns + ":")]:
             _declared.discard(d)
         if _state["namespace"].strip(":").startswith(ns):
-            _state["namespace"] = ":"
+            _set_current(":")
         return None
     if c.has("rename"):
         old, new = c.get("rename")

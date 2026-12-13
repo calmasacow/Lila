@@ -132,6 +132,14 @@ void bindMaya(nb::module_& m)
         mayacompat::unsupportedLog().clear();
         mayacompat::callLog().clear();
     });
+    r.def("set_current_namespace", [](const std::string& ns) { mayacompat::setCurrentNamespace(ns); });
+    r.def("begin_call", [] { mayacompat::beginCall(); });
+    r.def("end_call", [] {
+        nb::list out;
+        for (const auto& [from, to] : mayacompat::endCall())
+            out.append(nb::make_tuple(from, to));
+        return out;
+    });
     r.def("note_unsupported", [](const std::string& what) { ++mayacompat::unsupportedLog()[what]; });
     r.def(
         "register",

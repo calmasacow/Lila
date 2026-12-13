@@ -506,11 +506,14 @@ std::string cleanName(std::string name)
         name = name.substr(bar + 1);
     if (name.ends_with('#'))
         name = numbered(name.substr(0, name.size() - 1));
-    if (name.starts_with(':'))
+    const bool rooted = name.starts_with(':');
+    if (rooted)
         name = name.substr(1);
     for (char& ch : name)
         if (!(std::isalnum(uint8_t(ch)) || ch == '_' || ch == ':'))
             ch = '_';
+    if (rooted)
+        keepAtRoot(name);
     return name;
 }
 
