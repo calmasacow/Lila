@@ -17,6 +17,8 @@ lila_module(lila_tex Scene
     Layers.cpp
     Library.cpp
     LibraryCommands.cpp
+    GraphLayout.cpp
+    GraphLayout.h
     MaterialFromMaps.cpp
     Lint.cpp
     NodeDef.cpp

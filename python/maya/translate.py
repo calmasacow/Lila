@@ -1,281 +1,208 @@
-"""Rewrites Maya Python tools as Lila scripts, one way, for studios that have left Maya.
+"""Rewrites Maya tools as Lila scripts, one way, for studios that have left Maya.
 
-Only calls with an exact Lila equivalent change. The rest stay on maya.cmds, which keeps working in Lila, marked
-"# TODO(lila)" and listed in the report. Comments and formatting are kept: just the calls' own text is replaced.
+A call changes only when its Lila equivalent gives the same result. The rest stay on maya.cmds, which keeps working in Lila,
+marked "# TODO(lila)" and listed in the report with the reason. Comments and layout are kept.
 
     from maya import translate
     text, report = translate.source(open("tool.py").read())
     translate.folder("X:/tools", "X:/tools_lila")
+
+The equivalents are in maya._equivalents and join the command table's own flags. maya._translate is the machinery.
 """
 
 import ast
+import collections
+import contextlib
+import importlib
 import os
+import re
+import shutil
+import sys
+import warnings
 
-# Attributes whose value is one number, string or bool: getAttr gives the same in both.
-SCALARS = {"tx", "ty", "tz", "rx", "ry", "rz", "sx", "sy", "sz", "v", "visibility"} | {
-    f"{v}{a}" for v in ("translate", "rotate", "scale", "jointOrient", "rotatePivot", "scalePivot") for a in "XYZ"}
-
-LONG = {"q": "query", "e": "edit", "n": "name", "p": "parent", "ss": "skipSelect", "sl": "selection", "l": "long", "r": "replace", "add": "add",
-        "cl": "clear", "w": "world", "em": "empty", "f": "force", "ws": "worldSpace", "t": "translation", "ock": "openChunk", "cck": "closeChunk",
-        "cn": "chunkName", "typ": "type"}
-
-MODULES = {"PySide2": "PySide6", "shiboken2": "shiboken6"}
+APIS = {"procs": "MEL procs", "cmds from MEL": "maya.cmds calls from MEL", "cmds": "maya.cmds", "pymel": "pymel", "OpenMaya": "OpenMaya", "PySide2": "PySide2 imports", "mel": "maya.mel", "utils": "maya.utils"}
 
 
-class Call:
-    def __init__(self, node, text, name):
-        self.name = name
-        self.args = [text(a) for a in node.args]
-        self.nodes = node.args
-        self.flags, self.clear = {}, not any(isinstance(a, ast.Starred) for a in node.args)
-        for k in node.keywords:
-            if k.arg is None:
-                self.clear = False
-                continue
-            self.flags[LONG.get(k.arg, k.arg)] = (text(k.value), k.value)
-
-    def true(self, flag):
-        value = self.flags.get(flag)
-        return value is not None and isinstance(value[1], ast.Constant) and value[1].value in (True, 1)
-
-    def only(self, *flags):
-        return self.clear and set(self.flags) <= set(flags)
-
-    def text(self, flag):
-        return self.flags[flag][0]
+_WORDS = re.compile(r"\w+")
 
 
-def _attr_of(node):
-    """The attribute a plug argument names when its text says so, "" when it doesn't."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value.rpartition(".")[2]
-    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
-        return _attr_of(node.right if isinstance(node.op, ast.Add) else node.left)
-    if isinstance(node, ast.JoinedStr) and node.values and isinstance(node.values[-1], ast.Constant):
-        return str(node.values[-1].value).rpartition(".")[2]
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
-        return _attr_of(node.func.value)
-    return ""
+def _module_name(path):
+    stem = os.path.splitext(os.path.basename(path))[0]
+    return os.path.basename(os.path.dirname(path)) if stem == "__init__" else stem
 
 
-def _obj_exists(c):
-    if len(c.args) == 1 and c.only():
-        return f"exists({c.args[0]})", "exists"
+def _load():
+    """The equivalents, put in the table the first time anything is translated."""
+    from maya import cmds  # noqa: F401  (fills the table)
+    from maya import _registry
+
+    if not _registry.EQUIVALENTS:
+        for module in ("scene", "system", "left"):
+            importlib.import_module(f"maya._equivalents.{module}")
 
 
-def _get_attr(c):
-    if len(c.args) == 1 and c.only() and _attr_of(c.nodes[0]) in SCALARS:
-        return f"getAttr({c.args[0]})", "getAttr"
+def _empty(error=None):
+    return {"converted": 0, "kept": 0, "todo": [], "error": error, "apis": {}, "commands": {}, "left": [], "values": []}
 
 
-def _set_attr(c):
-    if len(c.args) in (2, 4) and c.only("lock") and (len(c.args) == 4 or _attr_of(c.nodes[0]) in SCALARS):
-        flags = f", lock={c.text('lock')}" if "lock" in c.flags else ""
-        return f"setAttr({', '.join(c.args)}{flags})", "setAttr"
-
-
-def _create_node(c):
-    if len(c.nodes) == 1 and isinstance(c.nodes[0], ast.Constant) and c.nodes[0].value in ("transform", "joint", "multiplyDivide", "condition", "reverse",
-                                                                                          "clamp", "multMatrix", "decomposeMatrix", "composeMatrix") \
-            and c.only("name", "parent", "skipSelect"):
-        flags = "".join(f", {f}={c.text(f)}" for f in ("name", "parent", "skipSelect") if f in c.flags)
-        return f"createNode({c.args[0]}{flags})", "createNode"
-
-
-def _delete(c):
-    if len(c.args) == 1 and c.only():
-        return f"delete({c.args[0]})", "delete"
-
-
-def _rename(c):
-    if len(c.args) == 2 and c.only():
-        return f"rename({c.args[0]}, {c.args[1]})", "rename"
-
-
-def _xform(c):
-    if len(c.args) != 1 or not c.only("query", "worldSpace", "translation") or not c.true("worldSpace") or "translation" not in c.flags:
-        return None
-    if c.true("query"):
-        return f"list(node({c.args[0]}).world_position)", "node"
-    if "query" not in c.flags:
-        return f"xform({c.args[0]}, worldSpace=True, translation={c.text('translation')})", "xform"
-
-
-def _undo_info(c):
-    if not c.args and c.only("openChunk", "closeChunk", "chunkName"):
-        return f"undoInfo({', '.join(f'{f}={c.text(f)}' for f in c.flags)})", "undoInfo"
-
-
-def _warning(c):
-    if len(c.args) == 1 and c.only():
-        return f"print('# Warning:', {c.args[0]})", None
-
-
-def _error(c):
-    return None
-
-
-RULES = {"objExists": _obj_exists, "getAttr": _get_attr, "setAttr": _set_attr, "createNode": _create_node, "delete": _delete, "rename": _rename,
-         "xform": _xform, "undoInfo": _undo_info, "warning": _warning}
-
-
-class _Pass(ast.NodeVisitor):
-    """Collects replacements over one module."""
-
-    def __init__(self, text):
-        self.text = text
-        self.lines = text.splitlines(keepends=True)
-        self.starts = [0]
-        for line in self.lines:
-            self.starts.append(self.starts[-1] + len(line))
-        self.modules = {}
-        self.edits, self.todo, self.used = [], [], set()
-        self.converted = self.kept = 0
-        self.ui = False
-
-    def offset(self, line, column):
-        # ast counts columns in UTF-8 bytes.
-        return self.starts[line - 1] + len(self.lines[line - 1].encode("utf-8")[:column].decode("utf-8"))
-
-    def span(self, node):
-        return self.offset(node.lineno, node.col_offset), self.offset(node.end_lineno, node.end_col_offset)
-
-    def source(self, node):
-        a, b = self.span(node)
-        inner = sorted((e for e in self.edits if a <= e[0] and e[1] <= b), reverse=True)
-        out = self.text[a:b]
-        for s, e, new in inner:
-            out = out[: s - a] + new + out[e - a :]
-        return out
-
-    def replace(self, node, new):
-        a, b = self.span(node)
-        self.edits = [e for e in self.edits if not (a <= e[0] and e[1] <= b)]
-        self.edits.append((a, b, new))
-
-    def visit_Import(self, node):
-        for a in node.names:
-            if a.name in ("maya.cmds", "maya.OpenMayaUI"):
-                self.modules[a.asname or a.name] = a.name
-            self._rename_module(node, a.name)
-
-    def visit_ImportFrom(self, node):
-        for a in node.names:
-            full = f"{node.module}.{a.name}"
-            if full in ("maya.cmds", "maya.OpenMayaUI"):
-                self.modules[a.asname or a.name] = full
-        if node.module:
-            self._rename_module(node, node.module)
-
-    def _rename_module(self, node, name):
-        root = name.split(".")[0]
-        if root in MODULES:
-            a, b = self.span(node)
-            at = self.text.index(root, a, b)
-            self.edits.append((at, at + len(root), MODULES[root]))
-            self.converted += 1
-
-    def module_of(self, node):
-        parts = []
-        while isinstance(node, ast.Attribute):
-            parts.append(node.attr)
-            node = node.value
-        return self.modules.get(".".join([node.id, *reversed(parts)])) if isinstance(node, ast.Name) else None
-
-    def visit_Call(self, node):
-        self.generic_visit(node)
-        func = node.func
-        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-        # wrapInstance(int(MQtUtil.mainWindow()), QWidget) is how tools find the main window.
-        if name == "wrapInstance" and node.args and "MQtUtil.mainWindow()" in self.source(node.args[0]).replace(" ", ""):
-            self.replace(node, "_lila_ui.main_window()")
-            self.ui = True
-            self.converted += 1
-            return
-        if not isinstance(func, ast.Attribute) or self.module_of(func.value) != "maya.cmds":
-            return
-        rule = RULES.get(name)
-        made = rule(Call(node, self.source, name)) if rule else None
-        if made is None:
-            self.kept += 1
-            self.todo.append((node.lineno, name))
-            return
-        new, import_name = made
-        self.replace(node, new)
-        self.converted += 1
-        if import_name:
-            self.used.add(import_name)
-
-
-def source(text):
-    """(translated text, report) of one Python file. The report: {"converted", "kept", "todo": [(line, command)], "error"}."""
+@contextlib.contextmanager
+def _deep():
+    """Room for a long elif chain or a string added up over hundreds of lines, each step of which is one level deeper."""
+    before = sys.getrecursionlimit()
+    sys.setrecursionlimit(max(before, 30000))
     try:
-        tree = ast.parse(text)
-    except SyntaxError as e:
-        return text, {"converted": 0, "kept": 0, "todo": [], "error": f"not Python 3: {e.msg} (line {e.lineno})"}
-    p = _Pass(text)
-    p.visit(tree)
-    # Names the file uses for things of its own would hide Lila's.
-    taken = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
-    clash = {n: f"lila_{n}" for n in p.used if n in taken}
-    out = text
-    for a, b, new in sorted(p.edits, reverse=True):
-        for name, alias in clash.items():
-            for opening in (f"{name}(", f"list({name}("):
-                if new.startswith(opening):
-                    new = new.replace(f"{name}(", f"{alias}(", 1)
-        out = out[:a] + new + out[b:]
-    lines = out.splitlines(keepends=True)
-    if out.count("\n") == text.count("\n"):
-        for line, name in {line: name for line, name in reversed(p.todo)}.items():
-            body = lines[line - 1].rstrip("\r\n")
-            end = lines[line - 1][len(body):]
-            if "#" not in body and not body.endswith("\\") and body.count('"""') % 2 == 0 and body.count("'''") % 2 == 0 and _outside_string(tree, line):
-                lines[line - 1] = f"{body}  # TODO(lila): maya.cmds.{name}{end}"
-    header = []
-    if p.used:
-        names = ", ".join(f"{n} as {clash[n]}" if n in clash else n for n in sorted(p.used))
-        header.append(f"from lila.ops import {names}\n" if not p.used & {"exists", "node"} else "")
-        if not header[0]:
-            header = []
-            for module, group in (("lila", p.used & {"exists", "node"}), ("lila.ops", p.used - {"exists", "node"})):
-                if group:
-                    names = ", ".join(f"{n} as {clash[n]}" if n in clash else n for n in sorted(group))
-                    header.append(f"from {module} import {names}\n")
-    if p.ui:
-        header.append("from lila import ui as _lila_ui\n")
-    if header:
-        at = _header_line(tree)
-        lines[at:at] = header
-    return "".join(lines), {"converted": p.converted, "kept": p.kept, "todo": sorted(p.todo), "error": None}
+        yield
+    finally:
+        sys.setrecursionlimit(before)
 
 
-def _outside_string(tree, line):
-    """False inside a string that runs over several lines, where a comment would become part of the text."""
-    return not any(isinstance(n, (ast.Constant, ast.JoinedStr)) and n.lineno <= line < n.end_lineno for n in ast.walk(tree) if hasattr(n, "lineno"))
+def source(text, foreign=None, module=""):
+    """(translated text, report) of one Python file. foreign: what the tool's other files do with it (facts.Foreign), by its module name.
+
+    The report's keys:
+      converted, kept  how many maya.cmds calls changed, and how many stayed
+      todo             the ones that stayed, as (line, command)
+      left             every Maya call that stayed, as (line, api, name, reason)
+      apis             {api: [converted, left]}
+      commands         {api: {command: how many changed}}
+      values           commands passed around without being called
+      error            why the file wasn't read, or None
+    """
+    _load()
+    from maya._translate.rewrite import Rewriter
+
+    mark = "\ufeff" if text.startswith("\ufeff") else ""
+    text = text[len(mark) :]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        try:
+            tree = ast.parse(text)
+        except SyntaxError as e:
+            return mark + text, _empty(f"not Python 3: {e.msg} (line {e.lineno})")
+    try:
+        with _deep():
+            r = Rewriter(text, tree, foreign, module)
+            r.run()
+            out = r.result()
+    except RecursionError:
+        return mark + text, _empty("it is nested too deeply")
+    left = collections.Counter(api for _, api, _, _ in r.left)
+    return mark + out, {
+        "converted": r.converted["cmds"],
+        "kept": left["cmds"],
+        "todo": sorted((line, name) for line, api, name, _ in r.left if api == "cmds"),
+        "error": None,
+        "apis": {api: [r.converted[api], left[api]] for api in {*r.converted, *left}},
+        "commands": {api: {name: n for (a, name), n in r.changed.items() if a == api} for api, _ in r.changed},
+        "left": sorted(r.left),
+        "values": sorted(r.values),
+    }
 
 
-def _header_line(tree):
-    """Where imports may go: after the docstring and any __future__ imports."""
-    at = 0
-    for n in tree.body:
-        if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str) and at == 0:
-            at = n.end_lineno
-        elif isinstance(n, ast.ImportFrom) and n.module == "__future__":
-            at = n.end_lineno
-        else:
-            break
-    return at
+def _read(path):
+    """A Python file's text by the encoding it declares, and that encoding. None when it can't be read."""
+    import tokenize
+
+    try:
+        with open(path, "rb") as f:
+            encoding = tokenize.detect_encoding(f.readline)[0]
+        with open(path, encoding=encoding, newline="") as f:
+            return f.read(), encoding
+    except (UnicodeDecodeError, SyntaxError, LookupError):
+        return None, None
 
 
-def folder(path, out):
-    """Translates every .py under a folder into another, copying what it can't translate. Returns {file: report}."""
-    import shutil
+def mel_source(text, name=""):
+    """(Python, report) of a MEL script: its procs as functions, and what they call as source() has it.
 
+    The report is source()'s, with the procs under "procs" in "apis" and "left", and the calls under "cmds from MEL". What can't be
+    written in Python exactly stays in MEL, and the MEL file still has to be there for it.
+    """
+    _load()
+    from maya._translate import mel
+
+    try:
+        with _deep():
+            python, told = mel.python_of(text, name)
+    except RecursionError:
+        return "", _empty("it is nested too deeply")
+    if told["error"]:
+        return "", _empty(told["error"])
+    report = _empty()
+    if python:
+        python, report = source(python)
+        if "cmds" in report["apis"]:
+            report["apis"]["cmds from MEL"] = report["apis"].pop("cmds")
+        if "cmds" in report["commands"]:
+            report["commands"]["cmds from MEL"] = report["commands"].pop("cmds")
+        report["left"] = [(line, "cmds from MEL" if api == "cmds" else api, command, why) for line, api, command, why in report["left"]]
+    report["apis"]["procs"] = [len(told["procs"]), len({proc for _, proc, _ in told["left"] if proc})]
+    report["left"] = [(line, "procs", proc or "the script itself", why) for line, proc, why in told["left"]] + report["left"]
+    return python, report
+
+
+def _mel_file(full, target, beside):
+    """Writes a .mel file's Python beside its copy, as tool.py or tool_mel.py when there is a tool.py. The .mel keeps its own callers."""
+    try:
+        with open(full, encoding="utf-8", newline="") as f:
+            text = f.read()
+    except UnicodeDecodeError:
+        return _empty("its encoding can't be read")
+    python, report = mel_source(text, os.path.basename(full))
+    if python:
+        stem = os.path.splitext(target)[0]
+        taken = os.path.basename(stem) + ".py" in beside
+        with open(f"{stem}_mel.py" if taken else f"{stem}.py", "w", encoding="utf-8", newline="\n") as made:
+            made.write(python)
+    return report
+
+
+def _seen(path):
+    """{file: what it does with the tool's other files} for every Python file under a folder."""
+    from maya._translate.facts import Foreign, seen_from_outside
+
+    out = {}
+    for base, _, files in os.walk(path):
+        for f in files:
+            text = _read(os.path.join(base, f))[0] if f.endswith(".py") else None
+            if text is not None:
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", SyntaxWarning)
+                        out[os.path.join(base, f)] = seen_from_outside(ast.parse(text.lstrip("\ufeff")))
+                except SyntaxError:
+                    out[os.path.join(base, f)] = Foreign(fields="*", names=_WORDS.findall(text), stars=_WORDS.findall(text) if "import *" in text else ())
+    return out
+
+
+def _by_others(seen):
+    """A function giving what every file but one does, from what each does."""
+    from maya._translate.facts import Foreign
+
+    kinds = ("fields", "names", "stars")
+    counts = {k: collections.Counter(n for s in seen.values() for n in getattr(s, k)) for k in kinds}
+    every = {k: frozenset(c) for k, c in counts.items()}
+
+    def others(path):
+        own = seen.get(path) or Foreign()
+        return Foreign(*(every[k] - {n for n in getattr(own, k) if counts[k][n] == 1} for k in kinds))
+
+    return others
+
+
+def folder(path, out, trace=None):
+    """Translates every .py under a folder into another, copying everything else. Returns {file: report}.
+
+    trace: a recording of the tool running (maya._translate.trace), to say in the report what its dynamic calls came to.
+    """
+    from maya._translate import trace as recorded
+
+    seen = recorded.load(trace) if isinstance(trace, str) else trace or {}
     path, out = os.path.abspath(path), os.path.abspath(out)
-    if os.path.commonpath([path, out]) == path:
-        raise ValueError("the output folder can't be inside the source folder")
-    reports = {}
+    a, b = os.path.normcase(path), os.path.normcase(out)
+    if os.path.splitdrive(a)[0] == os.path.splitdrive(b)[0] and os.path.commonpath([a, b]) in (a, b):
+        raise ValueError("the source and output folders can't be inside one another")
+    reports, by_others = {}, _by_others(_seen(path))
     for base, dirs, files in os.walk(path):
         dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git")]
         for f in files:
@@ -283,33 +210,65 @@ def folder(path, out):
             rel = os.path.relpath(full, path)
             target = os.path.join(out, rel)
             os.makedirs(os.path.dirname(target), exist_ok=True)
+            if f.endswith(".mel"):
+                reports[rel] = _mel_file(full, target, files)
             if not f.endswith(".py"):
                 shutil.copyfile(full, target)
-                if f.endswith(".mel"):
-                    reports[rel] = {"converted": 0, "kept": 0, "todo": [], "error": "MEL is not translated; it runs as it is"}
                 continue
-            with open(full, encoding="utf-8", newline="") as source_file:
-                try:
-                    text, report = source(source_file.read())
-                except UnicodeDecodeError:
-                    text, report = None, {"converted": 0, "kept": 0, "todo": [], "error": "not UTF-8"}
+            text, encoding = _read(full)
             if text is None:
+                reports[rel] = _empty("its encoding can't be read")
                 shutil.copyfile(full, target)
-            else:
-                with open(target, "w", encoding="utf-8", newline="") as made:
-                    made.write(text)
-            reports[rel] = report
+                continue
+            text, reports[rel] = source(text, by_others(full), _module_name(full))
+            reports[rel]["left"] = recorded.explain(reports[rel]["left"], seen.get(os.path.normcase(full), {}))
+            with open(target, "w", encoding=encoding, newline="") as made:
+                made.write(text)
     return reports
 
 
+def totals(reports):
+    """{api: [converted, left]} over many reports."""
+    out = {}
+    for r in reports.values():
+        for api, (done, left) in r["apis"].items():
+            row = out.setdefault(api, [0, 0])
+            row[0] += done
+            row[1] += left
+    return out
+
+
 def summary(reports):
-    """The report as text: what converted per file, and what is left on maya.cmds."""
+    """The report as text: what converted in each file, what is left and why."""
     out = []
     for name, r in sorted(reports.items()):
-        out.append(f"{name}: {r['error']}" if r["error"] else f"{name}: {r['converted']} converted, {r['kept']} left")
-        out += [f"    line {line}: {command}" for line, command in r["todo"]]
-    converted, kept = sum(r["converted"] for r in reports.values()), sum(r["kept"] for r in reports.values())
-    return "\n".join(out + [f"{len(reports)} files: {converted} calls converted, {kept} left on maya.cmds"])
+        if r["error"]:
+            out.append(f"{name}: {r['error']}")
+            continue
+        counts = ", ".join(f"{APIS.get(api, api)} {done} converted {left} left" for api, (done, left) in sorted(r["apis"].items()))
+        out.append(f"{name}: {counts or 'no Maya calls'}")
+        out += [f"    line {line}: {_shown(api, command)}: {why}" for line, api, command, why in r["left"]]
+        out += [f"    line {line}: {_shown('cmds', command)} is passed around without being called" for line, _, command in r["values"]]
+    out.append(f"\n{len(reports)} files")
+    out += [f"{APIS.get(api, api)}: {done} converted, {left} left" for api, (done, left) in sorted(totals(reports).items())]
+    return "\n".join(out)
+
+
+def _shown(api, name):
+    return f"maya.cmds.{name}" if api in ("cmds", "cmds from MEL") else f"{api}.{name}" if api in ("pymel", "OpenMaya") else name
+
+
+def for_editor(text, filename):
+    """What the Script Editor's Translate Maya Script shows: {"text", "changed", "report"}. The report's lines link to the tab."""
+    made, report = source(text)
+    if report["error"]:
+        return {"text": text, "changed": False, "report": f"Not translated: {report['error']}"}
+    if not report["apis"]:
+        return {"text": text, "changed": False, "report": "No Maya calls to translate"}
+    done, left = (sum(row[i] for row in report["apis"].values()) for i in (0, 1))
+    out = [f"Translated {done} Maya call{'s' * (done != 1)}, {left} left on Maya's modules"]
+    out += [f'  File "{filename}", line {line}: {_shown(api, command)}: {why}' for line, api, command, why in report["left"]]
+    return {"text": made, "changed": made != text, "report": "\n".join(out)}
 
 
 def main(argv):

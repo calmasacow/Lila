@@ -258,6 +258,12 @@ void MainWindow::registerActions()
                       if (ScriptEditor* e = scriptEditor())
                           e->runCurrent(true);
                   }, nullptr, "Runs the script editor's cell at the caret: the lines between two # %% marker comments."});
+    actions::add({.id = "script.translateMaya", .label = "Translate Maya Script", .category = "Script Editor", .run = [scriptEditor] {
+                      if (ScriptEditor* e = scriptEditor())
+                          e->translateMaya();
+                  },
+                  .doc = "Opens the script editor tab's Maya script rewritten for Lila in a new tab, and lists the calls left on maya.cmds in the output.",
+                  .keywords = {"maya.cmds", "mel", "pymel", "convert"}});
     actions::add({"script.searchApi", "Search Scripting API...", "Script Editor", [this] {
                       QDockWidget* d = findChild<QDockWidget*>(kScriptEditorDock);
                       QPointer<ScriptEditor> editor = d ? qobject_cast<ScriptEditor*>(d->widget()) : nullptr;
@@ -353,11 +359,16 @@ void MainWindow::registerActions()
             log::error("{}", e.what());
         }
     };
-    actions::add({"viewport.toggleResolutionGate", "Resolution Gate", "View", [toggleGate] { toggleGate("gate", "resolutionGate"); },
-                  nullptr, "Shows the render resolution's frame in the active view, darkening outside it.",
-                  "lila.ops.cameraSettings(\"persp\", gate=True)"});
-    actions::add({"viewport.toggleFilmGate", "Film Gate", "View", [toggleGate] { toggleGate("filmGate", "filmGate"); }, nullptr,
-                  "Shows the camera's film back in the active view.", "lila.ops.cameraSettings(\"persp\", filmGate=True)"});
+    auto gateOn = [this](const char* key) {
+        return mViewports->active() && scene::renderSettings().camera(mViewports->active()->viewName()).toJson()[key].get<bool>();
+    };
+    actions::add({.id = "viewport.toggleResolutionGate", .label = "Resolution Gate", .category = "View",
+                  .run = [toggleGate] { toggleGate("gate", "resolutionGate"); },
+                  .doc = "Shows the render resolution's frame in the active view, darkening outside it.",
+                  .python = "lila.ops.cameraSettings(\"persp\", gate=True)", .checked = [gateOn] { return gateOn("resolutionGate"); }});
+    actions::add({.id = "viewport.toggleFilmGate", .label = "Film Gate", .category = "View",
+                  .run = [toggleGate] { toggleGate("filmGate", "filmGate"); }, .doc = "Shows the camera's film back in the active view.",
+                  .python = "lila.ops.cameraSettings(\"persp\", filmGate=True)", .checked = [gateOn] { return gateOn("filmGate"); }});
     actions::add({"viewport.cameraSettings", "Camera Settings...", "View",
                   [this] { RenderSettingsDialog::open(this, mViewports->active()->viewName()); }, nullptr,
                   "The active view's camera gates, film fit, overscan and gate mask."});
@@ -370,6 +381,11 @@ void MainWindow::registerActions()
     actions::add({"render.turntable", "Render Turntable", "Render", [] { renderRun::run(renderRun::Shot::Turntable); }, nullptr,
                   "Renders a looping turn around the selection (or everything shown) with the Render panel's settings.",
                   "renderTurntable(write=\"video\", frames=120)"});
+    actions::add({.id = "render.timelapse", .label = "Render Timelapse", .category = "Render",
+                  .run = [] { renderRun::run(renderRun::Shot::Timelapse); }, .enabled = [] { return io::undoRecord::recording(); },
+                  .doc = "Renders the scene's recorded history as a video of the work building up, with the Render panel's settings. "
+                         "Needs Record History on.",
+                  .python = "renderTimelapse(write=\"video\", duration=20)", .icon = "movie", .keywords = {"process", "history"}});
     actions::add({.id = "render.openLast", .label = "Open Last Render", .category = "Render", .run = [] { renderRun::openLast(); },
                   .enabled = [] { return !renderRun::last().file.empty(); },
                   .doc = "Opens the last render in the system's viewer: the video, or the last image."});

@@ -17,7 +17,7 @@ endif()
 # Pins the MSVC toolset for dependencies (vcpkg otherwise picks the newest installed Visual Studio).
 set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/triplets")
 
-project(Lila VERSION 0.27.0 LANGUAGES C CXX)
+project(Lila VERSION 0.28.0 LANGUAGES C CXX)
 
 # System packages on Linux may export only NOCONFIG; retain vcpkg's release fallbacks as well.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -83,7 +83,7 @@ if(VCPKG_INSTALLED_DIR)
     endforeach()
     set(Qt6_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/Qt6" CACHE PATH "" FORCE)
 endif()
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui GuiPrivate Widgets Svg Network)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui GuiPrivate Widgets WidgetsPrivate Svg Network)
 include(LilaDeployQt)
 include(LilaPySide)
 # Q_SIGNALS, Q_SLOTS and Q_EMIT only: the precompiled header puts Qt in every source, where signals, slots and emit are

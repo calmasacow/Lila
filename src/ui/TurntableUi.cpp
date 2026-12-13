@@ -373,7 +373,8 @@ bool clickTurntableControls(QPointF px, const ViewInfo& view)
 
 // Alt+Shift+drag turns the active turntable by hand; Ctrl as well snaps to its stops.
 
-bool turntableModifiers(Qt::KeyboardModifiers m) { return (m & Qt::AltModifier) && (m & Qt::ShiftModifier); }
+// Without Ctrl: Ctrl+Shift+Alt belongs to the tools (Retopo Draw deletes a loop with it).
+bool turntableModifiers(Qt::KeyboardModifiers m) { return (m & Qt::AltModifier) && (m & Qt::ShiftModifier) && !(m & Qt::ControlModifier); }
 
 bool pressTurnDrag(QMouseEvent* e, const ViewInfo& view)
 {

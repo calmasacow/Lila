@@ -726,6 +726,7 @@ void registerCommands()
             {"enumName", "en", T::String, nullptr, "Enum labels, 'low:medium:high'."},
             {"keyable", "k", T::Bool, false, "Show it in the channel box, where it can be keyed."},
             {"hidden", "h", T::Bool, false, "Hide it from editors."},
+            {"output", "", T::Bool, false, "An output the node's code sets, read-only in editors. Only node types that compute added outputs take one, such as pythonExpression."},
             {"usedAsColor", "uac", T::Bool, false, "A double3 holding a colour: editors show a swatch."},
             {"usedAsFilename", "uaf", T::Bool, false, "A string holding a file path: editors offer a file browser."},
             {"category", "", T::String, nullptr, "A heading the Attribute Editor groups it under."},
@@ -803,6 +804,8 @@ void registerCommands()
                 def.flags |= AttrKeyable;
             if (a.get<bool>("hidden"))
                 def.flags |= AttrHidden;
+            if (a.get<bool>("output"))
+                def.flags |= AttrOutput;
             if (a.get<bool>("usedAsColor"))
                 def.flags |= AttrColor;
             if (a.get<bool>("usedAsFilename"))

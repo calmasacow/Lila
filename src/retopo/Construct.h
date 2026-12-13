@@ -5,11 +5,13 @@
 #include "geo/Bvh.h"
 #include "geo/Mesh.h"
 #include "geo/Symmetry.h"
+#include "geo/Topology.h"
 
 #include <glm/glm.hpp>
 
 #include <array>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -140,6 +142,14 @@ struct CylinderSpec
     bool capEnd = false;
 };
 
+/** Existing retopo border points an auto region joins, in order along the border. */
+struct RegionBorder
+{
+    std::vector<glm::dvec3> points;
+    /** A whole loop; otherwise a run along part of one. */
+    bool closed = true;
+};
+
 /** Part of the reference auto retopologised and stitched to the retopo mesh around it. */
 struct RegionSpec
 {
@@ -150,8 +160,8 @@ struct RegionSpec
     /** Positive sets the density from the region's area, overriding edgeLength. */
     int targetFaces = 0;
     std::vector<std::vector<glm::dvec3>> guides;
-    /** Existing retopo border points the region's border must keep, in loop order; may be empty. */
-    std::vector<glm::dvec3> border;
+    /** Runs of existing retopo border points the region joins, each in order: whole loops round it, or parts of loops. */
+    std::vector<RegionBorder> borders;
 };
 
 /**
@@ -177,6 +187,12 @@ struct LoopsSpec
     int inner = 0;
     /** Distance between rings; zero or negative takes the edge length. */
     double spacing = 0.0;
+    /** Every ring closes onto the line's corners, as round the corner of a mouth or eye, instead of rounding them off. */
+    bool pinchCorners = false;
+    /** Two edges leave each corner of the line in a V and the outer rings cross between them, as at the corner of a mouth. */
+    bool wedgeCorners = false;
+    /** With wedgeCorners, extra edges fanning out of each corner, shared between the V and the column either side of it. */
+    int wedgeSubdivisions = 0;
     /** How far the outward rings reach from the line, split evenly between them; zero or negative is rings times spacing. */
     double width = 0.0;
 };
@@ -232,6 +248,48 @@ struct StitchResult
  */
 LILA_SCENE_API StitchResult stitchConstruct(geo::Mesh& mesh, const GenResult& gen, int id, double weld,
                                             const std::optional<geo::SymmetryPlane>& symmetry, double snap = 0.0);
+
+/** The runs of a border's points where keep is set; a border kept whole comes back as it is. Runs under two points drop. */
+LILA_SCENE_API std::vector<RegionBorder> borderRuns(const RegionBorder& border, std::span<const uint8_t> keep);
+
+/**
+ * Per point: whether a retopo face lies within reach straight along its normal, either way.
+ */
+LILA_SCENE_API std::vector<uint8_t> overRetopo(std::span<const glm::dvec3> points, std::span<const glm::dvec3> normals, const geo::Mesh& retopo,
+                                               double reach);
+
+/** Per closed loop: whether it is an opening, a border of a piece of the mesh other than that piece's longest (its outside). */
+LILA_SCENE_API std::vector<uint8_t> openingLoops(const geo::Mesh& mesh, std::span<const geo::EdgePath> loops);
+
+/**
+ * Grows rows of quads out from every closed border of retopo except openings, along the reference, keeping each
+ * border's point count so its loops carry on. A border stops when its edges reach about edgeLength, when its next row
+ * would run into other faces or fold, or after maxRows. Returns the rounds of rows added.
+ */
+LILA_SCENE_API int growBorders(geo::Mesh& retopo, const geo::MeshBvh& reference, double edgeLength, const std::optional<geo::SymmetryPlane>& symmetry,
+                               int maxRows = 16);
+
+/**
+ * Joins borders that face each other across a gap of up to about two and a half edges with a row of faces, the longest
+ * facing run of each, one pair at a time. Borders made only of openingPoint points are left alone. Returns the strips made.
+ */
+LILA_SCENE_API int bridgeFacingBorders(geo::Mesh& retopo, double edgeLength, std::span<const uint8_t> openingPoint);
+
+/** Caps a small hole through these points with one face, or a fan where one face won't go. False when nothing could be added. */
+LILA_SCENE_API bool closeGap(geo::Mesh& mesh, std::span<const Index> loop);
+
+/** Deletes the faces whose centres lie inside an opening, seen along the opening's own normal. */
+LILA_SCENE_API void dropInsideOpenings(geo::Mesh& mesh, std::span<const RegionBorder> openings);
+
+/** Deletes the connected pieces of mesh with fewer than minFaces faces. */
+LILA_SCENE_API void dropSmallShells(geo::Mesh& mesh, size_t minFaces);
+
+/**
+ * Makes the part of q's border nearest borders[which] run exactly through its points: each border point takes the q
+ * border point that is mutually nearest, else splits the nearest q border edge; q border points left unpaired there fold
+ * into a paired neighbour. Border points farther than reach from q's border stay unjoined; false when that is over half of them.
+ */
+LILA_SCENE_API bool stitchToBorder(geo::Mesh& q, std::span<const RegionBorder> borders, size_t which, double reach);
 
 /** Faces tagged with a construct id, ascending. */
 LILA_SCENE_API std::vector<Index> constructFaces(const geo::Mesh& mesh, int id);

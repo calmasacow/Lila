@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <numeric>
 #include <set>
 
@@ -830,9 +831,146 @@ void TopologyTool::commitLoops(const retopo::SurfaceStroke& drawn, const ViewInf
     createConstruct(ConstructKind::Loops, spec, spacing);
 }
 
+json TopologyTool::strokeBandSides(std::vector<glm::dvec3> path, Index a, Index b) const
+{
+    constexpr int kMaxLeg = 4;
+    const BorderLoop loop = borderThrough(a);
+    const auto it = std::find(loop.points.begin(), loop.points.end(), a);
+    if (it == loop.points.end() || path.size() < 2)
+        return nullptr;
+    path.front() = pointWorld(a);
+    if (b != kInvalid)
+        path.back() = pointWorld(b);
+    const double length = retopo::polylineLength(path);
+    if (length < 1e-12)
+        return nullptr;
+    auto unit = [](const glm::dvec3& v) { return glm::length(v) > 1e-12 ? glm::normalize(v) : glm::dvec3(0.0); };
+    // How far along the path its closest point to w is, how far away that is, and which way the path runs there.
+    struct Beside
+    {
+        double fraction = 0.0, distance = std::numeric_limits<double>::max();
+        glm::dvec3 tangent{0.0};
+    };
+    auto beside = [&](const glm::dvec3& w) {
+        Beside out;
+        double run = 0.0;
+        for (size_t i = 0; i + 1 < path.size(); ++i)
+        {
+            const glm::dvec3 d = path[i + 1] - path[i];
+            const double len = glm::length(d);
+            if (len < 1e-12)
+                continue;
+            const double t = std::clamp(glm::dot(w - path[i], d) / (len * len), 0.0, 1.0);
+            if (const double away = glm::length(w - (path[i] + d * t)); away < out.distance)
+                out = {(run + len * t) / length, away, d / len};
+            run += len;
+        }
+        return out;
+    };
+    const glm::dvec3 start = unit(retopo::pointAlong(path, 0.1) - path.front());
+    const int n = int(loop.points.size()), anchor = int(it - loop.points.begin());
+    json best = nullptr;
+    double bestAway = std::numeric_limits<double>::max();
+    for (int step : {1, -1})
+    {
+        std::vector<Index> ids;
+        std::vector<glm::dvec3> walk;
+        for (int k = 0; k < n; ++k)
+        {
+            const int i = anchor + step * k;
+            if (!loop.closed && (i < 0 || i >= n))
+                break;
+            ids.push_back(loop.points[((i % n) + n) % n]);
+            walk.push_back(loop.world[((i % n) + n) % n]);
+        }
+        const int count = int(walk.size());
+        auto dir = [&](int i) { return unit(walk[i + 1] - walk[i]); };
+        int leg = 0;
+        while (leg < kMaxLeg && leg + 1 < count && std::abs(glm::dot(dir(leg), start)) < 0.7)
+            ++leg;
+        // Only a real corner turns the border alongside the stroke; a curve that comes round to it is a border to sweep.
+        if (leg == 0 || leg + 1 >= count || glm::dot(dir(leg), start) < 0.7 || glm::dot(dir(leg - 1), dir(leg)) > 0.77)
+            continue;
+        double legLength = 0.0;
+        for (int i = 0; i < leg; ++i)
+            legLength += glm::length(walk[i + 1] - walk[i]);
+        const int ahead = b == kInvalid ? -1 : int(std::find(ids.begin(), ids.end(), b) - ids.begin());
+        const bool returns = ahead > leg && ahead < count;
+        int end = leg;
+        while (end + 1 < count && ids[end] != b)
+        {
+            const Beside next = beside(walk[end + 1]);
+            if (glm::dot(dir(end), next.tangent) < 0.5 || next.distance > legLength * 3.0 || (!returns && beside(walk[end]).fraction > 0.999))
+                break;
+            ++end;
+        }
+        if (end == leg)
+            continue;
+        const bool closes = returns && ahead >= end && ahead - end <= kMaxLeg;
+        if (!closes)
+        {
+            int nearest = leg + 1;
+            for (int i = leg + 1; i <= end; ++i)
+                if (glm::length(walk[i] - path.back()) < glm::length(walk[nearest] - path.back()))
+                    nearest = i;
+            end = nearest;
+        }
+        double away = 0.0;
+        for (int i = leg; i <= end; ++i)
+            away += beside(walk[i]).distance / (end - leg + 1);
+        if (away >= bestAway)
+            continue;
+
+        const int along = end - leg, farLeg = closes ? ahead - end : leg;
+        const std::vector<glm::dvec3> base(walk.begin() + leg, walk.begin() + end + 1);
+        // Spaced along the stroke as the border's points are along the border, so the edges between them stay straight.
+        std::vector<double> at{0.0};
+        for (int i = 1; i <= along; ++i)
+            at.push_back(at.back() + glm::length(base[i] - base[i - 1]));
+        const int edges = along + (leg + farLeg) % 2;
+        std::vector<glm::dvec3> far{path.front()};
+        for (int k = 1; k < edges; ++k)
+        {
+            const double u = double(k) * along / edges;
+            const int i = std::min(int(u), along - 1);
+            far.push_back(onSurface(retopo::pointAlong(path, glm::mix(at[i], at[i + 1], u - i) / at.back())));
+        }
+        far.push_back(path.back());
+        std::vector<glm::dvec3> closing;
+        for (int k = 0; k <= farLeg; ++k)
+            closing.push_back(closes                  ? walk[ahead - k]
+                              : k == 0 || k == farLeg ? (k == 0 ? path.back() : walk[end])
+                                                      : onSurface(glm::mix(path.back(), walk[end], double(k) / farLeg)));
+        json sides = json::array();
+        auto side = [&](const std::vector<glm::dvec3>& pts) {
+            if (pts.size() >= 2)
+                sides.push_back({{"points", vecListJson(pts)}, {"fixed", true}, {"count", int(pts.size()) - 1}});
+        };
+        side(far);
+        side(closing);
+        side({base.rbegin(), base.rend()});
+        side({walk.rend() - leg - 1, walk.rend()});
+        best = std::move(sides);
+        bestAway = away;
+    }
+    return best;
+}
+
 void TopologyTool::commitStroke(const retopo::SurfaceStroke& s, Index a, Index b, const ViewInfo& view)
 {
     const double edge = edgeLengthNear(s.points.front(), view);
+    const bool turns = std::ranges::any_of(s.corners, [&](int c) { return c > 0 && c + 1 < int(s.points.size()); });
+    if (!turns && a != b)
+    {
+        json sides = a != kInvalid ? strokeBandSides(s.points, a, b) : json();
+        if (sides.is_null() && b != kInvalid)
+            sides = strokeBandSides({s.points.rbegin(), s.points.rend()}, b, a);
+        if (!sides.is_null())
+        {
+            createConstruct(ConstructKind::Patch, {{"sides", sides}}, edge);
+            return;
+        }
+    }
     if (a != kInvalid && b != kInvalid && a != b)
     {
         BorderLoop loop = borderThrough(a);
@@ -872,7 +1010,13 @@ void TopologyTool::commitStroke(const retopo::SurfaceStroke& s, Index a, Index b
             else
                 sign = glm::dot(glm::cross(normalAt(path.front()), d), forward) > 0.0 ? 1 : -1;
         }
-        json spec = {{"border", vecListJson(loop.world)}, {"borderClosed", loop.closed}, {"anchor", anchor}, {"span", 2 * sign}, {"path", vecListJson(path)}};
+        // Two edges wide, or one where the border turns a corner after the first.
+        const int second = loop.closed ? (anchor + 2 * sign + 2 * n) % n : anchor + 2 * sign;
+        const int first = loop.closed ? (anchor + sign + n) % n : anchor + sign;
+        const glm::dvec3 one = loop.world[first] - loop.world[anchor];
+        const glm::dvec3 two = second >= 0 && second < n ? loop.world[second] - loop.world[first] : one;
+        const int span = glm::dot(one, two) > 0.77 * glm::length(one) * glm::length(two) ? 2 : 1;
+        json spec = {{"border", vecListJson(loop.world)}, {"borderClosed", loop.closed}, {"anchor", anchor}, {"span", span * sign}, {"path", vecListJson(path)}};
         createConstruct(ConstructKind::Sweep, spec, edge);
         return;
     }
@@ -1134,17 +1278,17 @@ bool TopologyTool::runRegion()
             guides.push_back(vecListJson(mirrored));
         }
     }
-    // A retopo border loop lying along the region's edge is what the region stitches to.
-    json border = json::array();
+    // The runs of retopo border along the region's edge are what the region stitches to.
+    json borders = json::array();
     if (mRetopo)
     {
         std::vector<uint8_t> seen(mRetopo->pointCapacity(), 0);
-        for (Index p = 0; p < mRetopo->pointCapacity() && border.empty(); ++p)
+        for (Index p = 0; p < mRetopo->pointCapacity(); ++p)
         {
             if (!mRetopo->pointValid(p) || !mRetopo->isBoundaryPoint(p) || seen[p])
                 continue;
             BorderLoop loop = borderThrough(p);
-            int near = 0;
+            std::vector<uint8_t> near(loop.points.size(), 0);
             for (size_t i = 0; i < loop.points.size(); ++i)
             {
                 seen[loop.points[i]] = 1;
@@ -1157,14 +1301,18 @@ bool TopologyTool::runRegion()
                             Index g = mRefWorldMesh.oppositeFace(mRefWorldMesh.cornerEdge(corner), c.face);
                             marked |= g != kInvalid && g < mRegion.size() && mRegion[g];
                         });
-                    near += marked;
+                    near[i] = marked;
                 }
             }
-            if (loop.closed && loop.points.size() >= 3 && near >= int(loop.points.size() * 8 / 10))
-                border = vecListJson(loop.world);
+            retopo::RegionBorder whole;
+            whole.points = loop.world;
+            whole.closed = loop.closed;
+            for (const retopo::RegionBorder& run : retopo::borderRuns(whole, near))
+                if (run.points.size() >= (run.closed ? 3u : 2u))
+                    borders.push_back({{"points", vecListJson(run.points)}, {"closed", run.closed}});
         }
     }
-    json spec = {{"faces", faces}, {"referenceFaces", mRefWorldMesh.numFaces()}, {"edgeLength", edge}, {"guides", guides}, {"border", border}};
+    json spec = {{"faces", faces}, {"referenceFaces", mRefWorldMesh.numFaces()}, {"edgeLength", edge}, {"guides", guides}, {"borders", borders}};
     if (!createConstruct(ConstructKind::Region, spec, edge))
         return false;
     clearRegion();
@@ -1478,6 +1626,38 @@ bool TopologyTool::wheelConstruct(int id, int delta, bool second, QPointF px, co
             break;
         }
     });
+}
+
+std::string TopologyTool::wheelReadout(int id, bool second) const
+{
+    const retopo::ConstructRecord* rec = record(id);
+    if (!rec)
+        return {};
+    auto count = [&](size_t i) { return i < rec->counts.size() ? rec->counts[i] : 0; };
+    const json& spec = rec->spec;
+    switch (rec->kind)
+    {
+    case ConstructKind::Patch:
+    {
+        if (second)
+            return "Variant " + std::to_string(spec.value("variant", 0));
+        std::string sides;
+        for (int c : rec->counts)
+            sides += (sides.empty() ? "" : " x ") + std::to_string(c);
+        return sides + " edges";
+    }
+    case ConstructKind::Strip:
+    case ConstructKind::Bridge: return second ? std::to_string(count(1)) + " across" : std::to_string(count(0)) + " along";
+    case ConstructKind::Stroke: return std::to_string(spec.value("divisions", 8)) + " edges";
+    case ConstructKind::Sweep: return second ? std::to_string(count(0)) + " rows" : "Span " + std::to_string(spec.value("span", 1));
+    case ConstructKind::Region: return std::to_string(count(0)) + " faces";
+    case ConstructKind::Loops: return second ? std::to_string(spec.value("rings", 3)) + " rings" : std::to_string(count(0)) + " points";
+    case ConstructKind::Cylinder:
+        if (second)
+            return std::format("Row density {:.1f}", spec.value("rowDensity", 1.0));
+        return std::to_string(spec.value("points", 8)) + " points";
+    }
+    return {};
 }
 
 // Drawing constructs' own controls

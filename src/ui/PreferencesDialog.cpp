@@ -11,6 +11,7 @@
 #include "core/TextMatch.h"
 #include "io/FileTypes.h"
 #include "io/SceneTemplate.h"
+#include "io/UndoRecord.h"
 #include "scene/Anim.h"
 #include "scene/Ghosts.h"
 #include "scene/Naming.h"
@@ -686,6 +687,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         numberField(general, "Steps", "/undo/steps", 500.0, 1.0, 100000.0, 50.0, 0);
         enableRowsWhen(general, general.form->rowCount() - 1, "/undo/infinite", true, false);
         numberField(general, "Memory budget (MB)", "/undo/memoryMB", 2048.0, 0.0, 1048576.0, 256.0, 0);
+        toggleField(general, "Record history by default", io::undoRecord::kRecordByDefaultPref, false);
         numberField(general, "Held key repeats after (ms)", "/undo/repeatDelayMs", 180.0, 0.0, 2000.0, 10.0, 0);
         numberField(general, "Held key repeats every (ms)", "/undo/repeatIntervalMs", 100.0, 0.0, 2000.0, 10.0, 0);
         pageTip(general, "0 turns the repeat off.");

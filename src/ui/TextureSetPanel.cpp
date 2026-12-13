@@ -95,6 +95,7 @@
 #include <QTreeWidgetItemIterator>
 
 #include <algorithm>
+#include <chrono>
 #include <map>
 #include <optional>
 
@@ -194,7 +195,7 @@ std::optional<tex::StackState> stackOf(const std::string& set)
         return std::nullopt;
     try
     {
-        return tex::readStack(tex::readGraph(*n), tex::readSettings(*n));
+        return *tex::readStack(*n);
     }
     catch (const std::exception&)
     {
@@ -810,6 +811,7 @@ struct TextureSetPanel::Impl
     bool building = false;
     bool keepProps = false;
     bool thumbsQueued = false;
+    size_t thumbsNext = 0;
     std::string propsKey;
 
     QComboBox* sets = nullptr;
@@ -1096,24 +1098,42 @@ struct TextureSetPanel::Impl
         thumbs.push_back({label, button, r, fallback});
     }
 
+    /** Brings every thumbnail up to date, a few at a time so strokes and clicks get in between. */
     void updateThumbs()
     {
+        thumbsNext = 0;
+        continueThumbs();
+    }
+
+    void queueThumbs(int afterMs)
+    {
+        if (!std::exchange(thumbsQueued, true))
+            QTimer::singleShot(afterMs, self, [this] {
+                thumbsQueued = false;
+                continueThumbs();
+            });
+    }
+
+    void continueThumbs()
+    {
         LILA_ZONE();
-        thumbsQueued = false;
+        // They cost milliseconds each, which the next stroke would start behind.
+        if (render::paint::strokeRecent())
+            return queueThumbs(250);
+        const auto began = std::chrono::steady_clock::now();
         QPointer<TextureSetPanel> guard(self);
-        for (Thumb& t : thumbs)
+        while (thumbsNext < thumbs.size())
         {
+            if (std::chrono::steady_clock::now() - began > std::chrono::milliseconds(6))
+                return queueThumbs(0);
+            Thumb& t = thumbs[thumbsNext++];
             if (!t.label && !t.button)
                 continue;
             texPreview::Result r = texPreview::get(t.request, [guard] {
-                if (guard && !guard->d->thumbsQueued)
-                {
-                    guard->d->thumbsQueued = true;
-                    QTimer::singleShot(0, guard, [guard] {
-                        if (guard)
-                            guard->d->updateThumbs();
-                    });
-                }
+                if (!guard)
+                    return;
+                guard->d->thumbsNext = 0;
+                guard->d->queueThumbs(0);
             });
             QPixmap pm;
             if (r.image)
@@ -2562,7 +2582,7 @@ struct TextureSetPanel::Impl
             {
                 tex::Graph g = tex::readGraph(*n);
                 nextSettings = tex::readSettings(*n);
-                nextView = tex::stackView(tex::readStack(g, nextSettings), nextSettings, g);
+                nextView = tex::stackView(*tex::readStack(*n), nextSettings, g);
             }
             catch (const std::exception& e)
             {
@@ -2640,7 +2660,7 @@ struct TextureSetPanel::Impl
     void scheduleRefresh()
     {
         if (!refreshTimer->isActive())
-            refreshTimer->start();
+            refreshTimer->start(0);
     }
 
     void onCurrentItem(QTreeWidgetItem* it)
@@ -3170,7 +3190,13 @@ TextureSetPanel::TextureSetPanel(QWidget* parent) : QWidget(parent), d(std::make
     d->refreshTimer = new QTimer(this);
     d->refreshTimer->setSingleShot(true);
     d->refreshTimer->setInterval(0);
-    connect(d->refreshTimer, &QTimer::timeout, this, [this] { d->refresh(); });
+    connect(d->refreshTimer, &QTimer::timeout, this, [this] {
+        // A rebuild between two quick strokes would hold up the second: it waits for a pause.
+        if (render::paint::strokeRecent())
+            d->refreshTimer->start(200);
+        else
+            d->refresh();
+    });
 
     QPointer<TextureSetPanel> guard(this);
     d->sceneListener = scene::Graph::current().addListener([this, guard](scene::Change c, scene::NodeId id) {

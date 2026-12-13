@@ -28,6 +28,8 @@
 #include "ui/ImagePicker.h"
 #include "ui/Issues.h"
 #include "ui/CodeEdit.h"
+#include "ui/ExpressionEdit.h"
+#include "rigmath/PythonExpression.h"
 #include "ui/MultilineEdit.h"
 #include "ui/NumberExpr.h"
 #include "ui/SceneLights.h"
@@ -1849,7 +1851,7 @@ void AttributeEditor::rebuild()
             }
             if (def.flags & scene::AttrCode)
             {
-                auto* box = new CodeEdit;
+                CodeEdit* box = n->type().registered().name == scene::pyexpr::kType ? expressionCodeEdit(nullptr, ref.node, false) : new CodeEdit;
                 box->setReadOnly(readOnly);
                 connect(box, &CodeEdit::applied, this, [this, attr](const QString& text) { set(attr, text.toStdString()); });
                 mUpdaters.push_back([box, ref] { box->showText(std::get<std::string>(Graph::current().value(ref))); });

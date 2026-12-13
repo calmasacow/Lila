@@ -37,6 +37,7 @@ lila_module(lila_render UI
     TexEvalState.cpp
     TexEvalRecord.cpp
     TexEvalPages.cpp
+    TexImagePages.cpp
     TextureFormat.cpp
     TextureStreaming.cpp
     VirtualTexture.cpp

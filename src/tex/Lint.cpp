@@ -1,6 +1,7 @@
 #include "tex/Lint.h"
 
 #include "core/Profile.h"
+#include "tex/GraphLayout.h"
 #include "tex/Evaluate.h"
 #include "tex/NodeDef.h"
 #include "tex/Plan.h"
@@ -539,11 +540,12 @@ std::string fixChannel(Graph& g, const std::string& channel, const json& levels)
     }
     const GLink src = in.front();
     std::erase_if(g.links, [&](const GLink& l) { return l.toNode == node && l.toSocket == socket; });
-    GNode lv{g.uniqueNodeName(name), "levels", g.node(node)->position + glm::dvec2(-180.0, 60.0), levels};
+    GNode lv{g.uniqueNodeName(name), "levels", {}, levels};
     g.links.push_back({src.fromNode, src.fromSocket, lv.name, "input"});
     g.links.push_back({lv.name, "out", node, socket});
     std::string made = lv.name;
     g.nodes.push_back(std::move(lv));
+    layout::insertBefore(g, node, made);
     return "added " + made + " on " + node + "." + socket;
 }
 } // namespace

@@ -764,6 +764,160 @@ class Expressions(Case):
             cmds.expression(string="if (frame > 5) a.tx = 1;")
 
 
+class OneName(Case):
+    def test_utility_nodes_are_numbered(self):
+        cmds.createNode("transform", name="arm", parent=cmds.createNode("transform", name="top"))
+        self.assertEqual(cmds.createNode("multiplyDivide", name="arm"), "arm1")
+        self.assertEqual(cmds.createNode("network", name="arm"), "arm2")
+        self.assertEqual(cmds.rename("arm2", "arm"), "arm2")
+        self.assertEqual(cmds.rename("arm2", "arm1"), "arm2")
+        self.assertEqual(cmds.rename("arm2", "leg"), "leg")
+        self.assertEqual(cmds.createNode("transform", name="arm"), "|arm")
+
+    def test_the_cameras_keep_theirs(self):
+        self.assertEqual(cmds.createNode("transform", name="top"), "top1")
+        self.assertEqual(cmds.group(empty=True, name="top"), "top2")
+        self.assertEqual(cmds.rename("top1", "side"), "side1")
+        self.assertEqual(cmds.createNode("transform", name="front", parent="side1"), "front")
+
+
+class FlagsOfSeveralValues(Case):
+    def test_matrix_from_mel(self):
+        cmds.createNode("transform", name="a")
+        mel.eval("xform -ws -m 1 0 0 0 0 1 0 0 0 0 1 0 4 5 6 1 a")
+        self.assertEqual(self.world("a"), [4, 5, 6])
+        mel.eval("float $m[] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 7,8,9,1}; xform -matrix $m[0] $m[1] $m[2] $m[3] $m[4] $m[5] $m[6] $m[7] $m[8] $m[9] $m[10] $m[11] $m[12] $m[13] $m[14] $m[15] a;")
+        self.assertEqual(self.world("a"), [7, 8, 9])
+        cmds.xform("a", matrix=[(1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (1, 2, 3, 1)])
+        self.assertEqual(self.world("a"), [1, 2, 3])
+
+    def test_jobs_from_mel(self):
+        from lila import ops
+
+        job = mel.eval('global int $gHeard; $gHeard = 0; scriptJob -event "timeChanged" "global int $gHeard; $gHeard += 1;";')
+        ops.currentTime(1)
+        ops.currentTime(2)
+        self.assertEqual(mel.eval("$x = $gHeard"), 2)
+        self.assertIn("timeChanged", [j for j in cmds.scriptJob(listJobs=True) if j.startswith(f"{job}:")][0])
+        mel.eval(f"scriptJob -kill {job}")
+        ops.currentTime(3)
+        self.assertEqual(mel.eval("$x = $gHeard"), 2)
+
+
+class DefaultNodes(Case):
+    def test_they_refuse_changes(self):
+        for change in (lambda: cmds.lockNode("top", lock=True), lambda: cmds.group("persp"), lambda: cmds.delete("persp"), lambda: cmds.parent("persp", world=True)):
+            with self.assertRaises(RuntimeError):
+                change()
+        self.assertIsNone(cmds.delete("perspShape", constructionHistory=True))
+
+
+class BesideLila(Case):
+    """What a Maya script sees of a scene Lila's own commands and window change too."""
+
+    def test_new_node_replaces_selected_components(self):
+        cmds.polyCube(name="box")
+        for make in (lambda: cmds.createNode("transform", name="a"), lambda: cmds.group(empty=True, name="b")):
+            cmds.select("box.vtx[0:3]")
+            made = make()
+            self.assertEqual(cmds.ls(selection=True), [made])
+        cmds.select("box.vtx[0:3]")
+        cmds.createNode("transform", name="c", skipSelect=True)
+        self.assertEqual(cmds.ls(selection=True), ["box.vtx[0:3]"])
+
+    def test_parent_inverse_matrix_follows(self):
+        from lila import ops
+
+        for n, x in (("up", 5), ("other", 7)):
+            cmds.createNode("transform", name=n)
+            cmds.setAttr(n + ".tx", x)
+        cmds.createNode("transform", name="kid", parent="up")
+        cmds.createNode("decomposeMatrix", name="read")
+        cmds.connectAttr("kid.parentInverseMatrix[0]", "read.inputMatrix")
+        self.assertEqual(cmds.getAttr("read.outputTranslateX"), -5)
+        cmds.undoInfo(openChunk=True)
+        ops.parent("kid", "other")
+        cmds.undoInfo(closeChunk=True)
+        self.assertEqual(cmds.getAttr("read.outputTranslateX"), -7)
+        cmds.undo()
+        self.assertEqual(cmds.getAttr("read.outputTranslateX"), -5)
+        cmds.redo()
+        self.assertEqual(cmds.getAttr("read.outputTranslateX"), -7)
+        ops.parent("kid", world=True)
+        self.assertEqual(cmds.getAttr("read.outputTranslateX"), 0)
+
+    def test_scripts_hear_lila(self):
+        from lila import ops
+        from maya.api import OpenMaya as om
+
+        heard = []
+        ids = [om.MEventMessage.addEventCallback("timeChanged", lambda *a: heard.append("om time")),
+               om.MSceneMessage.addCallback(om.MSceneMessage.kBeforeNew, lambda *a: heard.append("before new")),
+               om.MSceneMessage.addCallback(om.MSceneMessage.kAfterNew, lambda *a: heard.append("after new"))]
+        jobs = [cmds.scriptJob(event=[e, lambda e=e: heard.append(e)]) for e in ("timeChanged", "NewSceneOpened", "Undo")]
+        ops.currentTime(2)
+        self.assertEqual(sorted(heard), ["om time", "timeChanged"])
+        heard.clear()
+        cmds.createNode("transform", name="a")
+        cmds.undo()
+        self.assertEqual(heard, ["Undo"])
+        for new in (ops.newScene, lambda: cmds.file(new=True, force=True)):
+            heard.clear()
+            new()
+            self.assertEqual(sorted(set(heard)), ["NewSceneOpened", "after new", "before new"])
+            self.assertEqual(len(heard), 3)
+        om.MMessage.removeCallbacks(ids)
+        for j in jobs:
+            cmds.scriptJob(kill=j, force=True)
+
+    def test_scene_name(self):
+        from lila import ops
+
+        with tempfile.TemporaryDirectory() as d:
+            mine, other = os.path.join(d, "mine.lila").replace("\\", "/"), os.path.join(d, "other.lila").replace("\\", "/")
+            cmds.file(rename=mine)
+            cmds.file(save=True)
+            self.assertEqual(cmds.file(query=True, sceneName=True), mine)
+            ops.saveScene(other)
+            self.assertEqual(cmds.file(query=True, sceneName=True), other)
+            ops.newScene()
+            self.assertEqual(cmds.file(query=True, sceneName=True), "")
+            ops.openScene(mine, force=True)
+            self.assertEqual(cmds.file(query=True, sceneName=True), mine)
+            ops.newScene()
+
+    def test_a_reference_keeps_its_objects(self):
+        from lila import ops
+
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "kit.lila").replace("\\", "/")
+            cmds.polyCube(name="box")
+            cmds.createNode("joint", name="jnt", parent=cmds.createNode("transform", name="grp"))
+            ops.saveScene(path)
+            ops.newScene()
+            ops.createReference(path, namespace="kit")
+            before = cmds.ls()
+            for name in ("kit:grp", "kit:jnt", "kit:box", "kit:boxShape"):
+                with self.assertRaisesRegex(RuntimeError, "referenced file"):
+                    cmds.delete(name)
+            self.assertEqual(cmds.ls(), before)
+            ops.newScene()
+
+    def test_undo_after_clearing_in_a_chunk(self):
+        cmds.undoInfo(openChunk=True)
+        cmds.rename(cmds.createNode("transform", name="a"), "b")
+        cmds.file(new=True, force=True)
+        cmds.undoInfo(closeChunk=True)
+        with self.assertRaises(RuntimeError):
+            cmds.undo()
+
+    def test_a_component_has_no_channels(self):
+        cmds.polyCube(name="box")
+        for plug in ("box.vtx[0].tx", "box.vtx[0:3].tx"):
+            with self.assertRaises(RuntimeError):
+                cmds.getAttr(plug)
+
+
 if __name__ == "__main__":
     only = sys.argv[1:]
     loader = unittest.defaultTestLoader

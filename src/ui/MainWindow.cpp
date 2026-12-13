@@ -1,4 +1,6 @@
+#include "ui/ParticleUi.h"
 #include "ui/SceneSettingsPanel.h"
+#include "ui/Apprentice.h"
 #include "ui/GuideDrawer.h"
 #include "ui/InkPanel.h"
 #include "ui/ConnectPopover.h"
@@ -26,6 +28,7 @@ MainWindow::MainWindow()
     setCentralWidget(mViewports);
     toolBox::install(this, [this](const std::string& id) { return viewportActionState(id, mViewports->active()); });
     guideDrawer::install(this);
+    apprentice::install(this, [this] { return mViewports->active(); }, [this] { return confirmDiscard(); });
 
     registerPanels();
     for (panels::Panel* p : panels::registry().allInOrder())
@@ -55,6 +58,7 @@ MainWindow::MainWindow()
     connect(mLayoutTimer, &QTimer::timeout, this, &MainWindow::saveLayout);
 
     registerActions();
+    particleUi::registerUi();
     optionBox::install();
     mLayouts = new LayoutController(this, mSidebars, mViewports, [this] { resetLayout(); });
     buildMenus();
@@ -80,6 +84,7 @@ MainWindow::MainWindow()
         PrefStore& p = PrefStore::get();
         UndoStack::get().setLimit(p.value<bool>("general", "/undo/infinite", true) ? 0 : size_t(std::max(1.0, p.value<double>("general", "/undo/steps", 500.0))));
         UndoStack::get().setByteBudget(size_t(std::max(0.0, p.value<double>("general", "/undo/memoryMB", 2048.0)) * 1024.0 * 1024.0));
+        io::undoRecord::setRecordByDefault(p.value<bool>("general", io::undoRecord::kRecordByDefaultPref, false));
     };
     applyUndoLimit();
     PrefStore::get().onChanged([self = QPointer<MainWindow>(this), applyUndoLimit](const std::string& file) {
@@ -340,6 +345,8 @@ void MainWindow::createPanelDock(const panels::Panel& p)
         d->setProperty(kPanelIconProperty, QString::fromStdString(p.icon));
     if (!p.docs.empty())
         setDockDocs(d, p.docs);
+    if (p.floatFirst)
+        dockOnlyWithCtrl(d);
     if (p.ownColumn)
         keepOwnColumn(d);
     // A saved window state that predates this dock never places it, so it joins its side's tab group now instead of a split of its own.

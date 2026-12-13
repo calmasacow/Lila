@@ -1,6 +1,7 @@
 #include "ops/Command.h"
 
 #include "ops/Undo.h"
+#include "core/Aliases.h"
 #include "core/Log.h"
 #include "core/MainQueue.h"
 #include "core/Profile.h"
@@ -93,6 +94,11 @@ Args normalize(const CommandDef& def, const json& call)
             if (f.name == key || (!f.shortName.empty() && f.shortName == key))
                 flag = &f;
         if (!flag)
+            if (std::optional<std::string> now = aliases::resolve("flag", def.name + "." + key))
+                for (const FlagDef& f : def.flags)
+                    if (f.name == *now)
+                        flag = &f;
+        if (!flag)
             throw CommandError(def.name + ": unknown flag '" + key + "'");
         if (!v.is_null() && !matches(flag->type, v))
             throw CommandError(def.name + ": bad value for '" + flag->name + "': " + v.dump());
@@ -181,9 +187,39 @@ void unregisterCommand(std::string_view name)
     registry().remove(name);
 }
 
+json upgradeCall(std::string& name, json call, int fromVersion)
+{
+    const CommandDef* def = find(name);
+    if (!def)
+        throw CommandError("unknown command '" + name + "'");
+    name = def->name;
+    if (fromVersion > def->version)
+        throw CommandError(name + ": the call was saved by a newer Lila (version " + std::to_string(fromVersion) + ", this one has " +
+                           std::to_string(def->version) + ")");
+    for (int v = std::max(1, fromVersion); v < def->version; ++v)
+    {
+        const size_t i = size_t(v - 1);
+        if (i >= def->upgraders.size() || !def->upgraders[i])
+            throw CommandError(name + ": no upgrader from call version " + std::to_string(v) + " to " + std::to_string(v + 1));
+        try
+        {
+            call = def->upgraders[i](std::move(call));
+        }
+        catch (const std::exception& e)
+        {
+            throw CommandError(name + ": upgrading a version " + std::to_string(v) + " call failed: " + e.what());
+        }
+    }
+    return call;
+}
+
 const CommandDef* find(std::string_view name)
 {
-    return registry().find(name);
+    if (const CommandDef* def = registry().find(name))
+        return def;
+    if (std::optional<std::string> now = aliases::resolve("command", name))
+        return registry().find(*now);
+    return nullptr;
 }
 
 std::vector<const CommandDef*> all()
@@ -381,6 +417,7 @@ void setSelectionProvider(std::function<std::vector<std::string>()> fn)
 
 void registerBuiltins()
 {
+    aliases::loadBuiltins();
     registerCommand({
         .name = "undo",
         .doc = "Undo the last command.",

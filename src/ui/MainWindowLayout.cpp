@@ -235,6 +235,12 @@ void MainWindow::scheduleLayoutSave()
 
 void MainWindow::saveLayout()
 {
+    // Mid-drag the layout holds the drop preview's gap.
+    if (dockDragActive() && mLayoutTimer)
+    {
+        mLayoutTimer->start();
+        return;
+    }
     PrefStore& p = PrefStore::get();
     p.set(kLayoutFile, "/geometry", saveGeometry().toBase64().toStdString());
     p.set(kLayoutFile, "/state", saveState().toBase64().toStdString());

@@ -5,6 +5,7 @@ lila_module(lila_mayamel Scene
     BuiltinsMath.cpp
     BuiltinsString.cpp
     Dispatch.cpp
+    Dump.cpp
     Eval.cpp
     Parser.cpp
     Pattern.cpp

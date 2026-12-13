@@ -10,7 +10,7 @@ class Graph;
 
 /**
  * Per-object display and selection states, held as attributes on every object: selectLock, template,
- * boundingBoxDisplay, castsShadows, receiveShadows and renderable. A state set on an object applies to everything under
+ * boundingBoxDisplay, castsShadows, receiveShadows, renderable and alwaysInTimelapse. A state set on an object applies to everything under
  * it too, except a selectLock of "object".
  */
 namespace objectDisplay
@@ -31,8 +31,10 @@ enum class State
     NoCast,
     NoReceive,
     NoRender,
+    InTimelapse,
 };
-inline constexpr State kStates[] = {State::Lock, State::Template, State::BoundingBox, State::NoCast, State::NoReceive, State::NoRender};
+inline constexpr State kStates[] = {State::Lock, State::Template, State::BoundingBox, State::NoCast, State::NoReceive, State::NoRender,
+                                    State::InTimelapse};
 
 /** The objectDisplay flag that sets a state. */
 LILA_SCENE_API const char* flagName(State s);

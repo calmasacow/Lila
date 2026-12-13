@@ -20,6 +20,12 @@ MOVED = {
 }
 
 
+# Names that mean something else, or nothing, under PySide6: what _methods and _extras add, and the version.
+QT5_MEMBERS = {"desktop", "delta", "globalPos", "setMargin", "setTabStopWidth", "tabStopWidth", "setWeight", "setFilterRegExp", "grabWidget", "MidButton",
+               "MatchRegExp", "TextColorRole", "BackgroundColorRole", "Background", "Foreground", "HighQualityAntialiasing", "qVersion", "__version__",
+               "__version_info__", "qApp"}
+
+
 class UnsupportedModule(maya.LilaUnsupportedError, ImportError):
     """A PySide2 module with no counterpart here. Also an ImportError, so tools with a fallback use it."""
 

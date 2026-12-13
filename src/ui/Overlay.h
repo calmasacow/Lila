@@ -29,6 +29,8 @@ class LILA_UI_API OverlayPainter
 public:
     /** Text and icons use the atlas current at the first that needs it; icons registered later show from the next painter on. */
     OverlayPainter(std::vector<render::OverlayVertex>& out, double dpr);
+    /** Device pixels per logical pixel. */
+    double dpr() const { return mDpr; }
     ~OverlayPainter();
 
     /** The atlas this painter's text and icons refer to: what the frame's FrameState::atlas must be. */

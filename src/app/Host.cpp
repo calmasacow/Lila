@@ -32,6 +32,10 @@
 #include "io/Samples.h"
 #include "io/Recovery.h"
 #include "io/SceneFile.h"
+#include "io/UndoRecord.h"
+#include "learn/Compat.h"
+#include "learn/LearnCommands.h"
+#include "learn/Verify.h"
 #include "link/Exporters.h"
 #include "link/UnrealLink.h"
 #include "math/MathCore.h"
@@ -228,6 +232,12 @@ Options parse(int argc, char** argv)
         }
         else if (a.starts_with("--change-stream="))
             o.changeStreamPort = std::atoi(a.c_str() + 16);
+        else if (a == "--verify-lessons")
+        {
+            o.verifyLessons = true;
+            while (i + 1 < argc && argv[i + 1][0] != '-')
+                o.verifyLessonPaths.push_back(argv[++i]);
+        }
         else if (a[0] != '-')
             o.path = a;
     }
@@ -254,6 +264,8 @@ std::string usage()
            "  --batch-run <inputs...> [flags]   Run a script over many files in parallel workers. --batch-run --help\n"
            "                                    lists its flags. Takes the rest of the command line.\n"
            "  --change-stream [port]            Serve the change stream on 127.0.0.1 while the batch runs.\n"
+           "  --verify-lessons [packages...]    Replay every built-in and extension lesson, plus the lesson packages or\n"
+           "                                    folders given, and check each step still passes.\n"
            "\n"
            "Exit code: 0 on success, 1 when a command, script or export failed, 2 for a bad command line or no Python.\n"
            "\n"
@@ -289,6 +301,8 @@ void startCore()
     io::registerCommands();
     io::exportOnSave::registerCommands();
     io::recovery::registerCommands();
+    io::undoRecord::registerCommands();
+    io::undoRecord::install();
     io::examples::registerCommands();
     io::sceneTemplate::registerCommands();
     io::samples::registerCommands();
@@ -326,6 +340,9 @@ void startCore()
     rigmath::registerCommands();
     ui::layouts::registerCommands();
     ui::themes::registerCommands();
+    learn::registerCommands();
+    compat::markCoreCommands();
+    learn::verify::setExtensionResolver([](const std::string& id) { return extensions::ExtensionManager::get().isLoaded(id); });
     link::registerExporter("fbx", [](const std::vector<scene::NodeId>& nodes, const fs::path& path, std::string* err) {
         return fbx::exportForUnreal(nodes, path, "ue5", err);
     });
@@ -447,6 +464,8 @@ int runBatch(const Options& o, bool pythonOk)
     }
     if (o.batchRunCli)
         rc = std::max(rc, batch::runCli(o.batchRun));
+    if (o.verifyLessons)
+        rc = std::max(rc, learn::verify::cli(o.verifyLessonPaths));
     mainq::drain();
     return rc;
 }

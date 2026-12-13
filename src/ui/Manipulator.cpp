@@ -1659,7 +1659,7 @@ bool Manipulator::keyPress(QKeyEvent* e)
         return true;
     }
     if (!mDrag)
-        return false;
+        return e->key() == Qt::Key_Escape && mExtrude.finish();
     Drag& d = *mDrag;
     int k = e->key();
     if (k == Qt::Key_Escape)

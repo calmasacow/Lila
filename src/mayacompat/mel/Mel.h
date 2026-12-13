@@ -32,6 +32,9 @@ LILA_SCENE_API json eval(const std::string& source, const std::string& filename 
 /** Parses MEL without running it. Throws Error for a syntax error. */
 LILA_SCENE_API void check(const std::string& source, const std::string& filename = "");
 
+/** The same, giving the script as JSON: a list of statements, each {"kind", "line", ...} as Dump.cpp writes them. */
+LILA_SCENE_API json dump(const std::string& source, const std::string& filename = "");
+
 /** Runs a .mel file. */
 LILA_SCENE_API json sourceFile(const std::filesystem::path& path);
 

@@ -10,6 +10,7 @@
 #include "render/Compute.h"
 #include "render/Displacement.h"
 #include "render/DriverGuard.h"
+#include "render/PaintGpu.h"
 #include "render/PathTracer.h"
 #include "render/DrawBatches.h"
 #include "render/Environment.h"
@@ -97,6 +98,7 @@ struct SectionRecord
     bool material = false;    // reads the frame's texture table
     bool translucent = false; // its material blends
     bool lean = false;        // draws with the lean pipelines (see leanPush)
+    bool plain = false;       // draws with the plain ones in a plain frame (see plainPush)
 };
 
 /** What section records depend on besides the draws: frame settings, the texture table and the GPU mesh cache. */
@@ -142,6 +144,12 @@ constexpr uint32_t kMaterialBindings = 5; // base color, normal, ORM, emissive, 
 bool leanPush(uint32_t flags, uint32_t style)
 {
     return style == kNoStyle && (flags & (MatNormalMap | MatUv1 | kVertexColorShaded | kVertexColorUnlit | kGrunge)) == 0;
+}
+
+/** A section of a default lit material: in a frame with nothing but environment or rig light (framePlain) it draws with the plain pipelines. */
+bool plainPush(const MeshPush& p)
+{
+    return p.style == kNoStyle && (p.flags & (kGrunge | kVertexColorUnlit)) == 0 && p.extra.x <= 0.0f;
 }
 
 struct ContactPush
@@ -875,6 +883,9 @@ struct Viewport
     int width = 0, height = 0;
     std::atomic<bool> needsRecreate = true;
     bool pending = false;
+    bool acquireLater = false; // render found no swapchain image free and drew nothing
+    /** A stroke is painting in a view this GPU draws slowly: its frames leave ambient occlusion and reflections out until it ends. */
+    bool strokeSeen = false, easing = false;
     bool hasState = false; // nothing is drawn before the first submit
     int retries = 0;       // redraws in a row after an out-of-date swapchain
     int msaaGeneration = -1; // Impl::msaaGeneration the targets were made for
@@ -1231,6 +1242,20 @@ struct Renderer::Impl
     VkPipeline meshWirePipeline = VK_NULL_HANDLE, meshWireBlendPipeline = VK_NULL_HANDLE;
     /** meshPipeline and meshWirePipeline for lean sections (SectionRecord::lean). */
     VkPipeline meshLeanPipeline = VK_NULL_HANDLE, meshWireLeanPipeline = VK_NULL_HANDLE;
+    /** The plain variants (SectionRecord::plain), by [wire][lean]. */
+    VkPipeline meshPlainPipelines[2][2]{};
+    /** This frame has no lights, fog, sky, volumes or traced reflections. */
+    bool framePlain = false;
+
+    /** The pipeline an opaque section draws with. */
+    VkPipeline opaquePipeline(const SectionRecord& r, bool wire) const
+    {
+        if (framePlain && r.plain && meshPlainPipelines[wire][r.lean])
+            return meshPlainPipelines[wire][r.lean];
+        if (const VkPipeline lean = r.lean ? (wire ? meshWireLeanPipeline : meshLeanPipeline) : VK_NULL_HANDLE)
+            return lean;
+        return wire ? meshWirePipeline : meshPipeline;
+    }
     // Image planes sample through set 0 of their layout, a material set holding the image as its base color.
     VkPipelineLayout imagePlaneLayout = VK_NULL_HANDLE;
     VkPipeline imageOverPipeline = VK_NULL_HANDLE, imageDepthPipeline = VK_NULL_HANDLE, imageBlendPipeline = VK_NULL_HANDLE;
@@ -3477,6 +3502,7 @@ struct Renderer::Impl
     {
         frameLightAddress = 0;
         frameLightCount = 0;
+        framePlain = false;
         frameShadows.clear();
         frameRtLights.clear();
         const bool flat = s.lighting == FrameState::Lighting::Flat;
@@ -3548,6 +3574,7 @@ struct Renderer::Impl
         vmaFlushAllocation(vk.allocator, f.lights.alloc, 0, VK_WHOLE_SIZE);
         frameLightAddress = f.lights.address;
         frameLightCount = uint32_t(count);
+        framePlain = count == 0 && header.fogColor.w <= 0.0f && !header.atmosphere && !header.aerial && !header.volumes;
     }
 
     /** Depth from each shadow-casting light into its atlas tile, leaving the atlas ready for the mesh shader to sample. */
@@ -6660,6 +6687,16 @@ struct Renderer::Impl
         const VkBool32 lean = VK_TRUE;
         const VkSpecializationMapEntry leanEntry{0, 0, sizeof(lean)};
         const VkSpecializationInfo leanSpec{1, &leanEntry, sizeof(lean), &lean};
+        const VkSpecializationMapEntry plainEntries[2] = {{0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)}};
+        const VkBool32 plainValues[2][2] = {{VK_FALSE, VK_TRUE}, {VK_TRUE, VK_TRUE}};
+        const VkSpecializationInfo plainSpecs[2] = {{2, plainEntries, sizeof(plainValues[0]), plainValues[0]}, {2, plainEntries, sizeof(plainValues[1]), plainValues[1]}};
+        auto plainPipelines = [&](VkShaderModule mod, const char* ps, int wire) {
+            for (int l = 0; l < 2; ++l)
+                heavy.run([&, mod, ps, wire, l] {
+                    meshPlainPipelines[wire][l] = buildPipeline(meshLayout, mod, "meshVS", ps, sceneFormat, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, mvin, true, false,
+                                                                true, 0.0f, true, false, false, nullptr, true, true, &plainSpecs[l]);
+                });
+        };
         constexpr auto tris = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
         if (mesh)
         {
@@ -6668,6 +6705,7 @@ struct Renderer::Impl
                 meshLeanPipeline = buildPipeline(meshLayout, mesh, "meshVS", "meshPS", sceneFormat, tris, mvin, true, false, true, 0.0f, true, false, false,
                                                  nullptr, true, true, &leanSpec);
             });
+            plainPipelines(mesh, "meshPS", 0);
             heavy.run([&] { meshBlendPipeline = buildPipeline(meshLayout, mesh, "meshVS", "meshPS", sceneFormat, tris, mvin, false, true, true, 0.0f, true); });
             heavy.run([&] {
                 prepassPipeline = buildPipeline(meshLayout, mesh, "meshVS", "prepassPS", kAoNormalFormat, tris, mvin, true, false, true, 0.0f, true, true);
@@ -6694,6 +6732,7 @@ struct Renderer::Impl
         }
         if (wired)
         {
+            plainPipelines(wired, "meshWirePS", 1);
             heavy.run([&] { meshWirePipeline = buildPipeline(meshLayout, wired, "meshVS", "meshWirePS", sceneFormat, tris, mvin, true, false, true, 0.0f, true); });
             heavy.run([&] {
                 meshWireLeanPipeline = buildPipeline(meshLayout, wired, "meshVS", "meshWirePS", sceneFormat, tris, mvin, true, false, true, 0.0f, true, false,
@@ -6917,7 +6956,8 @@ struct Renderer::Impl
     void destroyPipelines()
     {
         for (VkPipeline* p : {&gridPipeline, &linesPipeline, &overlayPipeline, &overlayTrisPipeline, &meshPipeline, &meshBlendPipeline, &meshWirePipeline,
-                              &meshWireBlendPipeline, &meshLeanPipeline, &meshWireLeanPipeline, &aoApplyPipeline, &pointsPipeline, &wirePipeline,
+                              &meshWireBlendPipeline, &meshLeanPipeline, &meshWireLeanPipeline, &meshPlainPipelines[0][0], &meshPlainPipelines[0][1],
+                              &meshPlainPipelines[1][0], &meshPlainPipelines[1][1], &aoApplyPipeline, &pointsPipeline, &wirePipeline,
                               &wireXrayPipeline, &wireCoverPipeline, &wireFramePipeline, &wireXrayFramePipeline, &volumesOverPipeline, &backgroundPipeline, &linesOnTopPipeline, &tris3dPipeline, &linesOverPipeline, &contactPipeline, &prepassPipeline, &gtaoPipeline, &pointsNearestPipeline, &pointsKeepPipeline,
                               &denoisePipeline, &imageOverPipeline, &imageDepthPipeline, &imageBlendPipeline, &imageBehindPipeline, &gridFramePipeline, &externalDepthPipeline, &heightfields.shaded,
                               &heightfields.wire, &heightfields.prepass, &heightfields.shadow,
@@ -7126,7 +7166,14 @@ struct Renderer::Impl
         if (!v.offscreen)
         {
             LILA_ZONE_N("Acquire swapchain image");
-            r = vkAcquireNextImageKHR(vk.device, v.swapchain, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &imageIndex);
+            // A display that paces presents can keep this waiting for a refresh, and a stroke's next dabs with it.
+            const bool poll = paint::strokeRecent();
+            r = vkAcquireNextImageKHR(vk.device, v.swapchain, poll ? 0 : UINT64_MAX, f.acquired, VK_NULL_HANDLE, &imageIndex);
+            if (r == VK_NOT_READY || r == VK_TIMEOUT)
+            {
+                v.acquireLater = true;
+                return false;
+            }
         }
         if (r == VK_ERROR_OUT_OF_DATE_KHR)
         {
@@ -7347,7 +7394,12 @@ struct Renderer::Impl
         }
         const glm::mat4 vpScene(sceneViewProj);
 
-        bool ao = s.ambientOcclusion && s.aoIntensity > 0.0f && prepassPipeline && gtaoPipeline && denoisePipeline && v.gtaoSet && v.denoiseSet &&
+        // Decided as a stroke starts and kept for all of it, so the view doesn't flicker between the two.
+        constexpr double kSlowFrameMs = 10.0;
+        const bool stroke = !v.offscreen && paint::strokeRecent();
+        if (stroke != std::exchange(v.strokeSeen, stroke))
+            v.easing = stroke && v.timing.gpuMs > kSlowFrameMs;
+        bool ao = !v.easing && s.ambientOcclusion && s.aoIntensity > 0.0f && prepassPipeline && gtaoPipeline && denoisePipeline && v.gtaoSet && v.denoiseSet &&
                   v.aoSampleSet && anyShaded(s) && !s.xray;
         const bool post = s.kuwahara && postPipeline && composeSinglePipeline && v.postSet && v.postColor.view;
         const bool ink = inkWanted(s) && v.inkSet && v.aoDepth.view;
@@ -7357,7 +7409,7 @@ struct Renderer::Impl
         const bool bevel = vk.rayQuery && bevelPipeline && rtaoSetLayout && !s.xray && !s.externalScene && anyBevel(s);
         const bool rtShadow = !frameRtLights.empty() && rtaoSetLayout && !s.xray && !s.externalScene && anyShaded(s);
         // Reflections stand in for the environment's, so they only have a surface to land on under environment light.
-        const bool reflectWanted = s.reflections != FrameState::Reflections::Off;
+        const bool reflectWanted = !v.easing && s.reflections != FrameState::Reflections::Off;
         const bool envLit = s.lighting == FrameState::Lighting::Environment && envLoaded;
         const bool reflect = reflectWanted && envLit && reflectSetLayout && prepassPipeline && !vk.basic && !s.xray && !s.externalScene && anyShaded(s);
         const bool volumes = frameVolumeOut != 0;
@@ -7422,6 +7474,7 @@ struct Renderer::Impl
         {
             auto* header = static_cast<GpuFrame*>(f.lights.mapped);
             header->reflection = glm::vec4(frameReflect ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+            framePlain = framePlain && !frameReflect;
             vmaFlushAllocation(vk.allocator, f.lights.alloc, 0, sizeof(GpuFrame));
         }
         // The mesh shader reads the traced shadow only when the pass ran; otherwise that light keeps no shadow this frame.
@@ -8733,6 +8786,7 @@ struct Renderer::Impl
                     r.material = mat != nullptr;
                     r.translucent = mat && (mat->flags & MatTranslucent);
                     r.lean = leanPush(r.push.flags, r.push.style);
+                    r.plain = plainPush(r.push);
                     if (r.set)
                         records.push_back(r);
                 }
@@ -8870,7 +8924,7 @@ struct Renderer::Impl
         VkExtent2D extent{};
         VkPipeline pipeline = VK_NULL_HANDLE;
         VkPipeline wirePipeline = VK_NULL_HANDLE; // for batches that draw their wire in the shader; null draws them plain
-        VkPipeline leanPipeline = VK_NULL_HANDLE, leanWirePipeline = VK_NULL_HANDLE; // for lean sections; null uses the two above
+        bool shaded = false; // each section with the variant that suits it (opaquePipeline), not pipeline for all
         VkDescriptorSet aoSet = VK_NULL_HANDLE;
         glm::mat4 viewProj{1.0f};
         size_t firstChunk = 0; // into Frame::chunks, so passes of one frame never share a buffer
@@ -8945,8 +8999,7 @@ struct Renderer::Impl
                     continue;
                 const DrawBatch& b = frameBatches.shaded[r.batch];
                 const bool wire = pass.wirePipeline && b.wire && r.mesh->edgeMask.address;
-                const VkPipeline lean = r.lean ? (wire ? pass.leanWirePipeline : pass.leanPipeline) : VK_NULL_HANDLE;
-                const VkPipeline want = lean ? lean : wire ? pass.wirePipeline : pass.pipeline;
+                const VkPipeline want = pass.shaded ? opaquePipeline(r, wire) : pass.pipeline;
                 if (want != bound)
                     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bound = want);
                 if (r.set != boundSet)
@@ -8992,8 +9045,7 @@ struct Renderer::Impl
             pass.extent = ri->renderArea.extent;
             pass.pipeline = meshPipeline;
             pass.wirePipeline = meshWirePipeline;
-            pass.leanPipeline = meshLeanPipeline;
-            pass.leanWirePipeline = meshWireLeanPipeline;
+            pass.shaded = true;
             pass.aoSet = aoSet;
             pass.viewProj = viewProj;
             pass.firstChunk = kMaxChunks;
@@ -9052,8 +9104,7 @@ struct Renderer::Impl
                 }
                 continue;
             }
-            const VkPipeline lean = r.lean ? (wire ? meshWireLeanPipeline : meshLeanPipeline) : VK_NULL_HANDLE;
-            use(lean ? lean : wire ? meshWirePipeline : meshPipeline);
+            use(opaquePipeline(r, wire));
             emitSection(cmd, s, r.push, r.set, *r.mesh, r.section, b.count, viewProj, boundSet);
         }
         // Translucency after everything opaque, far to near, testing depth without writing it.
@@ -9564,6 +9615,13 @@ struct Renderer::Impl
         task.reset();
     }
 
+    /** Whether the GPU has finished the last frame drawn for the view. */
+    bool lastFrameDone(const Viewport& v) const
+    {
+        const Frame& last = v.frames[(v.frameIndex + kFramesInFlight - 1) % kFramesInFlight];
+        return !last.fence || vkGetFenceStatus(vk.device, last.fence) == VK_SUCCESS;
+    }
+
     /** A new state once its frame cap allows, or the next frame of an accumulation. */
     static bool due(const Viewport& v, std::chrono::steady_clock::time_point now)
     {
@@ -9671,6 +9729,13 @@ struct Renderer::Impl
                 Viewport& v = *vp;
                 if (!due(v, std::chrono::steady_clock::now()))
                     continue;
+                // While a stroke paints, a frame starts only once the last one has left the GPU: a queued one would hold
+                // the next dabs back behind it. The thread stays free for their batch meanwhile.
+                if (!v.offscreen && paint::strokeRecent() && !lastFrameDone(v))
+                {
+                    v.drawAt = v.convergeAt = std::chrono::steady_clock::now() + std::chrono::microseconds(500);
+                    continue;
+                }
                 v.pending = false;
                 v.converging = false;
                 {
@@ -9729,6 +9794,14 @@ struct Renderer::Impl
                     }
                 };
                 bool retry = render(v, v.drawing, latch);
+                if (std::exchange(v.acquireLater, false))
+                {
+                    lock.lock();
+                    v.pending = true;
+                    v.drawAt = std::chrono::steady_clock::now() + std::chrono::microseconds(500);
+                    continue;
+                }
+                paint::framePresented();
                 LILA_FRAME_MARK();
                 plotFrame(v.timing);
                 lock.lock();
@@ -9815,6 +9888,7 @@ void Renderer::stop()
     for (const auto& hook : m->stopHooks)
         hook(m->vk);
     gpuProfile::stop();
+    compute::finishDestroys();
     compute::sharedPipelines().clear(m->vk);
     GpuImage::releaseAll(m->vk);
     m->destroyPipelines();
@@ -9829,6 +9903,28 @@ void Renderer::addStopHook(std::function<void(VulkanContext& vk)> fn)
 }
 
 bool Renderer::running() const { return m->started; }
+
+bool Renderer::framePending(ViewportId id) const
+{
+    std::scoped_lock lock(m->mutex);
+    auto it = m->viewports.find(id);
+    return it != m->viewports.end() && it->second->pending;
+}
+
+void Renderer::redraw()
+{
+    {
+        std::scoped_lock lock(m->mutex);
+        for (auto& [id, v] : m->viewports)
+            if (v->hasState)
+            {
+                // Counted as a new frame, so temporal accumulation doesn't average the old image in.
+                ++v->submitted;
+                v->pending = true;
+            }
+    }
+    m->cv.notify_all();
+}
 
 ViewportId Renderer::addViewport(uintptr_t nativeWindow, int width, int height)
 {

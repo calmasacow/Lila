@@ -9,6 +9,7 @@ endfunction()
 lila_mayacompat_test(cmds test_cmds.py)
 lila_mayacompat_test(loops test_loops.py)
 lila_mayacompat_test(translate test_translate.py)
+lila_mayacompat_test(translate_mel test_translate_mel.py)
 lila_mayacompat_test(om om_harness.py)
 lila_mayacompat_test(ui ui_harness.py)
 

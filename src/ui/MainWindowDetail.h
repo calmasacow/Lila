@@ -15,6 +15,7 @@
 #include "io/SceneFile.h"
 #include "io/SceneHistory.h"
 #include "io/SceneTemplate.h"
+#include "io/UndoRecord.h"
 #include "mcp/McpServer.h"
 #include "render/Renderer.h"
 #include "scene/Anim.h"

@@ -200,8 +200,10 @@ LILA_UI_API const std::string& activeId();
 /** Replaces the active tool (deactivating the old one). nullptr goes back to select/move/rotate/scale. */
 LILA_UI_API void set(std::unique_ptr<ViewportTool> tool);
 LILA_UI_API ViewportTool* active();
-/** Asks every viewport to redraw, e.g. after a brush stroke. */
+/** Asks every viewport to redraw, building what it keeps of the scene's display again (how selected meshes draw, their materials). */
 LILA_UI_API void requestRedraw();
+/** Asks every viewport for a frame when only the tool's own drawing moved: a brush cursor, a stroke's next dab. */
+LILA_UI_API void requestFrame();
 
 /**
  * A mesh drawn with the preselection highlight whatever the preselection pref, for tools that pick objects (the node
@@ -212,6 +214,8 @@ LILA_UI_API scene::NodeId hoverHighlight();
 
 LILA_UI_API int addListener(std::function<void()> fn);
 LILA_UI_API void removeListener(int id);
+/** Hears requestFrame; removeListener takes its id too. */
+LILA_UI_API int addFrameListener(std::function<void()> fn);
 
 /** The "general" pref: tumbling orbits the point a brush last touched instead of the center of interest. On by default. */
 inline constexpr const char* kOrbitStrokePref = "/viewport/orbitLastStroke";

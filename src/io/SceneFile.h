@@ -59,6 +59,8 @@ struct DeferredMesh
  * snapshots) are converted by fillMeshes on any thread, so a dense scene's autosave doesn't stall the UI.
  */
 LILA_SCENE_API nlohmann::json serializeDeferred(std::vector<DeferredMesh>& meshes);
+/** serializeDeferred for the undo history: meshes still on disk come out as {"$paged": id}, for paging::take. */
+LILA_SCENE_API nlohmann::json serializeForHistory(std::vector<DeferredMesh>& meshes);
 /** Converts the meshes serializeDeferred left out, in parallel, and writes them into doc. */
 LILA_SCENE_API void fillMeshes(nlohmann::json& doc, std::vector<DeferredMesh>& meshes);
 /**

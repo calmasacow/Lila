@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/FrameState.h"
 #include "core/Export.h"
 
 #include "geo/Bvh.h"
@@ -74,8 +75,8 @@ public:
         mTabDown = down;
         viewportTools::requestRedraw();
     }
-    /** A vertex drag is over another vertex and welds to it on release. */
-    bool merging() const { return mMergeTarget != geo::kInvalid; }
+    /** A vertex drag is over another vertex, or meets its own mirror, and welds to it on release. */
+    bool merging() const { return mMergeTarget != geo::kInvalid || mPlaneSnap; }
 
     /** Tab Ctrl drag's turn limit, degrees; kept in the general prefs. */
     static double extrudeAngle();
@@ -104,6 +105,7 @@ private:
         Extend,
         ExtendRun,
         DeleteClick,
+        DeletePiece, // the second click of a Ctrl+Shift double-click: the piece the first click's face was in
         FillClick,
         DotClick,
     };
@@ -133,6 +135,29 @@ private:
     std::optional<glm::dvec3> anchorWorld() const;
     void drawLineSnap(OverlayPainter& p, const ViewInfo& view) const;
     std::vector<std::optional<QPointF>> projectPoints(const ViewInfo& view) const;
+    /**
+     * Whether the reference under p faces away from the view by more than slack (a cosine): the far side of the head
+     * seen through an opening such as a mouth slot, which picking skips unless X-Ray Reference is on.
+     */
+    bool facesAway(const glm::dvec3& p, const ViewInfo& view, double slack = 0.0) const;
+    /** projectPoints' last answer and what it was for, so a still view with a dense mesh doesn't trace every point each frame. */
+    struct ProjectedCache
+    {
+        std::vector<std::optional<QPointF>> points;
+        glm::dmat4 viewProj{0.0};
+        double width = 0.0, height = 0.0;
+        scene::MeshPtr mesh;
+        glm::dmat4 world{0.0};
+        bool xray = false;
+        double drawOffset = 0.0;
+        size_t moved = 0;
+        /** The same points as GPU dots, hidden where projectPoints hides them. */
+        std::shared_ptr<const render::PointCloud> dots;
+    };
+    mutable ProjectedCache mProjected;
+    /** World corners of the face the last delete click took, so a double-click can take the rest of its piece. */
+    std::vector<glm::dvec3> mDeletedCorners;
+    void deletePiece();
     /** Whether p is drawn and can be picked: not behind the reference, or anywhere with X-Ray Reference on. */
     bool visible(const glm::dvec3& p, const ViewInfo& view) const;
     bool behindReference(const glm::dvec3& p, const ViewInfo& view) const;
@@ -190,6 +215,14 @@ private:
     std::optional<geo::SymmetrySpec> mSymmetry; // the retopo mesh's, in its object space (mRetopoWorld)
     /** world snapped onto the symmetry plane (or radial axis or mirror plane) when within tolerance of it, world units. */
     std::optional<glm::dvec3> symmetrySnap(const glm::dvec3& world, double tolerance) const;
+    /** Where a point this close to the symmetry plane meets its mirror image: on the plane and the reference. */
+    std::optional<glm::dvec3> mirrorMeet(const glm::dvec3& world, double tolerance) const;
+    /** Where a point dragged across the mirror plane stops: on the plane and the reference, as seen in view. */
+    std::optional<glm::dvec3> mirrorStop(const glm::dvec3& world, const ViewInfo& view) const;
+    /** The other retopo points that are this one's mirror images. */
+    std::vector<geo::Index> symmetryPartners(geo::Index point) const;
+    /** How far from an image's exact place a point still counts as it, world units. */
+    double partnerTolerance() const;
     /** world's images under every symmetry element but the identity. */
     std::vector<glm::dvec3> symmetryImages(const glm::dvec3& world) const;
 
@@ -226,6 +259,8 @@ private:
     std::vector<glm::dvec3> mRunTo;     // per run point: where its new point lands
     glm::dvec3 mRunPull{0.0};           // the grabbed edge's outward direction; the drag's distance is measured along it
     geo::Index mMergeTarget = geo::kInvalid;
+    /** The Tweak drag is on the symmetry plane: the point welds with its mirror when dropped. */
+    bool mPlaneSnap = false;
 
     std::unique_ptr<QObject> mFilter;
 };

@@ -99,7 +99,8 @@ Obj redirected(const Obj& o);
 /** The objects args name, or the selection. Throws Maya's "No object matches name" for a missing one. */
 std::vector<Obj> objects(const std::vector<std::string>& names, bool orSelection = true);
 std::vector<Obj> selectedObjects();
-void selectObjects(const std::vector<Obj>& objs);
+/** Makes these the selection. Selected components go with what was selected before, unless keepComponents. */
+void selectObjects(const std::vector<Obj>& objs, bool keepComponents = false);
 /** Component strings selected, "pCube1.vtx[0:3]". */
 std::vector<std::string> selectedComponents();
 

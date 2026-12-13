@@ -21,6 +21,7 @@
 #include "ui/SurfaceSnap.h"
 #include "ui/ToolColors.h"
 #include "ui/TopologyTool.h"
+#include "ui/UiCommon.h"
 #include "ui/ViewportToolMath.h"
 
 #include <QApplication>
@@ -28,6 +29,9 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QTimer>
+
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
 
 #include <numeric>
 #include <QWidget>
@@ -354,6 +358,14 @@ std::optional<std::pair<glm::dvec3, retopo::AngleSnap>> RetopoDrawTool::lineSnap
     return std::pair{*anchor, snap};
 }
 
+bool RetopoDrawTool::facesAway(const glm::dvec3& p, const ViewInfo& view, double slack) const
+{
+    geo::BvhClosest c;
+    if (mRefBvh.empty() || !mRefBvh.closestPoint(p, c) || c.face >= mRefFaceNormals.size())
+        return false;
+    return glm::dot(mRefFaceNormals[c.face], view.viewDir(p)) > slack;
+}
+
 bool RetopoDrawTool::visible(const glm::dvec3& p, const ViewInfo& view) const { return xrayReference() || !behindReference(p, view); }
 
 bool RetopoDrawTool::behindReference(const glm::dvec3& p, const ViewInfo& view) const
@@ -369,17 +381,41 @@ bool RetopoDrawTool::behindReference(const glm::dvec3& p, const ViewInfo& view) 
 
 std::vector<std::optional<QPointF>> RetopoDrawTool::projectPoints(const ViewInfo& view) const
 {
-    std::vector<std::optional<QPointF>> out;
+    LILA_ZONE();
+
     if (!mRetopo)
-        return out;
-    out.resize(mRetopo->pointCapacity());
-    for (Index p = 0; p < mRetopo->pointCapacity(); ++p)
+        return {};
+    // Moved points change every drag step, so only a still mesh is reused.
+    const bool xray = xrayReference();
+    ProjectedCache& c = mProjected;
+    if (mMoved.empty() && c.moved == 0 && c.mesh == mRetopo && c.viewProj == view.viewProj() && c.width == view.width &&
+        c.height == view.height && c.world == mRetopoWorld && c.xray == xray && c.drawOffset == mDrawOffset &&
+        c.points.size() == mRetopo->pointCapacity())
+        return c.points;
+    std::vector<std::optional<QPointF>> out(mRetopo->pointCapacity());
+    // Each point is an occlusion ray against the reference: thousands of them add up, so they run in parallel.
+    tbb::parallel_for(tbb::blocked_range<Index>(0, mRetopo->pointCapacity(), 256), [&](const tbb::blocked_range<Index>& r) {
+        for (Index p = r.begin(); p < r.end(); ++p)
+            if (mRetopo->pointValid(p))
+            {
+                auto moved = mMoved.find(p);
+                const glm::dvec3 w = moved != mMoved.end() ? moved->second : pointWorld(p);
+                // Through an opening the far side can be in view without anything in front of it; it still doesn't count.
+                if (xray || (!behindReference(w, view) && !facesAway(w, view, 0.1)))
+                    out[p] = view.project(w);
+            }
+    });
+    auto dots = std::make_shared<render::PointCloud>();
+    for (Index p = 0; p < out.size(); ++p)
         if (mRetopo->pointValid(p))
         {
-            glm::dvec3 w = mMoved.contains(p) ? mMoved.at(p) : pointWorld(p);
-            if (visible(w, view))
-                out[p] = view.project(w);
+            auto moved = mMoved.find(p);
+            const glm::dvec3 w = moved != mMoved.end() ? moved->second : pointWorld(p);
+            if (dots->points.empty())
+                dots->origin = w;
+            dots->points.push_back({glm::vec3(w - dots->origin), out[p] ? uint32_t(render::PointDraw::Normal) : uint32_t(render::PointDraw::Hidden)});
         }
+    c = {out, view.viewProj(), view.width, view.height, mRetopo, mRetopoWorld, xray, mDrawOffset, mMoved.size(), std::move(dots)};
     return out;
 }
 
@@ -439,10 +475,13 @@ RetopoDrawTool::Hover RetopoDrawTool::pick(QPointF px, const ViewInfo& view, boo
         if (!m.faceValid(f))
             continue;
         std::vector<Index> pts = m.facePoints(f);
-        glm::dvec3 a = pointWorld(pts[0]);
+        // Fans from two corners: a bent quad split along one diagonal leaves a sliver of itself uncovered, which the
+        // other split covers.
+        for (size_t start = 0; start < std::min<size_t>(2, pts.size()); ++start)
         for (size_t k = 1; k + 1 < pts.size(); ++k)
         {
-            glm::dvec3 b = pointWorld(pts[k]), c = pointWorld(pts[k + 1]);
+            glm::dvec3 a = pointWorld(pts[start]);
+            glm::dvec3 b = pointWorld(pts[(start + k) % pts.size()]), c = pointWorld(pts[(start + k + 1) % pts.size()]);
             glm::dvec3 e1 = b - a, e2 = c - a, pv = glm::cross(d, e2);
             double det = glm::dot(e1, pv);
             if (std::abs(det) < 1e-18)
@@ -451,7 +490,7 @@ RetopoDrawTool::Hover RetopoDrawTool::pick(QPointF px, const ViewInfo& view, boo
             double u = glm::dot(tv, pv) / det;
             glm::dvec3 qv = glm::cross(tv, e1);
             double v = glm::dot(d, qv) / det, t = glm::dot(e2, qv) / det;
-            if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0 && t < bestT)
+            if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0 && t < bestT && (xray || !facesAway(o + d * t, view)))
             {
                 bestT = t;
                 h.face = f;
@@ -551,6 +590,64 @@ std::optional<glm::dvec3> RetopoDrawTool::symmetrySnap(const glm::dvec3& world, 
     if (snapped == local)
         return std::nullopt;
     return glm::dvec3(mRetopoWorld * glm::dvec4(snapped, 1.0));
+}
+
+std::optional<glm::dvec3> RetopoDrawTool::mirrorMeet(const glm::dvec3& world, double tolerance) const
+{
+    for (size_t k = 0; const glm::dvec3& image : symmetryImages(world))
+    {
+        if (glm::length(image - world) <= tolerance * 2.0)
+        {
+            // The reference may not be quite symmetric, so the surface point is centred on the plane again.
+            const glm::dvec3 on = onSurface((world + image) * 0.5);
+            return (on + symmetryImages(on)[k]) * 0.5;
+        }
+        ++k;
+    }
+    return std::nullopt;
+}
+
+std::optional<glm::dvec3> RetopoDrawTool::mirrorStop(const glm::dvec3& world, const ViewInfo& view) const
+{
+    const std::vector<glm::dvec3> images = symmetryImages(world);
+    if (images.empty())
+        return std::nullopt;
+    // Half way to the image can be deep inside the reference; the surface in view is along the plane toward the camera.
+    const glm::dvec3 mid = (world + images[0]) * 0.5, across = images[0] - world;
+    glm::dvec3 axis = view.viewDir(mid);
+    if (glm::length(across) > 1e-12)
+        axis -= glm::normalize(across) * glm::dot(axis, glm::normalize(across));
+    const glm::dvec3 on = glm::length(axis) > 1e-3 ? onSurfaceAlong(mid, glm::normalize(axis)) : onSurface(mid);
+    return (on + symmetryImages(on)[0]) * 0.5;
+}
+
+double RetopoDrawTool::partnerTolerance() const
+{
+    const double scale = std::cbrt(std::abs(glm::determinant(glm::dmat3(mRetopoWorld))));
+    // As retopoDrawMove pairs points.
+    return mRetopo ? std::max(1e-4, glm::length(mRetopo->bounds().size()) * 1e-5) * scale : 0.0;
+}
+
+std::vector<Index> RetopoDrawTool::symmetryPartners(Index point) const
+{
+    std::vector<Index> out;
+    if (!mRetopo || !mRetopo->pointValid(point))
+        return out;
+    const double tolerance = partnerTolerance();
+    for (const glm::dvec3& image : symmetryImages(pointWorld(point)))
+    {
+        double best = tolerance;
+        Index at = kInvalid;
+        for (Index q = 0; q < mRetopo->pointCapacity(); ++q)
+            if (mRetopo->pointValid(q) && glm::length(pointWorld(q) - image) <= best)
+            {
+                best = glm::length(pointWorld(q) - image);
+                at = q;
+            }
+        if (at != kInvalid && at != point && std::ranges::find(out, at) == out.end())
+            out.push_back(at);
+    }
+    return out;
 }
 
 std::vector<glm::dvec3> RetopoDrawTool::symmetryImages(const glm::dvec3& world) const
@@ -683,10 +780,48 @@ void RetopoDrawTool::deleteAt(QPointF px, const ViewInfo& view)
         setDots(dots);
         return;
     }
+    mDeletedCorners.clear();
     if (h.point != kInvalid)
         run("retopoDrawDelete", {{"mesh", mRetopoName}, {"points", {h.point}}});
     else if (h.face != kInvalid)
+    {
+        for (Index p : mRetopo->facePoints(h.face))
+            mDeletedCorners.push_back(pointWorld(p));
         run("retopoDrawDelete", {{"mesh", mRetopoName}, {"faces", {h.face}}});
+    }
+    refresh();
+}
+
+void RetopoDrawTool::deletePiece()
+{
+    refresh();
+    if (!mRetopo || mDeletedCorners.empty())
+        return;
+    const geo::Mesh& m = *mRetopo;
+    // The faces left round the hole the first click made, then everything joined to them.
+    std::vector<uint8_t> in(m.faceCapacity(), 0);
+    std::vector<Index> stack;
+    for (Index p = 0; p < m.pointCapacity(); ++p)
+        if (m.pointValid(p) && std::any_of(mDeletedCorners.begin(), mDeletedCorners.end(),
+                                           [&](const glm::dvec3& c) { return glm::length(pointWorld(p) - c) < 1e-6; }))
+            m.forEachPointEdge(p, [&](Index e) { m.forEachEdgeCorner(e, [&](Index c) { stack.push_back(m.cornerFace(c)); }); });
+    std::vector<Index> faces;
+    while (!stack.empty())
+    {
+        const Index f = stack.back();
+        stack.pop_back();
+        if (f >= in.size() || in[f] || !m.faceValid(f))
+            continue;
+        in[f] = 1;
+        faces.push_back(f);
+        m.forEachFaceCorner(f, [&](Index c) {
+            if (Index g = m.oppositeFace(m.cornerEdge(c), f); g != kInvalid && !in[g])
+                stack.push_back(g);
+        });
+    }
+    mDeletedCorners.clear();
+    if (!faces.empty())
+        run("retopoDrawDelete", {{"mesh", mRetopoName}, {"faces", faces}});
     refresh();
 }
 
@@ -929,7 +1064,7 @@ bool RetopoDrawTool::mousePress(QMouseEvent* e, const ViewInfo& view)
     if (e->button() != Qt::LeftButton)
         return false;
     if (ctrl && (mMods & (Qt::AltModifier | Qt::ShiftModifier)) && !mTabDown)
-        mDrag = Drag::DeleteClick;
+        mDrag = e->type() == QEvent::MouseButtonDblClick && !mDeletedCorners.empty() ? Drag::DeletePiece : Drag::DeleteClick;
     else if (mTabDown)
     {
         if (h.edge == kInvalid || !mRetopo->isBoundaryEdge(h.edge))
@@ -1056,17 +1191,39 @@ bool RetopoDrawTool::mouseMove(QMouseEvent* e, const ViewInfo& view)
         glm::dvec3 hit;
         if (!surfaceHit(e->position(), view, hit))
             break;
-        mMoved.erase(mDragPoint);
+        mMoved.clear();
         mMergeTarget = kInvalid;
+        mPlaneSnap = false;
+        // The point's mirror images follow it, so they are no merge targets: the two meet at the plane instead.
+        const std::vector<Index> partners = symmetryPartners(mDragPoint);
+        const glm::dvec3 start = pointWorld(mDragPoint);
+        const std::vector<glm::dvec3> from = symmetryImages(start);
+        // Past the mirror plane the two halves would fold over each other, so the point stops on it.
+        auto across = [&](const glm::dvec3& w) {
+            return !partners.empty() && !mSymmetry->isRadial() && glm::length(w - from[0]) + partnerTolerance() < glm::length(w - start);
+        };
         auto screen = projectPoints(view);
         double best = kWeldRadius;
         for (Index p = 0; p < screen.size(); ++p)
-            if (p != mDragPoint && screen[p] && distPx(*screen[p], e->position()) < best)
+            if (p != mDragPoint && screen[p] && std::ranges::find(partners, p) == partners.end() && distPx(*screen[p], e->position()) < best &&
+                !across(pointWorld(p)))
             {
                 best = distPx(*screen[p], e->position());
                 mMergeTarget = p;
             }
-        mMoved[mDragPoint] = mMergeTarget != kInvalid ? pointWorld(mMergeTarget) : hit;
+        glm::dvec3 to = mMergeTarget != kInvalid ? pointWorld(mMergeTarget) : hit;
+        if (mMergeTarget == kInvalid)
+            if (auto s = across(hit) ? mirrorStop(hit, view) : mirrorMeet(hit, view.unitsPerPixel(hit) * kWeldRadius))
+            {
+                to = *s;
+                mPlaneSnap = !partners.empty();
+            }
+        mMoved[mDragPoint] = to;
+        const std::vector<glm::dvec3> images = symmetryImages(to);
+        for (Index q : partners)
+            for (size_t k = 0; k < images.size(); ++k)
+                if (glm::length(from[k] - pointWorld(q)) <= partnerTolerance())
+                    mMoved[q] = images[k];
         break;
     }
     case Drag::DotMove:
@@ -1114,6 +1271,7 @@ bool RetopoDrawTool::mouseRelease(QMouseEvent* e, const ViewInfo& view)
     mDotTo.reset();
     mDragDot = -1;
     mMergeTarget = kInvalid;
+    mPlaneSnap = false;
     mMovePoints.clear();
     mMoveEdges.clear();
     refresh();
@@ -1133,6 +1291,7 @@ void RetopoDrawTool::commitDrag(const ViewInfo& view)
             placeSnappedDot(mCursor, view);
         break;
     case Drag::DeleteClick: deleteAt(mCursor, view); break;
+    case Drag::DeletePiece: deletePiece(); break;
     case Drag::DotMove:
         if (mDotTo && mDragDot >= 0 && mDragDot < int(mDots.size()))
         {
@@ -1182,6 +1341,8 @@ void RetopoDrawTool::commitDrag(const ViewInfo& view)
             };
             if (mDrag == Drag::Move)
                 std::ranges::for_each(mMovePoints, add);
+            else if (mDrag == Drag::Tweak)
+                add(mDragPoint);
             else
                 for (auto& [p, pos] : mMoved)
                     add(p);
@@ -1189,6 +1350,8 @@ void RetopoDrawTool::commitDrag(const ViewInfo& view)
             // Dropped onto another vertex: mouseMove already snapped to it, and the command welds them.
             if (mDrag == Drag::Tweak && mMergeTarget != kInvalid && mRetopo->pointValid(mMergeTarget))
                 weld = view.unitsPerPixel(pointWorld(mMergeTarget)) * 0.5;
+            else if (mDrag == Drag::Tweak && mPlaneSnap)
+                weld = view.unitsPerPixel(mMoved.at(mDragPoint)) * 0.5;
             run("retopoDrawMove", {{"mesh", mRetopoName}, {"points", points}, {"positions", positions}, {"weld", weld}});
         }
         break;
@@ -1272,19 +1435,35 @@ void RetopoDrawTool::draw(render::FrameState& s, OverlayPainter& p, const ViewIn
     const bool here = view.camera == mCursorView;
     const bool shift = mMods & Qt::ShiftModifier, ctrl = mMods & Qt::ControlModifier;
     const bool del = here && deleting();
-    auto world = [&](Index i) { return mMoved.contains(i) ? mMoved.at(i) : pointWorld(i); };
+    // World positions once per frame: the face, edge and point passes below all read them.
+    std::vector<glm::dvec3> worldAt;
+    if (mRetopo)
+    {
+        worldAt.resize(mRetopo->pointCapacity());
+        for (Index i = 0; i < mRetopo->pointCapacity(); ++i)
+            if (mRetopo->pointValid(i))
+                worldAt[i] = pointWorld(i);
+        for (const auto& [i, at] : mMoved)
+            if (i < worldAt.size())
+                worldAt[i] = at;
+    }
+    auto world = [&](Index i) { return worldAt[i]; };
 
-    drawRetopoGuides(
-        p, view, mGuides, [this](const glm::dvec3& w) { return symmetryImages(w); }, [&](const glm::dvec3& w) { return visible(w, view); });
+    if (showGuides())
+        drawRetopoGuides(
+            p, view, mGuides, [this](const glm::dvec3& w) { return symmetryImages(w); }, [&](const glm::dvec3& w) { return visible(w, view); });
 
     if (mRetopo)
     {
         const geo::Mesh& m = *mRetopo;
+        s.tris3d.reserve(s.tris3d.size() + m.numFaces() * 6);
+        std::vector<Index> pts;
         for (Index f = 0; f < m.faceCapacity(); ++f)
         {
             if (!m.faceValid(f))
                 continue;
-            std::vector<Index> pts = m.facePoints(f);
+            pts.clear();
+            m.forEachFaceCorner(f, [&](Index c) { pts.push_back(m.cornerPoint(c)); });
             glm::dvec3 a = world(pts[0]), n(0.0);
             for (size_t k = 1; k + 1 < pts.size(); ++k)
                 n += glm::cross(world(pts[k]) - a, world(pts[k + 1]) - a);
@@ -1301,11 +1480,12 @@ void RetopoDrawTool::draw(render::FrameState& s, OverlayPainter& p, const ViewIn
         if (here && mDrag == Drag::None && !shift && !ctrl && !mTabDown && mHover.point == kInvalid && mHover.edge == kInvalid &&
             mHover.face != kInvalid && m.faceValid(mHover.face))
             m.forEachFaceCorner(mHover.face, [&](Index c) { hotEdges.push_back(m.cornerEdge(c)); });
+        std::sort(hotEdges.begin(), hotEdges.end());
         for (Index e = 0; e < m.edgeCapacity(); ++e)
             if (m.edgeValid(e))
             {
                 const bool hot = (here && e == mHover.edge && mDrag == Drag::None && !shift && !del) ||
-                                 std::find(hotEdges.begin(), hotEdges.end(), e) != hotEdges.end();
+                                 (!hotEdges.empty() && std::binary_search(hotEdges.begin(), hotEdges.end(), e));
                 pushRetopoEdge(s, glm::vec3(world(m.edgePoint(e, 0))), glm::vec3(world(m.edgePoint(e, 1))),
                                hot ? kHotLinear : glm::vec4(0.6f, 0.6f, 0.6f, 1.0f), hot);
             }
@@ -1359,22 +1539,38 @@ void RetopoDrawTool::draw(render::FrameState& s, OverlayPainter& p, const ViewIn
         }
 
         auto screen = projectPoints(view);
-        if (mDrag == Drag::Tweak && mMergeTarget < screen.size() && screen[mMergeTarget])
+        const Index meeting = mPlaneSnap ? mDragPoint : mMergeTarget;
+        if (mDrag == Drag::Tweak && meeting < screen.size() && screen[meeting])
         {
             std::vector<QPointF> ring;
             for (int k = 0; k < 32; ++k)
             {
                 double a = k / 32.0 * 6.283185307179586;
-                ring.push_back(*screen[mMergeTarget] + QPointF(std::cos(a), std::sin(a)) * 10.0);
+                ring.push_back(*screen[meeting] + QPointF(std::cos(a), std::sin(a)) * 10.0);
             }
             p.polyline(ring, 2.0f, kHotColor, true);
         }
-        for (Index i = 0; i < screen.size(); ++i)
-            if (screen[i])
+        // Points draw on the GPU, a light dot under a dark one; thousands of overlay discs were most of the frame. The
+        // dark one is pulled further toward the camera (its unused selected size), so it lands on top.
+        if (mProjected.dots)
+        {
+            auto linear = [](const glm::vec4& c) { return glm::vec4(srgbToLinear(c.r), srgbToLinear(c.g), srgbToLinear(c.b), c.a); };
+            const float dpr = float(p.dpr());
+            render::PointDraw rim, fill;
+            rim.cloud = fill.cloud = mProjected.dots;
+            rim.colors[render::PointDraw::Normal] = linear(kVertexRim);
+            fill.colors[render::PointDraw::Normal] = linear(kVertexFill);
+            rim.size = rim.selectedSize = 8.0f * dpr;
+            fill.size = 5.0f * dpr;
+            fill.selectedSize = 10.0f * dpr;
+            s.points.push_back(std::move(rim));
+            s.points.push_back(std::move(fill));
+        }
+        for (Index i : {mHover.point, mDrag == Drag::Tweak ? mDragPoint : kInvalid})
+            if (i < screen.size() && screen[i] && ((here && i == mHover.point && !del) || (mDrag == Drag::Tweak && i == mDragPoint)))
             {
-                bool hot = (here && i == mHover.point && !del) || (mDrag == Drag::Tweak && i == mDragPoint);
-                p.disc(*screen[i], hot ? 6.0f : 4.0f, hot ? kHotColor : kVertexRim, 16);
-                p.disc(*screen[i], hot ? 3.5f : 2.5f, hot ? kHotColor : kVertexFill, 12);
+                p.disc(*screen[i], 6.0f, kHotColor, 16);
+                p.disc(*screen[i], 3.5f, kHotColor, 12);
             }
     }
 
@@ -1469,7 +1665,7 @@ ToolStatus RetopoDrawTool::status(Qt::KeyboardModifiers mods) const
     else if (ctrl && shift)
     {
         st.mode = "delete";
-        st.keys = {{"click", "delete edge, face, vertex or dot"}, {"+Alt click edge", "delete loop"}};
+        st.keys = {{"click", "delete edge, face, vertex or dot"}, {"double-click face", "delete its piece"}, {"+Alt click edge", "delete loop"}};
     }
     else if (shift)
     {
@@ -1492,6 +1688,7 @@ ToolStatus RetopoDrawTool::status(Qt::KeyboardModifiers mods) const
                    {"Ctrl+middle-drag", "move loop"},
                    {"Ctrl+Shift+middle-click mesh", "set reference"},
                    {"Ctrl+Shift-click", "delete"},
+                   {"Ctrl+Shift double-click face", "delete its piece"},
                    {"Ctrl+Shift+Alt-click edge", "delete loop"},
                    {"Backspace", "last dot"},
                    {"Esc", "exit"}};

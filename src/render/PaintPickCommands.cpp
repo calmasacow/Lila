@@ -175,7 +175,7 @@ std::vector<glm::dvec2> pointsArg(const json& pts, const char* what)
  */
 std::string selectionBuffer(Node& set, const std::string& layer)
 {
-    const tex::StackState st = tex::readStack(tex::readGraph(set), tex::readSettings(set));
+    const tex::StackState st = *tex::readStack(set);
     const tex::Layer* l = st.stack.find(layer);
     if (!l)
         throw CommandError("texSelectionMask: no layer " + layer);

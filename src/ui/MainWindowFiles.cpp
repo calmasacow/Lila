@@ -1,4 +1,5 @@
 #include "ui/MainWindowDetail.h"
+#include "ui/Apprentice.h"
 #include "ui/AchievementRules.h"
 #include "ui/BasicRenderer.h"
 #include "ui/SceneThumbs.h"
@@ -12,6 +13,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMimeData>
+#include <QPushButton>
 
 #include <set>
 
@@ -168,8 +170,13 @@ void MainWindow::reloadScene()
     if (io::modified())
     {
         bringToFront(this);
-        if (QMessageBox::question(this, "Reload Scene", "Discard unsaved changes and reload " + QString::fromStdString(io::displayName()) + " from disk?") !=
-            QMessageBox::Yes)
+        QMessageBox box(QMessageBox::Warning, "Reload Scene",
+                        QString::fromStdString(io::displayName()) + " has unsaved changes. Reloading it from disk loses them.", QMessageBox::Cancel, this);
+        QPushButton* discard = box.addButton("&Discard && Reload", QMessageBox::DestructiveRole);
+        box.setDefaultButton(QMessageBox::Cancel);
+        box.button(QMessageBox::Cancel)->setText("&Cancel");
+        box.exec();
+        if (box.clickedButton() != discard)
             return;
     }
     try
@@ -307,14 +314,29 @@ void MainWindow::startup(const std::vector<io::recovery::Session>& stale, bool s
         return;
     if (io::sceneTemplate::apply())
         mViewports->frameUnlessRestored();
+    std::string startChoice = firstRun ? firstRunStartChoice() : std::string();
+    // A user from before the start page (or whose first run restarted for the renderer) sees it once, when it has the
+    // day-one lesson to offer.
+    if (startChoice.empty() && interactive && !PrefStore::get().value<bool>("general", kStartPageShownPref, false) &&
+        apprentice::firstLessonInstalled())
+        startChoice = runStartPage(this);
+    if (startChoice == "lesson")
+    {
+        // The shelf's intro waits for the lesson, so a new user meets one thing at a time.
+        QTimer::singleShot(0, this, [] {
+            apprentice::startLesson(apprentice::kFirstLesson, true);
+            apprentice::afterLesson([] { FloatingShelf::introduce(); });
+        });
+        return;
+    }
     const bool welcome = PrefStore::get().value<bool>("general", kShowWelcomePref, true);
-    if (welcome || PrefStore::get().value<bool>("general", kShowRecentPref, true))
+    if (startChoice != "empty" && (welcome || PrefStore::get().value<bool>("general", kShowRecentPref, true)))
         showStartupDialog(welcome);
     if (!firstRun)
         return;
-    // The shelf comes up only once the welcome page is gone, so the two never compete.
+    // The shelf comes up only once the welcome page is gone (and any lesson it started), so the two never compete.
     if (mStartupDialog)
-        connect(mStartupDialog, &QDialog::finished, this, [] { FloatingShelf::introduce(); });
+        connect(mStartupDialog, &QDialog::finished, this, [] { apprentice::afterLesson([] { FloatingShelf::introduce(); }); });
     else
         FloatingShelf::introduce();
 }

@@ -1,3 +1,4 @@
+#include "core/Events.h"
 #include "curve/CurveNodes.h"
 #include "geo/Attribute.h"
 #include "geo/Mesh.h"
@@ -528,11 +529,38 @@ void onChange(scene::Change change, NodeId id)
     }
 }
 
+bool fireKind(const std::string& kind);
+std::set<std::string>& busy();
+
+/** Lila's events as callback kinds, "event:sceneNew": whatever made them happen, a script or the window. */
+void followEvents()
+{
+    static bool following = false;
+    if (std::exchange(following, true))
+        return;
+    for (int i = 0; i < int(events::Event::Count); ++i)
+        if (const events::Event e = events::Event(i); e != events::Event::AppIdle)
+            events::subscribe(e, [e](const events::EventData&) {
+                if (e == events::Event::TimeChanged)
+                    fireKind("time");
+                fireKind("event:" + std::string(events::name(e)));
+                // Nothing may reach Python once it is gone.
+                if (e == events::Event::Shutdown)
+                    callbacks().clear();
+            });
+    ops::addExecuteListener([](const ExecuteEvent& e) {
+        static const std::map<std::string, std::string, std::less<>> kinds = {{"newScene", "New"}, {"openScene", "Open"}, {"saveScene", "Save"}};
+        // cmds.file tells its own callbacks, and can be stopped by them.
+        if (const auto it = kinds.find(e.name); it != kinds.end() && !e.done && busy().empty())
+            fireKind("scene:Before" + it->second);
+    });
+}
+
 int addCallback(const std::string& kind, nb::callable fn, int64_t id, bool shape)
 {
     static const std::vector<std::string> kinds = {"nodeAdded", "nodeRemoved", "renamed",  "preRemoval", "destroyed", "attrChanged",
                                                    "attrAddedRemoved", "connection", "time"};
-    if (!kind.starts_with("scene:") && !kind.starts_with("check:") && std::ranges::find(kinds, kind) == kinds.end())
+    if (!kind.starts_with("scene:") && !kind.starts_with("check:") && !kind.starts_with("event:") && std::ranges::find(kinds, kind) == kinds.end())
         throw Unsupported("callback '" + kind + "'");
     static const Graph* listening = nullptr;
     if (listening != &graph())
@@ -542,6 +570,7 @@ int addCallback(const std::string& kind, nb::callable fn, int64_t id, bool shape
             lastNames()[n] = graph().node(n)->name();
         graph().addListener([](scene::Change c, NodeId n) { onChange(c, n); });
     }
+    followEvents();
     beforeDelete() = aboutToDelete;
     callbacks()[nextToken] = {kind, hold(fn), id > 0 ? objOf(id, shape).id : kNoNode, shape};
     return nextToken++;

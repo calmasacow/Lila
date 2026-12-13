@@ -1,4 +1,5 @@
 #include "core/PrefStore.h"
+#include "core/Aliases.h"
 
 #include "core/Log.h"
 #include "core/MainQueue.h"
@@ -503,6 +504,15 @@ json PrefStore::value(std::string_view file, std::string_view key, const json& f
     if (auto it = m->memo.find(memoKey); it != m->memo.end())
         return it->second.is_discarded() ? fallback : it->second;
     json found = valueUncached(file, key);
+    // A renamed pref: the user's value may still be stored under its old key.
+    if (found.is_discarded())
+        for (const std::string& old : aliases::oldNamesOf("pref", std::string(file) + ":" + std::string(key)))
+            if (const size_t colon = old.find(':'); colon != std::string::npos)
+            {
+                found = valueUncached(std::string_view(old).substr(0, colon), std::string_view(old).substr(colon + 1));
+                if (!found.is_discarded())
+                    break;
+            }
     auto& slot = m->memo[std::move(memoKey)];
     slot = std::move(found);
     return slot.is_discarded() ? fallback : slot;

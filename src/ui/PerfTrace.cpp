@@ -184,6 +184,7 @@ public:
         mZip = folder() / (stem + ".zip");
         mSeconds = recordingSeconds(seconds, fromCommand);
         mError.clear();
+        mCancelled = false;
         mSystemTracing = false;
         mOutput.clear();
         profiler::setAppInfo(appInfo());
@@ -212,6 +213,27 @@ public:
     }
 
     bool busy() const { return mState == State::Connecting || mState == State::Recording || mState == State::Saving; }
+    /** Whether a cancel can still stop it: before the recorder has finished and saving starts. */
+    bool cancellable() const { return mState == State::Connecting || mState == State::Recording; }
+    /** Stops the recording and throws away what it caught; the dialog goes back to ready. */
+    void cancel()
+    {
+        if (!cancellable())
+            return;
+        mCancelled = true;
+        mTick.stop();
+        if (mProcess && mProcess->state() != QProcess::NotRunning)
+            mProcess->kill();
+        if (mSystemTracing)
+            profiler::endSystemTracing();
+        mSystemTracing = false;
+        std::error_code ec;
+        fs::remove(mTrace, ec);
+        mState = State::Idle;
+        notify();
+    }
+    /** Whether the last recording was cancelled rather than never started. */
+    bool cancelled() const { return mCancelled && mState == State::Idle; }
     State state() const { return mState; }
     /** Catches up with the recorder when the main thread was too busy for the tick to see it connect. */
     void poll()
@@ -263,6 +285,9 @@ private:
 
     void finished(int code)
     {
+        // A cancelled recording's process ends here too; it already cleaned up.
+        if (mCancelled)
+            return;
         mTick.stop();
         if (mSystemTracing)
             profiler::endSystemTracing();
@@ -324,6 +349,7 @@ private:
     int mSeconds = kDefaultSeconds;
     std::string mError;
     bool mSystemTracing = false;
+    bool mCancelled = false;
 };
 
 #ifdef _WIN32
@@ -453,6 +479,11 @@ public:
         buttons->addButton(QDialogButtonBox::Close);
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
         connect(mRecord, &QPushButton::clicked, this, [this] {
+            if (Recorder::get().cancellable())
+            {
+                Recorder::get().cancel();
+                return;
+            }
             try
             {
                 Recorder::get().start(mSeconds->value());
@@ -468,8 +499,11 @@ public:
             fs::create_directories(folder(), ec);
             QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(folder().wstring())));
         });
-        connect(mCopy, &QPushButton::clicked, this,
-                [] { QApplication::clipboard()->setText(QString::fromStdWString(Recorder::get().zip().wstring())); });
+        connect(mCopy, &QPushButton::clicked, this, [this] {
+            QApplication::clipboard()->setText(QString::fromStdWString(Recorder::get().zip().wstring()));
+            mCopy->setText("Copied");
+            QTimer::singleShot(1500, mCopy, [copy = mCopy] { copy->setText("Copy Path"); });
+        });
         layout->addWidget(buttons);
 
         Recorder::get().onChange = [self = QPointer<TraceDialog>(this)] {
@@ -487,7 +521,9 @@ private:
     {
         const Recorder& r = Recorder::get();
         const State s = r.state();
-        mRecord->setEnabled(!r.busy());
+        // While it records, the same button cancels it.
+        mRecord->setText(r.cancellable() ? "Cancel" : "Record");
+        mRecord->setEnabled(!r.busy() || r.cancellable());
         mSeconds->setEnabled(!r.busy());
         mReveal->setVisible(s == State::Done);
         mCopy->setVisible(s == State::Done);
@@ -495,7 +531,7 @@ private:
         const QString file = QString::fromStdWString(r.zip().filename().wstring()).toHtmlEscaped();
         switch (s)
         {
-        case State::Idle: mStatus->setText(""); break;
+        case State::Idle: mStatus->setText(r.cancelled() ? "Recording cancelled. Nothing was saved." : ""); break;
         case State::Connecting:
             mProgress->setRange(0, 0);
             mStatus->setText("Starting the recorder...");

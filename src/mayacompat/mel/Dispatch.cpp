@@ -154,6 +154,15 @@ json take(const Command& c, const Flag& f, const std::vector<Item>& items, size_
             list.push_back(toJson(items[i++].value));
         return list;
     }
+    if (f.type == FlagType::Any && f.count > 1)
+    {
+        json list = json::array();
+        while (int(list.size()) < f.count && available(i))
+            list.push_back(scalar(f, items[i++]));
+        if (int(list.size()) != f.count)
+            throw CommandError(std::format("Flag '-{}' of {} must be passed {} arguments.", f.name, c.name, f.count));
+        return list;
+    }
     if (!wide)
         return scalar(f, items[i++]);
     json values = json::array();

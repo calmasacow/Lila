@@ -495,3 +495,33 @@ TEST_CASE("tex layers: a new paint layer points every channel and its mask at it
     auto out = evalSet("Wired", 4);
     REQUIRE(out.contains("baseColor"));
 }
+
+TEST_CASE("tex layers: the graph of a stack is laid out without overlaps, and nodes moved by hand stay put")
+{
+    run("newScene");
+    run("texCreateSet", {{"args", {"Tidy"}}, {"resolution", 4}});
+    auto graphNow = [] { return readGraph(setNode("Tidy")); };
+    run("texAddLayer", {{"args", {"Tidy", "paint"}}});
+    checkNoOverlap(graphNow());
+
+    const std::string fill = run("texAddLayer", {{"args", {"Tidy", "fill"}}})["id"];
+    run("texSetLayer", {{"args", {"Tidy", fill, {{"heightBlend", {{"enabled", true}}}, {"material", {{"height", 0.5}, {"roughness", 0.2}}}}}}});
+    run("texAddGenerator", {{"args", {"Tidy", fill, "genEdgeWear"}}});
+    run("texAddMask", {{"args", {"Tidy", fill, "levels"}}});
+    run("texAddLayer", {{"args", {"Tidy", "folder"}}});
+    const Graph tidy = graphNow();
+    checkNoOverlap(tidy);
+    for (const GNode& n : tidy.nodes)
+        if (n.name != "Output")
+            CHECK(n.position.x < tidy.node("Output")->position.x);
+
+    const glm::dvec2 spot(-900.0, 1234.0);
+    run("texMoveNodes", {{"args", {"Tidy"}}, {"positions", {{fill, {spot.x, spot.y}}}}});
+    const Graph moved = graphNow();
+    for (int i = 0; i < 2; ++i)
+        run("texAddLayer", {{"args", {"Tidy", "paint"}}});
+    const Graph after = graphNow();
+    for (const GNode& n : moved.nodes)
+        CHECK(after.node(n.name)->position == n.position);
+    checkNoOverlap(after);
+}

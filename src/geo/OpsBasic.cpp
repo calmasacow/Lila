@@ -876,6 +876,72 @@ bool isWingedPoint(const Mesh& mesh, Index p)
 }
 } // namespace
 
+namespace
+{
+/**
+ * Joins the two faces on e into one when they share more edges than e (joinFaces refuses that, as its result would
+ * repeat a point): every edge they share goes, and the edges and points left loose with them. kInvalid when what is
+ * left of their outlines isn't one simple loop.
+ */
+Index joinAlongShared(Mesh& mesh, Index e)
+{
+    Index f1 = kInvalid, f2 = kInvalid;
+    mesh.forEachEdgeCorner(e, [&](Index c) { (f1 == kInvalid ? f1 : f2) = mesh.cornerFace(c); });
+    if (f1 == kInvalid || f2 == kInvalid || f1 == f2)
+        return kInvalid;
+    const FaceCopy a = copyFace(mesh, f1), b = copyFace(mesh, f2);
+    // Directed outline edges of both faces; an edge one face runs one way and the other runs back is shared.
+    struct Step
+    {
+        Index from, to, corner;
+    };
+    std::vector<Step> steps;
+    for (const FaceCopy* fc : {&a, &b})
+        for (size_t i = 0; i < fc->points.size(); ++i)
+            steps.push_back({fc->points[i], fc->points[(i + 1) % fc->points.size()], fc->corners[i]});
+    std::vector<Step> outline;
+    std::vector<Index> shared;
+    for (const Step& s : steps)
+    {
+        const bool back = std::any_of(steps.begin(), steps.end(), [&](const Step& t) { return t.from == s.to && t.to == s.from; });
+        if (!back)
+            outline.push_back(s);
+        else if (const Index se = mesh.findEdge(s.from, s.to); se != kInvalid)
+            shared.push_back(se);
+    }
+    if (outline.size() < 3)
+        return kInvalid;
+    std::vector<Index> pts, corners;
+    Index at = outline.front().from;
+    for (size_t k = 0; k < outline.size(); ++k)
+    {
+        auto next = std::find_if(outline.begin(), outline.end(), [&](const Step& s) { return s.from == at; });
+        if (next == outline.end() || std::count_if(outline.begin(), outline.end(), [&](const Step& s) { return s.from == at; }) != 1)
+            return kInvalid;
+        pts.push_back(next->from);
+        corners.push_back(next->corner);
+        at = next->to;
+    }
+    if (at != outline.front().from)
+        return kInvalid;
+    std::vector<Index> sorted = pts;
+    std::sort(sorted.begin(), sorted.end());
+    if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end())
+        return kInvalid;
+    // Only the points inside the shared run go; the run's two ends are on the new outline.
+    std::vector<Index> sharedPoints;
+    for (Index se : shared)
+        for (int k = 0; k < 2; ++k)
+            if (Index q = mesh.edgePoint(se, k); std::find(pts.begin(), pts.end(), q) == pts.end())
+                sharedPoints.push_back(q);
+    mesh.removeFace(f1);
+    mesh.removeFace(f2);
+    const Index f = mesh.addFace(pts, f1, corners);
+    mesh.removeLoose(shared, sharedPoints);
+    return f;
+}
+} // namespace
+
 std::vector<Index> dissolveEdges(Mesh& mesh, std::span<const Index> edges, bool clean)
 {
     LILA_ZONE();
@@ -886,7 +952,9 @@ std::vector<Index> dissolveEdges(Mesh& mesh, std::span<const Index> edges, bool 
     {
         if (!mesh.edgeValid(e))
             continue;
-        const Index f = mesh.joinFaces(e);
+        Index f = mesh.joinFaces(e);
+        if (f == kInvalid)
+            f = joinAlongShared(mesh, e);
         if (f != kInvalid)
             faces.push_back(f);
     }

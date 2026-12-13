@@ -445,6 +445,12 @@ json nodeJson(const Graph& g, const Edges& e, NodeId id, bool hierarchy)
             }
             if (d.flags & AttrArray)
                 s["multi"] = true;
+            if (d.flags & AttrCode)
+                s["editor"] = type.registered().name == "pythonExpression" ? "expression" : "code";
+            else if (d.flags & AttrMultiline)
+                s["editor"] = "multiline";
+            else if (d.flags & AttrFont)
+                s["editor"] = "font";
             ins.push_back(std::move(s));
             if (components)
                 for (int c = 0; c < 3; ++c)

@@ -17,14 +17,6 @@ struct StorePush
 };
 static_assert(sizeof(StorePush) == 128);
 
-struct UvPush
-{
-    VkDeviceAddress dst;
-    uint32_t width, height;
-    float u0, v0;
-    uint32_t half, pad;
-};
-
 struct BlurPush
 {
     VkDeviceAddress src;
@@ -87,7 +79,7 @@ bool Evaluator::State::recordLoads(VulkanContext& vk, VkCommandBuffer cmd, std::
         VkPipelineLayout layout;
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, kernel(vk, "tex_uvfill.spv", "texUvFillCS", sizeof(UvPush), layout));
         const auto [w, h] = cur->sizes[b];
-        UvPush push{arena.address + offset[b] * kTexel, uint32_t(w), uint32_t(h), cur->inputs.uvOffset[0], cur->inputs.uvOffset[1], cur->half[b], 0};
+        UvPush push{arena.address + offset[b] * kTexel, uint32_t(w), uint32_t(h), cur->inputs.uvOffset[0], cur->inputs.uvOffset[1], cur->half[b], uint32_t(w), uint32_t(h), 0};
         vkCmdPushConstants(cmd, layout, kCompute, 0, sizeof(push), &push);
         vkCmdDispatch(cmd, uint32_t((w + 7) / 8), uint32_t((h + 7) / 8), 1);
         loadedVersion[b] = 0;

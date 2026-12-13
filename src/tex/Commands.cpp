@@ -15,6 +15,7 @@
 #include "tex/Evaluate.h"
 #include "tex/Expressions.h"
 #include "tex/Generators.h"
+#include "tex/GraphLayout.h"
 #include "tex/Interop.h"
 #include "tex/Layers.h"
 #include "tex/PainterImport.h"
@@ -396,29 +397,6 @@ bool parseSpecLink(const json& l, GLink& out)
     return false;
 }
 
-/** Columns by longest path from a source, for nodes the spec gave no position. */
-void layoutColumns(Graph& g, const std::set<std::string>& placed)
-{
-    std::map<std::string, int> depth;
-    std::function<int(const std::string&, int)> d = [&](const std::string& n, int guard) -> int {
-        if (auto it = depth.find(n); it != depth.end())
-            return it->second;
-        int best = 0;
-        if (guard < 256)
-            for (const GLink& l : g.links)
-                if (l.toNode == n)
-                    best = std::max(best, d(l.fromNode, guard + 1) + 1);
-        return depth[n] = best;
-    };
-    std::map<int, int> rows;
-    for (GNode& n : g.nodes)
-        if (!placed.contains(n.name))
-        {
-            int col = d(n.name, 0);
-            n.position = {double(col) * 240.0 - 600.0, double(rows[col]++) * 170.0};
-        }
-}
-
 /**
  * A set's graph from a compact spec ({nodes, links}), with a Material Output named Output added when the spec has none.
  * Every problem goes to errors, each naming the valid choices, so one call reports them all.
@@ -429,7 +407,7 @@ Graph graphFromSpec(const json& spec, const std::string& setName, const SetSetti
     g.name = setName;
     g.description = spec.value("description", std::string());
     const ChannelList extra = extraChannels(s);
-    std::set<std::string> placed;
+    layout::Positions placed;
     const json nodes = spec.value("nodes", json::array());
     if (!nodes.is_array())
         errors.push_back("nodes must be a list");
@@ -472,7 +450,7 @@ Graph graphFromSpec(const json& spec, const std::string& setName, const SetSetti
         if (auto p = nj.find("position"); p != nj.end() && p->is_array() && p->size() == 2)
         {
             n.position = {(*p)[0].get<double>(), (*p)[1].get<double>()};
-            placed.insert(n.name);
+            placed[n.name] = n.position;
         }
         g.nodes.push_back(n);
         GNode& stored = g.nodes.back();
@@ -562,7 +540,8 @@ Graph graphFromSpec(const json& spec, const std::string& setName, const SetSetti
     }
     if (gn::hasCycle(gn::withPortalLinks(g.nodes, g.links)))
         errors.push_back("the links make a cycle");
-    layoutColumns(g, placed);
+    layout::arrange(g);
+    layout::keep(g, placed);
     return g;
 }
 } // namespace

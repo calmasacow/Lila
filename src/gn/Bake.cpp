@@ -4,6 +4,7 @@
 #include "gn/GeometryIO.h"
 #include "gn/Gn.h"
 #include "gn/NodesCommon.h"
+#include "gn/Stateful.h"
 #include "gn/Zones.h"
 
 #include "core/Paths.h"
@@ -276,6 +277,12 @@ void registerBakeCommands()
                 {
                     if (animation)
                         g.setTime(scene::anim::secondsOf(double(f)), false);
+                    // A simulation publishes a frame's state after an evaluation at it; capture once it has.
+                    for (int pass = 0; pass < 4 && !simulationStateReady(mod, g.time()); ++pass)
+                    {
+                        g.touch(mod);
+                        g.evaluate();
+                    }
                     capture.got = false;
                     g.touch(mod);
                     g.evaluateUpstream({scene::modifiers::meshOf(g, mod)});

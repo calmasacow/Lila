@@ -41,6 +41,7 @@ constexpr const char* kQualityPref = "/topology/qualityOverlay";
 constexpr const char* kXrayPref = "/topology/xrayReference";
 constexpr float kXrayOpacity = 0.35f;
 constexpr const char* kReferenceWirePref = "/topology/referenceWire";
+constexpr const char* kShowGuidesPref = "/topology/showGuides";
 constexpr const char* kEvenSizePref = "/topology/relax/evenSize";
 constexpr const char* kSquarenessPref = "/topology/relax/squareness";
 constexpr const char* kStiffnessPref = "/topology/relax/stiffness";
@@ -1078,6 +1079,25 @@ bool TopologyTool::mouseMove(QMouseEvent* e, const ViewInfo& view)
     return true;
 }
 
+void TopologyTool::catchUpStroke(QPointF to, const ViewInfo& view)
+{
+    if (mStrokePx.size() < 2 || pencilLazyRadius() <= 0.0 ||
+        (mMode != TopoMode::Stroke && mMode != TopoMode::Patch && mMode != TopoMode::Strip))
+        return;
+    const QPointF from = mStrokePx.back();
+    const int steps = std::max(1, int(distPx(from, to) / 4.0));
+    for (int k = 1; k <= steps; ++k)
+    {
+        const QPointF at = from + (to - from) * (double(k) / steps);
+        mStrokePx.push_back(at);
+        if (glm::dvec3 hit; surfaceHit(at, view, hit))
+        {
+            mStroke.push_back(hit);
+            mStrokeHitPx.push_back(mStrokePx.size() - 1);
+        }
+    }
+}
+
 bool TopologyTool::mouseRelease(QMouseEvent* e, const ViewInfo& view)
 {
     mCursor = e->position();
@@ -1089,7 +1109,10 @@ bool TopologyTool::mouseRelease(QMouseEvent* e, const ViewInfo& view)
     case Drag::RelaxBrush:
     case Drag::RelaxPoint: commitRelax(); break;
     case Drag::Stroke:
-    case Drag::Erase: finishStroke(view, drag == Drag::Erase); break;
+        catchUpStroke(e->position(), view);
+        finishStroke(view, false);
+        break;
+    case Drag::Erase: finishStroke(view, true); break;
     case Drag::Line: commitCylinderLine(mPressPx, e->position(), view); break;
     case Drag::Knot:
     case Drag::Pull:
@@ -1176,6 +1199,15 @@ bool TopologyTool::wheel(QWheelEvent* e, const ViewInfo& view)
             const int knot = pickKnot(px, view, &knotConstruct, 200.0);
             if (knot < 0)
                 return true;
+            if (const retopo::ConstructRecord* rec = record(knotConstruct); ctrl && rec && rec->spec.value("wedgeCorners", false))
+            {
+                const int count = std::clamp(rec->spec.value("wedgeSubdivisions", 0) + notches, 0, 50);
+                editConstruct(knotConstruct, [&](json& spec) { spec["wedgeSubdivisions"] = count; });
+                mReadout = std::to_string(count) + " wedge edges";
+                mReadoutUntil = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() + 1.5;
+                QTimer::singleShot(1600, [] { viewportTools::requestRedraw(); });
+                return true;
+            }
             // Loops: extra points packed in round the knot, such as more edges out of a mouth corner.
             editConstruct(knotConstruct, [&](json& spec) {
                 const size_t n = spec["knots"].size();
@@ -1235,7 +1267,14 @@ bool TopologyTool::wheel(QWheelEvent* e, const ViewInfo& view)
     }
     mWheelId = id;
     mWheelAt = now;
-    return wheelConstruct(id, notches, alt, px, view);
+    const bool changed = wheelConstruct(id, notches, alt, px, view);
+    if (changed)
+    {
+        mReadout = wheelReadout(id, alt);
+        mReadoutUntil = now + 1.5;
+        QTimer::singleShot(1600, [] { viewportTools::requestRedraw(); });
+    }
+    return changed;
 }
 
 int TopologyTool::wheelTarget(QPointF px, const ViewInfo& view) const
@@ -1468,6 +1507,14 @@ void setXrayReference(bool on)
     viewportTools::requestRedraw();
 }
 
+bool showGuides() { return PrefStore::get().value<bool>("general", kShowGuidesPref, true); }
+
+void setShowGuides(bool on)
+{
+    PrefStore::get().set("general", kShowGuidesPref, on);
+    viewportTools::requestRedraw();
+}
+
 bool referenceWire() { return PrefStore::get().value<bool>("general", kReferenceWirePref, false); }
 
 void setReferenceWire(bool on)
@@ -1582,6 +1629,8 @@ void drawVisiblePolyline(OverlayPainter& p, const ViewInfo& view, const std::vec
 
 void TopologyTool::drawGuides(OverlayPainter& p, const ViewInfo& view) const
 {
+    if (!showGuides() && mMode != TopoMode::Pencil)
+        return;
     drawRetopoGuides(
         p, view, mGuides,
         [this](const glm::dvec3& w) { return mSymmetry ? std::vector<glm::dvec3>{mSymmetry->reflect(w)} : std::vector<glm::dvec3>{}; },
@@ -1788,6 +1837,7 @@ ToolStatus TopologyTool::status() const
                 .keys = {{"drag knot", "move"},
                          {"double-click knot", "corner"},
                          {"Shift-wheel knot", "points there"},
+                         {"Ctrl+Shift-wheel", "wedge subdivisions"},
                          {"Ctrl-wheel", "points round"},
                          {"Ctrl+Alt-wheel", "rings"}}};
     case TopoMode::Cap:
@@ -1823,6 +1873,9 @@ void TopologyTool::draw(render::FrameState& s, OverlayPainter& p, const ViewInfo
     drawGuides(p, view);
     drawConstructs(s, p, view, here);
     drawQuality(p, view);
+    if (here && !mReadout.empty() &&
+        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() < mReadoutUntil)
+        p.label(mCursor + QPointF(18.0, -14.0), QString::fromStdString(mReadout));
 
     if (here && !mStrokePx.empty() && (mDrag == Drag::Stroke || mDrag == Drag::Erase) && mMode != TopoMode::Region)
     {
@@ -1846,6 +1899,11 @@ void TopologyTool::draw(render::FrameState& s, OverlayPainter& p, const ViewInfo
         }
     if (here && mDrag == Drag::Stroke && mMode == TopoMode::Loops)
         drawLoopPreview(p, view);
+    // The border point the stroke would join if it ended here.
+    if (here && mDrag == Drag::Stroke && (mMode == TopoMode::Stroke || mMode == TopoMode::Patch))
+        if (Index join = pickBorderPoint(mCursor, view); join != kInvalid)
+            if (auto sp = view.project(pointWorld(join)))
+                p.disc(*sp, 5.5f, kHotColor, 12);
     if (here && mDrag == Drag::Stroke && pencilLazyRadius() > 0.0)
     {
         p.line(mLazyPx, mCursor, 1.0f, kTopoBrush);
@@ -2052,6 +2110,16 @@ void registerTopologyActions()
         .keywords = {"xray", "x-ray", "see-through", "transparent", "ghost"},
     });
     actions::add({
+        .id = "topo.showGuides",
+        .label = "Show Guides",
+        .category = "Topology",
+        .run = [] { setShowGuides(!showGuides()); },
+        .doc = "Shows the Pencil guides while a topology tool runs. The Pencil shows them either way.",
+        .python = "lila.prefs.set(\"general\", \"/topology/showGuides\", False)",
+        .checked = [] { return showGuides(); },
+        .keywords = {"guides", "pencil", "hide", "show", "lines", "planning"},
+    });
+    actions::add({
         .id = "topo.referenceWire",
         .label = "Reference Wireframe",
         .category = "Topology",
@@ -2073,6 +2141,26 @@ void registerTopologyActions()
         },
         .doc = "Auto retopologises the area marked with Auto Region and stitches it to the retopo faces around it.",
         .python = "lila.ui.run_action(\"topo.runRegion\")",
+    });
+    actions::add({
+        .id = "topo.fillRest",
+        .label = "Fill Rest",
+        .category = "Topology",
+        .run = [] {
+            std::optional<retopo::RetopoDrawTargets> t = retopoSession();
+            scene::Node* n = t ? findNode(t->retopo) : nullptr;
+            if (!n)
+            {
+                log::warn("Fill Rest: start a retopo mesh on a reference first");
+                return;
+            }
+            runUiWithOptions("retopoFillRest", {{"mesh", n->path()}});
+        },
+        .doc = "Quad Remeshes the reference around the retopo faces you built, with Quad Remesh's settings. The remesh follows the "
+               "Pencil guides and is welded to your faces along their borders.",
+        .python = "retopoFillRest()",
+        .command = "retopoFillRest",
+        .keywords = {"auto", "fill", "remaining", "rest", "finish", "complete", "uncovered", "region"},
     });
 }
 } // namespace lila::ui

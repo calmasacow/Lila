@@ -18,6 +18,7 @@
 #include "ui/Deletion.h"
 #include "ui/AnimatedSend.h"
 #include "ui/CodeEdit.h"
+#include "ui/ExpressionEdit.h"
 #include "ui/DockSidebar.h"
 #include "ui/Icons.h"
 #include "ui/SpinScrub.h"
@@ -2241,6 +2242,8 @@ void NodeEditor::rebuildSidePanel()
                 form->addRow(pretty(id), l);
                 continue;
             }
+            const std::string editor = s.value("editor", "");
+            const bool wide = editor == "code" || editor == "expression" || editor == "multiline";
             auto* row = new QWidget(panel);
             auto* h = new QHBoxLayout(row);
             h->setContentsMargins(0, 0, 0, 0);
@@ -2254,8 +2257,16 @@ void NodeEditor::rebuildSidePanel()
             }
             else
             {
-                QWidget* ed = valueEditor(row, type, value, [backend = mBackend, group, nodeName, id](json v) { setFromField(*backend, args({group, nodeName + "." + id, v})); },
-                                          s.value("default", json()), s.value("editor", ""));
+                auto set = [backend = mBackend, group, nodeName, id](json v) { setFromField(*backend, args({group, nodeName + "." + id, v})); };
+                QWidget* ed = nullptr;
+                if (const scene::Node* n = editor == "expression" ? scene::Graph::current().find(nodeName) : nullptr)
+                {
+                    CodeEdit* box = expressionCodeEdit(row, n->id(), true);
+                    QObject::connect(box, &CodeEdit::applied, box, [set](const QString& t) { set(t.toStdString()); });
+                    ed = box;
+                }
+                else
+                    ed = valueEditor(row, type, value, set, s.value("default", json()), editor);
                 applyLimits(ed, s);
                 h->addWidget(ed, 1);
             }
@@ -2270,7 +2281,13 @@ void NodeEditor::rebuildSidePanel()
             if (json def = s.value("default", json()); !def.is_null() && !value.is_null())
                 onMiddleClickReset(label, [backend = mBackend, group, nodeName, id, def] { runVerb(*backend, "SetValue", args({group, nodeName + "." + id, def})); },
                                    QString::fromStdString(valueReset::describe(def)), row);
-            form->addRow(label, row);
+            if (wide)
+            {
+                form->addRow(label);
+                form->addRow(row);
+            }
+            else
+                form->addRow(label, row);
         }
         lay->addLayout(form);
         for (const json& list : node->value("itemLists", json::array()))

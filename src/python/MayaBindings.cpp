@@ -82,6 +82,26 @@ json callPython(const std::shared_ptr<PyObject>& fn, const mayacompat::Call& cal
 void bindOm(nb::module_& r);
 void bindMel(nb::module_& r);
 
+/** The word register() takes for a flag's type. */
+const char* flagWord(mayacompat::FlagType t)
+{
+    using T = mayacompat::FlagType;
+    switch (t)
+    {
+    case T::Bool: return "bool";
+    case T::Int: return "int";
+    case T::Float: return "float";
+    case T::String: return "string";
+    case T::Vec3: return "vec3";
+    case T::Tuple: return "tuple";
+    case T::Range: return "range";
+    case T::List: return "list";
+    case T::Any: return "any";
+    case T::Script: return "script";
+    }
+    return "any";
+}
+
 /** _lila.maya: the Maya Compatibility command table the maya package wraps. */
 void bindMaya(nb::module_& m)
 {
@@ -101,7 +121,7 @@ void bindMaya(nb::module_& m)
         {
             nb::list flags;
             for (const mayacompat::Flag& f : c->flags)
-                flags.append(nb::make_tuple(f.name, f.shortName, int(f.modes), f.multi));
+                flags.append(nb::make_tuple(f.name, f.shortName, int(f.modes), f.multi, flagWord(f.type), f.count, f.queryValue));
             out[c->name.c_str()] = flags;
         }
         return out;

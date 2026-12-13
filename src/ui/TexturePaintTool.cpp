@@ -1752,8 +1752,12 @@ public:
             mLimitGroup->addItem("Any");
             const std::string setName = currentTextureSet();
             if (scene::Node* set = setName.empty() ? nullptr : tex::findSet(scene::Graph::current(), setName))
-                for (const auto& [name, g] : tex::readSettings(*set).faceGroups.items())
+            {
+                // Held: items() only refers to the settings it iterates.
+                const tex::SetSettings settings = tex::readSettings(*set);
+                for (const auto& [name, g] : settings.faceGroups.items())
                     mLimitGroup->addItem(QString::fromStdString(name));
+            }
             mLimitGroup->setCurrentText(QString::fromStdString(s.limits.value("group", std::string("Any"))));
         }
         {
@@ -1762,8 +1766,12 @@ public:
             mViews->addItem("Current");
             const std::string setName = currentTextureSet();
             if (scene::Node* set = setName.empty() ? nullptr : tex::findSet(scene::Graph::current(), setName))
-                for (const auto& [name, v] : tex::readSettings(*set).projectionViews.items())
+            {
+                // Held: items() only refers to the settings it iterates.
+                const tex::SetSettings settings = tex::readSettings(*set);
+                for (const auto& [name, v] : settings.projectionViews.items())
                     mViews->addItem(QString::fromStdString(name));
+            }
         }
         mSelectMode->setCurrent(s.selectMode == "polygon" ? 1 : s.selectMode == "rect" ? 2 : 0);
         mReveal->setText(s.revealImage.empty() ? QString("None") : QFileInfo(QString::fromStdString(s.revealImage)).completeBaseName());
@@ -1781,8 +1789,12 @@ public:
             mGroups->clear();
             const std::string setName = currentTextureSet();
             if (scene::Node* set = setName.empty() ? nullptr : tex::findSet(scene::Graph::current(), setName))
-                for (const auto& [name, g] : tex::readSettings(*set).faceGroups.items())
+            {
+                // Held: items() only refers to the settings it iterates.
+                const tex::SetSettings settings = tex::readSettings(*set);
+                for (const auto& [name, g] : settings.faceGroups.items())
                     mGroups->addItem(QString::fromStdString(name));
+            }
             mGroups->setCurrentText(keep);
             mLock->setChecked(s.lockedGroups.contains(mGroups->currentText().toStdString()));
             mLock->setEnabled(mGroups->count() > 0);
@@ -2580,7 +2592,7 @@ public:
         if (mGradientDrag)
         {
             mGradientTo = e->position();
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
             return true;
         }
         if (mBufferDrag != BufferDrag::None)
@@ -2600,28 +2612,30 @@ public:
             if (mOver && mOver->set != kNoNode)
                 sweepFill(*mOver);
             updateFillHover();
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
             return true;
         }
         if (mFillPress && (e->buttons() & Qt::LeftButton))
         {
             mMarqueeTo = e->position();
             mMarquee = mMarquee || (mMarqueeTo - mMarqueeFrom).manhattanLength() > 4;
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
             return true;
         }
         if (e->buttons() == Qt::NoButton)
         {
             mOver = pick(mHover, view);
-            if (mOver && mOver->set != kNoNode && mOver->set != mWarmedSet)
+            if (mOver && mOver->set != kNoNode && (mOver->set != mWarmedSet || mOver->paint.get() != mWarmedMesh))
                 if (scene::Node* set = scene::Graph::current().node(mOver->set))
                 {
-                    mWarmedSet = set->id();
-                    warmGraph(*set);
+                    if (mOver->paint.get() != std::exchange(mWarmedMesh, mOver->paint.get()))
+                        rp::prewarmTarget(scene::Graph::current(), *set, mOver->meshPath);
+                    if (mOver->set != std::exchange(mWarmedSet, set->id()))
+                        warmGraph(*set);
                 }
             updateFillHover();
         }
-        viewportTools::requestRedraw();
+        viewportTools::requestFrame();
         return false;
     }
 
@@ -3999,7 +4013,7 @@ private:
         }
         mRecord.dabs.insert(mRecord.dabs.end(), mPending.begin(), mPending.end());
         mPending.clear();
-        viewportTools::requestRedraw();
+        viewportTools::requestFrame();
     }
 
     /** How many meshes strokes reach, for the status line: the selected ones, else all. */
@@ -4894,6 +4908,8 @@ private:
     QPointer<TexturePaintPanel> mPanel;
     /** The set the hover last compiled the next graph for. */
     NodeId mWarmedSet = kNoNode;
+    /** The paint mesh last warmed up, for telling it apart only: a new or edited mesh under the cursor is warmed again. */
+    const void* mWarmedMesh = nullptr;
     /** Fill: the region a click fills, on the hovered mesh, and the press waiting to become a click or a box. */
     std::vector<uint32_t> mFillTris;
     std::shared_ptr<const tp::PaintMesh> mFillPaint;

@@ -11,6 +11,7 @@
 #include "ui/DockSidebar.h"
 #include "ui/MenuSearch.h"
 #include "ui/Panels.h"
+#include "ui/QtLayoutState.h"
 #include "ui/Icons.h"
 #include "ui/Layouts.h"
 #include "ui/MenuContext.h"
@@ -569,9 +570,13 @@ void LayoutController::applyColumns(const json& columns)
 
 bool restoreDockState(QMainWindow* window, const QByteArray& state)
 {
+    // Qt frees the layout's items here, and mid-drag its drop preview still holds them.
+    if (dockDragActive())
+        return false;
     QLayout* layout = window->layout();
     const bool enabled = layout->isEnabled();
     layout->setEnabled(false);
+    forgetRestoredState(window);
     const bool ok = window->restoreState(state);
     layout->setEnabled(enabled);
     layout->activate();

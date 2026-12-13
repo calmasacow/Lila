@@ -124,6 +124,23 @@ TEST_CASE("ops: delete")
     CHECK(c3.numPoints() == 7);
 }
 
+TEST_CASE("ops: dissolving an edge between faces that share two edges joins them")
+{
+    // A quad and a pentagon sharing the edges 1-2 and 2-3: joining across one would repeat point 2.
+    Mesh m;
+    for (glm::dvec3 p : {glm::dvec3(0, 0, 0), glm::dvec3(1, 0, 0), glm::dvec3(1, 1, 0), glm::dvec3(0, 1, 0), glm::dvec3(1, 2, 0), glm::dvec3(2, 1, 0)})
+        m.addPoint(p);
+    REQUIRE(m.addFace({0, 1, 2, 3}) != kInvalid);
+    REQUIRE(m.addFace({1, 5, 4, 3, 2}) != kInvalid);
+    const Index e = m.findEdge(1, 2);
+    REQUIRE(e != kInvalid);
+    std::vector<Index> faces = dissolveEdges(m, std::vector<Index>{e}, false);
+    CHECK(m.numFaces() == 1);
+    CHECK(faces.size() == 1);
+    CHECK(m.faceSize(faces.front()) == 5);
+    CHECK_FALSE(m.pointValid(2));
+}
+
 TEST_CASE("ops: extrude")
 {
     Mesh cube = makeCube();

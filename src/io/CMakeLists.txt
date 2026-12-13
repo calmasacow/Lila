@@ -11,7 +11,8 @@ lila_module(lila_io Scene
     ScenePreview.cpp
     ExportOnSave.cpp
     FileTranslators.cpp
-    FileTypes.cpp)
+    FileTypes.cpp
+    UndoRecord.cpp)
 
 find_package(zstd CONFIG REQUIRED)
 target_link_libraries(lila_io PUBLIC lila_scene PRIVATE zstd::libzstd)

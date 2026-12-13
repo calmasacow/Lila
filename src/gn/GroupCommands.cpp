@@ -1,6 +1,7 @@
 #include "gn/CommandArgs.h"
 #include "gn/Exec.h"
 #include "gn/Gn.h"
+#include "gn/NodeLayout.h"
 
 #include "ops/Command.h"
 #include "core/Paths.h"
@@ -569,33 +570,6 @@ std::vector<std::pair<std::string, std::string>> specLinks(const json& links, Sp
     return out;
 }
 
-/** Lays nodes out in columns by their longest path from a source, for specs without positions. */
-void autoLayout(Group& g, const std::set<std::string>& placed)
-{
-    std::map<std::string, int> depth;
-    std::function<int(const std::string&, int)> d = [&](const std::string& n, int guard) -> int {
-        if (auto it = depth.find(n); it != depth.end())
-            return it->second;
-        if (guard > 256)
-            return 0;
-        int best = 0;
-        for (const GLink& l : g.links)
-            if (l.toNode == n)
-                best = std::max(best, d(l.fromNode, guard + 1) + 1);
-        depth[n] = best;
-        return best;
-    };
-    std::map<int, int> rows;
-    for (GNode& n : g.nodes)
-    {
-        if (placed.contains(n.name))
-            continue;
-        int col = d(n.name, 0);
-        int row = rows[col]++;
-        n.position = {double(col) * 260.0 - 300.0, double(row) * 180.0};
-    }
-}
-
 /** Builds a group from a spec. Problems are collected rather than thrown one at a time. */
 Group buildFromSpec(const json& spec, SpecError& err, std::map<std::string, json>& available)
 {
@@ -654,7 +628,7 @@ Group buildFromSpec(const json& spec, SpecError& err, std::map<std::string, json
         g.outputs.push_back(std::move(o));
     }
 
-    std::set<std::string> placed;
+    layout::Positions placed;
     bool hasIn = false, hasOut = false;
     for (const json& nj : spec.value("nodes", json::array()))
     {
@@ -695,7 +669,7 @@ Group buildFromSpec(const json& spec, SpecError& err, std::map<std::string, json
         if (auto p = nj.find("position"); p != nj.end() && p->is_array() && p->size() == 2)
         {
             n.position = {(*p)[0].get<double>(), (*p)[1].get<double>()};
-            placed.insert(n.name);
+            placed[n.name] = n.position;
         }
         json values = json::object();
         for (const char* key : {"props", "values"})
@@ -803,7 +777,8 @@ Group buildFromSpec(const json& spec, SpecError& err, std::map<std::string, json
         if (!plan->error.empty())
             err.add(plan->error);
     }
-    autoLayout(g, placed);
+    layout::arrange(g);
+    layout::keep(g, placed);
     return g;
 }
 

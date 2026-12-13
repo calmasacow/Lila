@@ -135,7 +135,6 @@ json buildTogether(const std::vector<Node*>& meshes, const std::vector<Node*>& c
     json nodes = json::array({
         {{"name", "Solver"},
          {"type", "RigidBodySolver"},
-         {"position", json::array({900, 0})},
          {"values",
           {{"gravity", v3({0, -981, 0})}, {"ground", true}, {"groundHeight", floor}, {"density", p.density}, {"friction", p.friction},
            {"bounce", p.bounce}, {"blastSpeed", 0.0}}}},
@@ -147,12 +146,11 @@ json buildTogether(const std::vector<Node*>& meshes, const std::vector<Node*>& c
     {
         const std::string id = identifier(meshes[k]->name());
         const std::string info = "Info_" + id, fracture = "Fracture_" + id, anchorNode = "Anchor_" + id;
-        const double y = double(k) * 260.0;
         inputs.push_back({{"name", id + "_pieces"}, {"type", "int"}, {"default", a.get<int64_t>("pieces", p.pieces)}, {"min", 1}, {"softMax", 500},
                           {"label", meshes[k]->name() + " Pieces"}, {"panel", "Pieces"}, {"description", "Roughly how many pieces " + meshes[k]->name() + " breaks into."}});
-        nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"position", json::array({0, y})},
+        nodes.push_back({{"name", info}, {"type", "ObjectInfo"},
                          {"props", {{"object", meshes[k]->name()}, {"transformSpace", "world"}}}});
-        nodes.push_back({{"name", fracture}, {"type", "Fracture"}, {"position", json::array({250, y})}, {"props", {{"material", p.material}}},
+        nodes.push_back({{"name", fracture}, {"type", "Fracture"}, {"props", {{"material", p.material}}},
                          {"values", {{"impactFocus", 0.0}}}});
         links.push_back(info + ".geometry -> " + fracture + ".mesh");
         links.push_back("GroupInput." + id + "_pieces -> " + fracture + ".pieces");
@@ -162,7 +160,7 @@ json buildTogether(const std::vector<Node*>& meshes, const std::vector<Node*>& c
         std::string linkEnd = fracture + ".links";
         if (anchor && bounds[k].min.y <= floor + 1.0)
         {
-            nodes.push_back({{"name", anchorNode}, {"type", "AnchorPieces"}, {"position", json::array({450, y + 80})},
+            nodes.push_back({{"name", anchorNode}, {"type", "AnchorPieces"},
                              {"values", {{"height", floor}, {"tolerance", 1.0}}}});
             links.push_back(fracture + ".pieces -> " + anchorNode + ".pieces");
             links.push_back(fracture + ".links -> " + anchorNode + ".links");
@@ -175,7 +173,7 @@ json buildTogether(const std::vector<Node*>& meshes, const std::vector<Node*>& c
     for (size_t k = 1; k < ends.size(); ++k)
     {
         const std::string join = "Join" + std::to_string(k);
-        nodes.push_back({{"name", join}, {"type", "JoinPieces"}, {"position", json::array({650, double(k) * 120.0})}});
+        nodes.push_back({{"name", join}, {"type", "JoinPieces"}});
         links.push_back(joined.first + " -> " + join + ".pieces");
         links.push_back(joined.second + " -> " + join + ".links");
         links.push_back(ends[k].first + " -> " + join + ".pieces2");
@@ -186,12 +184,12 @@ json buildTogether(const std::vector<Node*>& meshes, const std::vector<Node*>& c
     links.push_back(joined.second + " -> Solver.links");
     if (!colliders.empty())
     {
-        nodes.push_back({{"name", "Colliders"}, {"type", "JoinGeometry"}, {"position", json::array({650, -260})}});
+        nodes.push_back({{"name", "Colliders"}, {"type", "JoinGeometry"}});
         links.push_back("Colliders.geometry -> Solver.colliders");
         for (size_t k = 0; k < colliders.size(); ++k)
         {
             const std::string info = "Collider_" + identifier(colliders[k]->name());
-            nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"position", json::array({400, -260 - double(k) * 120.0})},
+            nodes.push_back({{"name", info}, {"type", "ObjectInfo"},
                              {"props", {{"object", colliders[k]->name()}, {"transformSpace", "world"}}}});
             links.push_back(info + ".geometry -> Colliders.geometry");
         }

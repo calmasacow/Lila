@@ -655,9 +655,9 @@ json runCliffExtrude(const Args& a)
         settings["custom"] = custom;
         settings["profile"] = "custom";
     }
-    json nodes = json::array({{{"name", "Curve"}, {"type", "ObjectInfo"}, {"position", json::array({-400, 0})}, {"props", {{"object", cn->path()}, {"transformSpace", "world"}}}},
-                              {{"name", "Terrain"}, {"type", "ObjectInfo"}, {"position", json::array({-400, 140})}, {"props", {{"object", t.mesh->path()}, {"transformSpace", "world"}}}},
-                              {{"name", "Wall"}, {"type", "TerrainCliffWall"}, {"position", json::array({0, 0})},
+    json nodes = json::array({{{"name", "Curve"}, {"type", "ObjectInfo"}, {"props", {{"object", cn->path()}, {"transformSpace", "world"}}}},
+                              {{"name", "Terrain"}, {"type", "ObjectInfo"}, {"props", {{"object", t.mesh->path()}, {"transformSpace", "world"}}}},
+                              {{"name", "Wall"}, {"type", "TerrainCliffWall"},
                                {"props", {{"curve", "Curve"}, {"terrain", "Terrain"}, {"settings", settings.dump()}}}}});
     json links = json::array({"Wall.geometry -> GroupOutput.geometry"});
     const std::string groupName = name + "_Wall";
@@ -795,15 +795,14 @@ json runCliffKit(const Args& a)
                      {"gap", a.get<double>("gap", 150.0)},
                      {"seed", a.get<int64_t>("seed", 1)}};
     json names = json::array();
-    json nodes = json::array({{{"name", "Terrain"}, {"type", "ObjectInfo"}, {"position", json::array({-400, 0})}, {"props", {{"object", t.mesh->path()}, {"transformSpace", "world"}}}}});
-    int row = 1;
+    json nodes = json::array({{{"name", "Terrain"}, {"type", "ObjectInfo"}, {"props", {{"object", t.mesh->path()}, {"transformSpace", "world"}}}}});
     for (const std::string& pth : pieces)
     {
         const std::string item = identifier(g.find(pth)->name());
         names.push_back(item);
-        nodes.push_back({{"name", "Item_" + item}, {"type", "ObjectInfo"}, {"position", json::array({-400, 140 * row++})}, {"props", {{"object", pth}}}});
+        nodes.push_back({{"name", "Item_" + item}, {"type", "ObjectInfo"}, {"props", {{"object", pth}}}});
     }
-    nodes.push_back({{"name", "Kit"}, {"type", "TerrainCliffKit"}, {"position", json::array({0, 0})},
+    nodes.push_back({{"name", "Kit"}, {"type", "TerrainCliffKit"},
                      {"props", {{"terrain", "Terrain"}, {"region", region.dump()}, {"pieces", names.dump()}, {"settings", settings.dump()}}}});
     const std::string name = identifier(a.get<std::string>("name", (t.mesh->name()) + "_" + r["name"].get<std::string>() + "_Kit"));
     Node* mod = liveHost(g, name, name + "_Fit", nodes, json::array({"Kit.instances -> GroupOutput.geometry"}), json::array(),
@@ -855,9 +854,9 @@ json runCliffScatter(const Args& a)
         Node* n = g.find(e.value("mesh", std::string()));
         if (!n)
             continue;
-        const std::string info = "Cliff" + std::to_string(row);
+        const std::string info = "Cliff" + std::to_string(row++);
         sources.push_back(info);
-        nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"position", json::array({-600, 140 * row++})}, {"props", {{"object", n->path()}, {"transformSpace", "world"}}}});
+        nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"props", {{"object", n->path()}, {"transformSpace", "world"}}}});
     }
     if (sources.empty())
         throw CommandError(cmd + ": the terrain has no cliff meshes. Run terrainCliffMesh or terrainCliffExtrude first");
@@ -874,7 +873,6 @@ json runCliffScatter(const Args& a)
         for (const json& i : tr.value("items", json::array()))
             items.insert(i.get<std::string>());
     json placeholders = json::array();
-    int irow = 0;
     for (const std::string& item : items)
     {
         std::string mesh;
@@ -887,11 +885,11 @@ json runCliffScatter(const Args& a)
             placeholders.push_back(item);
             continue;
         }
-        nodes.push_back({{"name", "Item_" + item}, {"type", "ObjectInfo"}, {"position", json::array({-300, 140 * irow++})}, {"props", {{"object", mesh}}}});
+        nodes.push_back({{"name", "Item_" + item}, {"type", "ObjectInfo"}, {"props", {{"object", mesh}}}});
     }
     for (const json& p : placeholders)
         log::warn("{}: no mesh for item {}; its pieces are empty instances (give items={{'{}': '<mesh>'}})", cmd, p.get<std::string>(), p.get<std::string>());
-    nodes.push_back({{"name", "Scatter"}, {"type", "TerrainCliffScatter"}, {"position", json::array({0, 0})}, {"props", {{"tiers", tiers.dump()}, {"sources", sources.dump()}}}});
+    nodes.push_back({{"name", "Scatter"}, {"type", "TerrainCliffScatter"}, {"props", {{"tiers", tiers.dump()}, {"sources", sources.dump()}}}});
     const std::string name = identifier(a.get<std::string>("name", (t.mesh ? t.mesh->name() : std::string("Terrain")) + "_CliffScatter"));
     json inputs = json::array({{{"name", "seed"}, {"type", "int"}, {"default", a.get<int64_t>("seed", 1)}, {"description", "Another seed gives another scatter."}}});
     Node* mod = liveHost(g, name, name + "_Tiers", nodes, json::array({"GroupInput.seed -> Scatter.seed", "Scatter.instances -> GroupOutput.geometry"}), inputs,

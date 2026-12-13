@@ -89,7 +89,7 @@ TEST_CASE("object display: states save with the scene")
     run("newScene");
     const std::string cube = made(run("polyCube", {{"name", "kept"}}));
     run("objectDisplay", {{"args", {cube}}, {"lock", "object"}, {"template", true}, {"boundingBox", true}, {"castsShadows", false},
-                          {"receiveShadows", false}, {"renderable", false}});
+                          {"receiveShadows", false}, {"renderable", false}, {"alwaysInTimelapse", true}});
     const std::string file = (std::filesystem::temp_directory_path() / "lila_object_display.lila").string();
     run("saveScene", {{"args", {file}}});
     run("newScene");

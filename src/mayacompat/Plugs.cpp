@@ -3,6 +3,7 @@
 #include "curve/CurveNodes.h"
 #include "geo/Attribute.h"
 #include "geo/Mesh.h"
+#include "ops/Undo.h"
 #include "scene/MeshNodes.h"
 #include "scene/Morphs.h"
 #include "scene/Transform.h"
@@ -11,6 +12,8 @@
 #include <format>
 #include <limits>
 #include <map>
+#include <set>
+#include <utility>
 
 namespace lila::mayacompat
 {
@@ -1993,8 +1996,52 @@ std::vector<double> mayaKnots(const curve::Spline& s)
     return out;
 }
 
+namespace
+{
+/** Helpers that stand for an object's parent, so reparenting it outside the layer can be followed without walking the scene. */
+std::set<NodeId>& parentHelpers()
+{
+    static std::set<NodeId> ids;
+    return ids;
+}
+
+void noteHelper(NodeId id)
+{
+    const Node* n = graph().node(id);
+    if (!n || !n->type().userOf)
+        return;
+    const std::string role = meta(id).value("helper", "");
+    if (role == "parentInverseMatrix" || role == "inheritsTransform")
+        parentHelpers().insert(id);
+}
+
+void followParents(scene::Change c, NodeId id)
+{
+    using scene::Change;
+    if (c == Change::Attrs || c == Change::Created)
+        noteHelper(id);
+    else if (c == Change::Value)
+    {
+        const PlugRef* p = graph().changedPlug();
+        const Node* n = p ? graph().node(p->node) : nullptr;
+        if (n && n->type().userOf && n->type().attrs[size_t(p->attr)].name == kMetaName)
+            noteHelper(p->node);
+    }
+    else if (c == Change::Deleted)
+        parentHelpers().erase(id);
+    else if (c == Change::Cleared)
+        parentHelpers().clear();
+    // Undo and redo put a helper's connections back themselves.
+    else if (c == Change::Reparented && !parentHelpers().empty() && !UndoStack::get().replaying())
+        refreshParentHelpers(id);
+}
+} // namespace
+
 void registerPlugKinds()
 {
+    static bool listening = false;
+    if (!std::exchange(listening, true))
+        graph().addListener(followParents, true);
     scene::data::registerKind("mayaLink", &LinkData::fromJson);
     if (!scene::types::find("mayaNode"))
     {

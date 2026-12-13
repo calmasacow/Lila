@@ -295,7 +295,7 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* e)
     }
     if (ViewportTool* tool = viewportTools::active(); tool && mNav == Nav::None && tool->mouseMove(e, viewInfo()))
     {
-        submit();
+        requestFrame();
         return;
     }
     if (mChannelDrag)

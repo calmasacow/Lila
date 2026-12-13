@@ -22,13 +22,14 @@ struct StateRow
     const char* doc;
 };
 
-constexpr std::array<StateRow, 6> kStateRows = {{
+constexpr std::array<StateRow, 7> kStateRows = {{
     {State::Lock, "lock", Transform::kSelectLock, false, ""},
     {State::Template, "template", Transform::kTemplate, false, "Draw as a grey wireframe that can't be picked."},
     {State::BoundingBox, "boundingBox", Transform::kBoundingBox, false, "Draw as bounding boxes in the viewport."},
     {State::NoCast, "castsShadows", Transform::kCastsShadows, true, "Cast shadows."},
     {State::NoReceive, "receiveShadows", Transform::kReceiveShadows, true, "Have shadows fall on it."},
     {State::NoRender, "renderable", Transform::kRenderable, true, "Draw in renders."},
+    {State::InTimelapse, "alwaysInTimelapse", Transform::kAlwaysInTimelapse, false, "Show in every frame of a timelapse, as it is now."},
 }};
 
 const StateRow& rowOf(State s) { return kStateRows[size_t(s)]; }
@@ -148,9 +149,10 @@ void registerCommands()
                   {"castsShadows", "csh", T::Bool, nullptr, rowOf(State::NoCast).doc},
                   {"receiveShadows", "rcsh", T::Bool, nullptr, rowOf(State::NoReceive).doc},
                   {"renderable", "rnd", T::Bool, nullptr, rowOf(State::NoRender).doc},
+                  {"alwaysInTimelapse", "ait", T::Bool, nullptr, rowOf(State::InTimelapse).doc},
                   {"toggle", "tg", T::String, nullptr,
                    "Flip this state. Every object ends up the same: changed from the default unless they all were already.",
-                   {"lock", "template", "boundingBox", "castsShadows", "receiveShadows", "renderable"}}},
+                   {"lock", "template", "boundingBox", "castsShadows", "receiveShadows", "renderable", "alwaysInTimelapse"}}},
         .run = runObjectDisplay,
     });
     ops::registerCommand({

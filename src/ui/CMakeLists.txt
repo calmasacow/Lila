@@ -34,7 +34,7 @@ lila_module(lila_ui UI
     ComponentSheet.cpp ComponentSheet.h
     RelationshipsPanel.cpp RelationshipsPanel.h
     FileDialog.cpp FileDialog.h FilePreview.cpp FilePreview.h FileDrop.cpp FileDrop.h
-    CodeEdit.cpp CodeEdit.h FontPicker.cpp FontPicker.h NodePicker.cpp NodePicker.h MultilineEdit.cpp MultilineEdit.h
+    CodeEdit.cpp CodeEdit.h ExpressionEdit.cpp ExpressionEdit.h FontPicker.cpp FontPicker.h NodePicker.cpp NodePicker.h MultilineEdit.cpp MultilineEdit.h
     AutoBevelUi.cpp AutoBevelUi.h
     SplitRingsUi.cpp SplitRingsUi.h
     SmartJoinUi.cpp SmartJoinUi.h
@@ -46,6 +46,9 @@ lila_module(lila_ui UI
     DisplayLayersPanel.cpp DisplayLayersPanel.h
     AnimLayersPanel.cpp AnimLayersPanel.h
     SceneSettingsPanel.cpp SceneSettingsPanel.h
+    ParticleDisplay.cpp ParticleDisplay.h
+    ParticleUi.cpp ParticleUi.h
+    FlurryToolkit.cpp FlurryToolkit.h
     PointCloudDisplay.cpp PointCloudDisplay.h
     SplatDisplay.cpp SplatDisplay.h
     OffsetsPanel.cpp OffsetsPanel.h
@@ -209,6 +212,7 @@ lila_module(lila_ui UI
     ToolColors.h ToolkitLayout.h UiCommands.h UiCommon.h ViewportToolMath.h
     UiTools.cpp
     UndoHistory.cpp UndoHistory.h
+    BringBack.cpp BringBack.h
     UnfrozenTransforms.cpp UnfrozenTransforms.h
     UvEditor.cpp UvEditorView.cpp UvEditorDraw.cpp UvEditorPick.cpp UvEditorEdit.cpp UvEditor.h UvEditorInternal.h
     UvTexturePaint.cpp UvTexturePaint.h
@@ -243,17 +247,20 @@ lila_module(lila_ui UI
     IconBars.cpp IconBars.h Arrange.h
     ToolBox.cpp ToolBox.h
     Guide.cpp Guide.h GuideDrawer.cpp GuideDrawer.h BorderSweep.cpp BorderSweep.h
+    Apprentice.cpp Apprentice.h ApprenticePanels.cpp ApprenticePanels.h
     VertexPaintTool.cpp VertexPaintTool.h
     PaintSelect.cpp PaintSelect.h
     ViewportTool.cpp ViewportTool.h ViewportToast.cpp ViewportToast.h StepHistory.h SimPreview.cpp SimPreview.h
     ViewportWidget.cpp ViewportWidget.h ViewportWidgetDetail.h ViewportMeshes.cpp ViewportComponents.cpp ViewportViews.cpp ViewportInput.cpp
     CameraBookmarks.cpp CameraBookmarks.h
     ChoiceTips.cpp ChoiceTips.h
+    QtLayoutState.cpp QtLayoutState.h
     WindowFrame.cpp WindowFrame.h)
 
 set_target_properties(lila_ui PROPERTIES AUTOMOC ON)
 target_link_libraries(lila_ui PUBLIC lila_scene lila_io lila_python lila_mcp lila_render lila_editor lila_vcs Qt6::Widgets)
 target_link_libraries(lila_ui PUBLIC lila_term)
+target_link_libraries(lila_ui PRIVATE Qt6::WidgetsPrivate)
 if(WIN32)
     target_link_libraries(lila_ui PRIVATE dxgi Qt6::GuiPrivate)
 endif()

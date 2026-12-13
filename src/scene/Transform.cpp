@@ -1,8 +1,10 @@
 #include "scene/Transform.h"
 
+#include "core/Log.h"
 #include "core/PrefStore.h"
 #include "scene/DisplayLayers.h"
 #include "scene/Graph.h"
+#include "scene/MathNodes.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/euler_angles.hpp>
@@ -24,6 +26,26 @@ glm::dmat4 axisRotation(int axis, double radians)
     return glm::rotate(glm::dmat4(1.0), radians, a);
 }
 } // namespace
+
+bool scaleAndRotation(const glm::dmat4& m, glm::dvec3& scale, glm::dquat& rotation)
+{
+    for (int c = 0; c < 4; ++c)
+        if (glm::any(glm::isnan(m[c])) || glm::any(glm::isinf(m[c])))
+            return false;
+    glm::dvec3 s, translation, skew;
+    glm::dquat r;
+    glm::dvec4 perspective;
+    // glm gives up on a flattened matrix without filling anything in.
+    if (!glm::decompose(m, s, r, translation, skew, perspective))
+    {
+        const mathnodes::Decomposed d = mathnodes::decompose(m);
+        s = d.scale;
+        r = glm::quat_cast(d.rotation);
+    }
+    scale = s;
+    rotation = r;
+    return true;
+}
 
 bool inheritVisibility() { return PrefStore::get().value<bool>("general", kInheritVisibilityPref, true); }
 
@@ -145,10 +167,13 @@ void Transform::compute(const EvalContext&)
 void Transform::setLocalMatrix(Graph& g, NodeId id, const glm::dmat4& m)
 {
     Node* n = g.node(id);
-    glm::dvec3 scale, translation, skew;
+    glm::dvec3 scale;
     glm::dquat orientation;
-    glm::dvec4 perspective;
-    glm::decompose(m, scale, orientation, translation, skew, perspective);
+    if (!scaleAndRotation(m, scale, orientation))
+    {
+        log::warn("{} keeps its own transform values: a parent scaled to zero leaves none that hold it in place", n->name());
+        return;
+    }
     auto order = RotateOrder(n->as<int64_t>(kRotateOrder));
     const auto* t = dynamic_cast<const Transform*>(n);
     glm::dmat3 pre = t ? glm::dmat3(t->preRotation()) : glm::dmat3(1.0);
@@ -240,6 +265,8 @@ NodeType Transform::makeType()
          .doc = "Off: no shadows fall on the meshes here and under it in Lila's viewport and renders."},
         {.name = "renderable", .shortName = "rnd", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
          .doc = "Off: the meshes here and under it are left out of renders. The viewport still shows them."},
+        {.name = "alwaysInTimelapse", .shortName = "ait", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable,
+         .doc = "Timelapse renders show this object and its children as they are now for the whole video, such as a backdrop."},
     };
     t.create = [] { return std::make_unique<Transform>(); };
     return t;

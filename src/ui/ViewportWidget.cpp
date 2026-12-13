@@ -1,3 +1,4 @@
+#include "ui/ParticleDisplay.h"
 #include "ui/PointCloudDisplay.h"
 #include "ui/SplatDisplay.h"
 #include "core/Log.h"
@@ -114,6 +115,7 @@ ViewportWidget::ViewportWidget(QWidget* parent) : QWidget(parent)
         ++mDisplayEpoch;
         requestFrame();
     });
+    mToolFrameListener = viewportTools::addFrameListener([this] { requestFrame(); });
     mGizmoListener = gizmos::addListener([this] {
         syncGizmos();
         updateCursor();
@@ -160,6 +162,7 @@ ViewportWidget::~ViewportWidget()
     scene::components::removeListener(mComponentListener);
     scene::anim::removePlaybackListener(mPlaybackListener);
     viewportTools::removeListener(mViewportToolListener);
+    viewportTools::removeListener(mToolFrameListener);
     gizmos::removeListener(mGizmoListener);
     selectionHandlers::removeListener(mHandlerListener);
     bake::arrange::removeListener(mArrangeListener);
@@ -498,7 +501,16 @@ void ViewportWidget::requestFrame()
     if (mFrameQueued)
         return;
     mFrameQueued = true;
-    QTimer::singleShot(0, this, [this] {
+    // A mouse can report a thousand moves a second; a frame built before the last one was taken to be drawn only replaces
+    // it, so it waits for the display's pace. Otherwise it is built now, with the newest cursor.
+    int wait = 0;
+    if (mId && render::Renderer::get().framePending(mId))
+    {
+        const double hz = screen() ? std::max(screen()->refreshRate(), 30.0) : 60.0;
+        const std::chrono::duration<double, std::milli> since = std::chrono::steady_clock::now() - mLastSubmit;
+        wait = std::max(0, int(1000.0 / hz - since.count()));
+    }
+    QTimer::singleShot(wait, Qt::PreciseTimer, this, [this] {
         mFrameQueued = false;
         submit();
     });
@@ -559,6 +571,7 @@ void ViewportWidget::submit()
             });
         return;
     }
+    mLastSubmit = std::chrono::steady_clock::now();
     render::Renderer::get().submit(mId, buildFrame(nullptr));
 }
 
@@ -690,6 +703,13 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
                 return g.isSelected(id) ? selected : mPreselect.mode == scene::ComponentMode::Object && mPreselect.node == id ? hot : glm::vec3(0.0f);
             },
             rv != nullptr);
+        particleDisplay::draw(
+            s, g, [&](scene::NodeId id) { return id != mLookThrough && scene::effectivelyVisible(g, id) && mIsolation.shows(id) && !mLodHidden.contains(id); },
+            [&](scene::NodeId id) {
+                if (!highlight)
+                    return glm::vec3(0.0f);
+                return g.isSelected(id) ? selected : mPreselect.mode == scene::ComponentMode::Object && mPreselect.node == id ? hot : glm::vec3(0.0f);
+            });
         splatDisplay::draw(
             s, cloudView, g,
             [&](scene::NodeId id) { return id != mLookThrough && scene::effectivelyVisible(g, id) && mIsolation.shows(id) && !mLodHidden.contains(id); },

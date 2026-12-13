@@ -34,6 +34,13 @@ struct LILA_SCENE_API NodeType
     const NodeType* base = nullptr;
     bool dag = false; // lives in the transform hierarchy
     bool timeDependent = false; // recomputed whenever the graph's time changes
+    /** Its nodes take outputs added with addAttr(output=True), which their compute sets, as a pythonExpression's code does. */
+    bool userOutputs = false;
+    /**
+     * Computed on the thread that evaluates, never spread over workers: Python nodes, since that thread may hold the
+     * interpreter lock while it waits for the workers.
+     */
+    bool evaluatingThread = false;
     std::string owner; // extension that registered it; empty = built in
     /** What the node does and when to use it, one or two sentences. Tooltips, menus and the API reference show it. */
     std::string doc;

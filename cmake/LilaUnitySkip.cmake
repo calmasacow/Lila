@@ -20,6 +20,7 @@ set(LILA_UNITY_SKIP
     src/scene/ProxyNormalsModifier.cpp
     src/scene/SceneGraphCommands.cpp
     src/ui/ArrayTool.cpp
+    src/ui/QtLayoutState.cpp
     src/ui/BakerPanel.cpp
     src/groom/GroomIo.cpp
     src/groom/GroomLook.cpp

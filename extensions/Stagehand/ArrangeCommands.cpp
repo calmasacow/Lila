@@ -254,7 +254,7 @@ void addItemNodes(json& nodes, json& links, Graph& g, const std::vector<ItemSour
     for (size_t k = 0; k < items.size(); ++k)
     {
         const std::string info = "Item" + std::to_string(k + 1);
-        nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"position", json::array({0, 200 + 140 * double(k)})},
+        nodes.push_back({{"name", info}, {"type", "ObjectInfo"},
                          {"props", {{"object", g.node(items[k].mesh)->path()}, {"transformSpace", "original"}}}});
         links.push_back(info + ".geometry -> " + into + ".items");
     }
@@ -265,7 +265,7 @@ void addColliderNodes(json& nodes, json& links, Graph& g, const std::vector<Node
     for (size_t k = 0; k < colliders.size(); ++k)
     {
         const std::string info = "Collider" + std::to_string(k + 1);
-        nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"position", json::array({600, -200 - 140 * double(k)})},
+        nodes.push_back({{"name", info}, {"type", "ObjectInfo"},
                          {"props", {{"object", g.node(colliders[k])->path()}, {"transformSpace", "world"}}}});
         links.push_back(info + ".geometry -> " + into + ".colliders");
     }
@@ -282,7 +282,7 @@ json finishLive(Graph& g, const Args& a, json nodes, json links, json inputs, co
     const std::string variants = a.get<std::string>("variants", "pool");
     if (variants == "pool" || variants == "unique")
     {
-        nodes.push_back({{"name", "Variants"}, {"type", "VariantPool"}, {"position", json::array({700, 0})}, {"props", {{"mode", variants}}}});
+        nodes.push_back({{"name", "Variants"}, {"type", "VariantPool"}, {"props", {{"mode", variants}}}});
         links.push_back(end + " -> Variants.instances");
         end = "Variants.instances";
     }
@@ -292,7 +292,6 @@ json finishLive(Graph& g, const Args& a, json nodes, json links, json inputs, co
     {
         nodes.push_back({{"name", "Settle"},
                          {"type", "SettleInstances"},
-                         {"position", json::array({950, 0})},
                          {"values",
                           {{"seconds", so.seconds}, {"ground", so.ground}, {"groundHeight", so.groundHeight}, {"density", so.density},
                            {"friction", so.friction}}}});
@@ -310,7 +309,6 @@ json finishLive(Graph& g, const Args& a, json nodes, json links, json inputs, co
     // The owner is fixed at creation in the group, so slot ids outlive renaming the host.
     nodes.push_back({{"name", "Slots"},
                      {"type", "Slots"},
-                     {"position", json::array({1200, 0})},
                      {"values", {{"type", a.get<std::string>("slotType", "prop")}, {"owner", "arrange:" + unique}}}});
     links.push_back(end + " -> Slots.instances");
     end = "Slots.instances";
@@ -460,7 +458,7 @@ void registerArrangeCommands(ext::Context& ctx)
                 out = finishRealized(g, a, r, items, name);
             else
             {
-                json nodes = json::array({{{"name", "Row"}, {"type", "RowAlongLine"}, {"position", json::array({300, 0})}}});
+                json nodes = json::array({{{"name", "Row"}, {"type", "RowAlongLine"}}});
                 json links = json::array({"GroupInput.geometry -> Row.line"});
                 json inputs = json::array();
                 const std::pair<const char*, double> exposed[] = {{"gap", o.gap}, {"leanChance", o.leanChance}, {"lyingChance", o.lyingChance},
@@ -512,9 +510,9 @@ void registerArrangeCommands(ext::Context& ctx)
                         {"name", group},
                         {"description", "Bends the board under what rests on it."},
                         {"inputs", json::array({input("amount", "float", a.get<double>("sagAmount", 0.3), "Sag at the middle for 10 kg, cm.", 0.0, 3.0)})},
-                        {"nodes", json::array({{{"name", "Loads"}, {"type", "ObjectInfo"}, {"position", json::array({0, 200})},
+                        {"nodes", json::array({{{"name", "Loads"}, {"type", "ObjectInfo"},
                                                 {"props", {{"object", loads}, {"transformSpace", "world"}}}},
-                                               {{"name", "Sag"}, {"type", "SagUnderLoad"}, {"position", json::array({300, 0})},
+                                               {{"name", "Sag"}, {"type", "SagUnderLoad"},
                                                 {"values",
                                                  {{"toLocalX", v3(glm::dvec3(toLocal[0]))},
                                                   {"toLocalY", v3(glm::dvec3(toLocal[1]))},
@@ -609,9 +607,9 @@ void registerArrangeCommands(ext::Context& ctx)
             if (a.get<bool>("realize", false))
                 return finishRealized(g, a, r, items, name);
 
-            json nodes = json::array({{{"name", "Surface"}, {"type", "ObjectInfo"}, {"position", json::array({0, 0})},
+            json nodes = json::array({{{"name", "Surface"}, {"type", "ObjectInfo"},
                                        {"props", {{"object", g.node(surface)->path()}, {"transformSpace", "world"}}}},
-                                      {{"name", "Scatter"}, {"type", "ScatterProps"}, {"position", json::array({300, 0})},
+                                      {{"name", "Scatter"}, {"type", "ScatterProps"},
                                        {"values", {{"maxCount", o.maxCount}, {"slopeMax", o.slopeMax}, {"align", o.align}, {"turn", o.turn},
                                                    {"scaleMin", o.scaleMin}, {"scaleMax", o.scaleMax}, {"mask", o.mask}}}}});
             json links = json::array({"Surface.geometry -> Scatter.surface", "GroupInput.density -> Scatter.density", "GroupInput.spacing -> Scatter.spacing",
@@ -623,7 +621,7 @@ void registerArrangeCommands(ext::Context& ctx)
             for (size_t k = 0; k < obstacles.size(); ++k)
             {
                 const std::string info = "Avoid" + std::to_string(k + 1);
-                nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"position", json::array({0, -200 - 120 * double(k)})},
+                nodes.push_back({{"name", info}, {"type", "ObjectInfo"},
                                  {"props", {{"object", g.node(obstacles[k])->path()}, {"transformSpace", "world"}}}});
                 links.push_back(info + ".geometry -> Scatter.avoid");
             }
@@ -670,7 +668,7 @@ void registerArrangeCommands(ext::Context& ctx)
             const std::string name = a.get<std::string>("name", "Pile");
             if (a.get<bool>("realize", false))
                 return finishRealized(g, a, r, items, name);
-            json nodes = json::array({{{"name", "Pile"}, {"type", "PileItems"}, {"position", json::array({300, 0})},
+            json nodes = json::array({{{"name", "Pile"}, {"type", "PileItems"},
                                        {"values", {{"center", v3(center)}, {"radius", o.radius}}}}});
             json links = json::array({"GroupInput.count -> Pile.count", "GroupInput.seed -> Pile.seed"});
             json inputs = json::array({input("count", "int", int64_t(o.count), "How many.", 0.0, 500.0),
@@ -721,7 +719,7 @@ void registerArrangeCommands(ext::Context& ctx)
             const std::string name = a.get<std::string>("name", "Stack");
             if (a.get<bool>("realize", false))
                 return finishRealized(g, a, r, items, name);
-            json nodes = json::array({{{"name", "Stack"}, {"type", "StackItems"}, {"position", json::array({300, 0})},
+            json nodes = json::array({{{"name", "Stack"}, {"type", "StackItems"},
                                        {"values", {{"base", v3(base)}, {"offset", o.offset}, {"turn", o.turn}}}}});
             json links = json::array({"GroupInput.count -> Stack.count", "GroupInput.seed -> Stack.seed"});
             json inputs = json::array({input("count", "int", int64_t(o.count), "How many.", 0.0, 50.0),
@@ -1098,7 +1096,7 @@ void registerArrangeCommands(ext::Context& ctx)
             std::string weightText;
             for (double w : o.weights)
                 weightText += (weightText.empty() ? "" : ",") + std::to_string(w);
-            json nodes = json::array({{{"name", "Band"}, {"type", "BaseDressing"}, {"position", json::array({300, 0})},
+            json nodes = json::array({{{"name", "Band"}, {"type", "BaseDressing"},
                                        {"values", {{"weights", weightText}, {"falloff", o.falloff}, {"contactHeight", o.contactHeight},
                                                    {"spacing", o.spacing}, {"scaleNear", o.scaleNear}, {"scaleFar", o.scaleFar},
                                                    {"scaleJitter", o.scaleJitter}, {"leanChance", o.leanChance}, {"leanMin", o.leanMin},
@@ -1110,21 +1108,21 @@ void registerArrangeCommands(ext::Context& ctx)
             for (size_t k = 0; k < hosts.size(); ++k)
             {
                 const std::string info = "Host" + std::to_string(k + 1);
-                nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"position", json::array({0, -200 - 120 * double(k)})},
+                nodes.push_back({{"name", info}, {"type", "ObjectInfo"},
                                  {"props", {{"object", g.node(hosts[k])->path()}, {"transformSpace", "world"}}}});
                 links.push_back(info + ".geometry -> Band.hosts");
             }
             for (size_t k = 0; k < blockers.size(); ++k)
             {
                 const std::string info = "Blocker" + std::to_string(k + 1);
-                nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"position", json::array({0, -1000 - 120 * double(k)})},
+                nodes.push_back({{"name", info}, {"type", "ObjectInfo"},
                                  {"props", {{"object", g.node(blockers[k])->path()}, {"transformSpace", "world"}}}});
                 links.push_back(info + ".geometry -> Band.blockers");
             }
             for (size_t k = 0; k < ground.size(); ++k)
             {
                 const std::string info = "Ground" + std::to_string(k + 1);
-                nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"position", json::array({0, -600 - 120 * double(k)})},
+                nodes.push_back({{"name", info}, {"type", "ObjectInfo"},
                                  {"props", {{"object", g.node(ground[k])->path()}, {"transformSpace", "world"}}}});
                 links.push_back(info + ".geometry -> Band.ground");
             }

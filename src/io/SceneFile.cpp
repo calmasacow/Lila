@@ -500,6 +500,12 @@ nlohmann::json serializeDeferred(std::vector<DeferredMesh>& meshes)
     return serializeScene({}, true, &meshes);
 }
 
+nlohmann::json serializeForHistory(std::vector<DeferredMesh>& meshes)
+{
+    PassPaged pass(true);
+    return serializeScene({}, true, &meshes);
+}
+
 void fillMeshes(nlohmann::json& doc, std::vector<DeferredMesh>& meshes)
 {
     LILA_ZONE();

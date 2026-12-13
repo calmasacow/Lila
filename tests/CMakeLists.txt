@@ -65,6 +65,7 @@ add_executable(lila_tests
     test_softselect.cpp
     test_gizmo.cpp
     test_history.cpp
+    test_undo_record.cpp
     test_crash.cpp
     test_component_query.cpp
     test_outliner.cpp
@@ -202,6 +203,7 @@ add_subdirectory(goz)
 add_subdirectory(cad)
 add_subdirectory(print)
 add_subdirectory(retopo)
+add_subdirectory(learn)
 add_subdirectory(clay)
 add_subdirectory(groom)
 add_subdirectory(groomlab)

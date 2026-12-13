@@ -62,6 +62,7 @@ private:
     QDoubleSpinBox* mDrawOffset = nullptr;
     QCheckBox* mXray = nullptr;
     QCheckBox* mReferenceWire = nullptr;
+    QCheckBox* mGuides = nullptr;
     QLabel* mStats = nullptr;
     QLabel* mActiveLabel = nullptr;
     QWidget* mConstructPanel = nullptr;

@@ -165,7 +165,7 @@ struct Live
     void info(Graph& g, NodeId id, const std::string& into, bool world)
     {
         const std::string name = "Info" + std::to_string(++infos);
-        nodes.push_back({{"name", name}, {"type", "ObjectInfo"}, {"position", json::array({0, 160 * infos})},
+        nodes.push_back({{"name", name}, {"type", "ObjectInfo"},
                          {"props", {{"object", g.node(id)->path()}, {"transformSpace", world ? "world" : "original"}}}});
         links.push_back(name + ".geometry -> " + into);
     }
@@ -309,7 +309,7 @@ json runRoofing(const Args& a)
 
     const std::string name = a.get<std::string>("name", g.node(hosts[0])->name() + "_Roofing");
     Live l;
-    l.nodes.push_back({{"name", "Roofing"}, {"type", nodes::kRoofingType}, {"position", json::array({400, 0})},
+    l.nodes.push_back({{"name", "Roofing"}, {"type", nodes::kRoofingType},
                        {"values",
                         {{"weights", weightsOf(cover)}, {"capWeights", weightsOf(caps)}, {"faces", gen::joinNumbers(std::vector<double>(faces.begin(), faces.end()))},
                          {"overlap", o.overlap}, {"sideOverlap", o.sideOverlap}, {"overhang", o.overhang}, {"scale", o.scale},
@@ -438,7 +438,7 @@ json runWindows(const Args& a)
 
     const std::string name = a.get<std::string>("name", g.node(hosts[0])->name() + "_Windows");
     Live l;
-    l.nodes.push_back({{"name", "Windows"}, {"type", nodes::kWindowsType}, {"position", json::array({400, 0})},
+    l.nodes.push_back({{"name", "Windows"}, {"type", nodes::kWindowsType},
                        {"values",
                         {{"glass", window::glassName(o.glass)}, {"interior", a.get<std::string>("interior", "room")}, {"roomMaterial", roomMaterial},
                          {"cardMaterial", cardMaterial}, {"frameInset", o.frameInset}, {"frameScale", o.frameScale}, {"columns", o.columns},
@@ -815,14 +815,14 @@ json runRooftop(const Args& a)
 
     const std::string name = a.get<std::string>("name", g.node(hosts[0])->name() + "_Rooftop");
     Live l;
-    l.nodes.push_back({{"name", "Rooftop"}, {"type", nodes::kRooftopType}, {"position", json::array({300, 0})},
+    l.nodes.push_back({{"name", "Rooftop"}, {"type", nodes::kRooftopType},
                        {"values",
                         {{"railingWeights", weightsOf(railings)}, {"towerWeights", weightsOf(towers)}, {"slopeMax", o.slopeMax}, {"minArea", o.minArea},
                          {"edgeMargin", o.edgeMargin}, {"railingChance", o.railings}, {"towerChance", o.towers}}}});
-    l.nodes.push_back({{"name", "Scatter"}, {"type", "ScatterProps"}, {"position", json::array({600, 0})},
+    l.nodes.push_back({{"name", "Scatter"}, {"type", "ScatterProps"},
                        {"values", {{"maxCount", a.get<int64_t>("maxCount", 200)}, {"slopeMax", o.slopeMax + 1.0}, {"mask", rooftop::kFreeAttr},
                                    {"turn", style == Style::Toon ? 0.0 : a.get<double>("turn", 180.0)}}}});
-    l.nodes.push_back({{"name", "Join"}, {"type", "JoinGeometry"}, {"position", json::array({900, 0})}});
+    l.nodes.push_back({{"name", "Join"}, {"type", "JoinGeometry"}});
     l.links.push_back("Rooftop.tops -> Scatter.surface");
     l.links.push_back("Scatter.instances -> Join.geometry");
     l.links.push_back("Rooftop.instances -> Join.geometry");
@@ -1109,11 +1109,11 @@ void registerCommands(ext::Context& ctx)
             if (curves.empty())
                 throw CommandError("curveToTruss: give curves");
             Live l;
-            l.nodes.push_back({{"name", "Truss"}, {"type", nodes::kTrussType}, {"position", json::array({300, 0})},
+            l.nodes.push_back({{"name", "Truss"}, {"type", nodes::kTrussType},
                                {"props", {{"bracing", a.get<std::string>("bracing", "x")}}},
                                {"values", {{"chords", a.get<int64_t>("chords", 4)}, {"width", a.get<double>("width", 60.0)}, {"endWidth", a.get<double>("endWidth", -1.0)},
                                            {"member", a.get<double>("member", 4.0)}, {"segment", a.get<double>("segment", 80.0)}, {"unite", a.get<bool>("unite", true)}}}});
-            l.nodes.push_back({{"name", "Join"}, {"type", "JoinGeometry"}, {"position", json::array({150, 0})}});
+            l.nodes.push_back({{"name", "Join"}, {"type", "JoinGeometry"}});
             l.links.push_back("Join.geometry -> Truss.curve");
             for (NodeId c : curves)
                 l.info(g, c, "Join.geometry", true);
