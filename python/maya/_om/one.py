@@ -4,6 +4,9 @@ Each 1.0 method takes the 2.0 form too, as the shared code calls it.
 """
 
 import math
+import sys
+
+import _lila
 
 from . import anim, arrays, attrs, comps, consts, curves, fn, iters, math3d, mesh, messages, mods, nodes, plugs, state, stubs, units  # noqa: F401
 from .core import Api, cmds, ns1, ns2, unsupported
@@ -1672,25 +1675,20 @@ for _n, _c in list(vars(ns1).items()):
 
 
 class MCommandResult:
-    """What MGlobal.executeCommand returned, by type."""
+    """What MGlobal.executeCommand returned, typed as MEL typed it."""
 
     (kInvalid, kInt, kInt64, kIntArray, kInt64Array, kDouble, kDoubleArray, kString, kStringArray, kVector, kVectorArray, kMatrix,
      kMatrixArray) = range(13)
 
+    _KINDS = {"": kInvalid, "int": kInt, "float": kDouble, "string": kString, "vector": kVector, "matrix": kMatrix, "int[]": kIntArray,
+              "float[]": kDoubleArray, "string[]": kStringArray, "vector[]": kVectorArray}
+
     def __init__(self):
         self._value = None
+        self._type = ""
 
     def resultType(self):
-        v = self._value
-        if isinstance(v, (list, tuple)):
-            if v and all(isinstance(x, (list, tuple)) for x in v):
-                return self.kVectorArray
-            if any(isinstance(x, str) for x in v) or not v:
-                return self.kStringArray
-            return self.kIntArray if all(isinstance(x, int) for x in v) else self.kDoubleArray
-        if v is None:
-            return self.kInvalid
-        return self.kInt if isinstance(v, int) else self.kDouble if isinstance(v, float) else self.kString
+        return self._KINDS.get(self._type, self.kInvalid)
 
     def stringResult(self):
         return "" if self._value is None else str(self._value)
@@ -1704,9 +1702,13 @@ class MCommandResult:
         elif kind in (self.kIntArray, self.kDoubleArray, self.kStringArray):
             for v in self._value:
                 out.append(v)
+        elif kind == self.kVector:
+            out.x, out.y, out.z = (float(v) for v in self._value)
+        elif kind == self.kVectorArray:
+            for v in self._value:
+                out.append(ns1.MVector(*v))
         else:
-            raise unsupported("MCommandResult.getResult of vectors and matrices")
-
+            raise unsupported("MCommandResult.getResult of a matrix")
 
 ns1.MCommandResult = MCommandResult
 _execute = ns1.MGlobal.executeCommand
@@ -1715,10 +1717,15 @@ _execute = ns1.MGlobal.executeCommand
 def _execute_command(cls, command, *args):
     """executeCommand(cmd[, result][, display, undo])"""
     result = args[0] if args and not isinstance(args[0], (bool, int)) else None
-    value = _execute(command)
     if result is None:
-        return value
-    result._value = value
+        return _execute(command)
+    try:
+        result._value, result._type = _lila.maya.mel_eval_typed(command)
+    except RuntimeError as e:
+        mel_error = sys.modules.get("maya._om.messages")
+        if mel_error:
+            mel_error.MCommandMessage._error(str(e))
+        raise
     return None
 
 

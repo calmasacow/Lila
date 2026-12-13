@@ -39,6 +39,20 @@ class Scene(unittest.TestCase):
             self.assertAlmostEqual(x, y, places)
 
 
+class CommandResults(Scene):
+    def test_a_result_is_typed_as_mel_typed_it(self):
+        r = om1.MCommandResult()
+        R = om1.MCommandResult
+        for command, kind in (("int $a = 3; $a", R.kInt), ("string $s[] = {}; $s", R.kStringArray), ("float $f[] = {1.5}; $f", R.kDoubleArray),
+                              ("<<1, 2, 3>>", R.kVector), ("vector $v[] = {<<1, 2, 3>>}; $v", R.kVectorArray)):
+            om1.MGlobal.executeCommand(command, r)
+            self.assertEqual(r.resultType(), kind, command)
+        v = om1.MVector()
+        om1.MGlobal.executeCommand("<<1, 2, 3>>", r)
+        r.getResult(v)
+        self.assertEqual((v.x, v.y, v.z), (1, 2, 3))
+
+
 class Handles(Scene):
     def test_types(self):
         t, s = cmds.polyCube(constructionHistory=False)[0], "pCubeShape1"

@@ -28,6 +28,8 @@ struct Error : CommandError
  * {"__tuple__": [x, y, z]}. Throws Error, or Unsupported for something Lila lacks.
  */
 LILA_SCENE_API json eval(const std::string& source, const std::string& filename = "");
+/** The same, with the MEL type of the value in type: "", "int", "float", "string", "vector", "matrix", or one of those with []. */
+LILA_SCENE_API json evalTyped(const std::string& source, std::string& type);
 
 /** Parses MEL without running it. Throws Error for a syntax error. */
 LILA_SCENE_API void check(const std::string& source, const std::string& filename = "");
