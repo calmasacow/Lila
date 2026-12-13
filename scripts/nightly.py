@@ -172,7 +172,7 @@ def run_maya_corpus():
                          f"to {past[-1]['passed']} tools, {past[-1]['stepsPassed']} steps")
     except (OSError, ValueError, KeyError):
         pass
-    return lines + run_tool_suites(root)
+    return lines + run_tool_suites(root) + run_command_fuzz()
 
 
 # Tools' own test suites run against Maya Compatibility: (name, folder under the corpus, pytest arguments).
@@ -215,6 +215,22 @@ def run_tool_suites(root):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(now, f, indent=1)
     return lines
+
+
+def run_command_fuzz():
+    """Every maya.cmds command and flag on a small scene: Python errors where Maya gives its own, queries that change the scene."""
+    exe = os.path.join(REPO, BUILD_DIR, "bin", CONFIG, "lilabatch.exe")
+    config = os.path.join(OUT, "maya", "config", "command_fuzz")
+    os.makedirs(config, exist_ok=True)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", LILA_CRASH_NO_UI="1", LILA_CONFIG_DIR=config, LILA_NO_TELEMETRY="1", LILA_NO_UPDATE_CHECK="1")
+    try:
+        process = subprocess.run([exe, "-q", "-b", os.path.join("scripts", "maya_command_fuzz.py")], cwd=REPO, env=env, capture_output=True, text=True,
+                                 errors="replace", creationflags=NO_WINDOW, timeout=3600)
+    except subprocess.TimeoutExpired:
+        return ["  command fuzz: WARNING: timed out"]
+    found = [x for x in process.stdout.splitlines() if " | " in x]
+    head = f"  command fuzz: {len(found)} found"
+    return [head + ("  WARNING" if found or process.returncode not in (0, 1) else ""), *(f"    {x[:200]}" for x in found[:10])]
 
 
 def main():
