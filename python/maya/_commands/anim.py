@@ -584,6 +584,8 @@ def evaluate(curve, frame):
     keyframe:k::c inTangent:it::c outTangent:ot::c addTo:add::c includeUpperBound:iub::c hierarchy:hi:s:c
     """))
 def _select_key(c):
+    if c.get("addTo"):
+        c.flags["add"] = c.flags.pop("addTo")
     if c.get("clear"):
         _selected_keys.clear()
         return 0

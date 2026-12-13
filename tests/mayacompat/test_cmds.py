@@ -1167,6 +1167,18 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class SelectKeyAdd(Case):
+    def test_add_and_add_to_keep_the_selection(self):
+        cmds.createNode("transform", name="ctl")
+        for t in (1, 5, 10):
+            cmds.setKeyframe("ctl", attribute="tx", time=t, value=t)
+        cmds.selectKey("ctl.translateX", time=(5, 5))
+        cmds.selectKey("ctl_translateX", add=True, time=(10, 10))
+        self.assertEqual(cmds.keyframe("ctl_translateX", query=True, selected=True, timeChange=True), [5.0, 10.0])
+        cmds.selectKey("ctl_translateX", addTo=True, time=(1, 1))
+        self.assertEqual(len(cmds.keyframe("ctl_translateX", query=True, selected=True, timeChange=True)), 3)
+
+
 class StringFromObject(Case):
     def test_a_dict_is_stored_as_python_writes_it(self):
         cmds.createNode("network", name="holder")
