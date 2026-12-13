@@ -804,6 +804,8 @@ def _reduce(c):
 def _create_facet(c):
     import numpy as np
 
+    if any(len(p) == 0 for p in c.get("point")):
+        raise maya.unsupported("cmds.polyCreateFacet with holes (an empty point)")
     pts = np.array([list(p) for p in c.get("point")], float)
     shape = _lila.maya.om_mesh_create(pts, np.array([len(pts)], np.uint32), np.arange(len(pts), dtype=np.uint32), "")
     top = cmds.listRelatives(shape, parent=True, fullPath=True)[0]

@@ -777,7 +777,10 @@ def _ogs(c):
 
 @command("cycleCheck", *flags("evaluation:e::cq all:all::c list:l::c plugs:p::c"))
 def _cycle_check(c):
-    return False if c.query else None
+    # Lila refuses connections that would make a cycle, so nothing is ever in one.
+    if c.query or not c.names():
+        return False if c.query else None
+    return [] if c.get("list") else False
 
 
 @command("isolateSelect", *flags("state:s::cq addSelected:add::c removeSelected:rs::c addDagObject:ado:s:c viewObjects:vo::q loadSelected:ls::c update:u::c"))

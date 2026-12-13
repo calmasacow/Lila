@@ -1198,6 +1198,11 @@ class MayaExamples(Case):
         cmds.polyNormal("flat.f[0]", normalMode=0)
         self.assertNotIn("-1.0", cmds.polyInfo("flat.f[0]", faceNormals=True)[0])
 
+    def test_cycle_check_answers_for_a_plug(self):
+        cmds.createNode("transform", n="xNode")
+        self.assertIs(cmds.cycleCheck("xNode.tx"), False)
+        self.assertEqual(cmds.cycleCheck("xNode.tx", list=True), [])
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
