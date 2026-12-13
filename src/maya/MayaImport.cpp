@@ -7,6 +7,7 @@
 #include "core/Progress.h"
 #include "fbx/Fbx.h"
 #include "fbx/FbxAxes.h"
+#include "geo/PrimitiveOrder.h"
 #include "geo/ColorSets.h"
 #include "geo/Mesh.h"
 #include "geo/Normals.h"
@@ -2183,8 +2184,12 @@ private:
         auto i = [&](Names names, double def, int lo = 1) { return std::max(lo, int(num(n, names, def))); };
         Geom g;
         if (t == "polyCube")
-            g.mesh = geo::makeCube({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, d({"d", "depth"}, 1) * L, i({"sw", "subdivisionsWidth"}, 1),
-                                    i({"sh", "subdivisionsHeight"}, 1), i({"sd", "subdivisionsDepth"}, 1), false});
+        {
+            const glm::ivec3 sub(i({"sw", "subdivisionsWidth"}, 1), i({"sh", "subdivisionsHeight"}, 1), i({"sd", "subdivisionsDepth"}, 1));
+            g.mesh = geo::makeCube({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, d({"d", "depth"}, 1) * L, sub.x, sub.y, sub.z, false});
+            // Numbered as Maya numbers a cube's points, so vertex tweaks on its shape land where Maya puts them.
+            g.mayaPoints = geo::mayaOrder(g.mesh, geo::PrimitiveKind::Cube, sub);
+        }
         else if (t == "polySphere")
             g.mesh = geo::makeSphere({d({"r", "radius"}, 1) * L, i({"sa", "subdivisionsAxis"}, 20, 3), i({"sh", "subdivisionsHeight"}, 20, 2), false});
         else if (t == "polyCylinder")

@@ -518,6 +518,29 @@ TEST_CASE("maya import: animation curves follow Maya's samples")
     }
 }
 
+TEST_CASE("maya import: vertex tweaks on a cube with history land on Maya's points")
+{
+    Graph& g = fresh();
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "lila_maya_tweaked_cube.ma";
+    {
+        std::ofstream f(path);
+        f << "//Maya ASCII scene\ncurrentUnit -l centimeter -a degree -t film;\ncreateNode transform -n \"c\";\n"
+             "createNode mesh -n \"cShape\" -p \"c\";\n\tsetAttr \".pt[2]\" -type \"float3\" 0 3 0 ;\n"
+             "createNode polyCube -n \"pc\";\nconnectAttr \"pc.out\" \"cShape.i\";\n";
+    }
+    maya::ImportResult r = maya::importMaya(g, path, maya::ImportOptions{});
+    REQUIRE(r.ok);
+    CHECK_FALSE(contains(r.warnings, "vertex tweaks"));
+    const scene::MeshPtr mesh = std::get<scene::MeshPtr>(g.value({node(g, "c")->id(), scene::MeshNode::kOutMesh}));
+    REQUIRE(mesh);
+    // Maya's cube numbers its third point at (-0.5, 0.5, 0.5).
+    bool moved = false;
+    for (geo::Index p = 0; p < mesh->pointCapacity(); ++p)
+        moved = moved || glm::length(mesh->position(p) - glm::dvec3(-0.5, 3.5, 0.5)) < 1e-6;
+    CHECK(moved);
+    std::filesystem::remove(path);
+}
+
 TEST_CASE("maya import: curves that drive nothing come in as curve nodes")
 {
     Graph& g = fresh();
