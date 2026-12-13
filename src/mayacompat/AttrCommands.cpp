@@ -915,22 +915,11 @@ json listConnections(Call& c)
                 targets.emplace_back(p.obj, p);
         for (const auto& [o, p] : targets)
         {
-            // A compound's children count as the compound, a child only as itself.
-            std::set<std::string> covered;
-            if (p)
-            {
-                std::function<void(const std::string&)> cover = [&](const std::string& n) {
-                    covered.insert(n);
-                    if (const std::optional<AttrInfo> a = findAttr(p->obj, n))
-                        for (const std::string& k : a->children)
-                            cover(k);
-                };
-                cover(p->info.name);
-            }
+            // A plug's own connections only: a compound's children answer for themselves, as mGear's tools rely on.
             const auto matches = [&](const Plug& at) {
                 if (!p)
                     return true;
-                if (!covered.contains(at.info.name))
+                if (at.info.name != p->info.name)
                     return false;
                 return p->element < 0 || at.element < 0 || at.element == p->element;
             };

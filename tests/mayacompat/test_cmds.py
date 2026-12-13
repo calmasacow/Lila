@@ -1021,6 +1021,18 @@ class PrimitiveNumbering(Case):
         self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
 
 
+class CompoundConnections(Case):
+    def test_a_compound_lists_its_own_connections_only(self):
+        cmds.createNode("transform", name="s")
+        cmds.setKeyframe("s", attribute="translateX", time=1, value=2)
+        self.assertIsNone(cmds.listConnections("s.translate", source=True, destination=False, plugs=True))
+        self.assertEqual(cmds.listConnections("s.translateX", source=True, destination=False, plugs=True), ["s_translateX.output"])
+        cmds.createNode("transform", name="d")
+        cmds.connectAttr("d.translate", "s.rotate")
+        self.assertEqual(cmds.listConnections("s.rotate", plugs=True), ["d.translate"])
+        self.assertIsNone(cmds.listConnections("s.rotateX", plugs=True))
+
+
 class Shear(Case):
     def test_zero_sets_and_more_is_unsupported(self):
         cmds.createNode("transform", name="t")
