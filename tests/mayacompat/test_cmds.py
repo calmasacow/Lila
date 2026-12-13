@@ -998,6 +998,18 @@ class PrimitiveNumbering(Case):
             self.assertAlmostEqual(b[0], 5.0)
             self.assertAlmostEqual(a[2], b[2])
 
+    def test_plane_faces_start_at_plus_z_and_its_points_follow_them(self):
+        cmds.polyPlane(name="plg", subdivisionsX=4, subdivisionsY=4, width=5, height=5)
+        # polyEvaluate's example: f[2] and f[4] reach from -2.5 to 1.25 across and 0 to 2.5 deep.
+        points = [cmds.pointPosition(v) for v in cmds.ls(cmds.polyListComponentConversion("plg.f[2]", "plg.f[4]", toVertex=True), flatten=True)]
+        self.assertEqual([round(min(p[0] for p in points), 4), round(max(p[0] for p in points), 4)], [-2.5, 1.25])
+        self.assertEqual([round(min(p[2] for p in points), 4), round(max(p[2] for p in points), 4)], [0.0, 2.5])
+        # polyListComponentConversion's examples, on a 3 by 3 plane.
+        cmds.polyPlane(name="p3", subdivisionsX=3, subdivisionsY=3)
+        self.assertEqual(cmds.polyListComponentConversion("p3.vtx[5:6]", "p3.vtx[9:10]", fromVertex=True, toFace=True, internal=True), ["p3.f[4]"])
+        faces = cmds.ls(cmds.polyListComponentConversion("p3.vtx[0]", "p3.vtx[3]", "p3.vtx[8]", toFace=True), flatten=True)
+        self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
+
 
 class UndoInChunks(Case):
     def test_undo_inside_an_open_chunk(self):

@@ -518,7 +518,7 @@ TEST_CASE("maya import: animation curves follow Maya's samples")
     }
 }
 
-TEST_CASE("maya import: vertex tweaks on a cube with history land on Maya's points")
+TEST_CASE("maya import: vertex tweaks on a cube or plane with history land on Maya's points")
 {
     Graph& g = fresh();
     const std::filesystem::path path = std::filesystem::temp_directory_path() / "lila_maya_tweaked_cube.ma";
@@ -537,6 +537,26 @@ TEST_CASE("maya import: vertex tweaks on a cube with history land on Maya's poin
     bool moved = false;
     for (geo::Index p = 0; p < mesh->pointCapacity(); ++p)
         moved = moved || glm::length(mesh->position(p) - glm::dvec3(-0.5, 3.5, 0.5)) < 1e-6;
+    CHECK(moved);
+    std::filesystem::remove(path);
+
+    // A plane's first point is on its -x, +z corner.
+    fresh();
+    {
+        std::ofstream f(path);
+        f << "//Maya ASCII scene\ncurrentUnit -l centimeter -a degree -t film;\ncreateNode transform -n \"p\";\n"
+             "createNode mesh -n \"pShape\" -p \"p\";\n\tsetAttr \".pt[0]\" -type \"float3\" 0 1 0 ;\n"
+             "createNode polyPlane -n \"pp\";\n\tsetAttr \".w\" 2;\n\tsetAttr \".h\" 2;\n\tsetAttr \".sw\" 2;\n\tsetAttr \".sh\" 2;\n"
+             "connectAttr \"pp.out\" \"pShape.i\";\n";
+    }
+    r = maya::importMaya(g, path, maya::ImportOptions{});
+    REQUIRE(r.ok);
+    CHECK_FALSE(contains(r.warnings, "vertex tweaks"));
+    const scene::MeshPtr plane = std::get<scene::MeshPtr>(g.value({node(g, "p")->id(), scene::MeshNode::kOutMesh}));
+    REQUIRE(plane);
+    moved = false;
+    for (geo::Index p = 0; p < plane->pointCapacity(); ++p)
+        moved = moved || glm::length(plane->position(p) - glm::dvec3(-1.0, 1.0, 1.0)) < 1e-6;
     CHECK(moved);
     std::filesystem::remove(path);
 }

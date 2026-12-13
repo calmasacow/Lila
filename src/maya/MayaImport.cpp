@@ -2187,7 +2187,8 @@ private:
         {
             const glm::ivec3 sub(i({"sw", "subdivisionsWidth"}, 1), i({"sh", "subdivisionsHeight"}, 1), i({"sd", "subdivisionsDepth"}, 1));
             g.mesh = geo::makeCube({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, d({"d", "depth"}, 1) * L, sub.x, sub.y, sub.z, false});
-            // Numbered as Maya numbers a cube's points, so vertex tweaks on its shape land where Maya puts them.
+            // Numbered as Maya numbers a cube's points, so vertex tweaks on its shape land where Maya puts them. Cubes and planes
+            // only: their numbering is backed by tests against Maya's; the other primitives' isn't yet.
             g.mayaPoints = geo::mayaOrder(g.mesh, geo::PrimitiveKind::Cube, sub);
         }
         else if (t == "polySphere")
@@ -2199,8 +2200,11 @@ private:
             g.mesh = geo::makeCone({d({"r", "radius"}, 1) * L, d({"h", "height"}, 2) * L, i({"sa", "subdivisionsAxis"}, 20, 3),
                                     i({"sh", "subdivisionsHeight"}, 1), i({"sc", "subdivisionsCap"}, 0, 0), false});
         else if (t == "polyPlane")
-            g.mesh = geo::makePlane({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, i({"sw", "subdivisionsWidth"}, 10),
-                                     i({"sh", "subdivisionsHeight"}, 10)});
+        {
+            const int across = i({"sw", "subdivisionsWidth"}, 10), deep = i({"sh", "subdivisionsHeight"}, 10);
+            g.mesh = geo::makePlane({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, across, deep});
+            g.mayaPoints = geo::mayaOrder(g.mesh, geo::PrimitiveKind::Plane, glm::ivec3(across, 0, deep));
+        }
         else if (t == "polyTorus")
             g.mesh = geo::makeTorus({d({"r", "radius"}, 1) * L, d({"sr", "sectionRadius"}, 0.5) * L, i({"sa", "subdivisionsAxis"}, 20, 3),
                                      i({"sh", "subdivisionsHeight"}, 20, 3)});
