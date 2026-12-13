@@ -1166,6 +1166,16 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class DeformerNames(Case):
+    def test_deformers_take_mayas_default_names(self):
+        cmds.polySphere(name="ball")
+        self.assertEqual(cmds.deltaMush("ball"), ["deltaMush1"])
+        self.assertEqual(cmds.nonLinear("ball", type="bend"), ["bend1", "bend1Handle"])
+        self.assertEqual(cmds.softMod("ball"), ["softMod1", "softMod1Handle"])
+        self.assertEqual(cmds.nonLinear("ball", type="twist", name="spin"), ["spin", "spinHandle"])
+        self.assertEqual(cmds.deformer("ball", type="deltaMush"), ["deltaMush2"])
+
+
 class DeformerWeightList(Case):
     def test_weight_list_reads_and_writes_the_weight_map(self):
         cmds.polySphere(name="ball")

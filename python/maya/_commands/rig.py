@@ -987,6 +987,8 @@ def _deform(c, kind, default, **extra):
     meshes = [_lila_name(mesh_shape(n)) for n in picked if mesh_shape(n)]
     if not meshes:
         raise RuntimeError(f"{c.name}: no geometry to deform")
+    if "name" not in extra and default.endswith("#"):
+        extra["name"] = free_name(default)
     before = set(cmds.ls())
     r = lila(kind, *meshes, **extra)
     new = [n for n in cmds.ls() if n not in before]
@@ -1004,7 +1006,7 @@ def _delta_mush(c):
         return None
     node = names[0] if c.edit else None
     if not c.edit:
-        _, new = _deform(c, "deltaMush", "deltaMush1", **({"name": c.get("name")} if c.has("name") else {}))
+        _, new = _deform(c, "deltaMush", "deltaMush#", **({"name": c.get("name")} if c.has("name") else {}))
         node = next(n for n in new if cmds.objectType(n) == "deltaMush")
     for f, a in attrs.items():
         if c.has(f):
@@ -1124,22 +1126,22 @@ def _lattice(c):
 
 @command("nonLinear", *flags("type:typ:s:c name:n:s:c defaultScale:ds::c geometry:g:s*:eq"), undo=True)
 def _nonlinear(c):
-    c.unsupported("geometry")
-    r, _ = _deform(c, "nonlinear", "nonLinear1", type=c.get("type", "bend"), **({"name": c.get("name")} if c.has("name") else {}))
+    c.unsupported("geometry", "defaultScale")
+    r, _ = _deform(c, "nonlinear", c.get("type", "bend") + "#", type=c.get("type", "bend"), **({"name": c.get("name")} if c.has("name") else {}))
     handle, *nodes = r
-    return [nodes[0], maya_name(handle)]
+    return [nodes[0], cmds.rename(maya_name(handle), maya_name(nodes[0]) + "Handle")]
 
 
 @command("softMod", *flags("name:n:s:c falloffRadius:fr:f:ceq falloffCenter:fc:v:ceq weightedNode:wn:t2:c envelope:en:f:ceq"), undo=True)
 def _soft_mod(c):
     c.unsupported("weightedNode")
-    r, _ = _deform(c, "softMod", "softMod1", **({"name": c.get("name")} if c.has("name") else {}))
+    r, _ = _deform(c, "softMod", "softMod#", **({"name": c.get("name")} if c.has("name") else {}))
     handle, *nodes = r
     if c.has("falloffRadius"):
         cmds.setAttr(nodes[0] + ".falloffRadius", c.get("falloffRadius"))
     if c.has("falloffCenter"):
         cmds.setAttr(nodes[0] + ".falloffCenter", *c.get("falloffCenter"))
-    return [nodes[0], maya_name(handle)]
+    return [nodes[0], cmds.rename(maya_name(handle), maya_name(nodes[0]) + "Handle")]
 
 
 @command("deformer", *flags("type:typ:s:c name:n:s:c geometry:g:s*:eq geometryIndices:gi::q remove:rm::e before:bf::c after:af::c frontOfChain:foc::c"), undo=True)
