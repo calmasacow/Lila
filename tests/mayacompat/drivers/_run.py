@@ -1,4 +1,9 @@
-"""Runs one driver inside lilabatch: _run.py <driver.py> <tool folder> <result.json>."""
+"""Runs one driver inside lilabatch: _run.py <driver.py> <tool folder> <result.json>.
+
+With LILA_RUN_WINDOW set it runs inside lila.exe instead, only the steps the driver lists in WINDOW, which need Lila's own
+window (its Channel Box, its time slider), and then closes Lila. lilabatch runs the rest. A driver's prepare(folder), when it
+has one, runs before the steps in both.
+"""
 
 import json
 import os
@@ -34,18 +39,20 @@ def step(name, fn, *args):
 
 
 sys.argv = [""]
+in_window = bool(os.environ.get("LILA_RUN_WINDOW"))
 try:
     from PySide6 import QtWidgets
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    window = QtWidgets.QMainWindow()
-    window.setObjectName("LilaMainWindow")
+    if not in_window:
+        window = QtWidgets.QMainWindow()
+        window.setObjectName("LilaMainWindow")
 except ImportError:
     app = None
 
 from maya import cmds  # noqa: E402
 
-if app:
+if app and not in_window:
     from maya._ui import core
 
     core._main_window = window
@@ -94,12 +101,16 @@ def block_maya():
 if os.environ.get("LILA_BLOCK_MAYA"):
     block_maya()
 space = runpy.run_path(driver)
-state["count"] = len(space["STEPS"])
-for fn in space["STEPS"]:
+windowed = set(space.get("WINDOW", ()))
+steps = [fn for fn in space["STEPS"] if (fn.__name__ in windowed) == in_window]
+state["count"] = len(steps)
+if "prepare" in space:
+    space["prepare"](folder.replace("\\", "/"))
+for fn in steps:
     cmds.file(new=True, force=True)
     step(fn.__name__, fn, folder.replace("\\", "/"))
 
-if app:
+if app and not in_window:
     # A thread a tool left running (Studio Library looks for an update) would take the process down with it.
     import gc
 
@@ -108,3 +119,11 @@ if app:
     for thread in [o for o in gc.get_objects() if isinstance(o, QtCore.QThread)]:
         if thread.isRunning():
             thread.wait(20000)
+
+if in_window:
+    import ctypes
+
+    save()
+    # Ending at once: PySide's exit-time cleanup crashes in a Lila whose window is still up.
+    kernel = ctypes.windll.kernel32
+    kernel.TerminateProcess(ctypes.c_void_p(kernel.GetCurrentProcess()), 0)

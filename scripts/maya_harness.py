@@ -17,6 +17,7 @@ import datetime
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 
@@ -29,21 +30,51 @@ def driver_of(tool):
     return os.path.join(DRIVERS, tool.get("driver") or tool["name"].replace("-", "_").replace(".", "_") + ".py")
 
 
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 def run_tool(tool, args):
     driver = driver_of(tool)
     if not os.path.isfile(driver):
         return {"tool": tool["name"], "category": tool["category"], "steps": [], "state": "no driver"}
-    result = os.path.abspath(os.path.join(args.out, tool["name"] + ".json"))
+    data = run_steps(tool, args, driver, False)
+    with open(driver, encoding="utf-8") as f:
+        windowed = re.search(r"^WINDOW\s*=", f.read(), re.M)
+    if windowed:
+        more = run_steps(tool, args, driver, True)
+        data["steps"] += more["steps"]
+        for key in ("unsupported", "calls"):
+            for what, n in more.get(key, {}).items():
+                data.setdefault(key, {})[what] = data.get(key, {}).get(what, 0) + n
+        data["needs"] = data.get("needs", []) + more.get("needs", [])
+    good = bool(data["steps"]) and all(s["ok"] for s in data["steps"])
+    return {"tool": tool["name"], "category": tool["category"], "state": "pass" if good else "fail", **data}
+
+
+def run_steps(tool, args, driver, in_window):
+    """One run of a driver: in lilabatch, or with in_window the steps it lists in WINDOW in an offscreen lila.exe."""
+    name = tool["name"] + ("-window" if in_window else "")
+    result = os.path.abspath(os.path.join(args.out, name + ".json"))
     if os.path.exists(result):
         os.remove(result)
-    config = os.path.abspath(os.path.join(args.out, "config", tool["name"]))
+    config = os.path.abspath(os.path.join(args.out, "config", name))
     os.makedirs(config, exist_ok=True)
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", LILA_CRASH_NO_UI="1", LILA_CONFIG_DIR=config, LILA_LOG_LEVEL="warning")
     env["LILA_MAYA_DEPS"] = os.path.join(args.corpus, "_deps")
     if args.no_maya:
         env["LILA_BLOCK_MAYA"] = "1"
-    command = [os.path.abspath(args.lilabatch), "-q", "-b", RUNNER, driver, os.path.join(args.root, tool["name"]), result]
-    log_path = os.path.join(args.out, tool["name"] + ".log")
+    folder = os.path.join(args.root, tool["name"])
+    if in_window:
+        # Its own MCP port, so it never meets a Lila someone is using.
+        env.update(LILA_RUN_WINDOW="1", LILA_MCP_PORT=str(free_port()))
+        start = f"import runpy, sys\nsys.argv = {[RUNNER, driver, folder, result]!r}\nrunpy.run_path({RUNNER!r}, run_name='__main__')"
+        command = [os.path.join(os.path.dirname(os.path.abspath(args.lilabatch)), "lila.exe"), "-c", start]
+    else:
+        command = [os.path.abspath(args.lilabatch), "-q", "-b", RUNNER, driver, folder, result]
+    log_path = os.path.join(args.out, name + ".log")
     crashed = None
     with open(log_path, "w", encoding="utf-8", errors="replace") as log:
         try:
@@ -60,8 +91,7 @@ def run_tool(tool, args):
         crashed = "stopped before its last step"
     if crashed:
         data["steps"].append({"name": data.get("running", "start"), "ok": False, "error": crashed})
-    good = bool(data["steps"]) and all(s["ok"] for s in data["steps"])
-    return {"tool": tool["name"], "category": tool["category"], "state": "pass" if good else "fail", **data}
+    return data
 
 
 def report(results, args):
