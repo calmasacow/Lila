@@ -1021,6 +1021,15 @@ class PrimitiveNumbering(Case):
         self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
 
 
+class ConstraintConnections(Case):
+    def test_a_constraint_and_its_object_are_connected(self):
+        a, p = cmds.spaceLocator(name="a")[0], cmds.spaceLocator(name="p")[0]
+        k = cmds.parentConstraint(p, a)[0]
+        self.assertEqual(cmds.listConnections(a, type="constraint"), [k])
+        self.assertIn("a", cmds.listConnections(k, source=True, destination=False))
+        self.assertIsNone(cmds.listConnections(p, type="constraint", source=True, destination=False))
+
+
 class DeleteTakesCurves(Case):
     def test_curves_driving_only_deleted_nodes_go_with_them(self):
         g = cmds.group(empty=True, name="g")

@@ -934,6 +934,17 @@ json listConnections(Call& c)
                 for (const Connection& k : outgoingOf(o))
                     if (matches(k.src))
                         report(k.src, k.dst);
+            // A constraint reads its object's parent matrix and pivots, which Maya shows as connections between the two.
+            if (!p && !wantPlugs && !pairs)
+            {
+                if (dest)
+                    for (const Obj& k : childrenOf(o))
+                        if (!graph().node(k.id)->type().dag && isOfType(k, "constraint"))
+                            report(Plug{o}, Plug{k});
+                if (source && isOfType(o, "constraint"))
+                    if (const std::optional<Obj> up = parentOf(o))
+                        report(Plug{o}, Plug{*up});
+            }
         }
     }
     return out.empty() ? json() : json(out);
