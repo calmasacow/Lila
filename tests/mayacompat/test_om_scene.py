@@ -1032,6 +1032,31 @@ class Callbacks(Scene):
         self.assertEqual(self.got, [])
         self.assertRaises(RuntimeError, om.MMessage.removeCallback, i)
 
+    def test_a_callback_whose_owner_removes_others_as_it_goes(self):
+        class Owner:
+            def __init__(self):
+                self.ids = []
+
+            def __del__(self):
+                for i in self.ids:
+                    try:
+                        om.MMessage.removeCallback(i)
+                    except RuntimeError:
+                        pass
+
+            def hear(self, *args):
+                pass
+
+        owner = Owner()
+        first = om.MDGMessage.addNodeAddedCallback(owner.hear)
+        others = [om.MDGMessage.addNodeAddedCallback(lambda *a: None) for _ in range(20)]
+        owner.ids = others
+        del owner
+        # The last reference to the owner goes with its first callback, and its __del__ removes the rest.
+        om.MMessage.removeCallback(first)
+        for i in others:
+            self.assertRaises(RuntimeError, om.MMessage.removeCallback, i)
+
     def test_scene(self):
         self.ids.append(om.MSceneMessage.addCallback(om.MSceneMessage.kAfterNew, self.note, "data"))
         cmds.file(new=True, force=True)

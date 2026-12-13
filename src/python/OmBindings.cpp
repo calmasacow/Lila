@@ -544,9 +544,13 @@ void followEvents()
                 if (e == events::Event::TimeChanged)
                     fireKind("time");
                 fireKind("event:" + std::string(events::name(e)));
-                // Nothing may reach Python once it is gone.
+                // Nothing may reach Python once it is gone. Released outside the map: a released function's owner can
+                // remove its other callbacks as it goes.
                 if (e == events::Event::Shutdown)
-                    callbacks().clear();
+                {
+                    std::map<int, Callback> gone;
+                    gone.swap(callbacks());
+                }
             });
     ops::addExecuteListener([](const ExecuteEvent& e) {
         static const std::map<std::string, std::string, std::less<>> kinds = {{"newScene", "New"}, {"openScene", "Open"}, {"saveScene", "Save"}};
@@ -670,7 +674,10 @@ void bindOm(nb::module_& r)
         return out;
     });
     r.def("om_callback_add", &addCallback, nb::arg("kind"), nb::arg("fn"), nb::arg("id") = 0, nb::arg("shape") = false);
-    r.def("om_callback_remove", [](int token) { callbacks().erase(token); });
+    r.def("om_callback_remove", [](int token) {
+        // Released once the map is whole again, since releasing it can run a __del__ that removes others.
+        auto gone = callbacks().extract(token);
+    });
     r.def("om_fire", &fireKind);
     r.def("set_time", [](double seconds) {
         graph().setTime(seconds, false);
