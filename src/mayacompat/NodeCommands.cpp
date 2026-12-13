@@ -250,12 +250,17 @@ json ls(Call& c)
             // A plain name is looked for in every namespace too, as a pattern is.
             if (n.find(':') != std::string::npos)
                 continue;
+            const auto [node, part] = splitPlug(n);
             for (const Obj& o : allObjects())
             {
                 const std::string s = shortName(o);
                 const size_t colon = s.rfind(':');
-                if (colon != std::string::npos && globMatch(n, s.substr(colon + 1)))
+                if (colon == std::string::npos || !globMatch(node, s.substr(colon + 1)))
+                    continue;
+                if (part.empty())
                     found.emplace_back(o, "");
+                else
+                    addName(s + "." + part);
             }
         }
     if (c.on("dagObjects"))

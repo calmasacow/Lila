@@ -1174,6 +1174,15 @@ class RecursiveLs(Case):
         self.assertEqual(sorted(cmds.ls("head", recursive=True, long=True)), ["|char:head", "|head"])
         self.assertEqual(cmds.ls("head", long=True), ["|head"])
 
+    def test_an_attribute_pattern_is_found_in_namespaces(self):
+        cmds.namespace(add="ns")
+        for name in ("holder", "ns:other", "ns:bare"):
+            cmds.createNode("network", name=name)
+        for name in ("holder", "ns:other"):
+            cmds.addAttr(name, longName="tag", dataType="string")
+        self.assertEqual(sorted(cmds.ls("*.tag", objectsOnly=True, recursive=True)), ["holder", "ns:other"])
+        self.assertEqual(cmds.ls("*.tag"), ["holder.tag"])
+
 
 class NamespacesGo(Case):
     def test_a_new_scene_has_none_of_the_last_ones(self):
