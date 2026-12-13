@@ -1387,6 +1387,10 @@ class MayaExamples(Case):
         for call in (lambda: cmds.select("uvc.map[4]"), lambda: cmds.ls("uvc.map[*]", flatten=True), lambda: cmds.xform("uvc.map[2]", query=True, t=True)):
             with self.assertRaisesRegex(maya.LilaUnsupportedError, "map"):
                 call()
+        cmds.curve(name="uvcurve", p=[(0, 0, 0), (1, 1, 0), (2, 0, 0), (3, 1, 0)])
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.ls("uvcurve.u[0.5]")
+        self.assertEqual(cmds.ls("uvcurve.e[0]"), [])
 
     def test_date_parts(self):
         import re

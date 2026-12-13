@@ -66,6 +66,26 @@ int64_t componentCount(const Obj& o, const std::string& kind)
     return 0;
 }
 
+/** Whether an object has components of a kind the layer can name. Raises unsupported for kinds Lila numbers differently. */
+bool componentKindHandled(const Obj& o, const std::string& kind)
+{
+    // Lila numbers uvs per face corner, not as Maya's shared uv points.
+    if (kind == "map")
+        throw Unsupported("uv components (map[])");
+    if (kind == "vtxFace")
+        throw Unsupported("vertex-face components (vtxFace[])");
+    const Node* n = graph().node(o.id);
+    if (n->type().isA("mesh"))
+        return kind == "vtx" || kind == "pt" || kind == "cp" || kind == "controlPoints" || kind == "e" || kind == "f";
+    if (n->type().isA("curve"))
+    {
+        if (kind == "u")
+            throw Unsupported("curve points by parameter (u[])");
+        return kind == "cv" || kind == "ep" || kind == "pt" || kind == "cp" || kind == "controlPoints";
+    }
+    return true;
+}
+
 /** "[0:3]" and "[*]" as a range of indices, clamped to what exists. */
 std::pair<int64_t, int64_t> indexRange(const std::string& part, int64_t count)
 {
@@ -110,9 +130,8 @@ std::vector<std::string> expandComponent(const std::string& text, bool flatten, 
     const std::optional<Obj> o = componentOwner(node);
     if (!o || kind.empty())
         return {};
-    // Lila numbers uvs per face corner, not as Maya's shared uv points.
-    if (kind == "map")
-        throw Unsupported("uv components (map[])");
+    if (!componentKindHandled(*o, kind))
+        return {};
     const int64_t count = componentCount(*o, kind);
     const std::string head = componentNode(*o, full) + "." + (kind == "pt" || kind == "cp" || kind == "controlPoints" ? "vtx" : kind);
     if (const std::optional<std::vector<int64_t>> points = latticePoints(*o, part))
@@ -1081,8 +1100,8 @@ json select(Call& c)
                 continue;
             }
             auto [lo, hi] = indexRange(part, componentCount(*o, kind));
-            if (kind == "map")
-                throw Unsupported("uv components (map[])");
+            if (!componentKindHandled(*o, kind))
+                throw CommandError(std::format("No object matches name: {}", n));
             if (lo < 0 || lo >= componentCount(*o, kind))
                 throw CommandError(std::format("No object matches name: {}", n));
             for (int64_t i = lo; i <= std::min(hi, componentCount(*o, kind) - 1); ++i)
