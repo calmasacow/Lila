@@ -225,7 +225,7 @@ _patched = False
 
 
 def _methods():
-    """Members Qt 6 dropped, added where PySide6 has none, and QFont.setWeight taking Qt 5's numbers as well."""
+    """Members Qt 6 dropped, added where PySide6 has none, QFont.setWeight taking Qt 5's numbers as well, and QLabel.setPixmap a path."""
     global _patched
     if _patched:
         return
@@ -270,6 +270,14 @@ def _methods():
     _absent(QPalette, "Foreground", QPalette.WindowText)
     _absent(QtGui.QPainter, "HighQualityAntialiasing", QtGui.QPainter.Antialiasing)
     _absent(QtGui.QPixmap, "grabWidget", staticmethod(lambda w, *area: w.grab(*area)))
+
+    set_pixmap = QtWidgets.QLabel.setPixmap
+
+    def pixmap(self, value):
+        # PySide2 made a pixmap from a file's path given in its place.
+        set_pixmap(self, QtGui.QPixmap(value) if isinstance(value, str) else value)
+
+    QtWidgets.QLabel.setPixmap = pixmap
 
 
 _made = {}

@@ -69,6 +69,9 @@ def _install_maya():
         return
     for name in ("MAYA_SCRIPT_PATH", "MAYA_MODULE_PATH", "MAYA_PLUG_IN_PATH"):
         os.environ.setdefault(name, "")
+    # Maya's user and install folders, as internalVar -userAppDir and -mayaInstallDir give them.
+    os.environ.setdefault("MAYA_APP_DIR", os.path.join(os.environ.get("LILA_CONFIG_DIR") or _config_dir(), "maya").replace("\\", "/"))
+    os.environ.setdefault("MAYA_LOCATION", os.path.dirname(sys.executable).replace("\\", "/"))
     scripts = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "maya", "scripts").replace("\\", "/")
     os.environ["MAYA_SCRIPT_PATH"] = os.pathsep.join(p for p in (os.environ["MAYA_SCRIPT_PATH"], scripts) if p)
     from maya import _pyside2
