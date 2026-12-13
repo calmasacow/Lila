@@ -55,6 +55,7 @@ class LiveUi(unittest.TestCase):
                               uiScript="from maya import cmds; cmds.columnLayout(); cmds.button('in2', label='x', command='cmds.setAttr(\"box.ty\", 5)')")
         widget("in2", "QPushButton").click()
         self.assertEqual(cmds.getAttr("box.ty"), 5.0)
+        self.assertEqual(cmds.undoInfo(query=True, undoName=True), 'cmds.setAttr("box.ty", 5)')
         cmds.undo()
         self.assertEqual(cmds.getAttr("box.ty"), 0.0)
 

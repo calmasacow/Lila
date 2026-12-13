@@ -143,13 +143,23 @@ def evaluate(script, *args):
 errors = []
 
 
+def step_name(script):
+    """What Undo calls a callback's step: its function's name, or the first line of its command."""
+    source = script.source
+    if callable(source):
+        name = getattr(source, "__name__", "")
+        return name if name and name != "<lambda>" else "Maya script"
+    line = next((x.strip() for x in str(source).splitlines() if x.strip()), "Maya script")
+    return line if len(line) <= 60 else line[:57] + "..."
+
+
 def fire(script, *args, undo=True):
     """Runs a callback Qt triggered: one undo step, and an error is printed rather than lost in the event loop."""
     if not script:
         return None
     chunk = undo and _lila.maya.has("undoInfo")
     if chunk:
-        cmds.undoInfo(openChunk=True)
+        cmds.undoInfo(openChunk=True, chunkName=step_name(script))
     try:
         return evaluate(script, *args)
     except Exception as e:
