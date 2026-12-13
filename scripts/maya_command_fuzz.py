@@ -3,10 +3,12 @@ Python errors (IndexError, TypeError, KeyError ...) that came out where Maya giv
 deleted nodes.
 
 LILA_CONFIG_DIR=<scratch> lilabatch -b scripts/maya_command_fuzz.py -- [command ...]
-Takes about ten minutes for every command. Exits 1 when anything is listed.
+LILA_CONFIG_DIR=<scratch> lilabatch -b scripts/maya_command_fuzz.py -- --pairs <seed>   (20,000 random pairs of flags)
+The first takes about ten minutes for every command. Exits 1 when anything is listed.
 """
 
 import os
+import random
 import sys
 import traceback
 
@@ -70,4 +72,32 @@ def main(only):
     return 1 if seen else 0
 
 
+def pairs(seed, count=20000):
+    """Random commands with two flags each, in create or edit mode."""
+    rng = random.Random(seed)
+    table = {k: v for k, v in _lila.maya.commands().items() if k not in SKIP}
+    names, seen = sorted(table), {}
+    for _ in range(count):
+        name = rng.choice(names)
+        mode = rng.choice(["create", "create", "edit"])
+        usable = [r for r in table[name] if r[2] & (1 if mode == "create" else 4) and VALUES.get(r[4])]
+        if len(usable) < 2:
+            continue
+        a, b = rng.sample(usable, 2)
+        flags = {a[0]: rng.choice(VALUES[a[4]]), b[0]: rng.choice(VALUES[b[4]]), **({"edit": True} if mode == "edit" else {})}
+        try:
+            scene()
+            getattr(cmds, name)(*rng.choice(TARGETS), **flags)
+        except PYTHON_ERRORS as e:
+            seen.setdefault((name, f"{a[0]} {b[0]}", mode, type(e).__name__), traceback.format_exc().strip().splitlines()[-3:])
+        except Exception:
+            pass
+    for (name, flag, mode, kind), tb in sorted(seen.items()):
+        print(f"{name} -{flag} ({mode}): {kind} | {' / '.join(x.strip() for x in tb)[:300]}")
+    print(f"{len(seen)} found")
+    return 1 if seen else 0
+
+
+if sys.argv[1:2] == ["--pairs"]:
+    sys.exit(pairs(int(sys.argv[2]) if len(sys.argv) > 2 else 1))
 sys.exit(main(sys.argv[1:]))
