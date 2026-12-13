@@ -1266,9 +1266,23 @@ json filterExpand(Call& c)
 
 json hideShow(Call& c, bool show)
 {
-    for (const Obj& o : objects(c.names()))
+    // hide -all hides the top-level objects; showHidden -all shows every object.
+    std::vector<Obj> targets = c.on("allObjects") ? (show ? allObjects() : rootObjects()) : objects(c.names());
+    if (show && (c.on("above") || c.on("below")))
+        for (const Obj& o : std::vector<Obj>(targets))
+        {
+            if (c.on("below"))
+                for (const Obj& k : childrenOf(o))
+                    walk(k, [&](const Obj& d) { targets.push_back(d); });
+            if (c.on("above"))
+                for (std::optional<Obj> up = parentOf(o); up; up = parentOf(*up))
+                    targets.push_back(*up);
+        }
+    for (const Obj& o : targets)
         if (o.builtin < 0 && graph().node(o.id)->type().dag)
             graph().setValue({o.id, Transform::kVisibility}, show);
+    if (!show && c.on("clearSelection"))
+        selectObjects({});
     return nullptr;
 }
 
@@ -1407,8 +1421,8 @@ void registerNodeCommands()
                      {flag("selectionMask", "sm", T::Int, Create, true), flag("expand", "ex"), flag("fullPath", "fp")},
                      filterExpand,
                      false});
-    registerCommand({"hide", {}, [](Call& c) { return hideShow(c, false); }});
-    registerCommand({"showHidden", {}, [](Call& c) { return hideShow(c, true); }});
+    registerCommand({"hide", {flag("allObjects", "all"), flag("clearSelection", "cs")}, [](Call& c) { return hideShow(c, false); }});
+    registerCommand({"showHidden", {flag("allObjects", "all"), flag("above", "a"), flag("below", "b")}, [](Call& c) { return hideShow(c, true); }});
     registerCommand({"lockNode",
                      {flag("lock", "l", T::Bool, CreateQuery), flag("lockUnpublished", "lu", T::Bool, CreateQuery), flag("lockName", "ln"),
                       flag("ignoreComponents", "ic")},

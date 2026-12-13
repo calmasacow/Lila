@@ -1225,6 +1225,24 @@ class MayaExamples(Case):
         self.assertIs(cmds.animLayer("layer1", query=True, lock=True), True)
         self.assertIs(cmds.animLayer("layer1", query=True, override=True), True)
 
+    def test_hide_all_and_show_below_and_above(self):
+        top = cmds.createNode("transform", name="grp")
+        mid = cmds.createNode("transform", name="mid", parent=top)
+        cmds.createNode("transform", name="leaf", parent=mid)
+        cmds.createNode("transform", name="other")
+        cmds.select("other")
+        cmds.hide(all=True, clearSelection=True)
+        self.assertFalse(cmds.getAttr("grp.visibility"))
+        self.assertFalse(cmds.getAttr("other.visibility"))
+        self.assertTrue(cmds.getAttr("mid.visibility"))
+        self.assertEqual(cmds.ls(selection=True), [])
+        cmds.hide("leaf")
+        cmds.showHidden("leaf", above=True)
+        self.assertTrue(cmds.getAttr("grp.visibility") and cmds.getAttr("leaf.visibility"))
+        cmds.hide("mid", "leaf")
+        cmds.showHidden("grp", below=True)
+        self.assertTrue(cmds.getAttr("mid.visibility") and cmds.getAttr("leaf.visibility"))
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
