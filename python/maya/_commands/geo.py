@@ -105,14 +105,14 @@ def _circle(c):
     x = vec.normal(vec.sub(x, vec.scale(n, vec.dot(x, n))))
     y = vec.cross(n, x)
     place = lambda a, r: [centre[i] + r * (math.cos(a) * x[i] + math.sin(a) * y[i]) for i in range(3)]  # noqa: E731
+    if sections < 1:
+        raise RuntimeError("circle: sections must be at least 1")
     if abs(sweep) < 360.0:
         count = sections + 1
         pts = [place(math.radians(sweep) * k / (count - 1), radius) for k in range(count)]
         node = cmds.curve(editPoint=pts, degree=degree, name=c.get("name") or "nurbsCircle#") if degree > 1 else cmds.curve(
             point=pts, degree=1, name=c.get("name") or "nurbsCircle#")
     else:
-        if sections < 1:
-            raise RuntimeError("circle: sections must be at least 1")
         step = 2.0 * math.pi / sections
         # CVs of a uniform cubic whose edit points lie on the circle.
         r = radius * 3.0 / (2.0 + math.cos(step)) if degree == 3 else radius

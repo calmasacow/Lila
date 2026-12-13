@@ -746,6 +746,8 @@ class RadioBase(Labelled):
         elif self.parent is not None:
             collection = self.collections.for_parent(self.parent)
         if collection is not None:
+            if not hasattr(collection, "join"):
+                raise RuntimeError(f"{self.type}: '{call.flags.get('collection')}' is not a collection")
             collection.join(self, self.widget)
         self.collection = collection
         self.widget.toggled.connect(self._toggled)
@@ -1006,6 +1008,8 @@ class TextScrollList(Control):
 
     def set_uniqueTag(self, values):
         first = self.widget.count() - len(values)
+        if first < 0:
+            raise RuntimeError("textScrollList: -uniqueTag needs as many items appended as tags")
         for n, tag in enumerate(values):
             self.widget.item(first + n).setData(QtCore.Qt.UserRole, tag)
 

@@ -80,7 +80,9 @@ class MenuBase(Item):
         elif after == "":
             self.menu.insertAction(actions[0] if actions else None, action)
         else:
-            target = core.resolve(after, where=self).action
+            target = getattr(core.resolve(after, where=self), "action", None)
+            if target not in actions:
+                raise RuntimeError(f"menuItem: '{after}' is not an item of this menu")
             at = actions.index(target) + 1
             self.menu.insertAction(actions[at] if at < len(actions) else None, action)
 
@@ -341,6 +343,20 @@ class MenuItem(MenuBase):
         if parent is None or not (hasattr(parent, "menu") and parent.menu is not None or hasattr(parent, "combo")):
             raise RuntimeError("menuItem: no current menu: make a menu, or use setParent with menu")
         return parent
+
+    # Flags drawn on the row's action, which an optionMenu's rows don't have.
+    _ACTION_ONLY = {"dividerLabel", "italicized", "boldFont", "keyEquivalent", "altModifier", "ctrlModifier", "shiftModifier",
+                    "commandModifier", "optionModifier", "visible", "checkBox", "radioButton"}
+
+    def put(self, name, value):
+        if getattr(self, "action", True) is None and name in self._ACTION_ONLY:
+            raise core.unsupported_flag("menuItem", f"{name}' in an optionMenu, item '{self.name}")
+        super().put(name, value)
+
+    def ask(self, name, value=True):
+        if getattr(self, "action", True) is None and name in self._ACTION_ONLY:
+            raise core.unsupported_flag("menuItem", f"{name}' in an optionMenu, item '{self.name}")
+        return super().ask(name, value)
 
     def build(self, call):
         f = call.flags

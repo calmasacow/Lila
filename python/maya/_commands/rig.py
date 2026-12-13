@@ -849,7 +849,7 @@ def _copy_skin(c):
     names = c.picked()
     source = c.get("sourceSkin") or skin_of(names[0])
     target = c.get("destinationSkin") or skin_of(names[-1])
-    if not source or not target:
+    if not source or not target or not _skinned(source) or not _skinned(target):
         raise RuntimeError("copySkinWeights: give a skinned source and destination")
     a, b = _skinned(source)[0], _skinned(target)[0]
     if not c.get("noMirror") and (c.has("mirrorMode") or source == target):
@@ -1245,11 +1245,15 @@ def _sdk(c):
         raise RuntimeError("setDrivenKeyframe: no current driver")
     at = c.get("driverValue")
     if at is None:
-        at = float(cmds.getAttr(driver))
+        at = cmds.getAttr(driver)
+        if not isinstance(at, (int, float)):
+            raise RuntimeError(f"setDrivenKeyframe: the driver {driver} is not a single number")
     for p in plugs_of(names, c.get("attribute") or []):
         value = c.get("value")
         if value is None:
-            value = float(cmds.getAttr(p))
+            value = cmds.getAttr(p)
+            if not isinstance(value, (int, float)):
+                raise RuntimeError(f"setDrivenKeyframe: {p} is not a single number")
         _driven_key(p, driver, float(at), float(value), c.get("inTangentType"), c.get("outTangentType"))
     return len(names)
 
