@@ -1166,6 +1166,13 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class NoProxies(Case):
+    def test_used_as_proxy_is_false(self):
+        cmds.createNode("transform", name="src")
+        cmds.addAttr("src", longName="blink", attributeType="double")
+        self.assertFalse(cmds.addAttr("src.blink", query=True, usedAsProxy=True))
+
+
 class LayerMembers(Case):
     def test_edit_attribute_adds_a_plug_through_a_blend(self):
         cmds.createNode("transform", name="node")

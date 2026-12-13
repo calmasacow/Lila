@@ -667,6 +667,9 @@ json addAttr(Call& c)
             const auto number = [](const std::optional<double>& v) { return v ? json(*v) : json(); };
             for (const auto& [f, on] : c.flags.items())
             {
+                // The layer makes no proxy attributes.
+                if (f == "usedAsProxy")
+                    return false;
                 if (f == "enumName")
                 {
                     std::string s;
@@ -1375,7 +1378,8 @@ void registerAttrCommands()
                              flag("exists", "ex", T::Bool, Query),
                              flag("worldSpace", "ws"),
                              flag("internalSet", "is"),
-                             flag("proxy", "pxy", T::String, CreateEdit)};
+                             flag("proxy", "pxy", T::String, CreateEdit),
+                             flag("usedAsProxy", "uap", T::Bool, Query)};
     registerCommand({"addAttr", add, addAttr});
     registerCommand({"deleteAttr", {flag("attribute", "at", T::String, CreateEdit), flag("name", "n", T::String, CreateEdit)}, deleteAttr});
     registerCommand({"renameAttr", {}, renameAttr});
