@@ -520,7 +520,7 @@ std::vector<std::vector<Index>> bestQuads(const geo::Mesh& m, const std::vector<
  * Merges each new pentagon with a neighbouring triangle or pentagon and splits the pair into quads, where the quads come
  * out no worse than 25 degrees at a corner. Faces below handFaces are the artist's and stay.
  */
-void pairOddFaces(geo::Mesh& m, Index handFaces)
+void mergeNewPentagons(geo::Mesh& m, Index handFaces)
 {
     for (Index f = handFaces; f < m.faceCapacity(); ++f)
     {
@@ -1122,7 +1122,7 @@ void registerCommands()
                         gaps += closeGap(m, hole.points);
             };
             closeGaps();
-            pairOddFaces(m, handFaces);
+            mergeNewPentagons(m, handFaces);
             // The two sides weld their seams separately, so the kept side is mirrored to keep the mesh symmetric.
             if (const int64_t axis = n.as<int64_t>(MeshNode::kSymmetry); axis >= 1 && axis <= 3)
             {
