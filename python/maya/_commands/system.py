@@ -63,7 +63,16 @@ def _undo_info(c):
         lila("undoInfo", closeChunk=True)
     for f in ("state", "stateWithoutFlush"):
         if c.has(f):
-            lila("undoInfo", state=bool(c.get(f)))
+            on = bool(c.get(f))
+            # Turning undo off with state empties the queue as well; stateWithoutFlush keeps it.
+            if f == "state" and not on:
+                lila("flushUndo")
+            if not on and _recording["off_at"] is None:
+                _recording["off_at"] = _lila.maya.om_structure()
+            elif on and _recording["off_at"] is not None:
+                _keep_history_whole()
+                _recording["off_at"] = None
+            lila("undoInfo", state=on)
     if c.get("infinity"):
         lila("undoInfo", limit=0)
     elif c.has("length"):
@@ -71,27 +80,50 @@ def _undo_info(c):
     return None
 
 
+_recording = {"off_at": None}
+
+
+def _keep_history_whole():
+    """Clears Lila's undo history when nodes were made or deleted while a script had undo off: its steps can't replay over them."""
+    if _recording["off_at"] is None:
+        return
+    now = _lila.maya.om_structure()
+    if now != _recording["off_at"]:
+        lila("flushUndo")
+        cmds.warning("Undo history was cleared: nodes were made or deleted while undo was off.")
+    _recording["off_at"] = now
+
+
 @command("undo")
 def _undo(c):
     """Inside an open chunk, reverts what the chunk has gathered so far and keeps it open, so a script can undo its own edits."""
+    _keep_history_whole()
     is_open, edits, _ = _lila.maya.om_undo_mark()
     if is_open:
         if edits:
             _lila.maya.om_undo_rollback(0)
-            return None
+        return _replayed()
     try:
         lila("undo")
     except RuntimeError:
         cmds.warning("There are no more commands to undo.")
-    return None
+    return _replayed()
 
 
 @command("redo")
 def _redo(c):
+    _keep_history_whole()
     try:
         lila("redo")
     except RuntimeError:
         cmds.warning("There are no more commands to redo.")
+    return _replayed()
+
+
+def _replayed():
+    """What undo and redo change themselves isn't a change made with undo off."""
+    if _recording["off_at"] is not None:
+        _recording["off_at"] = _lila.maya.om_structure()
     return None
 
 

@@ -975,6 +975,26 @@ class UndoInChunks(Case):
         self.assertIsNone(cmds.redo())
 
 
+class UndoState(Case):
+    def test_state_off_empties_the_queue(self):
+        cmds.createNode("transform", name="t")
+        cmds.undoInfo(state=False)
+        cmds.undoInfo(state=True)
+        cmds.undo()
+        self.assertTrue(cmds.objExists("t"))
+
+    def test_undoing_past_what_was_done_with_recording_off(self):
+        cmds.createNode("transform", name="t")
+        cmds.rename("t", "u")
+        cmds.undoInfo(stateWithoutFlush=False)
+        cmds.delete("u")
+        cmds.undoInfo(stateWithoutFlush=True)
+        cmds.undo()
+        cmds.undo()
+        cmds.redo()
+        self.assertFalse(cmds.objExists("u"))
+
+
 class CurveFiles(Case):
     def keyed(self):
         cmds.polyCube(name="c")

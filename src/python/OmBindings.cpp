@@ -529,6 +529,26 @@ void onChange(scene::Change change, NodeId id)
     }
 }
 
+/** How many times nodes were made, deleted, reparented or connected in the current graph since this was first asked. */
+uint64_t structureCount()
+{
+    static uint64_t count = 0;
+    static const Graph* listening = nullptr;
+    if (listening != &graph())
+    {
+        listening = &graph();
+        graph().addListener(
+            [](scene::Change c, NodeId) {
+                using scene::Change;
+                if (c == Change::Created || c == Change::Deleted || c == Change::Reparented || c == Change::Connection || c == Change::Cleared ||
+                    c == Change::Reset)
+                    ++count;
+            },
+            true);
+    }
+    return count;
+}
+
 bool fireKind(const std::string& kind);
 std::set<std::string>& busy();
 
@@ -633,6 +653,7 @@ void bindOm(nb::module_& r)
         return nb::make_tuple(u.chunkOpen(), u.openEdits(), u.newestId());
     });
     r.def("om_undo_rollback", [](size_t edits) { UndoStack::get().rollbackTo(edits); });
+    r.def("om_structure", &structureCount, "A number that changes whenever a node is made, deleted, reparented or connected.");
     r.def("om_mesh_version", &meshVersion);
     r.def("om_mesh_create", &meshCreate);
     r.def("om_mesh_set", &meshSet);
