@@ -1021,6 +1021,14 @@ class PrimitiveNumbering(Case):
         self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
 
 
+class AngleDefaults(Case):
+    def test_an_angles_default_is_given_in_radians(self):
+        cmds.createNode("transform", name="t")
+        cmds.addAttr("t", longName="ang", attributeType="doubleAngle", defaultValue=0.5, keyable=True)
+        self.assertAlmostEqual(cmds.getAttr("t.ang"), 28.6478897, places=5)
+        self.assertAlmostEqual(cmds.attributeQuery("ang", node="t", listDefault=True)[0], 28.6478897, places=5)
+
+
 class ClosedLines(Case):
     def test_two_points_make_a_periodic_line(self):
         c = cmds.curve(degree=1, periodic=True, point=[(0, 1, 0), (0, -1, 0), (0, 1, 0)], knot=[0, 1, 2])

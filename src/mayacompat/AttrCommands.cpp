@@ -455,7 +455,10 @@ AttrDef defFrom(const Call& c, const std::string& name, const std::string& type)
     }
     if (c.has("defaultValue") && d.type != PlugType::String && d.type != PlugType::Data && d.type != PlugType::Matrix)
     {
-        const double v = c.get<double>("defaultValue");
+        double v = c.get<double>("defaultValue");
+        // An angle's default is given in Maya's internal unit, radians; the attribute reads in degrees.
+        if (type == "doubleAngle" || type == "floatAngle")
+            v = glm::degrees(v);
         if (d.type == PlugType::Bool)
             d.defaultValue = v != 0.0;
         else if (d.type == PlugType::Float)

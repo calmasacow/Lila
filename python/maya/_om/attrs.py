@@ -465,7 +465,9 @@ class AttrDef:
         if s.get("numeric") or s["at"] in ("double", "enum") or "unit" in s:
             for k in ("defaultValue", "minValue", "maxValue", "softMinValue", "softMaxValue"):
                 if s.get(k) is not None and not self.children:
-                    out[k] = self.ui(s[k])
+                    # addAttr takes an angle's default in radians, its internal unit, and the rest in the user's.
+                    angle = k == "defaultValue" and s.get("unit") == MFnUnitAttribute.kAngle
+                    out[k] = s[k] if angle else self.ui(s[k])
         if self.children:
             out["numberOfChildren"] = len(self.children)
         if self.parent is not None:
