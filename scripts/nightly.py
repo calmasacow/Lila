@@ -154,6 +154,27 @@ def run_coverage():
     return lines
 
 
+def run_maya_corpus():
+    """The Maya Compatibility harness over the corpus, when the corpus is on this machine, with a drop since last night called out."""
+    root = os.environ.get("LILA_MAYA_CORPUS", "X:/maya-corpus")
+    if not os.path.isdir(root):
+        return [f"maya corpus skipped: {root} missing"]
+    exe = os.path.join(REPO, BUILD_DIR, "bin", CONFIG, "lilabatch.exe")
+    out = os.path.join(OUT, "maya")
+    _, output = shell(f'python scripts\\maya_harness.py --lilabatch "{exe}" --root "{root}" --out "{out}" --jobs 4')
+    lines = [line for line in output.splitlines() if "tools pass" in line] or ["maya corpus: no summary (see the harness output)"]
+    lines = ["maya corpus: " + lines[0].strip()]
+    try:
+        with open(os.path.join(out, "history.json"), encoding="utf-8") as f:
+            past = json.load(f)
+        if len(past) >= 2 and (past[-1]["passed"] < past[-2]["passed"] or past[-1]["stepsPassed"] < past[-2]["stepsPassed"]):
+            lines.append(f"  WARNING: maya corpus fell from {past[-2]['passed']} tools, {past[-2]['stepsPassed']} steps "
+                         f"to {past[-1]['passed']} tools, {past[-1]['stepsPassed']} steps")
+    except (OSError, ValueError, KeyError):
+        pass
+    return lines
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--coverage", action="store_true")
@@ -181,6 +202,7 @@ def main():
             report.append(output.strip().splitlines()[-1] if output.strip() else "no test output")
             report += failed_tests(os.path.join(REPO, BUILD_DIR, "last_test.log"))
             status = "OK" if test_code == 0 else "TESTS FAILED"
+            report += run_maya_corpus()
             if args.coverage or now.weekday() == 6:
                 report += run_coverage() if os.path.exists(OPENCPPCOVERAGE) else [f"coverage skipped: {OPENCPPCOVERAGE} missing"]
 
