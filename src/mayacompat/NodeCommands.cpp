@@ -240,7 +240,8 @@ json ls(Call& c)
     if (c.on("recursive") && !names.empty())
         for (const std::string& n : names)
         {
-            if (n.find(':') != std::string::npos || !globbed(n))
+            // A plain name is looked for in every namespace too, as a pattern is.
+            if (n.find(':') != std::string::npos)
                 continue;
             for (const Obj& o : allObjects())
             {

@@ -1021,6 +1021,15 @@ class PrimitiveNumbering(Case):
         self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
 
 
+class RecursiveLs(Case):
+    def test_a_plain_name_is_found_in_namespaces(self):
+        cmds.namespace(add="char")
+        cmds.createNode("transform", name="char:head")
+        cmds.createNode("transform", name="head")
+        self.assertEqual(sorted(cmds.ls("head", recursive=True, long=True)), ["|char:head", "|head"])
+        self.assertEqual(cmds.ls("head", long=True), ["|head"])
+
+
 class NamespacesGo(Case):
     def test_a_new_scene_has_none_of_the_last_ones(self):
         import lila.ops as ops
