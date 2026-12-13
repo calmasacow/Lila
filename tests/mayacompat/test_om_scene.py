@@ -49,6 +49,20 @@ class Images(unittest.TestCase):
         fn = om.MFnBase(sel.getDagPath(0)) if om.MFnBase(sel.getDependNode(0)) else None
         self.assertTrue(fn.object().hasFn(om.MFn.kTransform))
 
+    def test_negative_indices_are_out_of_range(self):
+        from maya import cmds
+
+        cmds.polyCube(name="neg")
+        cmds.curve(name="negc", p=[(0, 0, 0), (1, 1, 0), (2, 0, 0), (3, 1, 0)])
+        sel = om.MSelectionList()
+        sel.add("neg")
+        sel.add("negc")
+        mesh, curve = om.MFnMesh(sel.getDagPath(0)), om.MFnNurbsCurve(sel.getDagPath(1))
+        for call in (lambda: mesh.isEdgeSmooth(-1), lambda: mesh.getPolygonTriangleVertices(0, -1), lambda: mesh.getVertexNormal(-1, True),
+                     lambda: curve.knot(-1), lambda: mesh.getFaceVertexTangents(99)):
+            with self.assertRaises(IndexError):
+                call()
+
     def test_image_files(self):
         import os
         import tempfile
