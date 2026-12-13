@@ -248,6 +248,34 @@ const RenameRow* renameOf(const Node& n, const AttrDef& d)
     return nullptr;
 }
 
+/** A Lila enum that Maya numbers differently: Maya's number for each of Lila's values, and Maya's names by its numbers. */
+struct RenumberRow
+{
+    const char* lilaType;
+    const char* lila;
+    const char* shortName;
+    std::vector<int> maya;
+    std::vector<std::string> names;
+};
+
+const std::vector<RenumberRow>& renumbered()
+{
+    static const std::vector<std::string> infinity = {"constant", "linear", "", "cycle", "cycleRelative", "oscillate"};
+    static const std::vector<RenumberRow> rows = {
+        {"animCurve", "preInfinity", "pre", {0, 1, 3, 4, 5}, infinity},
+        {"animCurve", "postInfinity", "pst", {0, 1, 3, 4, 5}, infinity},
+    };
+    return rows;
+}
+
+const RenumberRow* renumberedOf(const Node& n, std::string_view lilaName)
+{
+    for (const RenumberRow& r : renumbered())
+        if (lilaName == r.lila && n.type().isA(r.lilaType))
+            return &r;
+    return nullptr;
+}
+
 void shown(AttrInfo& a, NodeId id, const std::string& key)
 {
     const json& m = meta(id);
@@ -311,6 +339,11 @@ void addLila(std::vector<AttrInfo>& out, const Obj& o, const Node& n, int index)
     a.writable = d.flags & scene::AttrInput;
     a.readable = info.value("readable", true);
     a.enumNames = d.enumNames;
+    if (const RenumberRow* r = renumberedOf(n, d.name))
+    {
+        a.shortName = r->shortName;
+        a.enumNames = r->names;
+    }
     if (!user && std::ranges::find(lilaOnly(), d.name) != lilaOnly().end())
     {
         a.hidden = true;
@@ -1404,7 +1437,11 @@ json getValue(const Plug& p)
             return std::get<glm::dvec3>(value)[r.component];
         return fromLila(value, p.info.type);
     }
-    return fromLila(g.value(r), p.info.type);
+    const PlugValue value = g.value(r);
+    if (const RenumberRow* row = renumberedOf(*g.node(r.node), d.name))
+        if (const int64_t* v = std::get_if<int64_t>(&value); v && *v >= 0 && size_t(*v) < row->maya.size())
+            return row->maya[size_t(*v)];
+    return fromLila(value, p.info.type);
 }
 
 PlugRef ensureRef(const Plug& p)
@@ -1593,6 +1630,15 @@ void setValue(const Plug& p, const json& value)
         glm::dvec3 vec = std::get<glm::dvec3>(now ? *now : def.defaultValue);
         vec[r.component] = v;
         g.setValue(whole, vec);
+        return;
+    }
+    if (const RenumberRow* row = renumberedOf(*g.node(r.node), def.name))
+    {
+        const int64_t maya = std::get<int64_t>(toLila(def, -1, value));
+        const auto at = std::ranges::find(row->maya, int(maya));
+        if (at == row->maya.end())
+            throw CommandError(std::format("setAttr: {} has no value {}", quoteError(p), maya));
+        g.setValue(r, int64_t(at - row->maya.begin()));
         return;
     }
     g.setValue(r, toLila(def, r.component, value));
