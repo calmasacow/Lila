@@ -83,6 +83,27 @@ TEST_CASE("undoing a connection puts back the value the plug had before it")
     CHECK(vec(run("getAttr", {{"args", {"dst.translate"}}})) == glm::dvec3(4, 5, 6));
 }
 
+TEST_CASE("a channel keeps the value it was driven to when its driver goes, read or not")
+{
+    for (const char* how : {"disconnect", "delete"})
+    {
+        CAPTURE(how);
+        run("newScene");
+        run("spaceLocator", {{"name", "src"}});
+        run("spaceLocator", {{"name", "dst"}});
+        run("setAttr", {{"args", {"src.ty", 7}}});
+        run("connectAttr", {{"args", {"src.ty", "dst.rz"}}});
+        if (std::string(how) == "disconnect")
+            run("disconnectAttr", {{"args", {"src.ty", "dst.rz"}}});
+        else
+            run("delete", {{"args", {"src"}}});
+        CHECK(run("getAttr", {{"args", {"dst.rz"}}}).get<double>() == doctest::Approx(7.0));
+        run("undo");
+        run("setAttr", {{"args", {"src.ty", 3}}});
+        CHECK(run("getAttr", {{"args", {"dst.rz"}}}).get<double>() == doctest::Approx(3.0));
+    }
+}
+
 TEST_CASE("pivots don't move the object")
 {
     run("newScene");

@@ -1560,11 +1560,10 @@ void Graph::disconnect(const PlugRef& dst)
     if (!src)
         return;
     PlugRef s = *src;
+    // The destination keeps the value it was driven to, whether or not anything had read it yet.
+    evaluateUpstream({dst.node});
     if (attr(dst).flags & AttrInherits)
-    {
-        evaluateUpstream({dst.node});
         recordInputs(dst.node);
-    }
     disconnectRaw(dst);
     recordUndo([this, s, dst] { reconnect(s, dst); }, [this, dst] { disconnectRaw(dst); });
 }
