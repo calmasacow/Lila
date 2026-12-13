@@ -286,7 +286,8 @@ const RenameRow* renameOf(const Node& n, const AttrDef& d)
     return nullptr;
 }
 
-/** A Lila enum that Maya numbers differently: Maya's number for each of Lila's values, and Maya's names by its numbers. */
+/** A Lila enum that Maya numbers differently or has fewer values of: Maya's number for each of Lila's values (the rest Maya lacks),
+    and Maya's names by its numbers, or how many values Maya has when the names aren't given. */
 struct RenumberRow
 {
     const char* lilaType;
@@ -294,6 +295,7 @@ struct RenumberRow
     const char* shortName;
     std::vector<int> maya;
     std::vector<std::string> names;
+    int mayaValues = 0;
 };
 
 const std::vector<RenumberRow>& renumbered()
@@ -302,6 +304,7 @@ const std::vector<RenumberRow>& renumbered()
     static const std::vector<RenumberRow> rows = {
         {"animCurve", "preInfinity", "pre", {0, 1, 3, 4, 5}, infinity},
         {"animCurve", "postInfinity", "pst", {0, 1, 3, 4, 5}, infinity},
+        {"skinCluster", "skinningMethod", "", {0, 1}, {}, 3},
     };
     return rows;
 }
@@ -380,8 +383,10 @@ void addLila(std::vector<AttrInfo>& out, const Obj& o, const Node& n, int index)
     a.enumNames = d.enumNames;
     if (const RenumberRow* r = renumberedOf(n, d.name))
     {
-        a.shortName = r->shortName;
-        a.enumNames = r->names;
+        if (*r->shortName)
+            a.shortName = r->shortName;
+        if (!r->names.empty())
+            a.enumNames = r->names;
     }
     if (!user && std::ranges::find(lilaOnly(), d.name) != lilaOnly().end())
     {
@@ -1673,8 +1678,12 @@ json getValue(const Plug& p)
     }
     const PlugValue value = g.value(r);
     if (const RenumberRow* row = renumberedOf(*g.node(r.node), d.name))
-        if (const int64_t* v = std::get_if<int64_t>(&value); v && *v >= 0 && size_t(*v) < row->maya.size())
+        if (const int64_t* v = std::get_if<int64_t>(&value); v && *v >= 0)
+        {
+            if (size_t(*v) >= row->maya.size())
+                throw Unsupported(std::format("'{}' set to a value Maya doesn't have", plugName(p)));
             return row->maya[size_t(*v)];
+        }
     return fromLila(value, p.info.type);
 }
 
@@ -1902,7 +1911,12 @@ void setValue(const Plug& p, const json& value)
         const int64_t maya = std::get<int64_t>(toLila(def, -1, value));
         const auto at = std::ranges::find(row->maya, int(maya));
         if (at == row->maya.end())
+        {
+            const bool mayas = maya >= 0 && (row->names.empty() ? maya < row->mayaValues : size_t(maya) < row->names.size() && !row->names[size_t(maya)].empty());
+            if (mayas)
+                throw Unsupported(std::format("'{}' value {}", plugName(p), maya));
             throw CommandError(std::format("setAttr: {} has no value {}", quoteError(p), maya));
+        }
         g.setValue(r, int64_t(at - row->maya.begin()));
         return;
     }

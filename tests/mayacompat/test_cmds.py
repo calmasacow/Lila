@@ -1264,6 +1264,24 @@ class MayaExamples(Case):
         cmds.polyPlane(w=1, h=1, sx=1, sy=1)
         self.assertEqual(cmds.polyListComponentConversion("pPlane1.f[0]", ff=True, te=True), ["pPlane1.e[0:3]"])
 
+    def test_skinning_methods_maya_lacks_are_unsupported(self):
+        import maya
+        cmds.select(clear=True)
+        cmds.joint(name="j1")
+        cmds.polyPlane(name="skinned")
+        skin = cmds.skinCluster("j1", "skinned")[0]
+        cmds.skinCluster(skin, edit=True, skinMethod=1)
+        self.assertEqual(cmds.skinCluster(skin, query=True, skinMethod=True), 1)
+        self.assertEqual(cmds.getAttr(skin + ".skinningMethod"), 1)
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.skinCluster(skin, edit=True, skinMethod=2)
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.setAttr(skin + ".skinningMethod", 2)
+        import lila.ops as ops
+        ops.setAttr(cmds.ls(skin)[0] + ".skinningMethod", 2)
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.getAttr(skin + ".skinningMethod")
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")

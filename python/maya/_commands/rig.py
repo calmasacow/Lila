@@ -612,7 +612,10 @@ def _skin_cluster(c):
         if c.get("normalizeWeights"):
             return int(cmds.getAttr(skin + ".normalizeWeights"))
         if c.get("skinMethod"):
-            return int(cmds.getAttr(skin + ".skinningMethod"))
+            method = int(cmds.getAttr(skin + ".skinningMethod"))
+            if method not in (0, 1):
+                raise maya.unsupported("cmds.skinCluster: a skinning method Maya doesn't have (centres of rotation or direct delta mush)")
+            return method
         if c.get("bindMethod"):
             return 0
         if c.has("lockWeights"):
@@ -745,6 +748,8 @@ def _skin_edit(c, skin):
     if c.has("normalizeWeights"):
         lila("setAttr", skin + ".normalizeWeights", c.get("normalizeWeights"))
     if c.has("skinMethod"):
+        if c.get("skinMethod") not in (0, 1):
+            raise maya.unsupported(f"cmds.skinCluster: skinMethod {c.get('skinMethod')}")
         lila("setAttr", skin + ".skinningMethod", c.get("skinMethod"))
     if c.has("maximumInfluences"):
         lila("setAttr", skin + ".maxInfluences", c.get("maximumInfluences"))
