@@ -1166,6 +1166,16 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class MixedSelection(Case):
+    def test_objects_and_components_in_one_select(self):
+        loc = cmds.spaceLocator(name="loc")[0]
+        cmds.polyCube(name="body")
+        cmds.select([loc, "body.f[0]"])
+        self.assertEqual(cmds.ls(selection=True), ["loc", "body.f[0]"])
+        cmds.select([loc, "body.f[1]"], deselect=True)
+        self.assertEqual(cmds.ls(selection=True), ["body.f[0]"])
+
+
 class UndoableTime(Case):
     def test_current_time_is_an_undo_step(self):
         cmds.currentTime(5)

@@ -1060,6 +1060,16 @@ json select(Call& c)
         if (!add && !remove && !toggle)
             comp::clear();
         std::vector<NodeId> live = add || remove || toggle ? g.selection() : std::vector<NodeId>();
+        // Objects named beside components are selected with them.
+        for (const Obj& o : objs)
+        {
+            if (remove)
+                std::erase(live, o.id);
+            else if (toggle && std::erase(live, o.id) > 0)
+                continue;
+            else if (std::ranges::find(live, o.id) == live.end())
+                live.push_back(o.id);
+        }
         scene::ComponentMode mode = scene::ComponentMode::Vertex;
         for (const auto& [id, kinds] : comps)
         {
