@@ -1422,6 +1422,25 @@ class SelectKeyAdd(Case):
         self.assertEqual(len(cmds.keyframe("ctl_translateX", query=True, selected=True, timeChange=True)), 3)
 
 
+class OlderPython(unittest.TestCase):
+    def test_what_mayas_pythons_had(self):
+        import collections
+        import imp  # noqa: F401
+        import logging
+
+        class Two(unittest.TestCase):
+            def test_a(self):
+                pass
+
+            def test_b(self):
+                pass
+
+        self.assertEqual(unittest.makeSuite(Two).countTestCases(), 2)
+        self.assertEqual(list(unittest.getTestCaseNames(Two, "test")), ["test_a", "test_b"])
+        self.assertIs(collections.Mapping, collections.abc.Mapping)
+        self.assertTrue(callable(logging._acquireLock))
+
+
 class StringFromObject(Case):
     def test_a_dict_is_stored_as_python_writes_it(self):
         cmds.createNode("network", name="holder")

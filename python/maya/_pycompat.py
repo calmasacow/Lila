@@ -1,5 +1,5 @@
-"""What the Pythons Maya 2022 to 2026 ship (3.7 to 3.11) had and Lila's newer one dropped: the imp module and the collections
-aliases of collections.abc. Installed when maya is imported, for tools written against them."""
+"""What the Pythons Maya 2022 to 2026 ship (3.7 to 3.11) had and Lila's newer one dropped: the imp module, the collections
+aliases of collections.abc and unittest's makeSuite. Installed when maya is imported, for tools written against them."""
 
 import collections
 import collections.abc
@@ -42,3 +42,22 @@ def install():
     if not hasattr(logging, "_acquireLock"):
         logging._acquireLock = logging._lock.acquire
         logging._releaseLock = logging._lock.release
+    # Python 3.13 dropped unittest's module-level loader helpers; tools' own test files still call them.
+    import unittest
+
+    if not hasattr(unittest, "makeSuite"):
+
+        def _loader(prefix, sortUsing, suiteClass=None):
+            loader = unittest.TestLoader()
+            loader.testMethodPrefix = prefix
+            if sortUsing is not None:
+                loader.sortTestMethodsUsing = sortUsing
+            if suiteClass is not None:
+                loader.suiteClass = suiteClass
+            return loader
+
+        unittest.makeSuite = lambda testCaseClass, prefix="test", sortUsing=None, suiteClass=unittest.TestSuite: _loader(
+            prefix, sortUsing, suiteClass).loadTestsFromTestCase(testCaseClass)
+        unittest.getTestCaseNames = lambda testCaseClass, prefix, sortUsing=None: _loader(prefix, sortUsing).getTestCaseNames(testCaseClass)
+        unittest.findTestCases = lambda module, prefix="test", sortUsing=None, suiteClass=unittest.TestSuite: _loader(
+            prefix, sortUsing, suiteClass).loadTestsFromModule(module)
