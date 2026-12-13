@@ -202,6 +202,9 @@ const std::vector<RenameRow>& renames()
         {"morph", "outMesh", "outputGeometry", "og", true},
         {"skinCluster", "outMesh", "outputGeometry", "og", true},
         {"locator", "localScale", "localScale", "los", false},
+        {"angleBetween", "a", "vector1", "v1", false},
+        {"angleBetween", "b", "vector2", "v2", false},
+        {"angleBetween", "result", "angle", "angle", false},
         // Maya's primitive nodes, named as Lila's Maya importer reads them.
         {"polyCube", "width", "width", "w", false},
         {"polyCube", "height", "height", "h", false},

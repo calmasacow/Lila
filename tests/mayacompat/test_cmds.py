@@ -1167,6 +1167,14 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class AngleBetween(Case):
+    def test_mayas_plug_names(self):
+        n = cmds.createNode("angleBetween")
+        cmds.setAttr(n + ".vector1X", 1)
+        cmds.setAttr(n + ".vector2", 0, 1, 0)
+        self.assertAlmostEqual(cmds.getAttr(n + ".angle"), 90.0)
+
+
 class UpAxis(Case):
     def tearDown(self):
         import _lila

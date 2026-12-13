@@ -408,75 +408,10 @@
   }
  },
  "angleBetween": {
-  "get": {
-   "a": "vector",
-   "aX": "scalar",
-   "aY": "scalar",
-   "aZ": "scalar",
-   "b": "vector",
-   "bX": "scalar",
-   "bY": "scalar",
-   "bZ": "scalar",
-   "result": "scalar"
-  },
-  "into": {
-   "a": "vector",
-   "aX": "scalar",
-   "aY": "scalar",
-   "aZ": "scalar",
-   "b": "vector",
-   "bX": "scalar",
-   "bY": "scalar",
-   "bZ": "scalar"
-  },
-  "part": {
-   "a": [
-    "a",
-    null
-   ],
-   "aX": [
-    "a",
-    0
-   ],
-   "aY": [
-    "a",
-    1
-   ],
-   "aZ": [
-    "a",
-    2
-   ],
-   "b": [
-    "b",
-    null
-   ],
-   "bX": [
-    "b",
-    0
-   ],
-   "bY": [
-    "b",
-    1
-   ],
-   "bZ": [
-    "b",
-    2
-   ],
-   "result": [
-    "result",
-    null
-   ]
-  },
-  "set": [
-   "a",
-   "aX",
-   "aY",
-   "aZ",
-   "b",
-   "bX",
-   "bY",
-   "bZ"
-  ],
+  "get": {},
+  "into": {},
+  "part": {},
+  "set": [],
   "whole": {}
  },
  "anywhere": {
