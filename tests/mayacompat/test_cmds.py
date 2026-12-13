@@ -1300,6 +1300,12 @@ class MayaExamples(Case):
         self.assertEqual([round(v, 6) for v in cmds.getAttr("curve1.cv[2]")[0]], [10, 12, 14])
         self.assertEqual(cmds.getAttr("curve1.spans"), 1)
 
+    def test_connect_components_splits_a_face(self):
+        p = cmds.polyPlane(name="sheet", subdivisionsX=4, subdivisionsY=4, constructionHistory=False)[0]
+        cmds.polyConnectComponents(p + ".vtx[7]", p + ".vtx[11]")
+        self.assertEqual(cmds.polyEvaluate(p, face=True, edge=True, vertex=True), {"vertex": 25, "edge": 41, "face": 17})
+        self.assertEqual(cmds.polyInfo(p + ".e[40]", edgeToVertex=True)[0].split()[2:4], ["7", "11"])
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")

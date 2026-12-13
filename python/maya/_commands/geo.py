@@ -813,6 +813,27 @@ def _soft_edge(c):
 _edit("polySoftEdge", _HISTORY + " angle:a:f:ceq", _soft_edge)
 
 
+_split_warned = []
+
+
+@command("polyConnectComponents", *flags(_HISTORY + " adjustEdgeFlow:aef:f:ceq insertWithEdgeFlow:ief::ceq"), undo=True)
+def _connect_components(c):
+    c.unsupported("adjustEdgeFlow", "insertWithEdgeFlow")
+    if c.query or c.edit:
+        raise maya.unsupported("cmds.polyConnectComponents in query or edit mode")
+    names = cmds.ls(c.targets(), flatten=True)
+    kinds = {n.partition(".")[2].split("[")[0] for n in names}
+    if not names or len(kinds) != 1 or kinds - {"vtx", "e"} or len({n.partition(".")[0] for n in names}) != 1:
+        raise maya.unsupported("cmds.polyConnectComponents other than vertices, or edges, of one mesh")
+    cmds.select(names, replace=True)
+    lila("polyConnect")
+    _bake(c, names[:1])
+    if not _split_warned:
+        _split_warned.append(True)
+        cmds.warning("polyConnectComponents: the faces it splits may be numbered differently from Maya's; vertices keep their numbers.")
+    return ["polyConnectComponents1"]
+
+
 def _unite(c):
     names = c.targets()
     shapes = [s for n in names for s in (cmds.listRelatives(n, allDescendents=True, type="mesh", fullPath=True) or [])]
