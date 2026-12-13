@@ -153,7 +153,11 @@ json getAttr(Call& c)
         if (c.on("channelBox"))
             return p.info.channelBox;
         if (c.on("settable"))
-            return p.info.writable && !isLocked(p) && !sourceOf(p);
+        {
+            // Keyed animation still lets setAttr set it, until the time changes.
+            const std::optional<Plug> src = sourceOf(p);
+            return p.info.writable && !isLocked(p) && (!src || posable(src->obj));
+        }
         if (c.on("caching"))
             return false;
         if (c.on("multiIndices"))

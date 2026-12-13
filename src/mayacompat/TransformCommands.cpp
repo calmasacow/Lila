@@ -69,7 +69,11 @@ void setVec(NodeId id, int attr, const glm::dvec3& v)
         if (now[c] != v[c])
         {
             const PlugRef p{id, attr, c};
-            if (g.isLocked(p) || g.source(p) || g.source({id, attr}))
+            const auto driven = [&](const PlugRef& q) {
+                const std::optional<PlugRef> s = g.source(q);
+                return s && !posable({s->node, false});
+            };
+            if (g.isLocked(p) || driven(p) || driven({id, attr}))
                 throw CommandError(std::format("The attribute '{}' is locked or connected and cannot be modified.", g.plugName(p)));
             g.setValue(p, v[c]);
         }

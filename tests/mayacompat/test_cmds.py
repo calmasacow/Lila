@@ -1021,6 +1021,23 @@ class PrimitiveNumbering(Case):
         self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
 
 
+class KeyedChannelsTakeValues(Case):
+    def test_keyed_channels_are_settable_and_posed_by_xform(self):
+        loc = cmds.spaceLocator(name="loc")[0]
+        cmds.setKeyframe(loc, attribute="translateX", time=1, value=0)
+        cmds.setKeyframe(loc, attribute="translateX", time=10, value=4)
+        self.assertTrue(cmds.getAttr("loc.tx", settable=True))
+        cmds.currentTime(5)
+        cmds.xform(loc, worldSpace=True, translation=(3, 0, 0))
+        cmds.setKeyframe("loc.translateX")
+        self.assertEqual(cmds.keyframe("loc.translateX", query=True, timeChange=True), [1.0, 5.0, 10.0])
+        self.assertEqual(cmds.keyframe("loc.translateX", time=(5, 5), query=True, valueChange=True), [3.0])
+        cmds.connectAttr(cmds.createNode("multiplyDivide") + ".outputX", "loc.ty")
+        self.assertFalse(cmds.getAttr("loc.ty", settable=True))
+        with self.assertRaises(RuntimeError):
+            cmds.xform(loc, worldSpace=True, translation=(3, 1, 0))
+
+
 class ConstraintConnections(Case):
     def test_a_constraint_and_its_object_are_connected(self):
         a, p = cmds.spaceLocator(name="a")[0], cmds.spaceLocator(name="p")[0]

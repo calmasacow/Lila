@@ -80,6 +80,8 @@ std::string connectPlugs(const Plug& src, const Plug& dst, bool force);
 /** False when they weren't connected. */
 bool disconnectPlugs(const Plug& src, const Plug& dst);
 std::optional<Plug> sourceOf(const Plug& p);
+/** Whether a channel driven from src still takes a set value until the time changes: src is a time-driven animation curve. */
+bool posable(const Obj& src);
 std::vector<Plug> destinationsOf(const Plug& p);
 
 struct Connection

@@ -1593,7 +1593,7 @@ void setValue(const Plug& p, const json& value)
     if (isLocked(p))
         throw CommandError(std::format("setAttr: The attribute {} is locked or connected and cannot be modified.", quoteError(p)));
     // An animated channel takes the value until the time changes (or a key, with Auto Key on).
-    if (const std::optional<Plug> src = sourceOf(p); src && (!isOfType(src->obj, "animCurve") || (typeOf(src->obj).starts_with("animCurveU") && typeOf(src->obj) != "animCurveTU")))
+    if (const std::optional<Plug> src = sourceOf(p); src && !posable(src->obj))
         throw CommandError(std::format("setAttr: The attribute {} is locked or connected and cannot be modified.", quoteError(p)));
     if (p.info.kind == AttrKind::Extra)
     {
@@ -1713,6 +1713,11 @@ void setShown(const Plug& p, std::optional<bool> keyable, std::optional<bool> ch
 }
 
 // ------------------------------------------------------------------------------------------------ connections
+
+bool posable(const Obj& src)
+{
+    return isOfType(src, "animCurve") && !(typeOf(src).starts_with("animCurveU") && typeOf(src) != "animCurveTU");
+}
 
 std::optional<Plug> sourceOf(const Plug& p)
 {
