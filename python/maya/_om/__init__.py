@@ -6,6 +6,7 @@ Two families of classes share it. The 2.0 ones are written in the modules here; 
 import maya
 
 from . import one, stubs
+from . import plugins  # noqa: E402,F401  after stubs, whose placeholders it replaces
 from .core import ns1, ns2
 
 _ANIM = set(stubs.ANIM) | {"MFnAnimCurve", "MAnimControl", "MAnimCurveChange", "MAnimUtil", "MFnGeometryFilter", "MFnSkinCluster"}

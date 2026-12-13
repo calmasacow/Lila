@@ -317,7 +317,8 @@ class Others(unittest.TestCase):
         with self.assertRaises(LilaUnsupportedError) as e:
             Node()
         self.assertIn("MPxNode", str(e.exception))
-        self.assertRaises(LilaUnsupportedError, om.MFnPlugin, None)
+        # Only a plug-in's own object, which loadPlugin hands its initializePlugin, makes one.
+        self.assertRaises(RuntimeError, om.MFnPlugin, None)
 
     def test_uuid_and_typeid(self):
         u = om.MUuid("1a2b3c4d-0000-4000-8000-00000000000f")

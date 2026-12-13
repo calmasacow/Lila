@@ -975,6 +975,64 @@ class UndoInChunks(Case):
         self.assertIsNone(cmds.redo())
 
 
+class PythonPlugins(Case):
+    SOURCE = """
+import maya.api.OpenMaya as om
+from maya import cmds
+
+
+def maya_useNewAPI():
+    pass
+
+
+class Bump(om.MPxCommand):
+    def doIt(self, args):
+        db = om.MArgDatabase(self.syntax(), args)
+        node = db.getObjectStrings()[0]
+        by = db.flagArgumentDouble("by", 0) if db.isFlagSet("by") else 1.0
+        cmds.setAttr(node + ".tx", cmds.getAttr(node + ".tx") + by)
+        self.setResult(cmds.getAttr(node + ".tx"))
+
+    def isUndoable(self):
+        return True
+
+
+def syntax():
+    s = om.MSyntax()
+    s.addFlag("-b", "-by", om.MSyntax.kDouble)
+    return s
+
+
+def initializePlugin(plugin):
+    om.MFnPlugin(plugin, "Studio", "1.2").registerCommand("bump", Bump, syntax)
+
+
+def uninitializePlugin(plugin):
+    om.MFnPlugin(plugin).deregisterCommand("bump")
+"""
+
+    def test_a_command_from_a_python_plugin(self):
+        path = os.path.join(tempfile.mkdtemp(), "bumper.py")
+        with open(path, "w") as f:
+            f.write(self.SOURCE)
+        self.assertEqual(cmds.loadPlugin(path), ["bumper"])
+        try:
+            self.assertEqual((cmds.pluginInfo("bumper", query=True, version=True), cmds.pluginInfo("bumper", query=True, command=True)), ("1.2", ["bump"]))
+            cmds.createNode("transform", name="t")
+            self.assertEqual(cmds.bump("t", by=2.5), 2.5)
+            cmds.undo()
+            self.assertEqual(cmds.getAttr("t.tx"), 0.0)
+            cmds.redo()
+            self.assertEqual(cmds.getAttr("t.tx"), 2.5)
+        finally:
+            cmds.unloadPlugin("bumper")
+        self.assertFalse(hasattr(cmds, "bump") or cmds.pluginInfo("bumper", query=True, loaded=True))
+
+    def test_a_compiled_plugin_is_unsupported(self):
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.loadPlugin("mgear_solvers")
+
+
 class UndoState(Case):
     def test_state_off_empties_the_queue(self):
         cmds.createNode("transform", name="t")

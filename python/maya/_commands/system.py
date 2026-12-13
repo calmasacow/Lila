@@ -566,12 +566,19 @@ def _up_axis(c):
 
 @command("loadPlugin", *flags("quiet:qt::c name:n:s:c allPlugins:a::c addCallback:ac:a:c removeCallback:rc:a:c pluginExtension:pe::c qObsolete:qObsolete::c"))
 def _load_plugin(c):
+    """Lila's own stand-ins load as nothing to do. A Python plug-in file runs, and its commands join cmds."""
+    from maya._om import plugins
+
     out = []
     for n in c.names():
         short = os.path.splitext(os.path.basename(n))[0]
-        if short not in PLUGINS:
+        if short in PLUGINS:
+            out.append(short)
+            continue
+        path = plugins.find(n) if not n.endswith((".mll", ".so", ".bundle")) else None
+        if path is None:
             raise maya.unsupported(f"plug-in '{short}'")
-        out.append(short)
+        out.append(plugins.load(path))
     return out or None
 
 
@@ -582,6 +589,10 @@ PLUGINS = {"fbxmaya": "2020.3.4", "objExport": "14.0", "matrixNodes": "1.0", "qu
 
 @command("unloadPlugin", *flags("force:f::c addCallback:ac:a:c removeCallback:rc:a:c"))
 def _unload_plugin(c):
+    from maya._om import plugins
+
+    for n in c.names():
+        plugins.unload(os.path.splitext(os.path.basename(n))[0])
     return [n for n in c.names()]
 
 
@@ -594,17 +605,34 @@ def _unload_plugin(c):
     serviceDescriptions:sd::q userNamed:u::q animCurveInterp:aci::q writeRequires:wr::qe renderer:rdr::q
     """))
 def _plugin_info(c):
+    from maya._om import plugins
+
     names = c.names()
     if c.query:
         if c.get("listPlugins"):
-            return sorted(PLUGINS)
+            return sorted({*PLUGINS, *plugins.LOADED})
         if c.get("listPluginsPath"):
-            return sorted(PLUGINS)
+            return sorted(PLUGINS) + sorted(p.path.replace("\\", "/") for p in plugins.LOADED.values())
         if c.get("pluginsInUse"):
             return None
         short = os.path.splitext(os.path.basename(names[0]))[0] if names else ""
         if c.get("loaded") or c.get("registered"):
-            return short in PLUGINS
+            return short in PLUGINS or short in plugins.LOADED
+        loaded = plugins.LOADED.get(short)
+        if loaded is not None:
+            if c.get("version"):
+                return loaded.version
+            if c.get("vendor"):
+                return loaded.vendor
+            if c.get("path"):
+                return loaded.path.replace("\\", "/")
+            if c.get("name"):
+                return short
+            if c.get("command"):
+                return sorted(loaded.commands) or None
+            if c.get("dependNode"):
+                return None
+            return None
         if short not in PLUGINS:
             raise RuntimeError(f"Plug-in, \"{short}\", is not registered.")
         if c.get("version"):
