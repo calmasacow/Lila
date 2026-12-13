@@ -622,13 +622,23 @@ Obj createObject(const std::string& type, std::string name, NodeId parent)
     return o;
 }
 
+/** The node a -parent flag names, for a new node to go under. */
+NodeId newParent(const std::string& name)
+{
+    if (name.empty())
+        return kNoNode;
+    const Obj p = object(name);
+    if (p.builtin >= 0)
+        throw Unsupported(std::format("a child of Maya's default node '{}'", name));
+    return p.id;
+}
+
 json createNode(Call& c)
 {
     const std::vector<std::string> names = c.names();
     if (names.size() != 1)
         throw CommandError("createNode: expected one node type");
-    const std::string parentName = c.get<std::string>("parent");
-    const NodeId parent = parentName.empty() ? kNoNode : object(parentName).id;
+    const NodeId parent = newParent(c.get<std::string>("parent"));
     const std::string name = c.get<std::string>("name");
     if (c.on("shared") && !name.empty())
         if (const std::optional<Obj> have = tryObject(name); have && typeOf(*have) == names[0])
@@ -647,8 +657,7 @@ json shadingNode(Call& c)
     const std::vector<std::string> names = c.names();
     if (names.size() != 1)
         throw CommandError("shadingNode: expected one node type");
-    const std::string parentName = c.get<std::string>("parent");
-    const Obj o = createObject(names[0], c.get<std::string>("name"), parentName.empty() ? kNoNode : object(parentName).id);
+    const Obj o = createObject(names[0], c.get<std::string>("name"), newParent(c.get<std::string>("parent")));
     if (!c.on("skipSelect"))
         selectObjects({o});
     return nameOf(o);
@@ -858,7 +867,9 @@ json parent(Call& c)
             throw CommandError("parent: Not enough objects specified or selected to perform parent.");
         target = objs.back();
         objs.pop_back();
-        if (target.shape || target.builtin >= 0 || !g.node(target.id)->type().dag)
+        if (target.builtin >= 0)
+            throw Unsupported(std::format("a child of Maya's default node '{}'", nameOf(target)));
+        if (target.shape || !g.node(target.id)->type().dag)
             throw CommandError(std::format("parent: {} is not a transform", nameOf(target)));
     }
     std::vector<Obj> moved;

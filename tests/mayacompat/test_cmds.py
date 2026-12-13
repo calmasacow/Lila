@@ -1373,6 +1373,14 @@ class MayaExamples(Case):
         with self.assertRaises(RuntimeError):
             cmds.setAttr(skin + ".weightList[0].weights[7]", 0.5)
 
+    def test_children_of_default_cameras_are_unsupported(self):
+        import maya
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.createNode("joint", parent="top")
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.parent(cmds.createNode("transform"), "persp")
+        self.assertEqual(cmds.ls(type="joint"), [])
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
