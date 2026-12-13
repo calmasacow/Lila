@@ -4,6 +4,7 @@
 #include "core/Log.h"
 #include "curve/CurveNodes.h"
 #include "ops/Undo.h"
+#include "scene/Skin.h"
 #include "scene/Transform.h"
 
 #include <algorithm>
@@ -160,6 +161,15 @@ json getAttr(Call& c)
         }
         if (c.on("caching"))
             return false;
+        if (c.on("multiIndices") || c.on("size"))
+            if (p.info.influenceAttr >= 0)
+            {
+                std::vector<uint32_t> out;
+                for (const scene::skin::Influence& inf : scene::skin::influences(graph(), p.obj.id))
+                    out.push_back(inf.index);
+                std::ranges::sort(out);
+                return c.on("size") ? json(out.size()) : out.empty() ? json() : json(out);
+            }
         if (c.on("multiIndices"))
         {
             json out = json::array();

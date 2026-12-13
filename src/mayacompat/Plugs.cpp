@@ -6,6 +6,7 @@
 #include "ops/Undo.h"
 #include "scene/MeshNodes.h"
 #include "scene/Morphs.h"
+#include "scene/Skin.h"
 #include "scene/Transform.h"
 
 #include <algorithm>
@@ -648,6 +649,21 @@ const Table& tableOf(const Obj& o)
             }
             out.push_back(std::move(weights));
         }
+        if (n->type().registered().name == "skinCluster")
+            for (const auto& [name, shortName, type, attr] :
+                 {std::tuple{"matrix", "ma", "matrix", int(scene::SkinInfluenceNode::kMatrix)},
+                  std::tuple{"bindPreMatrix", "pm", "matrix", int(scene::SkinInfluenceNode::kBindPreMatrix)},
+                  std::tuple{"lockWeights", "lw", "bool", int(scene::SkinInfluenceNode::kLockWeights)}})
+            {
+                AttrInfo a;
+                a.name = name;
+                a.shortName = shortName;
+                a.type = type;
+                a.kind = AttrKind::Derived;
+                a.multi = true;
+                a.influenceAttr = attr;
+                out.push_back(std::move(a));
+            }
         addDerived(out, o, *n);
         // Added compounds exist only by name; their children are attributes of their own.
         const json& attrs = meta(o.id).value("attrs", json::object());
@@ -851,6 +867,8 @@ json curveArrays(const Plug& p)
 
 json derived(const Plug& p)
 {
+    if (p.info.influenceAttr >= 0)
+        throw Unsupported(std::format("attribute '{}' as a whole: name an element", plugName(p)));
     const std::string& name = p.info.parent.empty() || p.info.comp < 0 ? p.info.name : p.info.parent;
     const auto vec = [&](const glm::dvec3& v) -> json { return p.info.comp < 0 ? json::array({tuple(vecJson(v))}) : json(v[p.info.comp]); };
     if (p.obj.builtin >= 0)
@@ -1109,12 +1127,38 @@ std::optional<Plug> linkTarget(const Node& owner, const LinkData& link)
     return Plug{o, *info, index};
 }
 
+/** The skinCluster element plug an influence node's attr stands for. */
+std::optional<Plug> influencePlug(NodeId link, int attr)
+{
+    Graph& g = graph();
+    NodeId skin = link;
+    for (int guard = 0; guard < 100000 && skin != kNoNode && g.node(skin)->type().registered().name == "skinInfluence"; ++guard)
+    {
+        const std::vector<PlugRef> next = g.destinations({skin, scene::SkinInfluenceNode::kLink});
+        skin = next.empty() ? kNoNode : next.front().node;
+    }
+    if (skin == kNoNode || g.node(skin)->type().registered().name != "skinCluster")
+        return std::nullopt;
+    for (const AttrInfo& a : tableOf({skin}).attrs)
+        if (a.influenceAttr == attr)
+        {
+            Plug p{{skin}, a, int(g.node(link)->as<int64_t>(scene::SkinInfluenceNode::kIndex))};
+            p.info.kind = AttrKind::Lila;
+            p.info.attr = attr;
+            p.info.holder = link;
+            return p;
+        }
+    return std::nullopt;
+}
+
 /** The Maya plug a Lila plug is, or nothing for plugs scripts never see. */
 std::optional<Plug> fromRef(const PlugRef& r)
 {
     const Node* n = graph().node(r.node);
     if (!n)
         return std::nullopt;
+    if (n->type().registered().name == "skinInfluence")
+        return influencePlug(r.node, r.attr);
     if (scene::morphs::isTarget(*n))
     {
         const NodeId morph = scene::morphs::morphOf(graph(), r.node);
@@ -1163,7 +1207,7 @@ std::optional<Plug> seeThroughSource(const PlugRef& src)
 std::vector<Plug> seeThroughDestinations(const PlugRef& dst)
 {
     std::vector<Plug> out;
-    if (!isHelper(dst.node) || scene::morphs::isTarget(*graph().node(dst.node)))
+    if (!isHelper(dst.node) || scene::morphs::isTarget(*graph().node(dst.node)) || graph().node(dst.node)->type().registered().name == "skinInfluence")
     {
         if (std::optional<Plug> p = fromRef(dst))
             out.push_back(*p);
@@ -1297,6 +1341,20 @@ std::optional<Plug> parsePlug(const Obj& o, std::string_view part)
             index = std::atoi(inner.c_str());
             seg.resize(open);
         }
+        if (!any && index >= 0)
+            if (const AttrInfo* m = infoOf(o, seg); m && m->influenceAttr >= 0)
+            {
+                for (const scene::skin::Influence& inf : scene::skin::influences(graph(), o.id))
+                    if (int(inf.index) == index)
+                        if (std::optional<Plug> q = influencePlug(inf.link, m->influenceAttr))
+                        {
+                            p = *q;
+                            any = true;
+                        }
+                if (!any)
+                    return std::nullopt;
+                continue;
+            }
         if (!any && index >= 0 && (seg == "w" || seg == "weight"))
             if (const AttrInfo* w = infoOf(o, "weight"); w && w->kind == AttrKind::Compound && w->multi && size_t(index) < w->children.size())
             {
@@ -1790,6 +1848,13 @@ std::vector<Connection> incomingOf(const Obj& o)
             if (const std::optional<PlugRef> src = g.source({a.holder, a.attr}))
                 if (std::optional<Plug> s = seeThroughSource(*src))
                     out.push_back({*s, {o, a, -1}});
+    if (g.node(o.id)->type().registered().name == "skinCluster")
+        for (const scene::skin::Influence& inf : scene::skin::influences(g, o.id))
+            for (int attr : {int(scene::SkinInfluenceNode::kMatrix), int(scene::SkinInfluenceNode::kBindPreMatrix), int(scene::SkinInfluenceNode::kLockWeights)})
+                if (const std::optional<PlugRef> src = g.source({inf.link, attr}))
+                    if (std::optional<Plug> s = seeThroughSource(*src))
+                        if (std::optional<Plug> d = influencePlug(inf.link, attr))
+                            out.push_back({*s, *d});
     for (const AttrInfo& a : tableOf(o).attrs)
         if (a.kind == AttrKind::Link)
             for (const auto& [index, link] : linksOf({o, a, -1}))
@@ -1811,7 +1876,8 @@ std::vector<Connection> outgoingOf(const Obj& o)
     for (const auto& [dst, src] : g.outgoing(o.id))
     {
         // Helpers computing this node's matrices are listed below as the plugs they stand for.
-        if (isHelper(dst.node) && meta(dst.node).value("helper", "") != "pack" && !scene::morphs::isTarget(*g.node(dst.node)))
+        if (isHelper(dst.node) && meta(dst.node).value("helper", "") != "pack" && !scene::morphs::isTarget(*g.node(dst.node)) &&
+            g.node(dst.node)->type().registered().name != "skinInfluence")
             continue;
         std::optional<Plug> s = fromRef(src);
         // A child's matrix inputs read the parent's world matrix directly.

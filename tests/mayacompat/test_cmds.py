@@ -1021,6 +1021,27 @@ class PrimitiveNumbering(Case):
         self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
 
 
+class SkinClusterInfluencePlugs(Case):
+    def test_matrix_bindprematrix_and_lockweights_stand_for_the_influences(self):
+        cube = cmds.polyCube()[0]
+        cmds.select(clear=True)
+        j1 = cmds.joint(position=(0, -1, 0))
+        j2 = cmds.joint(position=(0, 1, 0))
+        sk = cmds.skinCluster(j1, j2, cube)[0]
+        self.assertEqual(cmds.listConnections(sk + ".matrix", source=True, destination=False), [j1, j2])
+        self.assertEqual(cmds.listConnections(j2 + ".worldMatrix[0]", plugs=True), [sk + ".matrix[1]"])
+        self.assertEqual(cmds.getAttr(sk + ".matrix", multiIndices=True), [0, 1])
+        self.assertEqual(cmds.getAttr(sk + ".matrix[1]")[13], 1.0)
+        self.assertEqual(cmds.getAttr(sk + ".bindPreMatrix[1]")[13], -1.0)
+        m = [1.0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -2, 0, 1]
+        cmds.setAttr(sk + ".bindPreMatrix[1]", m, type="matrix")
+        self.assertEqual(cmds.getAttr(sk + ".bindPreMatrix[1]")[13], -2.0)
+        cmds.setAttr(sk + ".lockWeights[0]", True)
+        self.assertTrue(cmds.getAttr(sk + ".lockWeights[0]"))
+        with self.assertRaises(RuntimeError):
+            cmds.getAttr(sk + ".matrix[7]")
+
+
 class KeyedChannelsTakeValues(Case):
     def test_keyed_channels_are_settable_and_posed_by_xform(self):
         loc = cmds.spaceLocator(name="loc")[0]

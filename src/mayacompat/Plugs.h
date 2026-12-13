@@ -44,6 +44,8 @@ struct AttrInfo
     json def;
     /** The node holding the value when it isn't the object itself (a blendShape weight lives on its target). */
     NodeId holder = kNoNode;
+    /** For a skinCluster's per-influence multis (matrix, bindPreMatrix, lockWeights): the attr on the influence node. */
+    int influenceAttr = -1;
     std::vector<std::string> enumNames;
 };
 
