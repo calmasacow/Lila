@@ -474,7 +474,10 @@ _selected_keys = {}
     includeUpperBound:iub::ceq indexValue:iv::q tickDrawSpecial:tds::ceq animation:an:s:ceq clipboard:cb:s:ceq
     """), undo=True)
 def _keyframe(c):
-    found = curves_of(c)
+    # Given no objects, it works on the selected keys, as the Graph Editor does.
+    on_selected = not c.names() and any(_selected_keys.values()) and (
+        (c.query and (c.get("selected") or c.get("lastSelected"))) or (not c.query and not c.has("time") and not c.has("index")))
+    found = [(Curve(n), None) for n, times in _selected_keys.items() if times and cmds.objExists(n)] if on_selected else curves_of(c)
     if c.query:
         if c.get("eval"):
             out = []
@@ -507,7 +510,11 @@ def _keyframe(c):
         return out or None
     count = 0
     for curve, _ in found:
-        for k in _between(c, curve):
+        keys = _between(c, curve)
+        if on_selected:
+            keys = [k for k in keys if curve.time(k) in _selected_keys[curve.node]]
+            _selected_keys[curve.node] = set(_selected_keys[curve.node]) - {curve.time(k) for k in keys}
+        for k in keys:
             if c.has("valueChange"):
                 k["v"] = k["v"] + float(c.get("valueChange")) if c.get("relative") else float(c.get("valueChange"))
             if c.has("timeChange"):
@@ -515,6 +522,8 @@ def _keyframe(c):
                 k["t"] = k["t"] + t if c.get("relative") else t
             if c.has("breakdown"):
                 k["bd"] = bool(c.get("breakdown"))
+            if on_selected:
+                _selected_keys[curve.node].add(curve.time(k))
             count += 1
         merged = {}
         for k in curve.keys:
