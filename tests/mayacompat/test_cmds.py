@@ -1243,6 +1243,18 @@ class MayaExamples(Case):
         cmds.showHidden("grp", below=True)
         self.assertTrue(cmds.getAttr("mid.visibility") and cmds.getAttr("leaf.visibility"))
 
+    def test_poly_evaluate_with_no_flags_counts_everything(self):
+        cmds.polyPlane(n="plg", sx=4, sy=4, w=5, h=5)
+        cmds.select("plg.f[2]", "plg.f[4]")
+        self.assertEqual(cmds.polyEvaluate(), {"edge": 40, "edgeComponent": 0, "face": 16, "faceComponent": 2, "shell": 1, "triangle": 32,
+                                               "uvComponent": 0, "uvShell": 1, "uvcoord": 25, "vertex": 25, "vertexComponent": 0})
+        cmds.polyCube(n="c")
+        self.assertEqual(cmds.polyEvaluate("c", uvShell=True), 1)
+        cmds.polyPlane(n="p1")
+        cmds.polyPlane(n="p2")
+        both = cmds.polyUnite("p1", "p2")[0]
+        self.assertEqual(cmds.polyEvaluate(both, uvShell=True, shell=True), {"shell": 2, "uvShell": 2})
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")

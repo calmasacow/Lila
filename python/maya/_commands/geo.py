@@ -447,7 +447,8 @@ def _selected_counts(c):
 def _poly_evaluate(c):
     import numpy as np
 
-    c.unsupported("uvShell", "boundingBox2d", "uvArea", "uvSetName")
+    c.unsupported("boundingBox2d", "uvArea", "uvSetName")
+    everything = not any(c.get(f) for f in c.flags if f not in ("format", "accurateEvaluation"))
     names = c.targets()
     count = _selected_counts(c)
     shapes = list(dict.fromkeys(s for s in (mesh_shape(n) for n in names) if s))
@@ -457,7 +458,7 @@ def _poly_evaluate(c):
     area = world_area = 0.0
     face_areas = []
     lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
-    shells = 0
+    shells = uv_shells = 0
     for s in shapes:
         path = _lila_name(s)
         p, e, f, k = _lila.mesh_counts(path)
@@ -475,9 +476,11 @@ def _poly_evaluate(c):
         if c.get("boundingBox"):
             pts = _lila.mesh_points_array(path, world=True)
             lo, hi = np.minimum(lo, pts.min(axis=0)), np.maximum(hi, pts.max(axis=0))
-        if c.get("shell"):
+        if c.get("shell") or everything:
             shells += _shells(path)
-    answers = {"vertex": points, "edge": edges, "face": faces, "triangle": tris, "uvcoord": uvs, "shell": shells,
+        if c.get("uvShell") or everything:
+            uv_shells += _uv_shells(path)
+    answers = {"vertex": points, "edge": edges, "face": faces, "triangle": tris, "uvcoord": uvs, "shell": shells, "uvShell": uv_shells,
                "vertexComponent": count("vtx"), "edgeComponent": count("e"), "faceComponent": count("f"), "uvComponent": count("map"),
                "area": float(area), "worldArea": float(world_area)}
     asked = [f for f in answers if c.get(f)]
@@ -493,7 +496,8 @@ def _poly_evaluate(c):
         return " ".join(f"{f}={answers[f]}" for f in sorted(asked))
     if len(asked) == 1:
         return answers[asked[0]]
-    return {f: answers[f] for f in (asked or ["vertex", "edge", "face", "triangle", "uvcoord"])}
+    every = ["edge", "edgeComponent", "face", "faceComponent", "shell", "triangle", "uvComponent", "uvShell", "uvcoord", "vertex", "vertexComponent"]
+    return {f: answers[f] for f in (asked or every)}
 
 
 def uv_count(path):
@@ -509,14 +513,50 @@ def uv_count(path):
     return len(np.unique(np.column_stack([corners, np.round(uvs, 6)]), axis=0))
 
 
-def _face_areas(path, world):
+def _face_layout(path):
+    """Each face's first corner (with one past the last at the end) and the corners' vertices."""
     import numpy as np
 
-    pts = _lila.mesh_points_array(path, world=world)
     arrays = _lila.mesh_face_arrays(path)
     starts, corners = np.asarray(arrays[0], dtype=np.int64), np.asarray(arrays[1], dtype=np.int64)
     if len(starts) and starts[0] != 0 or len(starts) == _lila.mesh_counts(path)[2]:
         starts = np.concatenate([[0], np.cumsum(starts)]).astype(np.int64)
+    return starts, corners
+
+
+def _uv_shells(path):
+    """Maya's uv shells: faces joined through corners sharing a vertex and its uv."""
+    import numpy as np
+
+    if not _lila.mesh_uv_sets(path):
+        return 0
+    starts, corners = _face_layout(path)
+    uvs = np.asarray(_lila.mesh_uv_array(path), dtype=np.float64)
+    keys = np.column_stack([corners, np.round(uvs, 6)]) if len(uvs) == len(corners) else corners[:, None]
+    _, key = np.unique(keys, axis=0, return_inverse=True)
+    face = np.repeat(np.arange(len(starts) - 1), np.diff(starts))
+    parent = list(range(len(starts) - 1))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    first = {}
+    for k, f in zip(key.ravel().tolist(), face.tolist()):
+        if k in first:
+            parent[find(f)] = find(first[k])
+        else:
+            first[k] = f
+    return len({find(f) for f in range(len(parent))})
+
+
+def _face_areas(path, world):
+    import numpy as np
+
+    pts = _lila.mesh_points_array(path, world=world)
+    starts, corners = _face_layout(path)
     out = np.zeros(len(starts) - 1)
     for f in range(len(out)):
         loop = pts[corners[starts[f] : starts[f + 1]]]
