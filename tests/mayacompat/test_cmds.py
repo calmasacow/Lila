@@ -1356,6 +1356,23 @@ class MayaExamples(Case):
         cmds.select("sc.vtx[6:99]")
         self.assertEqual(cmds.ls(selection=True), ["sc.vtx[6:7]"])
 
+    def test_skin_weight_list(self):
+        cmds.polyPlane(name="wp", sx=2, sy=1)
+        cmds.select(clear=True)
+        cmds.joint(name="wj1", p=(-1, 0, 0))
+        cmds.select(clear=True)
+        cmds.joint(name="wj2", p=(1, 0, 0))
+        skin = cmds.skinCluster("wj1", "wj2", "wp")[0]
+        self.assertEqual(cmds.getAttr(skin + ".weightList", multiIndices=True), [0, 1, 2, 3, 4, 5])
+        self.assertEqual(cmds.getAttr(skin + ".weightList[1].weights", multiIndices=True), [0, 1])
+        self.assertEqual([round(w, 6) for w in cmds.getAttr(skin + ".weightList[1].weights")[0]], [0.5, 0.5])
+        cmds.setAttr(skin + ".weightList[0].weights[0]", 0.25)
+        cmds.setAttr(skin + ".wl[0].w[1]", 0.75)
+        self.assertEqual([round(w, 6) for w in cmds.skinPercent(skin, "wp.vtx[0]", query=True, value=True)], [0.25, 0.75])
+        self.assertAlmostEqual(cmds.getAttr(skin + ".weightList[0].weights[1]"), 0.75)
+        with self.assertRaises(RuntimeError):
+            cmds.setAttr(skin + ".weightList[0].weights[7]", 0.5)
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")

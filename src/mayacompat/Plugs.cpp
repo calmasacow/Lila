@@ -204,6 +204,8 @@ const std::vector<RenameRow>& renames()
         {"morph", "outMesh", "outputGeometry", "og", true},
         {"skinCluster", "outMesh", "outputGeometry", "og", true},
         {"locator", "localScale", "localScale", "los", false},
+        // Lila's own weight store, out of the way of Maya's weightList[v].weights.
+        {"skinCluster", "weights", "lila_weights", "lila_weights", false},
         {"angleBetween", "a", "vector1", "v1", false},
         {"angleBetween", "b", "vector2", "v2", false},
         {"angleBetween", "result", "angle", "angle", false, "axisAngle"},
@@ -563,8 +565,9 @@ void addDerived(std::vector<AttrInfo>& out, const Obj& o, const Node& n)
         out.push_back(aa);
         vec("axis", "axis", {"axisX", "axisY", "axisZ"}, {"axisX", "axisY", "axisZ"}, "axisAngle");
     }
-    // A deformer's weight map, as Maya's weightList[geometry].weights[point]. Lila's deformers each have one geometry.
-    if (scene::deformers::isDeformer(n) && n.type().registered().name != "skinCluster")
+    // A deformer's weight map, as Maya's weightList[geometry].weights[point]; Lila's deformers each have one geometry. A
+    // skinCluster's is weightList[vertex].weights[influence].
+    if (scene::deformers::isDeformer(n) || n.type().registered().name == "skinCluster")
     {
         AttrInfo list;
         list.name = "weightList";
@@ -956,9 +959,73 @@ json curveArrays(const Plug& p)
     return p.element >= 0 ? (size_t(p.element) < out.size() ? json(out[size_t(p.element)]) : json(0.0)) : out;
 }
 
+bool skinObject(const Obj& o)
+{
+    return o.builtin < 0 && graph().node(o.id) && graph().node(o.id)->type().registered().name == "skinCluster";
+}
+
 bool isDeformerWeights(const Plug& p)
 {
-    return p.info.kind == AttrKind::Derived && p.info.name == "weights" && p.info.parent == "weightList";
+    return p.info.kind == AttrKind::Derived && p.info.name == "weights" && p.info.parent == "weightList" && !skinObject(p.obj);
+}
+
+bool skinWeightsPlug(const Plug& p)
+{
+    return p.info.kind == AttrKind::Derived && p.info.name == "weights" && p.info.parent == "weightList" && skinObject(p.obj);
+}
+
+std::vector<int> skinIndices(const Plug& p)
+{
+    std::vector<int> out;
+    const scene::WeightTable t = scene::skin::table(graph(), p.obj.id);
+    if (p.info.outer < 0)
+    {
+        for (size_t v = 0; v < t.points.size(); ++v)
+            out.push_back(int(v));
+        return out;
+    }
+    if (size_t(p.info.outer) < t.points.size())
+        for (const auto& [inf, w] : t.points[size_t(p.info.outer)])
+            if (w != 0.0f)
+                out.push_back(int(inf));
+    std::ranges::sort(out);
+    return out;
+}
+
+json skinWeights(const Plug& p)
+{
+    if (p.info.outer < 0)
+        throw Unsupported(std::format("'{}' as a whole: name weightList[vertex].weights", plugName(p)));
+    const scene::WeightTable t = scene::skin::table(graph(), p.obj.id);
+    if (size_t(p.info.outer) >= t.points.size())
+        throw CommandError(std::format("No object matches name: {}", plugName(p)));
+    std::map<int, double> row;
+    for (const auto& [inf, w] : t.points[size_t(p.info.outer)])
+        if (w != 0.0f)
+            row[int(inf)] = double(w);
+    if (p.element >= 0)
+        return row.contains(p.element) ? row[p.element] : 0.0;
+    json values = json::array();
+    for (const auto& [inf, w] : row)
+        values.push_back(w);
+    return json::array({tuple(std::move(values))});
+}
+
+void setSkinWeight(const Plug& p, const json& value)
+{
+    json v = value;
+    while (v.is_array() && v.size() == 1)
+        v = json(v[0]);
+    if (p.info.outer < 0 || p.element < 0 || !v.is_number())
+        throw Unsupported(std::format("setting '{}' other than one weight at a time", plugName(p)));
+    const std::vector<scene::skin::Influence> infs = scene::skin::influences(graph(), p.obj.id);
+    if (std::ranges::none_of(infs, [&](const scene::skin::Influence& i) { return int(i.index) == p.element; }))
+        throw CommandError(std::format("setAttr: {} has no influence {}", nameOf(p.obj), p.element));
+    scene::WeightTable t = scene::skin::table(graph(), p.obj.id);
+    if (size_t(p.info.outer) >= t.points.size())
+        throw CommandError(std::format("No object matches name: {}", plugName(p)));
+    t.set(uint32_t(p.info.outer), uint32_t(p.element), float(v.get<double>()));
+    scene::skin::setWeights(graph(), p.obj.id, t);
 }
 
 /** A deformer's weight map at the current edit, read once for the many single-point plugs a range reads. */
@@ -997,6 +1064,8 @@ json derived(const Plug& p)
     const NodeId id = p.obj.id;
     if (name == "relative")
         return false;
+    if (skinWeightsPlug(p))
+        return skinWeights(p);
     if (isDeformerWeights(p))
     {
         const std::vector<float>& w = deformerWeights(id);
@@ -1437,6 +1506,21 @@ std::string quoteError(const Plug& p)
 
 using namespace plugs;
 
+bool isSkinCluster(const Obj& o)
+{
+    return skinObject(o);
+}
+
+bool isSkinWeights(const Plug& p)
+{
+    return skinWeightsPlug(p);
+}
+
+std::vector<int> skinWeightIndices(const Plug& p)
+{
+    return skinIndices(p);
+}
+
 PlugRef Plug::ref() const
 {
     if (info.attr < 0 || obj.builtin >= 0)
@@ -1479,11 +1563,19 @@ std::optional<Plug> parsePlug(const Obj& o, std::string_view part)
         {
             const size_t open = part.find('['), close = part.find(']');
             const std::string_view geometry = part.substr(open + 1, close - open - 1);
-            if (geometry != "0")
+            const bool skin = skinObject(o);
+            if (geometry.empty() || geometry.find_first_not_of("0123456789") != std::string_view::npos || (!skin && geometry != "0"))
                 return std::nullopt;
             std::string_view rest = part.substr(close + 1);
             if (rest.empty())
+            {
+                if (!skin)
+                    return std::nullopt;
+                for (const AttrInfo& a : tableOf(o).attrs)
+                    if (a.name == "weightList")
+                        return Plug{o, a, std::atoi(std::string(geometry).c_str())};
                 return std::nullopt;
+            }
             if (!rest.starts_with(".weights") && !rest.starts_with(".w"))
                 return std::nullopt;
             rest.remove_prefix(rest.starts_with(".weights") ? 8 : 2);
@@ -1497,7 +1589,10 @@ std::optional<Plug> parsePlug(const Obj& o, std::string_view part)
                     return std::nullopt;
                 index = std::atoi(inner.c_str());
             }
-            return Plug{o, *w, index};
+            Plug found{o, *w, index};
+            if (skin)
+                found.info.outer = std::atoi(std::string(geometry).c_str());
+            return found;
         }
     // An alias stands for the plug aliasAttr gave it to.
     if (o.builtin < 0 && graph().node(o.id))
@@ -1634,7 +1729,7 @@ std::string attrPath(const Plug& p)
     if (p.info.comp >= 0 && p.element >= 0)
         return p.info.parent + index + "." + p.info.name;
     if (p.info.parent == "weightList")
-        return "weightList[0].weights" + index;
+        return std::format("weightList[{}].weights", std::max(p.info.outer, 0)) + index;
     return p.info.name + index;
 }
 
@@ -1663,7 +1758,16 @@ json getValue(const Plug& p)
     {
     case AttrKind::Message:
     case AttrKind::Link: throw CommandError("Message attributes have no data values.");
-    case AttrKind::Compound: return compound();
+    case AttrKind::Compound:
+        // A skinCluster's weightList[v] is its weights there.
+        if (p.info.name == "weightList" && skinObject(p.obj))
+        {
+            Plug weights = childPlug(p, "weights");
+            weights.info.outer = p.element;
+            weights.element = -1;
+            return skinWeights(weights);
+        }
+        return compound();
     case AttrKind::Derived: return derived(p);
     case AttrKind::Extra:
         if (p.info.attr < 0)
@@ -1838,6 +1942,11 @@ void setValue(const Plug& p, const json& value)
             if (zero(v) || (v.is_array() && std::ranges::all_of(v, zero)))
                 return;
             throw Unsupported("shear on a transform");
+        }
+        if (skinWeightsPlug(p))
+        {
+            setSkinWeight(p, value);
+            return;
         }
         if (isDeformerWeights(p))
         {

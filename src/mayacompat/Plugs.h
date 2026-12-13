@@ -46,6 +46,8 @@ struct AttrInfo
     NodeId holder = kNoNode;
     /** For a skinCluster's per-influence multis (matrix, bindPreMatrix, lockWeights): the attr on the influence node. */
     int influenceAttr = -1;
+    /** For a skinCluster's weightList[v].weights: the vertex v. */
+    int outer = -1;
     std::vector<std::string> enumNames;
 };
 
@@ -62,6 +64,12 @@ struct Plug
 
 /** A reference a Link attribute holds: the node, and which of its plugs the script connected. Kind "mayaLink". */
 struct LinkData;
+
+/** Whether an object is a skinCluster, and whether a plug is its weightList[v].weights[i]. */
+bool isSkinCluster(const Obj& o);
+bool isSkinWeights(const Plug& p);
+/** The vertices of a skinCluster's weightList, or the influences with weight at weightList[v].weights. */
+std::vector<int> skinWeightIndices(const Plug& p);
 
 std::vector<AttrInfo> attrsOf(const Obj& o);
 std::optional<AttrInfo> findAttr(const Obj& o, std::string_view name);

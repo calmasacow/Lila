@@ -170,6 +170,18 @@ json getAttr(Call& c)
                 std::ranges::sort(out);
                 return c.on("size") ? json(out.size()) : out.empty() ? json() : json(out);
             }
+        if ((c.on("multiIndices") || c.on("size")) && p.info.parent == "weightList" && isSkinWeights(p))
+        {
+            const std::vector<int> out = skinWeightIndices(p);
+            return c.on("size") ? json(out.size()) : out.empty() ? json() : json(out);
+        }
+        if ((c.on("multiIndices") || c.on("size")) && p.info.name == "weightList" && p.element < 0 && isSkinCluster(p.obj))
+        {
+            Plug weights = childPlug(p, "weights");
+            weights.info.outer = -1;
+            const std::vector<int> out = skinWeightIndices(weights);
+            return c.on("size") ? json(out.size()) : out.empty() ? json() : json(out);
+        }
         if (c.on("multiIndices") && p.info.kind == AttrKind::Compound && p.info.name == "weight" && !p.info.children.empty())
             if (const std::optional<AttrInfo> first = findAttr(p.obj, p.info.children.front()); first && first->holder != kNoNode)
             {
