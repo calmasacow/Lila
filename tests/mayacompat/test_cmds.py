@@ -1032,6 +1032,8 @@ class KeyedChannelsTakeValues(Case):
         cmds.setKeyframe("loc.translateX")
         self.assertEqual(cmds.keyframe("loc.translateX", query=True, timeChange=True), [1.0, 5.0, 10.0])
         self.assertEqual(cmds.keyframe("loc.translateX", time=(5, 5), query=True, valueChange=True), [3.0])
+        cmds.setKeyframe(loc, attribute="translateX", time=7, value=2)
+        self.assertIs(type(cmds.keyframe("loc.translateX", time=(7, 7), query=True, valueChange=True, timeChange=True)[1]), float)
         cmds.connectAttr(cmds.createNode("multiplyDivide") + ".outputX", "loc.ty")
         self.assertFalse(cmds.getAttr("loc.ty", settable=True))
         with self.assertRaises(RuntimeError):

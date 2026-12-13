@@ -499,9 +499,9 @@ def _keyframe(c):
         if c.get("keyframeCount"):
             return sum(len(k) for _, k in picked)
         if c.get("timeChange") and c.get("valueChange"):
-            return [x for curve, keys in picked for k in keys for x in (curve.time(k), k["v"])] or None
+            return [x for curve, keys in picked for k in keys for x in (curve.time(k), float(k["v"]))] or None
         if c.get("valueChange"):
-            return [k["v"] for _, keys in picked for k in keys] or None
+            return [float(k["v"]) for _, keys in picked for k in keys] or None
         if c.get("indexValue"):
             return [curve.keys.index(k) for curve, keys in picked for k in keys] or None
         if c.get("breakdown"):
