@@ -949,7 +949,11 @@ class MFnMesh(MFnDagNode):
         if up:
             short |= {up[0], strings(cmds.ls(up[0]))[0]}
         out = []
-        for sg in strings(cmds.ls(type="shadingEngine")):
+        # ls leaves Maya's default nodes out, and the default shading group is one.
+        groups = strings(cmds.ls(type="shadingEngine"))
+        if "initialShadingGroup" not in groups and cmds.objExists("initialShadingGroup"):
+            groups.insert(0, "initialShadingGroup")
+        for sg in groups:
             faces, whole = [], False
             for m in strings(cmds.sets(sg, query=True)):
                 node, _, part = m.partition(".")

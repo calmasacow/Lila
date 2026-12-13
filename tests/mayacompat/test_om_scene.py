@@ -776,6 +776,8 @@ class Meshes(Scene):
         self.close(f.getUVs()[0], [x + 1 for x in u], 5)
 
     def test_shading(self):
+        shaders, ids = self.fn.getConnectedShaders(0)
+        self.assertEqual(([om.MFnDependencyNode(s).name() for s in shaders], list(ids)), (["initialShadingGroup"], [0] * 6))
         red = cmds.shadingNode("lambert", asShader=True, name="red")
         sg = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name="redSG")
         cmds.connectAttr(red + ".outColor", sg + ".surfaceShader", force=True)
