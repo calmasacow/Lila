@@ -1353,6 +1353,9 @@ Plug plug(std::string_view path)
         throw CommandError(std::format("More than one object matches name: {}", node));
     if (std::optional<Plug> p = tryPlug(path))
         return *p;
+    // Maya's default cameras and shaders have no Lila node behind them to hold their attributes.
+    if (found.size() == 1 && found[0].builtin >= 0)
+        throw Unsupported(std::format("'{}' of Maya's default node '{}'", part.substr(0, part.find_first_of(".[")), node));
     // A cluster on a curve is the curve's own controls: it has no envelope or weights to read or set.
     if (found.size() == 1 && found[0].builtin < 0 && meta(found[0].id).value("type", "") == "cluster")
     {

@@ -967,6 +967,16 @@ class ObjectsOnly(Case):
         self.assertEqual(cmds.ls("box.vtx[1]", "t.tx", o=True), ["boxShape", "t"])
 
 
+class DefaultNodePlugs(Case):
+    def test_default_cameras_say_why(self):
+        self.assertEqual(cmds.getAttr("time1.outTime"), cmds.currentTime(query=True))
+        for plug in ("persp.translateX", "perspShape.focalLength", "lambert1.color"):
+            with self.assertRaises(maya.LilaUnsupportedError):
+                cmds.getAttr(plug)
+        with self.assertRaises(RuntimeError):
+            cmds.getAttr("noSuchNode.tx")
+
+
 class CurveClusters(Case):
     def test_envelope_and_weights_are_unsupported_by_name(self):
         cmds.circle(name="ring")
@@ -1021,6 +1031,18 @@ class NamespacesGo(Case):
         cmds.namespace(add="chrA")
         ops.newScene()
         self.assertFalse(cmds.namespace(exists="chrA"))
+
+
+class SelectedKeys(Case):
+    def test_keyframe_without_objects_moves_the_selected_keys(self):
+        cmds.createNode("transform", name="ctl")
+        for t in (1, 5, 10):
+            cmds.setKeyframe("ctl", attribute="tx", time=t, value=t)
+        cmds.selectKey("ctl.translateX", time=(5, 5))
+        self.assertEqual(cmds.keyframe(query=True, selected=True, name=True), ["ctl_translateX"])
+        self.assertEqual(cmds.keyframe(edit=True, relative=True, timeChange=2, option="over"), 1)
+        self.assertEqual(cmds.keyframe("ctl.translateX", query=True, timeChange=True), [1.0, 7.0, 10.0])
+        self.assertEqual(cmds.keyframe("ctl.translateX", query=True, selected=True), [7.0])
 
 
 class UndoInChunks(Case):
