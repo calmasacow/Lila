@@ -170,6 +170,14 @@ json getAttr(Call& c)
                 std::ranges::sort(out);
                 return c.on("size") ? json(out.size()) : out.empty() ? json() : json(out);
             }
+        if (c.on("multiIndices") && p.info.kind == AttrKind::Compound && p.info.name == "weight" && !p.info.children.empty())
+            if (const std::optional<AttrInfo> first = findAttr(p.obj, p.info.children.front()); first && first->holder != kNoNode)
+            {
+                json out = json::array();
+                for (size_t i = 0; i < p.info.children.size(); ++i)
+                    out.push_back(i);
+                return out;
+            }
         if (c.on("multiIndices"))
         {
             json out = json::array();
@@ -1089,7 +1097,12 @@ json listAttr(Call& c)
                     continue;
                 if (c.on("unlocked") && isLocked(p))
                     continue;
-                if (c.on("multi") && !a.multi)
+                // A blendShape's weight elements go by their targets' names, as Maya's aliases them.
+                const bool weightElement = a.holder != kNoNode && a.parent == "weight";
+                if (c.on("multi") && a.name == "weight" && a.kind == AttrKind::Compound && !a.children.empty() &&
+                    findAttr(p.obj, a.children.front()) && findAttr(p.obj, a.children.front())->holder != kNoNode)
+                    continue;
+                if (c.on("multi") && !a.multi && !weightElement)
                     continue;
                 if (c.on("scalar") && (!a.children.empty() || a.type == "matrix" || a.type == "string" || a.type == "message" || a.multi))
                     continue;
@@ -1119,9 +1132,9 @@ json listAttr(Call& c)
                     continue;
                 std::string text = c.on("shortNames") ? a.shortName : a.name;
                 // Children of multis are addressed through them.
-                if (!a.parent.empty() && ancestorMulti(p.obj, a) && a.name.find('.') == std::string::npos)
+                if (!weightElement && !a.parent.empty() && ancestorMulti(p.obj, a) && a.name.find('.') == std::string::npos)
                     text = a.parent + "." + text;
-                if (c.on("multi") && a.attr >= 0)
+                if (c.on("multi") && a.attr >= 0 && !weightElement)
                 {
                     for (const PlugRef& e : graph().elements({p.obj.id, a.attr}))
                         out.push_back(std::format("{}[{}]", text, e.element));
@@ -1315,12 +1328,26 @@ json aliasAttr(Call& c)
         const std::vector<Obj> objs = objects({splitPlug(names.at(0)).first}, false);
         const json& m = meta(objs.at(0).id).value("alias", json::object());
         const std::string part = splitPlug(names[0]).second;
+        // A blendShape's weight elements are aliased by their targets' names.
+        std::vector<std::string> targets;
+        if (const std::optional<AttrInfo> w = findAttr(objs.at(0), "weight"); w && w->kind == AttrKind::Compound)
+            for (const std::string& k : w->children)
+                if (const std::optional<AttrInfo> t = findAttr(objs.at(0), k); t && t->holder != kNoNode)
+                    targets.push_back(k);
         if (!part.empty())
         {
-            const std::string path = attrPath(plug(names[0]));
+            const Plug p = plug(names[0]);
+            if (p.info.holder != kNoNode && p.info.parent == "weight")
+                return p.info.name;
+            const std::string path = attrPath(p);
             return m.contains(path) ? m[path] : json("");
         }
         json out = json::array();
+        for (size_t i = 0; i < targets.size(); ++i)
+        {
+            out.push_back(targets[i]);
+            out.push_back(std::format("weight[{}]", i));
+        }
         for (const auto& [path, alias] : m.items())
         {
             out.push_back(alias);

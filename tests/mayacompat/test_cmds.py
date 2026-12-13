@@ -1167,6 +1167,17 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class BlendShapeWeightAliases(Case):
+    def test_weights_go_by_their_targets_names(self):
+        body = cmds.polyPlane(name="body", ch=False)[0]
+        a, b = cmds.polyPlane(name="tgtA", ch=False)[0], cmds.polyPlane(name="tgtB", ch=False)[0]
+        bs = cmds.blendShape(a, body)[0]
+        cmds.blendShape(bs, edit=True, target=(body, 1, b, 1.0))
+        self.assertEqual(cmds.listAttr(bs + ".weight", multi=True), ["tgtA", "tgtB"])
+        self.assertEqual(cmds.aliasAttr(bs, query=True), ["tgtA", "weight[0]", "tgtB", "weight[1]"])
+        self.assertEqual(cmds.getAttr(bs + ".weight", multiIndices=True), [0, 1])
+
+
 class SelectKeyAdd(Case):
     def test_add_and_add_to_keep_the_selection(self):
         cmds.createNode("transform", name="ctl")
