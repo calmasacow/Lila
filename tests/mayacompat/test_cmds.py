@@ -1166,6 +1166,19 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class Aliases(Case):
+    def test_an_alias_names_its_plug(self):
+        cmds.createNode("transform", name="ctl")
+        cmds.aliasAttr("slide", "ctl.translateX")
+        cmds.setAttr("ctl.slide", 5.0)
+        self.assertEqual(cmds.getAttr("ctl.translateX"), 5.0)
+        self.assertEqual(cmds.aliasAttr("ctl", query=True), ["slide", "translateX"])
+        self.assertTrue(cmds.attributeQuery("slide", node="ctl", exists=True))
+        cmds.aliasAttr("ctl.slide", remove=True)
+        with self.assertRaises(RuntimeError):
+            cmds.getAttr("ctl.slide")
+
+
 class CurrentNamespace(Case):
     def tearDown(self):
         cmds.namespace(set=":")

@@ -1335,6 +1335,16 @@ namespace plugs
 {
 std::optional<Plug> parsePlug(const Obj& o, std::string_view part)
 {
+    // An alias stands for the plug aliasAttr gave it to.
+    if (o.builtin < 0 && graph().node(o.id))
+    {
+        const size_t cut = part.find_first_of(".[");
+        const std::string_view head = part.substr(0, cut);
+        const json aliases = meta(o.id).value("alias", json::object());
+        for (const auto& [path, alias] : aliases.items())
+            if (alias.is_string() && alias.get<std::string>() == head && (cut == std::string_view::npos || part[cut] == '.'))
+                return parsePlug(o, path + std::string(cut == std::string_view::npos ? std::string_view() : part.substr(cut)));
+    }
     Plug p{o, {}, -1};
     bool any = false;
     std::string group;
