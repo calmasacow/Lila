@@ -1021,6 +1021,13 @@ class PrimitiveNumbering(Case):
         self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
 
 
+class ClosedLines(Case):
+    def test_two_points_make_a_periodic_line(self):
+        c = cmds.curve(degree=1, periodic=True, point=[(0, 1, 0), (0, -1, 0), (0, 1, 0)], knot=[0, 1, 2])
+        shape = cmds.listRelatives(c, shapes=True)[0]
+        self.assertEqual((cmds.getAttr(shape + ".form"), cmds.getAttr(shape + ".spans"), cmds.getAttr(shape + ".degree")), (2, 2, 1))
+
+
 class CompoundConnections(Case):
     def test_a_compound_lists_its_own_connections_only(self):
         cmds.createNode("transform", name="s")
