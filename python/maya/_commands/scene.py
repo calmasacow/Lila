@@ -812,7 +812,7 @@ def _list_history(c):
         seen.add(node)
         if not (c.get("pruneDagObjects") and cmds.objectType(node, isAType="dagNode")):
             out.append(node)
-        if limit and depth + 1 >= limit:
+        if limit and depth >= limit:
             continue
         near = cmds.listConnections(node, source=not c.get("future"), destination=bool(c.get("future")), shapes=True) or []
         for n in reversed(list(dict.fromkeys(near))):

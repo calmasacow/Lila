@@ -1166,6 +1166,15 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class HistoryLevels(Case):
+    def test_levels_counts_steps_upstream_of_the_node(self):
+        cmds.polyCube(name="box")
+        node = cmds.deltaMush("box")[0]
+        shape = cmds.listRelatives("box", shapes=True)[0]
+        self.assertEqual(cmds.listHistory(shape, levels=1), [shape, node])
+        self.assertIn("polyCube1", cmds.listHistory(shape, levels=2))
+
+
 class Aliases(Case):
     def test_an_alias_names_its_plug(self):
         cmds.createNode("transform", name="ctl")
