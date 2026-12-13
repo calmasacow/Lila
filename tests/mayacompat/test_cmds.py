@@ -946,6 +946,16 @@ class TimeSlider(Case):
             cmds.help("polyCube")
 
 
+class ChannelBoxFlag(Case):
+    def test_kept_apart_from_keyable(self):
+        cmds.createNode("transform", name="t")
+        self.assertEqual((cmds.getAttr("t.tx", keyable=True), cmds.getAttr("t.tx", channelBox=True)), (True, False))
+        cmds.setAttr("t.tx", channelBox=True)
+        self.assertEqual((cmds.getAttr("t.tx", keyable=True), cmds.getAttr("t.tx", channelBox=True)), (True, True))
+        cmds.setAttr("t.tx", keyable=False)
+        self.assertEqual((cmds.getAttr("t.tx", keyable=True), cmds.getAttr("t.tx", channelBox=True)), (False, True))
+
+
 class UndoInChunks(Case):
     def test_undo_inside_an_open_chunk(self):
         cmds.polyCube(name="box")

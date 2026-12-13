@@ -285,9 +285,10 @@ void shown(AttrInfo& a, NodeId id, const std::string& key)
     auto f = it->find(key);
     if (f == it->end())
         return;
+    // Two flags, as Maya keeps them: 2 keyable, 1 shown in the Channel Box. A keyable one is shown either way.
     const int state = f->get<int>();
-    a.keyable = state == 2;
-    a.channelBox = state == 1;
+    a.keyable = state & 2;
+    a.channelBox = state & 1;
 }
 
 std::array<std::string, 3> suffixes(const std::string& name, const std::string& type)
@@ -1680,7 +1681,7 @@ void setShown(const Plug& p, std::optional<bool> keyable, std::optional<bool> ch
     const bool k = keyable.value_or(now.keyable);
     const bool c = channelBox.value_or(now.channelBox);
     json shownMap = meta(p.obj.id).value("shown", json::object());
-    shownMap[p.info.name] = k ? 2 : c ? 1 : 0;
+    shownMap[p.info.name] = (k ? 2 : 0) | (c ? 1 : 0);
     setMeta(p.obj.id, "shown", shownMap);
 }
 
