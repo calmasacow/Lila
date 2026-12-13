@@ -231,8 +231,9 @@ struct StackCompile
 };
 
 /**
- * The graph a stack compiles to, for a set with these settings. previous keeps its Material Output's name and the positions
- * of nodes that still exist. Throws std::invalid_argument for a stack that can't compile (an instance of a missing layer).
+ * The graph a stack compiles to, for a set with these settings. Takes the Material Output's name from previous, and lays
+ * the nodes out; in a graph whose nodes were moved by hand they stay put and only new ones are placed. Throws
+ * std::invalid_argument for a stack that can't compile (an instance of a missing layer).
  */
 LILA_SCENE_API StackCompile compileStack(const LayerStack& stack, const SetSettings& settings, const Graph& previous);
 

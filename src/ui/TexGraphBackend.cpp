@@ -12,6 +12,7 @@
 #pragma push_macro("slots")
 #undef slots
 #include "tex/Evaluate.h"
+#include "tex/GraphLayout.h"
 #include "tex/GraphProfile.h"
 #include "tex/NodeDef.h"
 #include "tex/TextureSet.h"
@@ -61,7 +62,7 @@ namespace lila::ui
 namespace
 {
 
-constexpr int kThumbnail = 96;
+constexpr int kThumbnail = int(tex::layout::kPreview);
 /** The square size Node Timings evaluates the set at. */
 constexpr int kProfileSize = 256;
 /** The Parameters panel's id for the graph seed: "@" never starts a graph parameter's name. */
@@ -495,7 +496,7 @@ public:
 
     int thumbnailSize(const std::string& type) const override
     {
-        return type == tex::kMaterialOutputType || type == tex::kGroupInputType || type == tex::kGroupOutputType ? 0 : kThumbnail;
+        return tex::layout::hasPreview(type) ? kThumbnail : 0;
     }
 
     QImage thumbnail(const std::string& group, const json&, const std::string& node, std::function<void()> ready) const override
