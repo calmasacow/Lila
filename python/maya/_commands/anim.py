@@ -64,14 +64,16 @@ def _current_unit(c):
     return c.get("linear") or c.get("angle") or c.get("time")
 
 
-@command("currentTime", *flags("update:u::ce"))
+@command("currentTime", *flags("update:u::ce"), undo=True)
 def _current_time(c):
     if c.query:
         return lila("currentTime") * fps()
     if not c.objects:
         return lila("currentTime") * fps()
     t = frames(c.objects[0])
-    lila("currentTime", t / fps())
+    before = lila("currentTime")
+    lila("currentTime", t / fps(), **({"update": False} if c.has("update") and not c.get("update") else {}))
+    _lila.maya.record_time_change(before, t / fps())
     return t
 
 

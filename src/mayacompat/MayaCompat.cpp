@@ -330,6 +330,28 @@ struct CallScope
 };
 } // namespace
 
+namespace
+{
+struct TimeChange final : UndoAction
+{
+    double from = 0.0, to = 0.0;
+    void set(double t) { ops::execute("currentTime", {{"args", {t}}}); }
+    void undo() override { set(from); }
+    void redo() override { set(to); }
+    bool selectionOnly() const override { return true; }
+};
+} // namespace
+
+void recordTimeChange(double from, double to)
+{
+    if (from == to)
+        return;
+    auto a = std::make_unique<TimeChange>();
+    a->from = from;
+    a->to = to;
+    UndoStack::get().record(std::move(a));
+}
+
 void setCurrentNamespace(std::string ns) { namespaceState().current = std::move(ns); }
 
 const std::string& currentNamespace() { return namespaceState().current; }

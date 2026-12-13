@@ -1166,6 +1166,16 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class UndoableTime(Case):
+    def test_current_time_is_an_undo_step(self):
+        cmds.currentTime(5)
+        cmds.currentTime(7)
+        cmds.undo()
+        self.assertEqual(cmds.currentTime(query=True), 5)
+        cmds.redo()
+        self.assertEqual(cmds.currentTime(query=True), 7)
+
+
 class LsOfNothing(Case):
     def test_an_empty_list_names_nothing(self):
         cmds.polyCube()

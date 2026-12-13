@@ -110,6 +110,9 @@ LILA_SCENE_API std::vector<const Command*> all();
  */
 LILA_SCENE_API json execute(std::string_view name, json objects, json flags);
 
+/** Records a time change as an undo step, as Maya's currentTime is; it leaves the scene saved. Seconds. */
+LILA_SCENE_API void recordTimeChange(double from, double to);
+
 /** Maya's current namespace, "" for the root. */
 LILA_SCENE_API void setCurrentNamespace(std::string ns);
 LILA_SCENE_API const std::string& currentNamespace();

@@ -63,11 +63,7 @@ def current_time(c):
     if c.mode == "query":
         c.only()
         return c.becomes(f"({lila('currentTime')}() * {FPS})")
-    c.only("update")
-    c.needs(not c.has("update") or c.on("update"), "Maya's update=False keeps every object as it was")
-    c.needs(c.unused, "the frame it gives back is used")
-    c.needs(len(c.args) == 1 and is_number(c.fact(0)), "the time may be text, such as '10sec'")
-    return c.becomes(f"{lila('currentTime')}({divided(c, 0)} / {FPS})")
+    c.needs(False, "Maya's currentTime is an undo step and Lila's is not")
 
 
 def divided(c, at):

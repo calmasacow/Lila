@@ -91,7 +91,7 @@ CONVERTS = {
     "currentUnit": ['cmds.currentUnit(time="%s")' % u for u in ("film", "ntsc", "palf")],
     "autoKeyframe": ["cmds.autoKeyframe(state=True)\nresult = cmds.autoKeyframe(q=True, state=True)", "cmds.autoKeyframe(e=True, st=False)"],
     "flushUndo": ['cmds.createNode("transform", name="q")\ncmds.flushUndo()', "result = cmds.flushUndo()"],
-    "currentTime": ["result = cmds.currentTime(q=True) + 1", "cmds.currentTime(9, e=True)", "x = 3\ncmds.currentTime(x + 2, edit=False)\nresult = cmds.currentTime(q=True)"],
+    "currentTime": ["result = cmds.currentTime(q=True) + 1"],
     "playbackOptions": ["result = cmds.playbackOptions(q=True, min=True), cmds.playbackOptions(q=True, maxTime=True), cmds.playbackOptions(q=True, ast=True)",
                         "cmds.playbackOptions(min=3, maxTime=5 + 4)", "cmds.playbackOptions(ast=-3, aet=100)", "result = cmds.playbackOptions(q=True, fps=True)"],
     "duplicate": ['result = cmds.duplicate(n, rr=True)', 'result = cmds.duplicate(j, name="new", rr=True)', 'result = cmds.duplicate(l)[0]', 'cmds.duplicate(n, n="n")'],
@@ -202,6 +202,7 @@ STAYS = {
     "a key function that drives it": 'def key(x):\n    cmds.setAttr(k + ".tx", lock=True)\n    return x\nk = cmds.createNode("transform", name="k")\nsorted([1, 2], key=key)\ncmds.setAttr(k + ".tx", 1)',
     "code run from text": 'x = n\nexec("x = cmds.listRelatives(l, shapes=True)[0]")\nresult = cmds.getAttr(x + ".v"), cmds.ls(x)',
     "a time given as text": 'cmds.currentTime("10f")\nresult = cmds.currentTime(q=True)',
+    "setting the time, an undo step in Maya": "cmds.currentTime(9, e=True)\nx = 3\ncmds.currentTime(x + 2, edit=False)",
 }
 
 
@@ -263,7 +264,7 @@ class Mel(unittest.TestCase):
     """MEL inside a Python tool, and beside it."""
 
     def test_spelled_out(self):
-        for piece in ("mel.eval('select -cl  ;')", "def f():\n    if True:\n        mel.eval('file -f -new; undoInfo -state 0; currentTime 7')\nf()",
+        for piece in ("mel.eval('select -cl  ;')", "def f():\n    if True:\n        mel.eval('file -f -new; undoInfo -state 0; playbackOptions -min 7')\nf()",
                       "mel.eval('warning \"careful\"')", "mel.eval('playbackOptions -min 3 -max 9;')"):
             with self.subTest(piece):
                 text, report, differs = kit.compare("from maya import mel\n" + piece, SCENES["busy"])

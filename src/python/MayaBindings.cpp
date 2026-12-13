@@ -132,6 +132,7 @@ void bindMaya(nb::module_& m)
         mayacompat::unsupportedLog().clear();
         mayacompat::callLog().clear();
     });
+    r.def("record_time_change", [](double from, double to) { mayacompat::recordTimeChange(from, to); });
     r.def("set_current_namespace", [](const std::string& ns) { mayacompat::setCurrentNamespace(ns); });
     r.def("begin_call", [] { mayacompat::beginCall(); });
     r.def("end_call", [] {
