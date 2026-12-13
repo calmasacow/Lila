@@ -1214,6 +1214,11 @@ class MayaExamples(Case):
         cmds.skinCluster(edit=True, ai="joint2")
         self.assertEqual(sorted(cmds.skinCluster(skin, query=True, influence=True)), ["joint1", "joint2"])
 
+    def test_cone_takes_mayas_xyz_division_names(self):
+        cmds.polyCone(sx=10, sy=15, sz=5)
+        self.assertEqual(cmds.polyCone("pCone1", query=True, subdivisionsHeight=True), 15)
+        self.assertEqual(cmds.polyCone("pCone1", query=True, subdivisionsCap=True), 5)
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")

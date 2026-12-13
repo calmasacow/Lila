@@ -413,10 +413,12 @@ def _poly_plane(c):
                       {"width": 1.0, "height": 1.0, "subdivisionsX": 10, "subdivisionsY": 10})
 
 
-@command("polyCone", *flags(_PRIM + " radius:r:f:ceq height:h:f:ceq subdivisionsX:sx:i:ceq subdivisionsAxis:sa:i:ceq subdivisionsHeight:sh:i:ceq subdivisionsCap:sc:i:ceq"), undo=True)
+@command("polyCone", *flags(_PRIM + " radius:r:f:ceq height:h:f:ceq subdivisionsX:sx:i:ceq subdivisionsY:sy:i:ceq subdivisionsZ:sz:i:ceq subdivisionsAxis:sa:i:ceq subdivisionsHeight:sh:i:ceq subdivisionsCap:sc:i:ceq roundCap:rcp::ceq"), undo=True)
 def _poly_cone(c):
-    if c.has("subdivisionsX"):
-        c.flags["subdivisionsAxis"] = c.flags.pop("subdivisionsX")
+    c.unsupported("roundCap")
+    for a, b in (("subdivisionsX", "subdivisionsAxis"), ("subdivisionsY", "subdivisionsHeight"), ("subdivisionsZ", "subdivisionsCap")):
+        if c.has(a):
+            c.flags[b] = c.flags.pop(a)
     return _primitive(c, "polyCone", {k: k for k in ("radius", "height", "subdivisionsAxis", "subdivisionsHeight", "subdivisionsCap")},
                       {"radius": 1.0, "height": 2.0, "subdivisionsAxis": 20, "subdivisionsHeight": 1, "subdivisionsCap": 0})
 
