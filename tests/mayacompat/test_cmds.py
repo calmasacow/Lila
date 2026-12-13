@@ -1166,6 +1166,21 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class ReorderDeformers(Case):
+    def test_the_second_deforms_just_before_the_first(self):
+        cmds.polySphere(name="ball")
+        for name in ("one", "two", "three"):
+            cmds.cluster("ball", name=name)
+        history = lambda: [h for h in cmds.listHistory("ball", pruneDagObjects=True) if h in ("one", "two", "three")]
+        self.assertEqual(history(), ["three", "two", "one"])
+        cmds.reorderDeformers("three", "one", "ball")
+        self.assertEqual(history(), ["three", "one", "two"])
+        cmds.reorderDeformers("two", "three", "ball")
+        self.assertEqual(history(), ["one", "two", "three"])
+        cmds.undo()
+        self.assertEqual(history(), ["three", "one", "two"])
+
+
 class NoProxies(Case):
     def test_used_as_proxy_is_false(self):
         cmds.createNode("transform", name="src")

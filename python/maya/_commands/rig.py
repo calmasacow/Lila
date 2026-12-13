@@ -1064,6 +1064,32 @@ def _cluster(c):
     return [node, handle]
 
 
+@command("reorderDeformers", *flags("name:n:s:c"), undo=True)
+def _reorder_deformers(c):
+    """Puts the second deformer directly after the first in the history order, so it deforms just before it."""
+    names = c.names()
+    if len(names) < 2:
+        raise RuntimeError("reorderDeformers: expected two deformers")
+    first, second, shapes = names[0], names[1], names[2:] or cmds.ls(selection=True)
+    if not shapes:
+        raise RuntimeError("reorderDeformers: no geometry given")
+    for shape in shapes:
+        mesh = mesh_shape(shape)
+        if not mesh:
+            raise maya.unsupported(f"cmds.reorderDeformers: deformers on '{shape}'")
+        applied = [m["name"] for m in lila("modifierStack", _lila_name(mesh))["modifiers"]]
+        a, b = _lila_short(first), _lila_short(second)
+        for d, given in ((a, first), (b, second)):
+            if d not in applied:
+                raise RuntimeError(f"reorderDeformers: '{given}' does not deform '{shape}'")
+        order = [m for m in applied if m != b]
+        order.insert(order.index(a), b)
+        steps = order.index(b) - applied.index(b)
+        if steps:
+            lila("moveModifier", b, by=steps)
+    return None
+
+
 @command("lattice", *flags("""
     name:n:s:c divisions:dv:t3:ceq objectCentered:oc::c ldivisions:ldv:t3:ceq outsideLattice:ol:i:ceq geometry:g:s*:eq
     position:pos:v:c scale:s:v:c removeTweaks:rt::e latticeReset:lr::e frontOfChain:foc::c
