@@ -824,8 +824,8 @@ def _skin_percent(c):
     ident = _lila.maya.om_id(skin)[0]
     joints = influences(skin)
     ids = vertices(comps)
-    weights = _skin_table(ident)
     if c.query:
+        weights = _skin_table(ident)
         rows = weights[ids]
         mean = rows.mean(axis=0) if len(ids) else np.zeros(len(joints))
         below = c.get("ignoreBelow", -1.0)
@@ -840,7 +840,7 @@ def _skin_percent(c):
         cols = [joints.index(cmds.ls(j)[0]) for j, _ in pairs]
         values = np.array([[float(v) for _, v in pairs]] * len(ids))
         if c.get("relative"):
-            values = weights[np.ix_(ids, cols)] + values
+            values = _skin_table(ident)[np.ix_(ids, cols)] + values
         if c.get("zeroRemainingInfluences"):
             full = np.zeros((len(ids), len(joints)))
             full[:, cols] = values
@@ -848,11 +848,11 @@ def _skin_percent(c):
         else:
             _lila.maya.om_skin_set(ident, np.array(ids, np.uint32), np.array(cols, np.uint32), values, c.get("normalize", True) is not False)
     if c.has("pruneWeights"):
-        rows = weights[ids].copy()
+        rows = _skin_table(ident)[ids].copy()
         rows[rows < c.get("pruneWeights")] = 0.0
         _lila.maya.om_skin_set(ident, np.array(ids, np.uint32), np.arange(len(joints), dtype=np.uint32), rows, c.get("normalize", True) is not False)
     elif c.get("normalize") and not c.has("transformValue"):
-        _lila.maya.om_skin_set(ident, np.array(ids, np.uint32), np.arange(len(joints), dtype=np.uint32), weights[ids].copy(), True)
+        _lila.maya.om_skin_set(ident, np.array(ids, np.uint32), np.arange(len(joints), dtype=np.uint32), _skin_table(ident)[ids].copy(), True)
     return None
 
 
