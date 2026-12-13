@@ -923,6 +923,18 @@ _maps = {}
 
 
 
+@command("help", *flags("popupMode:pm::cq language:lng:s:c documentation:doc::c list:lst::c syntaxOnly:so::c"))
+def _help(c):
+    """Popup help, which Lila always shows as tooltips. Help on a command isn't Maya's text."""
+    if c.has("popupMode") and not c.query:
+        if not c.get("popupMode"):
+            cmds.warning("help: Lila always shows tooltips, so popup help stays on.")
+        return None
+    if c.query and c.get("popupMode"):
+        return True
+    raise maya.unsupported("cmds.help: help on a command")
+
+
 @command("helpLine", *flags("height:h:i:ceq width:w:i:ceq parent:p:s:c backgroundColor:bgc:v:ceq enable:en::ceq visible:vis::ceq manage:m::ceq annotation:ann:s:ceq"))
 def _help_line(c):
     """A line of text at the bottom of a window."""

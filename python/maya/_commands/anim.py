@@ -111,6 +111,30 @@ def _playback(c):
     return None
 
 
+@command("timeControl", *flags("rangeVisible:rv::q rangeArray:ra::q range:rng::q forceRedraw:fr::ce exists:ex::c"))
+def _time_control(c):
+    """The time slider's highlighted range, which is Lila's Shift + drag selection on it."""
+    names = c.names()
+    if c.get("exists"):
+        return names == ["timeSlider"]
+    if names != ["timeSlider"]:
+        raise RuntimeError(f"Object '{names[0] if names else ''}' not found.")
+    if not c.query:
+        return None
+    picked = lila("timeRange")
+    if c.get("rangeVisible"):
+        return bool(picked["active"])
+    # Maya gives the frame after the last one highlighted, and the current frame alone when nothing is.
+    if picked["active"]:
+        start, end = round(picked["start"] * fps(), 6), round(picked["end"] * fps(), 6) + 1.0
+    else:
+        start = float(cmds.currentTime(query=True))
+        end = start + 1.0
+    if c.get("rangeArray"):
+        return [start, end]
+    return f'"{start:g}:{end:g}"'
+
+
 def _time_scale():
     return fps() if _RANGE_SECONDS else 1.0
 

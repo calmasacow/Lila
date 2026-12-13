@@ -918,6 +918,33 @@ class BesideLila(Case):
                 cmds.getAttr(plug)
 
 
+class TimeSlider(Case):
+    def test_highlighted_range(self):
+        import lila.ops as ops
+
+        cmds.playbackOptions(minTime=1, maxTime=48)
+        cmds.currentTime(7)
+        ops.timeRange(clear=True)
+        self.assertFalse(cmds.timeControl("timeSlider", query=True, rangeVisible=True))
+        self.assertEqual(cmds.timeControl("timeSlider", query=True, rangeArray=True), [7.0, 8.0])
+        fps = ops.playbackOptions(query=True)["fps"]
+        ops.timeRange(start=10 / fps, end=20 / fps)
+        try:
+            self.assertTrue(cmds.timeControl("timeSlider", query=True, rangeVisible=True))
+            self.assertEqual(cmds.timeControl("timeSlider", query=True, rangeArray=True), [10.0, 21.0])
+            self.assertEqual(mel.eval("timeControl -q -rangeArray $gPlayBackSlider"), [10.0, 21.0])
+        finally:
+            ops.timeRange(clear=True)
+        with self.assertRaises(RuntimeError):
+            cmds.timeControl("noSlider", query=True, rangeVisible=True)
+
+    def test_popup_help(self):
+        cmds.help(popupMode=True)
+        self.assertTrue(cmds.help(query=True, popupMode=True))
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.help("polyCube")
+
+
 if __name__ == "__main__":
     only = sys.argv[1:]
     loader = unittest.defaultTestLoader
