@@ -1021,6 +1021,17 @@ class PrimitiveNumbering(Case):
         self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
 
 
+class ApiCallbacksArentJobs(Case):
+    def test_listjobs_leaves_out_openmaya_callbacks(self):
+        from maya.api import OpenMaya as om
+
+        before = set(cmds.scriptJob(listJobs=True) or [])
+        ids = [om.MEventMessage.addEventCallback("timeChanged", lambda *a: None), om.MConditionMessage.addConditionCallback("playingBack", lambda *a: None)]
+        self.assertEqual(set(cmds.scriptJob(listJobs=True) or []), before)
+        cmds.scriptJob(killAll=True)
+        om.MMessage.removeCallbacks(ids)
+
+
 class AngleDefaults(Case):
     def test_an_angles_default_is_given_in_radians(self):
         cmds.createNode("transform", name="t")

@@ -47,6 +47,9 @@ def _job(make, **flags):
     token = next(_ids)
     key, value = next(iter(flags.items()))
     job = cmds.scriptJob(**{key: [value, make(token)]})
+    from maya._commands import system
+
+    system.hide_job(job)
 
     def remove():
         if cmds.scriptJob(exists=job):

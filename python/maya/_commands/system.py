@@ -147,6 +147,12 @@ CONDITIONS = {"SomethingSelected": lambda: bool(cmds.ls(selection=True)), "playi
               "RedoAvailable": lambda: not cmds.undoInfo(query=True, redoQueueEmpty=True),
               "AutoKeyframeState": lambda: cmds.autoKeyframe(query=True, state=True)}
 _jobs = {}
+
+
+def hide_job(ident):
+    """A job an OpenMaya callback runs on: Maya keeps those apart from script jobs, so listJobs and killAll leave it out."""
+    if ident in _jobs:
+        _jobs[ident]["hidden"] = True
 _next_job = [1]
 
 
@@ -215,13 +221,13 @@ def _script_job(c):
         _kill(c.get("kill"), bool(c.get("force")))
         return None
     if c.get("killAll"):
-        for j in list(_jobs):
+        for j in [j for j, job in _jobs.items() if not job.get("hidden")]:
             _kill(j, bool(c.get("force")))
         return None
     if c.has("exists"):
         return c.get("exists") in _jobs
     if c.get("listJobs"):
-        return [f"{i}: {j['text']}" for i, j in sorted(_jobs.items())]
+        return [f"{i}: {j['text']}" for i, j in sorted(_jobs.items()) if not j.get("hidden")]
     if c.get("listEvents"):
         return sorted(k for k, v in EVENTS.items() if v)
     if c.get("listConditions"):
