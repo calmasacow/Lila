@@ -110,6 +110,9 @@ std::vector<std::string> expandComponent(const std::string& text, bool flatten, 
     const std::optional<Obj> o = componentOwner(node);
     if (!o || kind.empty())
         return {};
+    // Lila numbers uvs per face corner, not as Maya's shared uv points.
+    if (kind == "map")
+        throw Unsupported("uv components (map[])");
     const int64_t count = componentCount(*o, kind);
     const std::string head = componentNode(*o, full) + "." + (kind == "pt" || kind == "cp" || kind == "controlPoints" ? "vtx" : kind);
     if (const std::optional<std::vector<int64_t>> points = latticePoints(*o, part))
@@ -1079,7 +1082,7 @@ json select(Call& c)
             }
             auto [lo, hi] = indexRange(part, componentCount(*o, kind));
             if (kind == "map")
-                throw Unsupported("selecting uvs (map[])");
+                throw Unsupported("uv components (map[])");
             if (lo < 0 || lo >= componentCount(*o, kind))
                 throw CommandError(std::format("No object matches name: {}", n));
             for (int64_t i = lo; i <= std::min(hi, componentCount(*o, kind) - 1); ++i)

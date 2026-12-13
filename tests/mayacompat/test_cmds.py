@@ -1381,6 +1381,13 @@ class MayaExamples(Case):
             cmds.parent(cmds.createNode("transform"), "persp")
         self.assertEqual(cmds.ls(type="joint"), [])
 
+    def test_uv_components_are_unsupported_by_name(self):
+        import maya
+        cmds.polyCube(name="uvc")
+        for call in (lambda: cmds.select("uvc.map[4]"), lambda: cmds.ls("uvc.map[*]", flatten=True), lambda: cmds.xform("uvc.map[2]", query=True, t=True)):
+            with self.assertRaisesRegex(maya.LilaUnsupportedError, "map"):
+                call()
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
