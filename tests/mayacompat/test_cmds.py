@@ -1306,6 +1306,19 @@ class MayaExamples(Case):
         self.assertEqual(cmds.polyEvaluate(p, face=True, edge=True, vertex=True), {"vertex": 25, "edge": 41, "face": 17})
         self.assertEqual(cmds.polyInfo(p + ".e[40]", edgeToVertex=True)[0].split()[2:4], ["7", "11"])
 
+    def test_ik_handle_names_a_missing_joint(self):
+        cmds.select(clear=True)
+        cmds.joint(name="joint1")
+        with self.assertRaisesRegex(RuntimeError, "No object matches name: joint5"):
+            cmds.ikHandle(sj="joint1", ee="joint5")
+
+    def test_object_wildcards_expand(self):
+        for i in (1, 2):
+            cmds.createNode("transform", name=f"jt{i}")
+            cmds.setKeyframe(f"jt{i}", attribute="tx", time=1, value=i)
+        cmds.bakeResults("jt*", t=(1, 3), simulation=True)
+        self.assertEqual(cmds.keyframe("jt2.tx", query=True, keyframeCount=True), 3)
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")

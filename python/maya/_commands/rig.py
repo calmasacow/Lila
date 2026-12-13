@@ -467,6 +467,9 @@ def _ik_handle(c):
 
 def _between_joints(start, end):
     """The chain from a joint down to one under it, both included."""
+    for name in (start, end):
+        if not cmds.ls(name):
+            raise RuntimeError(f"No object matches name: {name}")
     chain = [cmds.ls(end, long=True)[0]]
     root = cmds.ls(start, long=True)[0]
     while chain[0] != root:
@@ -732,6 +735,9 @@ def _skin_edit(c, skin):
         if weight not in (None, 0, 0.0):
             raise maya.unsupported("cmds.skinCluster: addInfluence with a weight")
         del before
+        joints = joints if isinstance(joints, (list, tuple)) else [joints]
+        if any(cmds.nodeType(j) != "joint" for j in joints):
+            raise maya.unsupported("cmds.skinCluster: an influence that isn't a joint")
         lila("addInfluence", _lila_name(mesh), *[_lila_name(j) for j in joints])
         if c.get("lockWeights"):
             for j in joints:

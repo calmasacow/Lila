@@ -53,8 +53,12 @@ class Call:
         return out
 
     def targets(self):
-        """names(), or the selection when there are none."""
-        return self.names() or cmds.ls(selection=True, long=True)
+        """names() with object wildcards expanded, or the selection when there are none."""
+        out = []
+        for n in self.names():
+            found = cmds.ls(n) if ("*" in n or "?" in n) and "[" not in n else None
+            out += found or [n]
+        return out or cmds.ls(selection=True, long=True)
 
     def unsupported(self, *names):
         """Raises for flags given that the command takes but can't honour."""
