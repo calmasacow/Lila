@@ -616,11 +616,9 @@ def _convert(c):
         topo = _topology(_lila_name(shape))
         for kind, ids in kinds.items():
             if kind == "all":
-                counts = _lila.mesh_counts(_lila_name(shape))
-                found = range({"vtx": counts[0], "e": counts[1], "f": counts[2]}[want])
-            else:
-                found = _convert_ids(topo, kind, ids, want, bool(c.get("internal")))
-            out += _ranges(node, want, sorted(found))
+                out.append(f"{node}.{want}[*]")
+                continue
+            out += _ranges(node, want, sorted(_convert_ids(topo, kind, ids, want, bool(c.get("internal")))))
     return out
 
 

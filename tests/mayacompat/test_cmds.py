@@ -1255,6 +1255,15 @@ class MayaExamples(Case):
         both = cmds.polyUnite("p1", "p2")[0]
         self.assertEqual(cmds.polyEvaluate(both, uvShell=True, shell=True), {"shell": 2, "uvShell": 2})
 
+    def test_component_conversion_as_in_mayas_example(self):
+        cmds.polyPlane(n="plg", sx=3, sy=3)
+        self.assertEqual(cmds.polyListComponentConversion("plg.vtx[5:6]", "plg.vtx[9:10]", fv=True, tf=True, internal=True), ["plg.f[4]"])
+        self.assertEqual(cmds.ls(cmds.polyListComponentConversion("plg.vtx[0]", "plg.vtx[3]", "plg.vtx[8]", tf=True), flatten=True),
+                         ["plg.f[0]", "plg.f[2]", "plg.f[3]", "plg.f[6]"])
+        self.assertEqual(cmds.polyListComponentConversion("plg", tf=True), ["plg.f[*]"])
+        cmds.polyPlane(w=1, h=1, sx=1, sy=1)
+        self.assertEqual(cmds.polyListComponentConversion("pPlane1.f[0]", ff=True, te=True), ["pPlane1.e[0:3]"])
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
