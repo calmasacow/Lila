@@ -177,6 +177,9 @@ bool matchesType(const Obj& o, const std::string& type)
 json ls(Call& c)
 {
     const std::vector<std::string> names = c.names();
+    // An empty list of objects names nothing; leaving them out lists the scene.
+    if (names.empty() && !c.objects.empty() && std::ranges::all_of(c.objects, [](const json& o) { return o.is_array() && o.empty(); }))
+        return json::array();
     const bool longNames = c.on("long");
     const bool wholeScene = names.empty() && !c.on("selection") && !c.on("orderedSelection") && !c.on("hilite");
     std::vector<std::pair<Obj, std::string>> found; // the object, and the component or plug text when it names one

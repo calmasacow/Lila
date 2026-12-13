@@ -1166,6 +1166,13 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class LsOfNothing(Case):
+    def test_an_empty_list_names_nothing(self):
+        cmds.polyCube()
+        self.assertEqual(cmds.ls([]), [])
+        self.assertTrue(cmds.ls())
+
+
 class ConnectIntoComputed(Case):
     def test_connecting_into_shear_or_weights_is_unsupported(self):
         d = cmds.createNode("decomposeMatrix")
