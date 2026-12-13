@@ -39,6 +39,7 @@ def _outside(kind):
         if kind != "Save":
             _set_current(":")
             _declared.clear()
+            _current_container.clear()
         _lila.maya.om_fire(f"scene:After{kind}")
 
     return told
@@ -84,6 +85,7 @@ def _open(path):
     _state.update(name=path, renamed="")
     _set_current(":")
     _declared.clear()
+    _current_container.clear()
 
 
 def _name_shapes(report):
@@ -233,6 +235,7 @@ def _file_run(c):
         _state.update(name="", renamed="")
         _set_current(":")
         _declared.clear()
+        _current_container.clear()
         return "untitled"
     if c.get("rename") is not None:
         _state["renamed"] = _norm(c.get("rename"))
@@ -855,3 +858,84 @@ def _file_info(c):
         data.update(zip(names[::2], names[1::2]))
     _lila.set_scene_data("mayaFileInfo", data)
     return None
+
+
+# ---------------------------------------------------------------------------------------------- containers
+
+_current_container = {}
+
+
+def _members(container):
+    """The container's nodes, by uuid, still in the scene."""
+    uuids = _lila.maya.get_meta(container, "members") or []
+    return [n for n in (cmds.ls(u) for u in uuids) if n for n in n]
+
+
+def _keep_members(container, names):
+    uuids = list(_lila.maya.get_meta(container, "members") or [])
+    for n in names:
+        for u in cmds.ls(n, uuid=True) or []:
+            if u not in uuids:
+                uuids.append(u)
+    _lila.maya.set_meta(container, "members", uuids)
+
+
+def _gather_current():
+    """Nodes made while a container is current go into it."""
+    name, before = _current_container.get("name"), _current_container.get("before")
+    if name and cmds.objExists(name):
+        _keep_members(name, [n for n in cmds.ls(long=True) if n not in before and n != cmds.ls(name, long=True)[0]])
+        _current_container["before"] = set(cmds.ls(long=True))
+
+
+@command("container", *flags("""
+    name:n:s:c current:c::cqe addNode:an:s*:ce nodeList:nl::q connectionList:cl::q publishAndBind:pb:s2:e
+    publishName:pn:s:eq bindAttr:ba:s2:eq unbindAttr:ua:s:eq includeNetwork:inc::ce includeHierarchyBelow:ihb::ce preview:p::c
+    type:typ:s:cq force:f::ce
+    """), undo=True)
+def _container(c):
+    c.unsupported("includeNetwork", "includeHierarchyBelow", "preview", "publishName", "bindAttr", "unbindAttr")
+    if c.has("type") and c.get("type") != "container":
+        raise maya.unsupported(f"cmds.container: type '{c.get('type')}'")
+    names = c.names()
+    if c.query:
+        target = names[0] if names else _current_container.get("name")
+        if c.get("current"):
+            return _current_container.get("name") or ""
+        _gather_current()
+        members = _members(target)
+        if c.get("nodeList"):
+            return members or None
+        if c.get("connectionList"):
+            inside = set(cmds.ls(members, long=True))
+            out = []
+            for m in members:
+                for plug in cmds.listConnections(m, plugs=True) or []:
+                    if cmds.ls(plug.split(".")[0], long=True)[0] not in inside and plug not in out:
+                        out.append(plug)
+            return out or None
+        c.unsupported(*c.flags)
+        return None
+    if c.edit:
+        node = names[0]
+        if c.has("current"):
+            _gather_current()
+            if c.get("current"):
+                _current_container.update(name=node, before=set(cmds.ls(long=True)))
+            elif _current_container.get("name") == node:
+                _current_container.clear()
+        if c.has("addNode"):
+            _keep_members(node, c.get("addNode"))
+        if c.has("publishAndBind"):
+            plug, published = c.get("publishAndBind")
+            if cmds.ls(plug.split(".")[0], long=True) != cmds.ls(node, long=True):
+                raise maya.unsupported("cmds.container: binding a plug that isn't on the container")
+            cmds.aliasAttr(published, plug)
+        return None
+    node = cmds.createNode("container", name=c.get("name") or "container#", skipSelect=True)
+    if c.has("addNode"):
+        _keep_members(node, c.get("addNode"))
+    if c.get("current"):
+        _gather_current()
+        _current_container.update(name=node, before=set(cmds.ls(long=True)))
+    return node

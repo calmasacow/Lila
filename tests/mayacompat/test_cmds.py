@@ -1167,6 +1167,22 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class Containers(Case):
+    def test_nodes_made_while_current_are_members(self):
+        loc = cmds.spaceLocator()[0]
+        con = cmds.container(name="eq", current=True)
+        md = cmds.createNode("multiplyDivide")
+        cmds.connectAttr(loc + ".tx", md + ".input1X")
+        cmds.container(con, edit=True, current=False)
+        cmds.createNode("transform", name="outside")
+        self.assertEqual(cmds.container(con, query=True, nodeList=True), [md])
+        self.assertEqual(cmds.container(con, query=True, connectionList=True), [loc + ".translateX"])
+        cmds.addAttr(con, longName="_x", attributeType="double")
+        cmds.container(con, edit=True, publishAndBind=[con + "._x", "x"])
+        cmds.setAttr(con + ".x", 3)
+        self.assertEqual(cmds.getAttr(con + "._x"), 3.0)
+
+
 class AngleBetween(Case):
     def test_mayas_plug_names(self):
         n = cmds.createNode("angleBetween")
