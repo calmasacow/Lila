@@ -285,7 +285,6 @@ json ls(Call& c)
         {"textures", {"file", "place2dTexture"}},
         {"sets", {"objectSet"}},
     };
-    const std::vector<std::string> only = c.strings("only");
     std::vector<std::string> out;
     std::vector<std::string> shownTypes;
     std::set<std::string> seenNames;
@@ -325,11 +324,13 @@ json ls(Call& c)
             continue;
         if (c.on("leaf") && !(isDag(o) && childrenOf(o).empty()))
             continue;
-        const std::string name = !text.empty() ? text : c.on("uuid") ? uuidOf(o) : nameOf(o, longNames);
+        // objectsOnly gives a component's shape and a plug's node in place of them.
+        const bool whole = text.empty() || c.on("objectsOnly");
+        const std::string name = !whole ? text : c.on("uuid") ? uuidOf(o) : nameOf(o, longNames);
         if (!seenNames.insert(name).second)
             continue;
         out.push_back(name);
-        shownTypes.push_back(!text.empty() && componentKind(splitPlug(text).second).empty() ? "attribute" : typeOf(o));
+        shownTypes.push_back(!whole && componentKind(splitPlug(text).second).empty() ? "attribute" : typeOf(o));
     }
     if (c.has("head"))
         out.resize(std::min(out.size(), size_t(c.get<int>("head"))));
@@ -1242,7 +1243,7 @@ void registerNodeCommands()
                       flag("flatten", "fl"), flag("allPaths", "ap"), flag("uuid", "uid"), flag("orderedSelection", "os"), flag("hilite", "hl"),
                       flag("head", "hd", T::Int), flag("tail", "tl", T::Int), flag("showType", "st"), flag("noIntermediate", "ni"),
                       flag("intermediateObjects", "io"), flag("visible", "v"), flag("invisible", "iv"), flag("referencedNodes", "rn"),
-                      flag("recursive", "r"), flag("leaf", "lf"), flag("dependencyNodes", "dep"), flag("absoluteName", "an"), flag("only", "o", T::Any)},
+                      flag("recursive", "r"), flag("leaf", "lf"), flag("dependencyNodes", "dep"), flag("absoluteName", "an"), flag("objectsOnly", "o")},
                      [](Call& c) {
                          if (c.on("dag"))
                              c.flags["dagObjects"] = true;

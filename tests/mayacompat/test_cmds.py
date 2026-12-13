@@ -956,6 +956,17 @@ class ChannelBoxFlag(Case):
         self.assertEqual((cmds.getAttr("t.tx", keyable=True), cmds.getAttr("t.tx", channelBox=True)), (False, True))
 
 
+class ObjectsOnly(Case):
+    def test_components_and_plugs_give_their_objects(self):
+        cmds.polyCube(name="box")
+        cmds.createNode("transform", name="t")
+        cmds.select("box.vtx[0:2]")
+        self.assertEqual(cmds.ls(selection=True, objectsOnly=True), ["boxShape"])
+        cmds.select("t")
+        self.assertEqual(cmds.ls(selection=True, objectsOnly=True), ["t"])
+        self.assertEqual(cmds.ls("box.vtx[1]", "t.tx", o=True), ["boxShape", "t"])
+
+
 class UndoInChunks(Case):
     def test_undo_inside_an_open_chunk(self):
         cmds.polyCube(name="box")
