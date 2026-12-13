@@ -754,8 +754,6 @@ void bindOm(nb::module_& r)
     });
     r.def("om_set_transient", [](uint32_t id, bool on) {
         scene::Node* n = graph().node(NodeId(id));
-        if (n && n->type().dag)
-            throw Unsupported("MFnDependencyNode.setDoNotWrite on a DAG node");
         if (n)
             n->setTransient(on);
     });
