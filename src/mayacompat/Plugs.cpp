@@ -1353,6 +1353,13 @@ Plug plug(std::string_view path)
         throw CommandError(std::format("More than one object matches name: {}", node));
     if (std::optional<Plug> p = tryPlug(path))
         return *p;
+    // A cluster on a curve is the curve's own controls: it has no envelope or weights to read or set.
+    if (found.size() == 1 && found[0].builtin < 0 && meta(found[0].id).value("type", "") == "cluster")
+    {
+        const std::string attr = std::string(part.substr(0, part.find_first_of(".[")));
+        if (attr == "envelope" || attr == "en" || attr == "weightList" || attr == "wl" || attr == "weights" || attr == "w")
+            throw Unsupported(std::format("{} on a cluster of a curve", attr));
+    }
     throw CommandError(std::format("No object matches name: {}", path));
 }
 

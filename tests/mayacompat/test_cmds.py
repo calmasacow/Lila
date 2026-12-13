@@ -967,6 +967,17 @@ class ObjectsOnly(Case):
         self.assertEqual(cmds.ls("box.vtx[1]", "t.tx", o=True), ["boxShape", "t"])
 
 
+class CurveClusters(Case):
+    def test_envelope_and_weights_are_unsupported_by_name(self):
+        cmds.circle(name="ring")
+        node, _ = cmds.cluster("ring.cv[0]")
+        for plug in (".envelope", ".weightList[0].weights[0]"):
+            with self.assertRaises(maya.LilaUnsupportedError):
+                cmds.setAttr(node + plug, 0.5)
+        with self.assertRaises(RuntimeError):
+            cmds.getAttr(node + ".noSuchAttr")
+
+
 class UndoInChunks(Case):
     def test_undo_inside_an_open_chunk(self):
         cmds.polyCube(name="box")
