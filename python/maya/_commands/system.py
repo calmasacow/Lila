@@ -562,11 +562,17 @@ def _internal_var(c):
 
 @command("upAxis", *flags("axis:ax:s:ceq rotateView:rv::c"))
 def _up_axis(c):
-    up = _lila.maya.up_axis()
+    up = _lila.pref("general", "/scene/upAxis", "y")
     if c.query:
         return up
-    if c.get("axis", up) != up:
-        raise maya.unsupported("cmds.upAxis: changing the scene's up axis")
+    c.unsupported("rotateView")
+    axis = c.get("axis", up)
+    if axis not in ("y", "z"):
+        raise RuntimeError(f"upAxis: '{axis}' isn't y or z")
+    # A preference in both: it sets which way is up for what is made and shown next, and moves nothing.
+    if axis != up:
+        _lila.set_pref("general", "/scene/upAxis", axis, False)
+        _lila.math.set_up_axis(axis)
     return None
 
 

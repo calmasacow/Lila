@@ -1167,6 +1167,20 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class UpAxis(Case):
+    def tearDown(self):
+        import _lila
+
+        _lila.set_pref("general", "/scene/upAxis", "y", False)
+        _lila.math.set_up_axis("y")
+
+    def test_up_axis_is_the_preference(self):
+        cmds.upAxis(axis="z")
+        self.assertEqual(cmds.upAxis(query=True, axis=True), "z")
+        cmds.upAxis(axis="y")
+        self.assertEqual(cmds.upAxis(query=True, axis=True), "y")
+
+
 class KeyframeOptions(Case):
     def test_respect_keyable_and_a_one_frame_range(self):
         cmds.createNode("transform", name="t")
