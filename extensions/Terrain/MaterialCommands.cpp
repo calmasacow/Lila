@@ -1072,24 +1072,21 @@ void registerCoverCommand(ext::Context& ctx)
             const bool settle = a.get<bool>("settle", false);
             if (settle && !gn::findDecl("SettleInstances"))
                 throw CommandError("terrainGroundCover: settle needs the Stagehand extension (Set Dressing), which isn't loaded");
-            json nodes = json::array({{{"name", "Terrain"}, {"type", "ObjectInfo"}, {"position", json::array({-400, 0})}, {"props", {{"object", f.mesh->path()}}}},
+            json nodes = json::array({{{"name", "Terrain"}, {"type", "ObjectInfo"}, {"props", {{"object", f.mesh->path()}}}},
                                       {{"name", kCoverNode},
                                        {"type", "TerrainGroundCover"},
-                                       {"position", json::array({0, 0})},
                                        {"props", {{"rules", spec.toJson().dump()}, {"terrain", "Terrain"}}}}});
-            int row = 1;
             for (const auto& [item, mesh] : items)
                 nodes.push_back({{"name", "Item_" + surfIdentifier(item)},
                                  {"type", "ObjectInfo"},
-                                 {"position", json::array({-400, 140 * row++})},
                                  {"props", {{"object", mesh}}}});
             json links = json::array({"GroupInput.seed -> Cover.seed", "GroupInput.density -> Cover.density"});
             std::string last = std::string(kCoverNode) + ".instances";
             if (settle)
             {
-                nodes.push_back({{"name", "Colliders"}, {"type", "ObjectInfo"}, {"position", json::array({0, -300})},
+                nodes.push_back({{"name", "Colliders"}, {"type", "ObjectInfo"},
                                  {"props", {{"object", f.mesh->path()}, {"transformSpace", "world"}}}});
-                nodes.push_back({{"name", "Settle"}, {"type", "SettleInstances"}, {"position", json::array({300, 0})}});
+                nodes.push_back({{"name", "Settle"}, {"type", "SettleInstances"}});
                 links.push_back(last + " -> Settle.instances");
                 links.push_back("Colliders.geometry -> Settle.colliders");
                 last = "Settle.instances";
@@ -1108,7 +1105,6 @@ void registerCoverCommand(ext::Context& ctx)
                 }
                 nodes.push_back({{"name", "Slots"},
                                  {"type", "Slots"},
-                                 {"position", json::array({600, 0})},
                                  {"values",
                                   {{"type", types.empty() ? std::string("plant") : types},
                                    {"owner", "terrain:" + stem + "/cover"},

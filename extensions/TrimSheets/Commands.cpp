@@ -499,7 +499,7 @@ json bakeLayerGraph()
             {"nodes",
              {{{"name", "GroupInput"}, {"type", "GroupInput"}, {"position", {-400, 0}}},
               {{"name", "Normal"}, {"type", "trimSheetNormal"}, {"position", {-200, 0}}},
-              {{"name", "AO"}, {"type", "meshAo"}, {"position", {-200, 150}}},
+              {{"name", "AO"}, {"type", "meshAo"}, {"position", {-200, 300}}},
               {{"name", "GroupOutput"}, {"type", "GroupOutput"}, {"position", {200, 0}}}}},
             {"links", {{"Normal", "out", "GroupOutput", "normal"}, {"AO", "out", "GroupOutput", "ao"}}}};
 }
