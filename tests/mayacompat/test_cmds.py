@@ -1167,6 +1167,34 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class MayaModules(Case):
+    def test_a_module_file_sets_paths_and_runs_its_user_setup(self):
+        from maya import _modules
+
+        root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(root, "mods"))
+        os.makedirs(os.path.join(root, "tool", "scripts"))
+        with open(os.path.join(root, "mods", "tool.mod"), "w") as f:
+            f.write("+ MAYAVERSION:2018 tool 1.0 ../tool\nTOOL_OLD := .\n\n+ MAYAVERSION:%s tool 1.0 ../tool\nTOOL_ROOT := .\nTOOL_FLAG = yes\n" % _modules.VERSION)
+        with open(os.path.join(root, "tool", "scripts", "userSetup.py"), "w") as f:
+            f.write("import os\nos.environ['TOOL_SETUP_RAN'] = '1'\n")
+        saved_path, saved_env = list(sys.path), dict(os.environ)
+        try:
+            os.environ["MAYA_MODULE_PATH"] = os.path.join(root, "mods")
+            _modules.load()
+            scripts = os.path.join(root, "tool", "scripts").replace("\\", "/")
+            self.assertIn(scripts, sys.path)
+            self.assertEqual((os.environ.get("TOOL_FLAG"), os.environ.get("TOOL_OLD")), ("yes", None))
+            self.assertEqual(os.path.normpath(os.environ["TOOL_ROOT"]), os.path.normpath(os.path.join(root, "tool")))
+            _modules.run_user_setup()
+            self.assertEqual(os.environ.get("TOOL_SETUP_RAN"), "1")
+        finally:
+            sys.path[:] = saved_path
+            os.environ.clear()
+            os.environ.update(saved_env)
+            _modules.loaded.clear()
+
+
 class PrimitiveNodeAttributes(Case):
     def test_primitive_nodes_use_mayas_attribute_names(self):
         cube, node = cmds.polyCube()

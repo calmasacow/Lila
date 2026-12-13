@@ -74,8 +74,9 @@ def _install_maya():
     os.environ.setdefault("MAYA_LOCATION", os.path.dirname(sys.executable).replace("\\", "/"))
     scripts = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "maya", "scripts").replace("\\", "/")
     os.environ["MAYA_SCRIPT_PATH"] = os.pathsep.join(p for p in (os.environ["MAYA_SCRIPT_PATH"], scripts) if p)
-    from maya import _pyside2
+    from maya import _modules, _pyside2
 
+    _modules.load()
     _pyside2.install()
 
 
@@ -101,8 +102,13 @@ def _run_scripts(file_name):
 
 
 def _run_user_setup():
-    """userSetup.py from every script folder, at Python boot: before extensions load and before the window exists."""
+    """userSetup.py from every script folder, at Python boot: before extensions load and before the window exists. Then Maya's,
+    from its modules and script paths."""
     _run_scripts("userSetup.py")
+    if hasattr(_lila, "maya"):
+        from maya import _modules
+
+        _modules.run_user_setup(skip=[os.path.join(folder, "userSetup.py") for folder in script_dirs()])
 
 
 def run_user_ready():
