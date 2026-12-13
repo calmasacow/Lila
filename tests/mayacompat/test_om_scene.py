@@ -40,6 +40,15 @@ class Scene(unittest.TestCase):
 
 
 class Images(unittest.TestCase):
+    def test_base_function_set_object_from_a_path(self):
+        from maya import cmds
+
+        cmds.createNode("transform", name="fnb")
+        sel = om.MSelectionList()
+        sel.add("fnb")
+        fn = om.MFnBase(sel.getDagPath(0)) if om.MFnBase(sel.getDependNode(0)) else None
+        self.assertTrue(fn.object().hasFn(om.MFn.kTransform))
+
     def test_image_files(self):
         import os
         import tempfile
