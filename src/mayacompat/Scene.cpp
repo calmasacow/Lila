@@ -952,8 +952,13 @@ std::vector<std::string> selectedComponents()
             i = j + 1;
         }
     };
-    for (NodeId id : graph().nodes())
-        if (const Node* n = graph().node(id); n->type().isA("mesh"))
+    std::set<NodeId> holders;
+    for (const scene::ComponentMode kind : {scene::ComponentMode::Vertex, scene::ComponentMode::Edge, scene::ComponentMode::Face})
+        for (const auto& [id, ids] : c::selected(kind))
+            if (!ids.empty())
+                holders.insert(id);
+    for (NodeId id : holders)
+        if (const Node* n = graph().node(id); n && n->type().isA("mesh"))
         {
             add(scene::ComponentMode::Vertex, "vtx", id);
             add(scene::ComponentMode::Edge, "e", id);
