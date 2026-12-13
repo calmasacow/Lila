@@ -1167,6 +1167,28 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class MayaExamples(Case):
+    def test_poly_evaluate_area_and_format(self):
+        cmds.polyCube(w=1, h=1, d=1)
+        cmds.setAttr("pCube1.scaleY", 2)
+        self.assertAlmostEqual(cmds.polyEvaluate(a=True), 6.0)
+        self.assertAlmostEqual(cmds.polyEvaluate(wa=True), 10.0)
+        cmds.polyPlane(n="plg", sx=4, sy=4, w=5, h=5)
+        self.assertEqual(cmds.polyEvaluate("plg", v=True, f=True, fmt=True), "face=16 vertex=25")
+
+    def test_alias_attr_counts_the_aliases_set(self):
+        cmds.createNode("joint", name="elbow")
+        self.assertEqual(cmds.aliasAttr("roll", "elbow.rx"), 1)
+        cmds.createNode("blendShape", name="blender")
+        self.assertEqual(cmds.aliasAttr("smile", "blender.w[0]", "frown", "blender.w[1]"), 2)
+
+    def test_date_parts(self):
+        import re
+        self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
+        self.assertRegex(cmds.date(time=True), r"^\d\d:\d\d:\d\d$")
+        self.assertTrue(re.match(r"^\d{4}/\d\d/\d\d$", cmds.date(date=True)))
+
+
 class BlendShapeWeightAliases(Case):
     def test_weights_go_by_their_targets_names(self):
         body = cmds.polyPlane(name="body", ch=False)[0]

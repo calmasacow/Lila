@@ -865,7 +865,7 @@ def _timer(c):
     return time.perf_counter() - c.get("startTime") if c.has("startTime") else time.perf_counter()
 
 
-@command("date", *flags("date:d::c time:t::c format:f:s:c"))
+@command("date", *flags("date:d::c time:t::c format:f:s:c shortDate:sd::c shortTime:st::c"))
 def _date(c):
     import time
 
@@ -874,6 +874,11 @@ def _date(c):
         for a, b in (("YYYY", "%Y"), ("YY", "%y"), ("MM", "%m"), ("DD", "%d"), ("hh", "%H"), ("mm", "%M"), ("ss", "%S")):
             fmt = fmt.replace(a, b)
         return time.strftime(fmt)
+    if c.get("date") or c.get("shortDate"):
+        date = "%m/%d" if c.get("shortDate") else "%Y/%m/%d"
+        return time.strftime(date + (" %H:%M" if c.get("shortTime") else " %H:%M:%S" if c.get("time") else ""))
+    if c.get("time") or c.get("shortTime"):
+        return time.strftime("%H:%M" if c.get("shortTime") else "%H:%M:%S")
     return time.strftime("%Y/%m/%d %H:%M:%S")
 
 

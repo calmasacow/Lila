@@ -485,6 +485,10 @@ def _poly_evaluate(c):
         return face_areas
     if c.get("triangleComponent"):
         c.unsupported("triangleComponent")
+    if c.get("format"):
+        if not asked:
+            c.unsupported("format")
+        return " ".join(f"{f}={answers[f]}" for f in sorted(asked))
     if len(asked) == 1:
         return answers[asked[0]]
     return {f: answers[f] for f in (asked or ["vertex", "edge", "face", "triangle", "uvcoord"])}
@@ -508,9 +512,9 @@ def _face_areas(path, world):
 
     pts = _lila.mesh_points_array(path, world=world)
     arrays = _lila.mesh_face_arrays(path)
-    starts, corners = np.asarray(arrays[0]), np.asarray(arrays[1])
+    starts, corners = np.asarray(arrays[0], dtype=np.int64), np.asarray(arrays[1], dtype=np.int64)
     if len(starts) and starts[0] != 0 or len(starts) == _lila.mesh_counts(path)[2]:
-        starts = np.concatenate([[0], np.cumsum(starts)])
+        starts = np.concatenate([[0], np.cumsum(starts)]).astype(np.int64)
     out = np.zeros(len(starts) - 1)
     for f in range(len(out)):
         loop = pts[corners[starts[f] : starts[f + 1]]]

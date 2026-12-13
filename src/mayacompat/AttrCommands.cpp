@@ -1366,7 +1366,7 @@ json aliasAttr(Call& c)
             m[attrPath(p)] = names[i];
         setMeta(p.obj.id, "alias", m.empty() ? json() : m);
     }
-    return nullptr;
+    return c.on("remove") ? json() : json(names.size() / 2);
 }
 
 } // namespace attrs
