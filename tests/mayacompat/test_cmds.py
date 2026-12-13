@@ -1167,6 +1167,12 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class InertPolySplit(Case):
+    def test_an_unconnected_poly_split_is_a_node(self):
+        node = cmds.createNode("polySplit")
+        self.assertEqual((node, cmds.nodeType(node)), ("polySplit1", "polySplit"))
+
+
 class MayaModules(Case):
     def test_a_module_file_sets_paths_and_runs_its_user_setup(self):
         from maya import _modules

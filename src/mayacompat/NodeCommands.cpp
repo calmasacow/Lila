@@ -435,6 +435,8 @@ const std::map<std::string, std::vector<InertAttr>>& inertTypes()
     static const std::map<std::string, std::vector<InertAttr>> types = {
         {"network", {}},
         {"facade", {}},
+        // Made unconnected, as cmdx's tests do, it changes nothing in Maya either; connecting into it finds no input.
+        {"polySplit", {}},
         {"controller", {{"controllerObject", "cto", "link"}, {"parent", "prt", "link"}, {"children", "chn", "link", true}, {"visibilityMode", "vm", "long"}}},
         {"container", {{"publishedNodeInfo", "pni", "link", true}, {"blackBox", "bbx", "bool"}, {"iconName", "icn", "string"}}},
         {"dagContainer", {}},
