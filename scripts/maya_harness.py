@@ -68,8 +68,11 @@ def run_steps(tool, args, driver, in_window):
         env["LILA_BLOCK_MAYA"] = "1"
     folder = os.path.join(args.root, tool["name"])
     if in_window:
-        # Its own MCP port, so it never meets a Lila someone is using.
-        env.update(LILA_RUN_WINDOW="1", LILA_MCP_PORT=str(free_port()))
+        # Its own MCP port, so it never meets a Lila someone is using, and nothing fetched or reported.
+        env.update(LILA_RUN_WINDOW="1", LILA_MCP_PORT=str(free_port()), LILA_NO_TELEMETRY="1", LILA_NO_UPDATE_CHECK="1")
+        os.makedirs(os.path.join(config, "prefs"), exist_ok=True)
+        with open(os.path.join(config, "prefs", "general.json"), "w", encoding="utf-8") as f:
+            json.dump({"docs": {"autoUpdate": False}, "startup": {"news": False}, "gpuDriver": {"fetchedAt": 4102444800}}, f)
         start = f"import runpy, sys\nsys.argv = {[RUNNER, driver, folder, result]!r}\nrunpy.run_path({RUNNER!r}, run_name='__main__')"
         command = [os.path.join(os.path.dirname(os.path.abspath(args.lilabatch)), "lila.exe"), "-c", start]
     else:
