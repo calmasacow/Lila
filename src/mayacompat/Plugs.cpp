@@ -1252,6 +1252,14 @@ std::optional<Plug> fromRef(const PlugRef& r)
                 return Plug{o, a, lone ? 0 : r.element};
             }
     }
+    // A shape-only node's own matrices are its shape's, which Maya computes from its transform's.
+    if (isShapeOnly(*n) && r.attr >= 0 && n->type().isA("transform"))
+    {
+        const std::string& name = n->type().attrs[size_t(r.attr)].name;
+        if (name == "worldMatrix" || name == "matrix" || name == "parentMatrix")
+            if (const AttrInfo* a = infoOf({r.node, true}, name))
+                return Plug{{r.node, true}, *a, a->multi ? 0 : -1};
+    }
     return std::nullopt;
 }
 
@@ -2332,6 +2340,16 @@ void registerPlugKinds()
         t.name = "mayaNode";
         t.doc = "A node Maya scripts keep data and connections on (network, controller, file), named by its Maya type.";
         t.create = [] { return std::make_unique<Node>(); };
+        scene::types::registerType(std::move(t));
+    }
+    if (!scene::types::find("mayaShape"))
+    {
+        scene::NodeType t;
+        t.name = "mayaShape";
+        t.base = scene::types::find("transform");
+        t.dag = true;
+        t.doc = "A Maya shape Lila has no equivalent of (renderSphere, baseLattice), kept for the data and connections scripts put on it. It draws nothing.";
+        t.create = [] { return std::make_unique<scene::Transform>(); };
         scene::types::registerType(std::move(t));
     }
 }

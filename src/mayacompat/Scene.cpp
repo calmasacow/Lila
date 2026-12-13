@@ -198,6 +198,8 @@ const std::vector<TypeRow>& typeRows()
         {"animCurveUA", "animCurveUA", "animCurve"},
         {"animCurveUL", "animCurveUL", "animCurve"},
         {"animCurveUT", "animCurveUT", "animCurve"},
+        {"renderSphere", "", "shape"},
+        {"baseLattice", "", "shape"},
         {"animBlendNodeBase", "", ""},
         {"animBlendNodeAdditiveDL", "", "animBlendNodeBase"},
         {"animBlendVector", "animBlendVector", "animBlendNodeBase"},
@@ -392,7 +394,8 @@ bool isShapeOnly(const Node& n)
 bool bearsShape(const Node& n)
 {
     const scene::NodeType& t = n.type();
-    return t.dag && (t.isA("mesh") || t.isA("curve") || t.isA("camera") || t.isA("light") || t.isA("locator") || t.isA("imagePlane"));
+    return t.dag && (t.isA("mesh") || t.isA("curve") || t.isA("camera") || t.isA("light") || t.isA("locator") || t.isA("imagePlane") ||
+                     t.isA("mayaShape"));
 }
 
 bool isHelper(NodeId id)
@@ -595,6 +598,8 @@ std::string typeOf(const Obj& o)
             return t;
     if (bears)
     {
+        if (n.type().isA("mayaShape"))
+            return meta(o.id).value("type", "transform");
         if (n.type().isA("lattice"))
             return "lattice";
         if (n.type().isA("mesh"))

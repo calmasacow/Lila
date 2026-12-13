@@ -1113,9 +1113,10 @@ def _lattice(c):
     cage = maya_name(cage)
     # The base is the lattice's rest box: moving the lattice away from it deforms, moving both together doesn't.
     base = cmds.createNode("transform", name=name + "Base", skipSelect=True)
+    shape = cmds.createNode("baseLattice", name=name + "BaseShape", parent=base, skipSelect=True)
     cmds.xform(base, worldSpace=True, matrix=cmds.xform(cage, query=True, worldSpace=True, matrix=True))
     for ffd in ffds:
-        cmds.connectAttr(base + ".worldMatrix[0]", ffd + ".baseMatrix")
+        cmds.connectAttr(shape + ".worldMatrix[0]", ffd + ".baseMatrix")
     for node in (cage, base):
         if c.has("position"):
             cmds.xform(node, worldSpace=True, translation=list(c.get("position")))

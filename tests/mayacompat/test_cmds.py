@@ -615,6 +615,7 @@ class Deformers(Case):
         cmds.polyCube(name="box")
         ffd, cage, base = cmds.lattice("box", divisions=(2, 3, 4))
         self.assertEqual(cmds.listConnections(ffd + ".baseMatrix"), [base])
+        self.assertEqual(cmds.listConnections(ffd, type="baseLattice", shapes=True), [base + "Shape"])
         before = self.at("box.vtx[0]")
         cmds.move(0.1, 0, 0, cage, relative=True)
         self.near(self.at("box.vtx[0]"), (before[0] + 0.1, before[1], before[2]), 3)
@@ -1164,6 +1165,18 @@ class Shear(Case):
         self.assertEqual(cmds.getAttr("t.shear"), [(0.0, 0.0, 0.0)])
         with self.assertRaises(maya.LilaUnsupportedError):
             cmds.setAttr("t.shearXY", 0.5)
+
+
+class InertShapes(Case):
+    def test_a_render_sphere_holds_data_and_draws_nothing(self):
+        shape = cmds.createNode("renderSphere")
+        cmds.setAttr(shape + ".radius", 0)
+        node = cmds.rename(cmds.listRelatives(shape, parent=True)[0], "holder")
+        cmds.addAttr(node, longName="data", dataType="string")
+        cmds.setAttr(node + ".data", "x", type="string")
+        self.assertEqual((cmds.nodeType(node), cmds.nodeType(cmds.listRelatives(node, shapes=True)[0])), ("transform", "renderSphere"))
+        self.assertEqual(cmds.ls(type="renderSphere"), ["holderShape"])
+        self.assertEqual(cmds.getAttr(node + ".data"), "x")
 
 
 class BoxOfDependencyNodes(Case):

@@ -544,10 +544,40 @@ std::string pastDefaults(const std::string& name, NodeId parent)
     return taken ? ownName(name + "1") : name;
 }
 
+/** Maya shapes Lila has no equivalent of, made as shapes that draw nothing, with the attributes scripts use on them. */
+const std::map<std::string, std::vector<InertAttr>>& inertShapes()
+{
+    static const std::map<std::string, std::vector<InertAttr>> types = {
+        {"renderSphere", {{"radius", "rad", "double"}}},
+        {"baseLattice", {}},
+    };
+    return types;
+}
+
 Obj createObject(const std::string& type, std::string name, NodeId parent)
 {
     Graph& g = graph();
     name = cleanName(name);
+    if (const auto it = inertShapes().find(type); it != inertShapes().end())
+    {
+        Obj o;
+        if (parent != kNoNode)
+        {
+            o = {makeNode("mayaShape", name.empty() ? defaultShapeName(g.node(parent)->name()) : name, parent), true};
+            setMeta(o.id, "shapeOnly", true);
+        }
+        else
+        {
+            const size_t at = name.find("Shape");
+            o = {makeNode("mayaShape", at != std::string::npos && at > 0 ? name.substr(0, at) + name.substr(at + 5) : numbered(type)), true};
+            if (!name.empty())
+                setMeta(o.id, "shape", name);
+        }
+        setMeta(o.id, "type", type);
+        for (const InertAttr& a : it->second)
+            addInert(o, a);
+        return o;
+    }
     if (const auto it = inertTypes().find(type); it != inertTypes().end())
     {
         const Obj o{makeNode("mayaNode", name.empty() ? numbered(type) : ownName(name))};
