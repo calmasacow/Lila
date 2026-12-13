@@ -978,6 +978,27 @@ class CurveClusters(Case):
             cmds.getAttr(node + ".noSuchAttr")
 
 
+class PrimitiveNumbering(Case):
+    """What Maya's own examples show of a primitive's numbering, in the pymel command examples of the corpus."""
+
+    def test_cylinder_rings_run_up_and_the_cap_centres_come_last(self):
+        cmds.polyCylinder(name="geo", radius=1, height=6, subdivisionsX=4, subdivisionsY=5, subdivisionsZ=1)
+        # geometryAttrInfo's example: vtx[12:23] and vtx[25] lie from 0.6 to 3 high, all the way round.
+        picked = [cmds.pointPosition(f"geo.vtx[{i}]") for i in [*range(12, 24), 25]]
+        low, high = [min(p[k] for p in picked) for k in range(3)], [max(p[k] for p in picked) for k in range(3)]
+        self.assertEqual([round(x, 4) for x in low + high], [-1.0, 0.6, -1.0, 1.0, 3.0, 1.0])
+        self.assertEqual([round(x, 4) for x in cmds.pointPosition("geo.vtx[24]")], [0.0, -3.0, 0.0])
+
+    def test_plane_rows_run_along_x_from_its_minus_side(self):
+        cmds.polyPlane(name="pl", width=10, height=10, subdivisionsX=5, subdivisionsY=5)
+        # copyDeformerWeights' example mirrors vtx[0, 6, 12, 18] on -x to vtx[5, 11, 17, 23].
+        for left, right in ((0, 5), (6, 11), (12, 17), (18, 23)):
+            a, b = cmds.pointPosition(f"pl.vtx[{left}]"), cmds.pointPosition(f"pl.vtx[{right}]")
+            self.assertAlmostEqual(a[0], -5.0)
+            self.assertAlmostEqual(b[0], 5.0)
+            self.assertAlmostEqual(a[2], b[2])
+
+
 class UndoInChunks(Case):
     def test_undo_inside_an_open_chunk(self):
         cmds.polyCube(name="box")
