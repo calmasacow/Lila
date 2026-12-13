@@ -1167,6 +1167,14 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class StringFromObject(Case):
+    def test_a_dict_is_stored_as_python_writes_it(self):
+        cmds.createNode("network", name="holder")
+        cmds.addAttr("holder", longName="data", dataType="string")
+        cmds.setAttr("holder.data", {"tabs": []}, type="string")
+        self.assertEqual(cmds.getAttr("holder.data"), "{'tabs': []}")
+
+
 class FlagTypes(Case):
     def test_maya_flag_types(self):
         c = cmds.curve(d=3.0, p=[(0, 0, 0), (1, 0, 0), (2, 1, 0), (3, 0, 0)])
