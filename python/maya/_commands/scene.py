@@ -637,8 +637,8 @@ def _sets(c):
         target = c.get("remove")
         items = names or cmds.ls(selection=True)
         if is_shading_group(target):
-            _assign("initialShadingGroup", items)
-            return target
+            # Lila always shades a mesh, so faces can't be left in no shading group.
+            raise maya.unsupported("cmds.sets: removing from a shading group")
         kids = [i for i in items if is_set(i)]
         for k in kids:
             for plug in cmds.listConnections(k, source=False, destination=True, plugs=True) or []:

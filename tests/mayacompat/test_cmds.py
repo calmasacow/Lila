@@ -1021,6 +1021,13 @@ class PrimitiveNumbering(Case):
         self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
 
 
+class ShadingGroupRemoval(Case):
+    def test_removing_from_a_shading_group_is_unsupported(self):
+        shape = cmds.listRelatives(cmds.polyCube()[0], shapes=True)[0]
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.sets(shape, edit=True, remove="initialShadingGroup")
+
+
 class SkinClusterInfluencePlugs(Case):
     def test_matrix_bindprematrix_and_lockweights_stand_for_the_influences(self):
         cube = cmds.polyCube()[0]
