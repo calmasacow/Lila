@@ -620,7 +620,8 @@ def _skin_cluster(c):
         c.unsupported(*c.flags)
         return None
     if c.edit:
-        return _skin_edit(c, skin_of(names[0]) if names else None)
+        picked = names or cmds.ls(selection=True)
+        return _skin_edit(c, skin_of(picked[0]) if picked else None)
     c.unsupported("ignoreHierarchy", "useGeometry", "weightDistribution" if c.get("weightDistribution") else "")
     picked = names or cmds.ls(selection=True, long=True)
     joints, geometry = [], []

@@ -1203,6 +1203,17 @@ class MayaExamples(Case):
         self.assertIs(cmds.cycleCheck("xNode.tx"), False)
         self.assertEqual(cmds.cycleCheck("xNode.tx", list=True), [])
 
+    def test_skin_cluster_edit_takes_the_selected_mesh(self):
+        cmds.select(clear=True)
+        cmds.joint(name="joint1", position=(0, 0, 0))
+        cmds.select(clear=True)
+        cmds.joint(name="joint2", position=(0, 2, 0))
+        cmds.polyPlane(name="pPlane1")
+        skin = cmds.skinCluster("joint1", "pPlane1")[0]
+        cmds.select("pPlane1")
+        cmds.skinCluster(edit=True, ai="joint2")
+        self.assertEqual(sorted(cmds.skinCluster(skin, query=True, influence=True)), ["joint1", "joint2"])
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
