@@ -962,6 +962,54 @@ std::pair<std::string, std::string> splitPlug(std::string_view path)
     return {std::string(path.substr(0, dot)), std::string(path.substr(dot + 1))};
 }
 
+std::optional<std::array<int, 3>> latticeDivisions(const Obj& o)
+{
+    Graph& g = graph();
+    const Node* n = g.node(o.id);
+    if (!n || !n->type().isA("lattice"))
+        return std::nullopt;
+    for (const auto& [dst, src] : g.outgoing(o.id))
+        if (const Node* d = g.node(dst.node); d && d->type().registered().name == "ffd" && d->type().attrs[size_t(dst.attr)].name == "lattice")
+        {
+            const glm::dvec3 v = d->as<glm::dvec3>(d->type().attrIndex("divisions"));
+            return std::array<int, 3>{int(v.x), int(v.y), int(v.z)};
+        }
+    return std::nullopt;
+}
+
+std::optional<std::vector<int64_t>> latticePoints(const Obj& o, std::string_view part)
+{
+    if (!part.starts_with("pt[") || std::ranges::count(part, '[') != 3)
+        return std::nullopt;
+    const std::optional<std::array<int, 3>> n = latticeDivisions(o);
+    if (!n)
+        return std::nullopt;
+    std::array<std::pair<int64_t, int64_t>, 3> spans;
+    size_t at = 0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const size_t open = part.find('[', at), close = part.find(']', open);
+        if (open == std::string_view::npos || close == std::string_view::npos)
+            return std::nullopt;
+        const std::string inner(part.substr(open + 1, close - open - 1));
+        const size_t colon = inner.find(':');
+        const int64_t last = (*n)[size_t(axis)] - 1;
+        spans[size_t(axis)] = inner == "*" ? std::pair<int64_t, int64_t>{0, last}
+                              : colon == std::string::npos
+                                  ? std::pair<int64_t, int64_t>{std::atoll(inner.c_str()), std::atoll(inner.c_str())}
+                                  : std::pair<int64_t, int64_t>{std::atoll(inner.c_str()), std::atoll(inner.c_str() + colon + 1)};
+        spans[size_t(axis)].second = std::min(spans[size_t(axis)].second, last);
+        at = close + 1;
+    }
+    std::vector<int64_t> out;
+    for (int64_t u = spans[2].first; u <= spans[2].second; ++u)
+        for (int64_t t = spans[1].first; t <= spans[1].second; ++t)
+            for (int64_t s = spans[0].first; s <= spans[0].second; ++s)
+                out.push_back(s + (*n)[0] * (t + (*n)[1] * u));
+    std::ranges::sort(out);
+    return out;
+}
+
 std::string componentKind(std::string_view part)
 {
     const size_t open = part.find('[');

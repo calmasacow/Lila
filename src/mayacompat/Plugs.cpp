@@ -465,6 +465,13 @@ void addDerived(std::vector<AttrInfo>& out, const Obj& o, const Node& n)
                 add("worldMesh", "w", "mesh", true);
             if (n.type().isA("mesh"))
                 add("instObjGroups", "iog", "TdataCompound", true);
+            // Maya can set these; Lila fixes them when it makes the lattice, so setting raises unsupported.
+            if (n.type().isA("lattice"))
+                for (const char* axis : {"s", "t", "u"})
+                {
+                    add(std::format("{}Divisions", axis).c_str(), std::format("{}d", axis).c_str(), "short");
+                    out.back().writable = true;
+                }
             if (n.type().isA("curve"))
             {
                 add("cached", "cc", "nurbsCurve");
@@ -881,6 +888,12 @@ json derived(const Plug& p)
         throw Unsupported(std::format("attribute '{}.{}'", b, name));
     }
     const NodeId id = p.obj.id;
+    if (name == "sDivisions" || name == "tDivisions" || name == "uDivisions")
+    {
+        if (const std::optional<std::array<int, 3>> n = latticeDivisions(p.obj))
+            return (*n)[name[0] == 's' ? 0 : name[0] == 't' ? 1 : 2];
+        throw Unsupported(std::format("'{}' of a lattice that deforms nothing", plugName(p)));
+    }
     if (name == "knots" || name == "controlPoints")
         return curveArrays(p);
     if (name == "worldMatrix")

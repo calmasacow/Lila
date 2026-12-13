@@ -611,6 +611,28 @@ class Deformers(Case):
         cmds.setAttr(cage + ".tx", 2)
         self.near(self.at("box.vtx[0]"), (1.5, -1, 0.5), 3)
 
+    def test_lattice_base_and_points(self):
+        cmds.polyCube(name="box")
+        ffd, cage, base = cmds.lattice("box", divisions=(2, 3, 4))
+        self.assertEqual(cmds.listConnections(ffd + ".baseMatrix"), [base])
+        before = self.at("box.vtx[0]")
+        cmds.move(0.1, 0, 0, cage, relative=True)
+        self.near(self.at("box.vtx[0]"), (before[0] + 0.1, before[1], before[2]), 3)
+        cmds.move(0.1, 0, 0, base, relative=True)
+        self.near(self.at("box.vtx[1]"), (0.5, -0.5, 0.5), 3)
+        self.assertEqual([cmds.getAttr(f"{cage}.{a}Divisions") for a in "stu"], [2, 3, 4])
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.setAttr(cage + ".sDivisions", 3)
+        self.assertEqual(len(cmds.ls(cage + ".pt[*][*][*]", flatten=True)), 24)
+        self.assertEqual(cmds.ls(cage + ".pt[1][2][3]", flatten=True), cmds.ls(cage + ".pt[23]", flatten=True))
+        cmds.xform(cage + ".pt[0][1][2]", objectSpace=True, translation=(4, 5, 6))
+        self.near(cmds.xform(cage + ".pt[0][1][2]", query=True, objectSpace=True, translation=True), (4, 5, 6), 5)
+        shape = cmds.listRelatives(cage, shapes=True)[0]
+        cmds.setAttr(shape + ".controlPoints[0:23]", *[x for i in range(24) for x in (i, 0, 0)])
+        self.near(cmds.xform(cage + ".pt[1][2][3]", query=True, objectSpace=True, translation=True), (23, 0, 0), 5)
+        with self.assertRaises(RuntimeError):
+            cmds.setAttr(shape + ".controlPoints[0:23]", 1, 2, 3, 4)
+
     def test_nonlinear(self):
         cmds.polyCylinder(name="tube", height=4, subdivisionsY=8)
         before = self.at("tube.vtx[0]")

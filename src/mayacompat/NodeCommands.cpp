@@ -110,11 +110,18 @@ std::vector<std::string> expandComponent(const std::string& text, bool flatten, 
     if (!o || kind.empty())
         return {};
     const int64_t count = componentCount(*o, kind);
+    const std::string head = componentNode(*o, full) + "." + (kind == "pt" || kind == "cp" || kind == "controlPoints" ? "vtx" : kind);
+    if (const std::optional<std::vector<int64_t>> points = latticePoints(*o, part))
+    {
+        std::vector<std::string> out;
+        for (int64_t i : *points)
+            out.push_back(std::format("{}[{}]", head, i));
+        return out;
+    }
     auto [lo, hi] = indexRange(part, count);
     hi = std::min(hi, count - 1);
     if (lo > hi || lo < 0)
         return {};
-    const std::string head = componentNode(*o, full) + "." + (kind == "pt" || kind == "cp" || kind == "controlPoints" ? "vtx" : kind);
     if (!flatten)
         return {lo == hi ? std::format("{}[{}]", head, lo) : std::format("{}[{}:{}]", head, lo, hi)};
     std::vector<std::string> out;
@@ -990,8 +997,14 @@ json select(Call& c)
             const std::optional<Obj> o = componentOwner(node);
             if (!o)
                 throw CommandError(std::format("No object matches name: {}", n));
-            auto [lo, hi] = indexRange(part, componentCount(*o, kind));
             comp::Ids& ids = comps[o->id][kind];
+            if (const std::optional<std::vector<int64_t>> points = latticePoints(*o, part))
+            {
+                for (int64_t i : *points)
+                    ids.push_back(uint32_t(i));
+                continue;
+            }
+            auto [lo, hi] = indexRange(part, componentCount(*o, kind));
             for (int64_t i = lo; i <= std::min(hi, componentCount(*o, kind) - 1); ++i)
                 ids.push_back(uint32_t(i));
             continue;

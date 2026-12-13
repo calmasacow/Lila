@@ -304,9 +304,16 @@ json setAttr(Call& c)
     {
         json v = json::array();
         flattenNumbers(args, v);
-        if (v.size() != 3)
-            throw Unsupported(std::format("setting '{}'", name));
-        execute("xform", json::array({name}), {{"objectSpace", true}, {"translation", v}});
+        if (v.size() == 3)
+        {
+            execute("xform", json::array({name}), {{"objectSpace", true}, {"translation", v}});
+            return nullptr;
+        }
+        const json points = execute("ls", json::array({name}), {{"flatten", true}});
+        if (!points.is_array() || points.empty() || v.size() != points.size() * 3)
+            throw CommandError(std::format("setAttr: '{}' takes three values for each of its points", name));
+        for (size_t i = 0; i < points.size(); ++i)
+            execute("xform", json::array({points[i]}), {{"objectSpace", true}, {"translation", json::array({v[i * 3], v[i * 3 + 1], v[i * 3 + 2]})}});
         return nullptr;
     }
     std::vector<Plug> found;

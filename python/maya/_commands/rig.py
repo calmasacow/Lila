@@ -1070,6 +1070,8 @@ def _cluster(c):
     """), undo=True)
 def _lattice(c):
     c.unsupported("ldivisions", "outsideLattice", "geometry", "removeTweaks", "latticeReset")
+    if c.has("objectCentered") and not c.get("objectCentered"):
+        raise maya.unsupported("cmds.lattice: a lattice not centred on its objects")
     if c.query:
         if c.get("divisions"):
             return list(cmds.getAttr(c.names()[0] + ".divisions")[0])
@@ -1080,10 +1082,18 @@ def _lattice(c):
     r, _ = _deform(c, "lattice", "ffd1", divisions=list(c.get("divisions", (2, 5, 2))), name=name + "Lattice")
     cage, *ffds = r
     ffds[0] = cmds.rename(ffds[0], name)
+    cage = maya_name(cage)
+    # The base is the lattice's rest box: moving the lattice away from it deforms, moving both together doesn't.
     base = cmds.createNode("transform", name=name + "Base", skipSelect=True)
-    if c.has("position"):
-        cmds.xform(cage, worldSpace=True, translation=list(c.get("position")))
-    return [ffds[0], maya_name(cage), base]
+    cmds.xform(base, worldSpace=True, matrix=cmds.xform(cage, query=True, worldSpace=True, matrix=True))
+    for ffd in ffds:
+        cmds.connectAttr(base + ".worldMatrix[0]", ffd + ".baseMatrix")
+    for node in (cage, base):
+        if c.has("position"):
+            cmds.xform(node, worldSpace=True, translation=list(c.get("position")))
+        if c.has("scale"):
+            cmds.xform(node, scale=list(c.get("scale")))
+    return [ffds[0], cage, base]
 
 
 @command("nonLinear", *flags("type:typ:s:c name:n:s:c defaultScale:ds::c geometry:g:s*:eq"), undo=True)
