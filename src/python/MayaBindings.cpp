@@ -1,4 +1,5 @@
 #include "mayacompat/MayaCompat.h"
+#include "scene/Graph.h"
 #include "python/Convert.h"
 #include "python/Python.h"
 
@@ -115,6 +116,7 @@ void bindMaya(nb::module_& m)
         return mayaPy(mayacompat::execute(name, toJson(args), toJson(flags)));
     });
     r.def("has", [](const std::string& name) { return mayacompat::find(name) != nullptr; });
+    r.def("edit_version", [] { return lila::scene::Graph::current().editVersion(); });
     r.def("commands", [] {
         nb::dict out;
         for (const mayacompat::Command* c : mayacompat::all())

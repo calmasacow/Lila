@@ -974,10 +974,26 @@ bool skinWeightsPlug(const Plug& p)
     return p.info.kind == AttrKind::Derived && p.info.name == "weights" && p.info.parent == "weightList" && skinObject(p.obj);
 }
 
+/** A skinCluster's weights at the current edit, read once for the many per-vertex plugs a loop reads. */
+const scene::WeightTable& skinTable(NodeId id)
+{
+    static NodeId cachedId = kNoNode;
+    static uint64_t cachedVersion = 0;
+    static scene::WeightTable cached;
+    Graph& g = graph();
+    if (id != cachedId || g.editVersion() != cachedVersion)
+    {
+        cached = scene::skin::table(g, id);
+        cachedId = id;
+        cachedVersion = g.editVersion();
+    }
+    return cached;
+}
+
 std::vector<int> skinIndices(const Plug& p)
 {
     std::vector<int> out;
-    const scene::WeightTable t = scene::skin::table(graph(), p.obj.id);
+    const scene::WeightTable& t = skinTable(p.obj.id);
     if (p.info.outer < 0)
     {
         for (size_t v = 0; v < t.points.size(); ++v)
@@ -996,7 +1012,7 @@ json skinWeights(const Plug& p)
 {
     if (p.info.outer < 0)
         throw Unsupported(std::format("'{}' as a whole: name weightList[vertex].weights", plugName(p)));
-    const scene::WeightTable t = scene::skin::table(graph(), p.obj.id);
+    const scene::WeightTable& t = skinTable(p.obj.id);
     if (size_t(p.info.outer) >= t.points.size())
         throw CommandError(std::format("No object matches name: {}", plugName(p)));
     std::map<int, double> row;

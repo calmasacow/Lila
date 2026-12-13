@@ -796,6 +796,22 @@ def vertices(comps):
     return list(dict.fromkeys(out))
 
 
+_weight_tables = {}
+
+
+def _skin_table(ident):
+    """A skin's weights, points by influences, read again only after the scene changes. Read-only: copy to change it."""
+    version = _lila.maya.edit_version()
+    cached = _weight_tables.get(ident)
+    if cached is None or cached[0] != version:
+        table = _lila.maya.om_skin_get(ident)
+        table.flags.writeable = False
+        if len(_weight_tables) > 64:
+            _weight_tables.clear()
+        cached = _weight_tables[ident] = (version, table)
+    return cached[1]
+
+
 @command("skinPercent", *flags("""
     transformValue:tv:t2*:c transform:t:s:cq! value:v::cq normalize:nrm::c relative:r::c zeroRemainingInfluences:zri::c
     pruneWeights:prw:f:c ignoreBelow:ib:f:cq! resetToDefault:rtd::c transformMoveWeights:tmw:s*:c
@@ -808,7 +824,7 @@ def _skin_percent(c):
     ident = _lila.maya.om_id(skin)[0]
     joints = influences(skin)
     ids = vertices(comps)
-    weights = _lila.maya.om_skin_get(ident)
+    weights = _skin_table(ident)
     if c.query:
         rows = weights[ids]
         mean = rows.mean(axis=0) if len(ids) else np.zeros(len(joints))
