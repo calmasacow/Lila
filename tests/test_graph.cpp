@@ -104,6 +104,26 @@ TEST_CASE("a channel keeps the value it was driven to when its driver goes, read
     }
 }
 
+TEST_CASE("parenting a driver under what it drives keeps both evaluating")
+{
+    run("newScene");
+    run("joint", {{"name", "j"}});
+    run("select", {{"clear", true}});
+    run("spaceLocator", {{"name", "drv"}});
+    run("connectAttr", {{"args", {"drv.sx", "j.rotateOrder"}}});
+    run("setAttr", {{"args", {"drv.scale", json::array({1, 4, 3})}}});
+    run("parent", {{"args", {"drv", "j"}}});
+    run("setAttr", {{"args", {"j.ty", 2.5}}});
+    CHECK(run("getAttr", {{"args", {"j.rotateOrder"}}}).get<int>() == 1);
+    CHECK(run("getAttr", {{"args", {"j.matrix"}}})[13].get<double>() == doctest::Approx(2.5));
+    run("setAttr", {{"args", {"drv.sx", 2}}});
+    CHECK(run("getAttr", {{"args", {"j.rotateOrder"}}}).get<int>() == 2);
+    run("undo");
+    run("undo");
+    run("setAttr", {{"args", {"j.ty", 1.0}}});
+    CHECK(run("getAttr", {{"args", {"j.matrix"}}})[13].get<double>() == doctest::Approx(1.0));
+}
+
 TEST_CASE("pivots don't move the object")
 {
     run("newScene");

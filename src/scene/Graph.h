@@ -396,6 +396,11 @@ private:
     bool loops(const PlugRef& src, const PlugRef& dst) const { return src.node == dst.node || dependsOn(src.node, dst.node); }
     /** Makes loose the connections that let src -> dst, just made, close no loop. */
     void loosen(const PlugRef& src, const PlugRef& dst);
+    /**
+     * After moved is parented: connections out of it and what is under it that now close a loop through the hierarchy read
+     * lazily, as connectAttr makes them. Returns the plugs loosened, or {kNoNode} when one can't be.
+     */
+    std::vector<PlugRef> loosenLoopsThrough(NodeId moved);
     /** connectRaw for undo and redo, which put loops back too. */
     void reconnect(const PlugRef& src, const PlugRef& dst);
     /** The loose connections out of a plug stop being so now it is driven. Throws when that leaves a loop. */

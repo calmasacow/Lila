@@ -908,10 +908,24 @@ void Graph::setParent(NodeId child, NodeId newParent, bool keepWorld, size_t ind
     }
 
     reparentRaw(child, newParent, index);
+    const std::vector<PlugRef> loosened = loosenLoopsThrough(child);
+    if (!loosened.empty() && loosened.front().node == kNoNode)
+    {
+        reparentRaw(child, oldParent, oldIndex);
+        throw std::invalid_argument("parenting would create a cycle through a connection out of " + c->mName);
+    }
     const auto& newSib = siblings(newParent);
     size_t newIndex = size_t(std::find(newSib.begin(), newSib.end(), child) - newSib.begin());
-    recordUndo([this, child, oldParent, oldIndex] { reparentRaw(child, oldParent, oldIndex); },
-               [this, child, newParent, newIndex] { reparentRaw(child, newParent, newIndex); });
+    recordUndo(
+        [this, child, oldParent, oldIndex, loosened] {
+            reparentRaw(child, oldParent, oldIndex);
+            for (const PlugRef& d : loosened)
+                mLoose.erase(d);
+        },
+        [this, child, newParent, newIndex, loosened] {
+            reparentRaw(child, newParent, newIndex);
+            mLoose.insert(loosened.begin(), loosened.end());
+        });
     // Sibling names stay unique, so only a clash under the new parent renames.
     if (std::string oldName = c->mName, fixed = uniqueName(oldName, newParent, child, mNaming.uniqueNames); fixed != oldName)
     {
@@ -926,6 +940,35 @@ void Graph::setParent(NodeId child, NodeId newParent, bool keepWorld, size_t ind
             parentWorld = node(newParent)->as<glm::dmat4>(Transform::kWorldMatrix);
         Transform::setLocalMatrix(*this, child, glm::inverse(parentWorld) * world);
     }
+}
+
+std::vector<PlugRef> Graph::loosenLoopsThrough(NodeId moved)
+{
+    const auto under = [&](NodeId n) {
+        for (; n != kNoNode; n = parent(n))
+            if (n == moved)
+                return true;
+        return false;
+    };
+    const std::set<PlugRef> before = mLoose;
+    std::vector<std::pair<PlugRef, PlugRef>> closing;
+    for (const auto& [d, s] : mInputs)
+        if (!mLoose.contains(d) && under(s.node) && dependsOn(s.node, d.node))
+            closing.emplace_back(d, s);
+    for (const auto& [d, s] : closing)
+    {
+        if (mLoose.contains(d) || !dependsOn(s.node, d.node))
+            continue;
+        loosen(s, d);
+        if (!mLoose.contains(d) && dependsOn(s.node, d.node))
+        {
+            mLoose = before;
+            return {PlugRef{kNoNode, -1}};
+        }
+    }
+    std::vector<PlugRef> out;
+    std::ranges::set_difference(mLoose, before, std::back_inserter(out));
+    return out;
 }
 
 PlugRef Graph::plug(std::string_view path) const
