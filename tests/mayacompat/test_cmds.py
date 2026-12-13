@@ -1440,6 +1440,17 @@ class OlderPython(unittest.TestCase):
         self.assertIs(collections.Mapping, collections.abc.Mapping)
         self.assertTrue(callable(logging._acquireLock))
 
+    def test_distutils_without_setuptools(self):
+        from maya import _pycompat
+
+        parts = _pycompat._distutils()
+        version = parts["distutils.version"]
+        self.assertGreater(version.LooseVersion("1.10.2"), version.LooseVersion("1.9"))
+        self.assertLess(version.StrictVersion("1.2b1"), version.StrictVersion("1.2"))
+        self.assertEqual(version.StrictVersion("1.2"), version.StrictVersion("1.2.0"))
+        self.assertEqual(parts["distutils.util"].strtobool("Off"), 0)
+        self.assertIs(parts["distutils"].version, version)
+
 
 class StringFromObject(Case):
     def test_a_dict_is_stored_as_python_writes_it(self):
