@@ -72,8 +72,8 @@ CONVERTS = {
     "group": ['result = cmds.group(em=True, n="grp")', 'result = cmds.group(em=True, n="grp", p=j)', 'result = cmds.group(em=True, w=True, n="a")', 'cmds.group(em=True, n="Group")'],
     "ls": ['result = cmds.ls(type="joint"), cmds.ls(typ="joint", sn=True), cmds.ls(sl=True, type="joint")',
            'result = cmds.ls(type="joint", l=True), cmds.ls(sl=True, type="joint", long=True), cmds.ls(type="joint", long=False)'],
-    "parent": ["cmds.parent(l, j)\ncmds.parent([l], n)\ncmds.parent(l, w=True)", "cmds.parent(l, j, r=True)\ncmds.parent(j, l, a=True)", "cmds.parent(j, n)", "cmds.parent(n, j)",
-               "cmds.parent([l, j], n)"],
+    "parent": ["cmds.parent(l, j)\ncmds.parent([l], n)\ncmds.parent(l, w=True)", "cmds.parent(l, j, r=True)\ncmds.parent(l, n, a=True)", "cmds.parent(j, n, r=True)", "cmds.parent(n, j)",
+               "cmds.parent([l, j], n, r=True)"],
     "xform": ["cmds.xform(j, t=(1, 2, 3))\ncmds.xform(j, ro=[10, 20, 30], os=True)\ncmds.xform(j, s=(1, 2, 1))\nresult = cmds.xform(j, q=True, t=True), cmds.xform(j, q=True, m=True, ws=True)",
               "cmds.xform(j, ws=True, m=[1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 4, 5, 6, 1])\nresult = cmds.xform(j, q=True, ro=True, os=True)"],
     "select": ['cmds.select(cl=True)\nresult = cmds.ls(sl=True, type="joint")'],
@@ -202,6 +202,7 @@ STAYS = {
     "a key function that drives it": 'def key(x):\n    cmds.setAttr(k + ".tx", lock=True)\n    return x\nk = cmds.createNode("transform", name="k")\nsorted([1, 2], key=key)\ncmds.setAttr(k + ".tx", 1)',
     "code run from text": 'x = n\nexec("x = cmds.listRelatives(l, shapes=True)[0]")\nresult = cmds.getAttr(x + ".v"), cmds.ls(x)',
     "a time given as text": 'cmds.currentTime("10f")\nresult = cmds.currentTime(q=True)',
+    "parenting a joint, which keeps its place in its orient in Maya": 'cmds.select(clear=True)\na = cmds.joint()\ncmds.select(clear=True)\nb = cmds.joint(position=(1, 2, 0))\ncmds.setAttr(a + ".rz", 30)\ncmds.parent(b, a)\nresult = cmds.getAttr(b + ".jointOrient"), cmds.getAttr(b + ".r")',
     "setting the time, an undo step in Maya": "cmds.currentTime(9, e=True)\nx = 3\ncmds.currentTime(x + 2, edit=False)",
 }
 
@@ -244,8 +245,8 @@ class Behaviour(unittest.TestCase):
         self.assertEqual({x[2] for x in report["left"]}, {"ls", "listRelatives", "nodeType", "objectType"}, text)
 
     def test_referenced_objects(self):
-        for piece in ('cmds.parent(cmds.ls(type="joint")[0], w=True)',
-                      'cmds.parent(cmds.createNode("joint", name="x"), cmds.ls(type="joint")[0])', 'result = cmds.ls(type="joint", l=True), cmds.getAttr(cmds.ls(type="joint")[0] + ".t")'):
+        for piece in ('cmds.parent(cmds.ls(type="joint")[0], w=True, r=True)',
+                      'cmds.parent(cmds.createNode("joint", name="x"), cmds.ls(type="joint")[0], r=True)', 'result = cmds.ls(type="joint", l=True), cmds.getAttr(cmds.ls(type="joint")[0] + ".t")'):
             with self.subTest(piece):
                 self.check(piece, REFERENCED, True)
 
@@ -319,7 +320,7 @@ class Golden(unittest.TestCase):
             ('x = cmds.getAttr(n + ".t")', 'x = [tuple(getAttr(n + ".t"))]'),
             ('cmds.createNode("transform", n="x", ss=True)', 'createNode("transform", name="x", skipSelect=True)'),
             ("cmds.parent(j, l, r=True, a=False)", "parent(j, l, relative=True)"),
-            ("cmds.parent(j, w=1)  # why", "parent(j, world=1)  # why"),
+            ("cmds.parent(j, w=1, r=1)  # why", "parent(j, world=1, relative=1)  # why"),
             ("cmds.xform(j, os=True, q=True, t=True)", "xform(j, query=True, translation=True)"),
             ('cmds.xform(j, t=(1, 2, 3), os=True)', 'xform(j, translation=(1, 2, 3))'),
             ('x = cmds.spaceLocator(n="a")[0]', 'x = spaceLocator(name="a")'),
