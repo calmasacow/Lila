@@ -947,8 +947,11 @@ def _anim_layer(c):
         return None
     if c.edit:
         call = {f: c.get(f) for f in ("weight", "mute", "solo", "lock") if c.has(f)}
-        c.unsupported(*[f for f in c.flags if f not in call])
-        lila("editAnimLayer", names[0], **call)
+        c.unsupported(*[f for f in c.flags if f not in call and f != "attribute"])
+        if call:
+            lila("editAnimLayer", names[0], **call)
+        if c.has("attribute"):
+            lila("addAnimLayerMembers", *[_lila_plug(p) for p in c.get("attribute")], layer=names[0])
         return None
     members = [_lila_node(n) for n in cmds.ls(selection=True, long=True)] if c.get("addSelectedObjects") else []
     call = {"name": names[0] if names else "AnimLayer1", "mode": "override" if c.get("override") else "additive"}

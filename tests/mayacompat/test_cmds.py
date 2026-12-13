@@ -1166,6 +1166,18 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class LayerMembers(Case):
+    def test_edit_attribute_adds_a_plug_through_a_blend(self):
+        cmds.createNode("transform", name="node")
+        cmds.setKeyframe("node", attribute="tx", time=1, value=1)
+        layer = cmds.animLayer("layer1")
+        cmds.animLayer(layer, edit=True, attribute="node.tx")
+        blend, out = cmds.listConnections("node.tx", source=True, plugs=True)[0].split(".")
+        self.assertIn("animBlendNodeBase", cmds.nodeType(blend, inherited=True))
+        base = f"{blend}.inputA{out[len('output'):]}"
+        self.assertTrue(cmds.nodeType(cmds.listConnections(base, source=True)[0]).startswith("animCurve"))
+
+
 class UniqueNamesReturned(Case):
     def test_parent_and_duplicate_name_what_they_return_uniquely(self):
         for group in ("grpA", "grpB"):
