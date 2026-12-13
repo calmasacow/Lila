@@ -605,6 +605,8 @@ class Deformers(Case):
     def test_lattice(self):
         cmds.polyCube(name="box", height=2, subdivisionsY=4)
         ffd, cage, base = cmds.lattice("box", divisions=(2, 3, 2))
+        self.assertEqual((ffd, cage, base), ("ffd1", "ffd1Lattice", "ffd1Base"))
+        self.assertEqual(cmds.lattice("box", name="bend")[0::2], ["bend", "bendBase"])
         self.assertEqual((cmds.nodeType(ffd), cmds.nodeType(cmds.listRelatives(cage, shapes=True)[0])), ("ffd", "lattice"))
         cmds.setAttr(cage + ".tx", 2)
         self.near(self.at("box.vtx[0]"), (1.5, -1, 0.5), 3)

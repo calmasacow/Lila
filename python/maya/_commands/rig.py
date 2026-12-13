@@ -1076,12 +1076,11 @@ def _lattice(c):
         return None
     if c.edit:
         return None
-    call = {"divisions": list(c.get("divisions", (2, 5, 2)))}
-    if c.has("name"):
-        call["name"] = c.get("name")
-    r, _ = _deform(c, "lattice", "ffd1", **call)
+    name = free_name(c.get("name") or "ffd#")
+    r, _ = _deform(c, "lattice", "ffd1", divisions=list(c.get("divisions", (2, 5, 2))), name=name + "Lattice")
     cage, *ffds = r
-    base = cmds.createNode("transform", name=cage.split("|")[-1] + "Base", skipSelect=True)
+    ffds[0] = cmds.rename(ffds[0], name)
+    base = cmds.createNode("transform", name=name + "Base", skipSelect=True)
     if c.has("position"):
         cmds.xform(cage, worldSpace=True, translation=list(c.get("position")))
     return [ffds[0], maya_name(cage), base]
