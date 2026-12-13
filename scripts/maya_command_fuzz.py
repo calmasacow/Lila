@@ -1,5 +1,6 @@
 """Calls every maya.cmds command the layer has with each flag alone, in each mode it takes, on a small scene, and lists the
-Python errors (IndexError, TypeError, KeyError ...) that came out where Maya gives its own error.
+Python errors (IndexError, TypeError, KeyError ...) that came out where Maya gives its own error, and queries that made or
+deleted nodes.
 
 LILA_CONFIG_DIR=<scratch> lilabatch -b scripts/maya_command_fuzz.py -- [command ...]
 Takes about ten minutes for every command. Exits 1 when anything is listed.
@@ -55,14 +56,17 @@ def main(only):
                     for target in TARGETS:
                         try:
                             scene()
+                            before = len(cmds.ls()) if mode == "query" else None
                             getattr(cmds, name)(*target, **{flag: value, **({mode: True} if mode != "create" else {})})
+                            if before is not None and len(cmds.ls()) != before:
+                                seen.setdefault((name, flag, mode, "query changed the scene"), [])
                         except PYTHON_ERRORS as e:
                             seen.setdefault((name, flag, mode, type(e).__name__), traceback.format_exc().strip().splitlines()[-3:])
                         except Exception:
                             pass
     for (name, flag, mode, kind), tb in sorted(seen.items()):
         print(f"{name} -{flag} ({mode}): {kind} | {' / '.join(x.strip() for x in tb)[:300]}")
-    print(f"{len(seen)} Python errors")
+    print(f"{len(seen)} found")
     return 1 if seen else 0
 
 
