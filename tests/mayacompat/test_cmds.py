@@ -1329,6 +1329,23 @@ class MayaExamples(Case):
         with self.assertRaises(RuntimeError):
             cmds.rotate("1in", 0, 0, n)
 
+    def test_a_missing_object_is_mayas_error_not_an_index_error(self):
+        cmds.select(clear=True)
+        for call in (lambda: cmds.polySphere(query=True, radius=True), lambda: cmds.connectionInfo(isSource=True),
+                     lambda: cmds.skinPercent(value=True, query=True), lambda: cmds.controller(edit=True, parent=True)):
+            with self.assertRaises(RuntimeError) as e:
+                call()
+            self.assertNotIsInstance(e.exception, IndexError)
+
+    def test_soft_mod_query_and_edit(self):
+        cmds.polyPlane(name="sm")
+        node = cmds.softMod("sm", falloffRadius=2.0)[0]
+        self.assertEqual(len(cmds.ls(type="softMod")), 1)
+        self.assertAlmostEqual(cmds.softMod(node, query=True, falloffRadius=True), 2.0)
+        cmds.softMod(node, edit=True, falloffRadius=3.0)
+        self.assertAlmostEqual(cmds.getAttr(node + ".falloffRadius"), 3.0)
+        self.assertEqual(len(cmds.ls(type="softMod")), 1)
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")

@@ -18,6 +18,20 @@ class Flag:
         return (self.name, self.short, self.type, self.modes, self.multi, self.count, self.query_value)
 
 
+class Names(list):
+    """A call's objects. Asking for one past the end is Maya's error for a missing object, not an IndexError."""
+
+    def __init__(self, items, command):
+        super().__init__(items)
+        self.command = command
+
+    def __getitem__(self, i):
+        try:
+            return super().__getitem__(i)
+        except IndexError:
+            raise RuntimeError(f"{self.command}: Not enough objects or values.") from None
+
+
 class Call:
     """One call: mode ("create", "query" or "edit"), positional objects, and flags by long name."""
 
@@ -50,7 +64,11 @@ class Call:
                 out.append(str(v))
 
         take(self.objects)
-        return out
+        return Names(out, self.name)
+
+    def picked(self, long=False):
+        """names(), or the selection as ls gives it when there are none."""
+        return Names(self.names() or cmds.ls(selection=True, long=long), self.name)
 
     def targets(self):
         """names() with object wildcards expanded, or the selection when there are none."""
@@ -58,7 +76,7 @@ class Call:
         for n in self.names():
             found = cmds.ls(n) if ("*" in n or "?" in n) and "[" not in n else None
             out += found or [n]
-        return out or cmds.ls(selection=True, long=True)
+        return Names(out or cmds.ls(selection=True, long=True), self.name)
 
     def unsupported(self, *names):
         """Raises for flags given that the command takes but can't honour."""

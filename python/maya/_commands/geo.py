@@ -111,6 +111,8 @@ def _circle(c):
         node = cmds.curve(editPoint=pts, degree=degree, name=c.get("name") or "nurbsCircle#") if degree > 1 else cmds.curve(
             point=pts, degree=1, name=c.get("name") or "nurbsCircle#")
     else:
+        if sections < 1:
+            raise RuntimeError("circle: sections must be at least 1")
         step = 2.0 * math.pi / sections
         # CVs of a uniform cubic whose edit points lie on the circle.
         r = radius * 3.0 / (2.0 + math.cos(step)) if degree == 3 else radius
@@ -170,7 +172,10 @@ def _curve_shape(name):
     node = name.split(".")[0]
     if cmds.objectType(node) == "nurbsCurve":
         return node
-    return cmds.listRelatives(node, shapes=True, fullPath=True, type="nurbsCurve")[0]
+    shapes = cmds.listRelatives(node, shapes=True, fullPath=True, type="nurbsCurve")
+    if not shapes:
+        raise RuntimeError(f"{node} is not a curve")
+    return shapes[0]
 
 
 def sample(curve, u, world=True):
@@ -875,6 +880,8 @@ def _reduce(c):
 def _create_facet(c):
     import numpy as np
 
+    if not c.get("point"):
+        raise RuntimeError("polyCreateFacet: give the points with -point")
     if any(len(p) == 0 for p in c.get("point")):
         raise maya.unsupported("cmds.polyCreateFacet with holes (an empty point)")
     pts = np.array([list(p) for p in c.get("point")], float)

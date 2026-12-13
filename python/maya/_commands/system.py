@@ -928,7 +928,7 @@ def _attribute_name(c):
     unparent:unp::e index:idx:i:eq isController:ic:s:q! allControllers:ac::q
     """), undo=True)
 def _controller(c):
-    names = c.names() or cmds.ls(selection=True)
+    names = c.picked()
 
     def tag(n):
         if cmds.objectType(n) == "controller":
@@ -944,6 +944,8 @@ def _controller(c):
             return tag(names[0] if name is True else name) is not None
         if c.get("allControllers"):
             return cmds.ls(type="controller")
+        if (c.get("parent") or c.get("children")) and tag(names[0]) is None:
+            raise RuntimeError(f"controller: {names[0]} is not a controller")
         if c.get("parent"):
             up = cmds.listConnections(tag(names[0]) + ".parent", source=True, destination=False)
             return cmds.listConnections(up[0] + ".controllerObject", source=True, destination=False)[0] if up else None
@@ -977,7 +979,7 @@ def _display_rgb(c):
 @command("colorIndex", *flags("hueSaturationValue:hsv::q resetToFactory:rf::c"))
 def _color_index(c):
     """The default 32-colour palette, by index."""
-    index = int(c.objects[0])
+    index = int(c.names()[0])
     if not c.query:
         c.unsupported("resetToFactory")
         raise maya.unsupported("cmds.colorIndex: changing a colour")

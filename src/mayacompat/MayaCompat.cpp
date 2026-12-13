@@ -370,6 +370,11 @@ json execute(std::string_view name, json objects, json flags)
     {
         throw CommandError(std::format("{}: {}", name, e.what()));
     }
+    // A command reaching for an object it wasn't given: Maya's error for too few, not an IndexError.
+    catch (const std::out_of_range&)
+    {
+        throw CommandError(std::format("{}: Not enough objects or values.", name));
+    }
 }
 
 void registerCommands()

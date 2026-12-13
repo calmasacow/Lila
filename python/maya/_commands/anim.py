@@ -812,6 +812,8 @@ def _set_infinity(c):
             if c.query and c.get(flag):
                 out.append(next(k for k, v in kinds.items() if v == lila("getAttr", f"{curve.node}.{attr}")))
             elif not c.query and c.has(flag):
+                if c.get(flag) not in kinds:
+                    raise RuntimeError(f"setInfinity: Invalid argument for -{flag}: {c.get(flag)}")
                 lila("setAttr", f"{curve.node}.{attr}", kinds[c.get(flag)])
     return out or None
 

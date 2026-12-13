@@ -229,7 +229,7 @@ _CONSTRAINT = """
 
 
 def _constrain(c, kind, driven, call):
-    names = c.names() or cmds.ls(selection=True, long=True)
+    names = c.picked(long=True)
     if c.query:
         node = _find_constraint(names, kind)
         if not node:
@@ -337,7 +337,7 @@ def _weighted_node(c, kind, output, names):
 @command("scaleConstraint", *flags(_CONSTRAINT + "skip:sk:s*:c offset:o:v:ceq scaleCompensate:sc::c"), undo=True)
 def _scale_constraint(c):
     c.unsupported("scaleCompensate")
-    names = c.names() or cmds.ls(selection=True, long=True)
+    names = c.picked(long=True)
     if c.query or c.edit:
         return _constrain(c, "scaleConstraint", "s", {})
     if len(names) < 2:
@@ -367,7 +367,7 @@ def _scale_constraint(c):
 
 @command("poleVectorConstraint", *flags(_CONSTRAINT), undo=True)
 def _pole_vector(c):
-    names = c.names() or cmds.ls(selection=True, long=True)
+    names = c.picked(long=True)
     if c.query or c.edit:
         return _constrain(c, "poleVectorConstraint", "p", {})
     *targets, handle = names
@@ -846,9 +846,11 @@ def _skin_percent(c):
     """), undo=True)
 def _copy_skin(c):
     c.unsupported("uvSpace", "smooth")
-    names = c.names() or cmds.ls(selection=True)
+    names = c.picked()
     source = c.get("sourceSkin") or skin_of(names[0])
     target = c.get("destinationSkin") or skin_of(names[-1])
+    if not source or not target:
+        raise RuntimeError("copySkinWeights: give a skinned source and destination")
     a, b = _skinned(source)[0], _skinned(target)[0]
     if not c.get("noMirror") and (c.has("mirrorMode") or source == target):
         axis = {"YZ": "x", "XZ": "y", "XY": "z"}[c.get("mirrorMode", "YZ")]
@@ -1148,13 +1150,24 @@ def _nonlinear(c):
 @command("softMod", *flags("name:n:s:c falloffRadius:fr:f:ceq falloffCenter:fc:v:ceq weightedNode:wn:t2:c envelope:en:f:ceq"), undo=True)
 def _soft_mod(c):
     c.unsupported("weightedNode")
-    r, _ = _deform(c, "softMod", "softMod#", **({"name": c.get("name")} if c.has("name") else {}))
-    handle, *nodes = r
-    if c.has("falloffRadius"):
-        cmds.setAttr(nodes[0] + ".falloffRadius", c.get("falloffRadius"))
-    if c.has("falloffCenter"):
-        cmds.setAttr(nodes[0] + ".falloffCenter", *c.get("falloffCenter"))
-    return [nodes[0], cmds.rename(maya_name(handle), maya_name(nodes[0]) + "Handle")]
+    values = ("falloffRadius", "falloffCenter", "envelope")
+    if c.query:
+        asked = next((f for f in values if c.get(f)), None)
+        if asked is None:
+            c.unsupported(*c.flags)
+            return None
+        v = cmds.getAttr(f"{c.names()[0]}.{asked}")
+        return list(v[0]) if asked == "falloffCenter" else v
+    if c.edit:
+        node = c.names()[0]
+    else:
+        r, _ = _deform(c, "softMod", "softMod#", **({"name": c.get("name")} if c.has("name") else {}))
+        handle, *nodes = r
+        node = nodes[0]
+    for f in values:
+        if c.has(f):
+            cmds.setAttr(f"{node}.{f}", *(c.get(f) if f == "falloffCenter" else [c.get(f)]))
+    return None if c.edit else [node, cmds.rename(maya_name(handle), maya_name(node) + "Handle")]
 
 
 @command("deformer", *flags("type:typ:s:c name:n:s:c geometry:g:s*:eq geometryIndices:gi::q remove:rm::e before:bf::c after:af::c frontOfChain:foc::c"), undo=True)

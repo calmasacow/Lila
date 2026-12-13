@@ -755,7 +755,7 @@ def _hypershade(c):
     if c.has("assign"):
         shader = c.get("assign")
         sg = shader if is_shading_group(shader) else shading_group_for(shader)
-        _assign(sg, c.names() or cmds.ls(selection=True))
+        _assign(sg, c.picked())
         return None
     if c.has("objects"):
         members = []
@@ -906,6 +906,8 @@ def _container(c):
         target = names[0] if names else _current_container.get("name")
         if c.get("current"):
             return _current_container.get("name") or ""
+        if target is None:
+            raise RuntimeError("container: No container specified")
         _gather_current()
         members = _members(target)
         if c.get("nodeList"):
