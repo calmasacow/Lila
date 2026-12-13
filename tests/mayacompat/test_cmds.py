@@ -1167,6 +1167,16 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class PrimitiveNodeAttributes(Case):
+    def test_primitive_nodes_use_mayas_attribute_names(self):
+        cube, node = cmds.polyCube()
+        cmds.setAttr(node + ".subdivisionsWidth", 2)
+        cmds.setAttr(node + ".sh", 3)
+        self.assertEqual((cmds.polyCube(node, query=True, subdivisionsX=True), cmds.getAttr(node + ".subdivisionsHeight")), (2, 3))
+        plane, pnode = cmds.polyPlane(height=4)
+        self.assertEqual(cmds.getAttr(pnode + ".height"), 4)
+
+
 class PrimitiveAxis(Case):
     def test_an_x_or_z_axis_keeps_history(self):
         cube, node = cmds.polyCylinder(axis=(1, 0, 0), height=4)

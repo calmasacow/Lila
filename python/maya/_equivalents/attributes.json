@@ -488,7 +488,6 @@
   "csh": "scalar",
   "offsetParentMatrix": "list",
   "opm": "list",
-  "r": "vector",
   "ra": "vector",
   "rax": "scalar",
   "ray": "scalar",

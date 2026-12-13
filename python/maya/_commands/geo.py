@@ -293,6 +293,13 @@ def _camera(c):
 _PRIM = "name:n:s:c axis:ax:v:ceq constructionHistory:ch::cq createUVs:cuv:i:ceq object:o::c texture:tx:i:ceq nodeState:nds:i:c"
 
 
+# Lila's primitive settings Maya's nodes name differently.
+_MAYA_NAMES = {
+    "polyCube": {"subdivisionsX": "subdivisionsWidth", "subdivisionsY": "subdivisionsHeight", "subdivisionsZ": "subdivisionsDepth"},
+    "polyPlane": {"subdivisionsX": "subdivisionsWidth", "subdivisionsZ": "subdivisionsHeight", "depth": "height"},
+}
+
+
 def _primitive(c, kind, attrs, defaults):
     if c.query or c.edit:
         n = c.names()[0]
@@ -300,6 +307,7 @@ def _primitive(c, kind, attrs, defaults):
             found = [h for h in cmds.listHistory(n) or [] if cmds.objectType(h) == kind]
             n = found[0] if found else n
         for f, a in attrs.items():
+            a = _MAYA_NAMES.get(kind, {}).get(a, a)
             if c.query and c.get(f):
                 return cmds.getAttr(f"{n}.{a}")
             if c.edit and c.has(f):
