@@ -422,7 +422,7 @@ def _set_keyframe(c):
         raise RuntimeError("setKeyframe: no objects to key")
     if c.get("hierarchy") in ("below", "both"):
         names = names + (cmds.listRelatives(names, allDescendents=True, type="transform", fullPath=True) or [])
-    times = [frames(t) for t in c.get("time", [])] if isinstance(c.get("time", []), list) else [frames(c.get("time"))]
+    times = [_key_time(t) for t in (c.get("time", []) if isinstance(c.get("time", []), list) else [c.get("time")])]
     times = times or [_current_frame()]
     itt = _tangent(c, c.get("inTangentType")) if c.has("inTangentType") else None
     ott = _tangent(c, c.get("outTangentType")) if c.has("outTangentType") else None
@@ -444,6 +444,8 @@ def _set_keyframe(c):
     for plug in plugs_of(names, c.get("attribute") or []):
         if cmds.getAttr(plug, lock=True):
             continue
+        if c.get("respectKeyable") and not cmds.getAttr(plug, keyable=True):
+            continue
         if c.get("animated") and not curve_for(plug):
             continue
         for t in times:
@@ -460,6 +462,15 @@ def _set_keyframe(c):
                 _set_key(plug, t, current, itt, ott, bool(c.get("breakdown")))
                 count += 1
     return count
+
+
+def _key_time(t):
+    """A time to key at; a range from a time to itself is that time."""
+    if isinstance(t, (tuple, list)):
+        if len(t) == 2 and frames(t[0]) == frames(t[1]):
+            return frames(t[0])
+        raise maya.unsupported("cmds.setKeyframe: a time range")
+    return frames(t)
 
 
 def _current_frame():

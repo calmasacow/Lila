@@ -1167,6 +1167,18 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class KeyframeOptions(Case):
+    def test_respect_keyable_and_a_one_frame_range(self):
+        cmds.createNode("transform", name="t")
+        cmds.addAttr("t", longName="fixed", attributeType="double")
+        cmds.setKeyframe("t.fixed", value=2, respectKeyable=True)
+        self.assertIsNone(cmds.keyframe("t.fixed", query=True))
+        cmds.setKeyframe("t.tx", value=2, time=(4, 4))
+        self.assertEqual(cmds.keyframe("t.tx", query=True, timeChange=True), [4.0])
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.setKeyframe("t.tx", value=2, time=(4, 8))
+
+
 class DoNotWrite(Case):
     def test_a_dag_node_that_is_not_written_takes_its_children_out_of_the_save(self):
         from maya.api import OpenMaya as om
