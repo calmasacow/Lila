@@ -414,6 +414,16 @@ class Golden(unittest.TestCase):
         text, _ = translate.source(tool)
         self.assertEqual(text, tool.replace(kit.HEAD, "from lila.ops import flushUndo\n").replace("cmds.", ""))
 
+    def test_suggestions_change_nothing(self):
+        tool = kit.HEAD + "def f(node):\n    cmds.setAttr(node + '.tx', 1)\n    cmds.select(node)\n    cmds.button(label='x')\n"
+        text, report = translate.source(tool)
+        self.assertEqual(report["converted"], 0)
+        self.assertIn("cmds.setAttr(node + '.tx', 1)  # TODO(lila): maya.cmds.setAttr. Maybe setAttr(node + '.tx', 1); check that it names a Lila object", text)
+        self.assertIn("cmds.select(node)  # TODO(lila): maya.cmds.select. Maybe select(node); check: Lila keeps selected vertices", text)
+        self.assertIn("cmds.button(label='x')  # TODO(lila): maya.cmds.button\n", text)
+        self.assertEqual([(line, what) for line, what, _ in report["suggested"]], [(3, "setAttr(node + '.tx', 1)"), (4, "select(node)")])
+        self.assertNotIn("lila", text.split("\n")[0])
+
     def test_a_command_the_file_replaces(self):
         text, report = translate.source(kit.HEAD + "cmds.flushUndo = print\ncmds.flushUndo()\ncmds.warning('x')\n")
         self.assertEqual(report["left"], [(3, "cmds", "flushUndo", "the file replaces it with its own")])

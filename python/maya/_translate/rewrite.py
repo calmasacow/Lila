@@ -21,6 +21,18 @@ QT = {"PySide2": "PySide6", "shiboken2": "shiboken6"}
 PACKAGE = {"node", "selected", "Node", "undo_chunk", "warning", "info", "error"}
 
 
+# A suggestion's first doubt, as what to check before taking it.
+_LILA_OBJECT = "that it names a Lila object, not a shape"
+CHECKS = {"what the object is isn't known": _LILA_OBJECT, "the object may be a shape": _LILA_OBJECT, "a name written out can also be a shape's": _LILA_OBJECT,
+          "a name can also be a shape's": _LILA_OBJECT, "something may drive or lock the attribute": "that nothing drives or locks the attribute",
+          "there may be no object": "that it is given an object"}
+
+
+def checkable(why):
+    """Whether a reader can settle a doubt by looking at their own scene and code. A flag or attribute Lila lacks they can't."""
+    return why in CHECKS or why.startswith(("the object may be", "Lila keeps", "Lila names", "Lila lists", "shapes and components"))
+
+
 class Left(Exception):
     """Why a call stays as it is."""
 
@@ -28,8 +40,10 @@ class Left(Exception):
 class Call:
     """One call of a Maya command, as its Lila equivalent reads it. Flags are by their long names."""
 
-    def __init__(self, rewriter, node, name, analysis):
+    def __init__(self, rewriter, node, name, analysis, lenient=False):
         self.name, self.node, self.analysis, self._rewriter = name, node, analysis, rewriter
+        # A call read only to suggest what it may become: what it needs is noted rather than refused.
+        self.unsure = [] if lenient else None
         self.args = node.args
         entry = _registry.entry(name)
         self.mode, self.flags, self.problem = "create", {}, ""
@@ -56,7 +70,10 @@ class Call:
 
     def needs(self, condition, why):
         if not condition:
-            raise Left(why)
+            if self.unsure is None:
+                raise Left(why)
+            if why and why not in self.unsure:
+                self.unsure.append(why)
 
     def only(self, *flags):
         """Leaves the call when it has a flag its equivalent doesn't take."""
@@ -223,6 +240,7 @@ class Rewriter:
         self.uses = set()
         self.converted, self.changed = collections.Counter(), collections.Counter()
         self.left = []  # (line, api, name, reason)
+        self.suggested = []  # (line, what the call may become, what to check first)
         self.values = []  # commands used without calling them
         self.modules, self.members = {}, {}
         self._imports()
@@ -497,6 +515,35 @@ class Rewriter:
             self.changed[api, name] += 1
         except Left as why:
             self.left.append((node.lineno, api, name, str(why)))
+            self._suggest(node, name)
+
+    def _suggest(self, node, name):
+        """What a call left on maya.cmds may become, and what to check first, for its mark. Nothing in the file changes."""
+        call = Call(self, node, name, self.analysis, lenient=True)
+        equivalent = _registry.EQUIVALENTS.get(name)
+        if call.problem or name in self.patched or not equivalent or not equivalent.rule:
+            return
+        edits, uses = list(self.edits), set(self.uses)
+        try:
+            try:
+                made = equivalent.rule(call)
+            except Exception:
+                # A rule stops where what it needs isn't there; the plain call of Lila's command is what remains.
+                made = call.same()
+                if not call.unsure:
+                    return
+            if made is None or not call.unsure:
+                return
+            self._apply(node, call, made)
+            text = self.source(made.over if isinstance(made, New) and made.over is not None else node).replace("\0", "")
+        except Exception:
+            return
+        finally:
+            self.edits, self.uses = edits, uses
+        # What a rule notes after its first unmet need may come of reading on past it, so only the first counts.
+        first = call.unsure[0]
+        if "\n" not in text and len(text) <= 120 and checkable(first):
+            self.suggested.append((node.lineno, text, CHECKS.get(first, first)))
 
     def _convert(self, node, name):
         call = Call(self, node, name, self.analysis)
@@ -506,6 +553,10 @@ class Rewriter:
         call.needs(equivalent and equivalent.rule, equivalent.note if equivalent and equivalent.note else "no rule")
         made = equivalent.rule(call)
         call.needs(made is not None, equivalent.note or "no rule for this form")
+        self._apply(node, call, made)
+
+    def _apply(self, node, call, made):
+        """Writes a rule's result over the call."""
         if isinstance(made, Same):
             self._same(node, call, made)
             self.uses.add(made.command)
@@ -793,11 +844,15 @@ class Rewriter:
                 shown = {"cmds": f"maya.cmds.{name}", "pymel": f"pymel.{name}", "OpenMaya": f"OpenMaya.{name}", "utils": f"maya.{name}",
                          "mel": f"maya.{name}"}[api]
                 by_line.setdefault(self._marked_line(line), []).append(shown)
+        maybe = {}
+        for line, text, checks in self.suggested:
+            maybe.setdefault(self._marked_line(line), []).append(f"Maybe {text}; check {checks}" if checks.startswith("that ") else f"Maybe {text}; check: {checks}")
         for line, names in by_line.items():
             body = self.lines[line - 1].rstrip("\r\n")
             at = self.starts[line - 1] + len(body)
             if not any(self.starts[line - 1] <= c <= at for c in self.comments) and not body.endswith("\\"):
-                self.edits.append((at, at, f"  # TODO(lila): {', '.join(dict.fromkeys(names))}"))
+                hint = f". {'. '.join(maybe[line])}" if len(maybe.get(line, [])) == 1 else ""
+                self.edits.append((at, at, f"  # TODO(lila): {', '.join(dict.fromkeys(names))}{hint}"))
 
     def _marked_line(self, line):
         """Where the mark for something on a line can go: that line, or its statement's last when a string or a replaced call

@@ -42,7 +42,7 @@ def _load():
 
 
 def _empty(error=None):
-    return {"converted": 0, "kept": 0, "todo": [], "error": error, "apis": {}, "commands": {}, "left": [], "values": []}
+    return {"converted": 0, "kept": 0, "todo": [], "error": error, "apis": {}, "commands": {}, "left": [], "values": [], "suggested": []}
 
 
 @contextlib.contextmanager
@@ -66,6 +66,7 @@ def source(text, foreign=None, module=""):
       apis             {api: [converted, left]}
       commands         {api: {command: how many changed}}
       values           commands passed around without being called
+      suggested        calls left whose mark suggests a Lila call to check, as (line, the call, what to check)
       error            why the file wasn't read, or None
     """
     _load()
@@ -96,6 +97,7 @@ def source(text, foreign=None, module=""):
         "commands": {api: {name: n for (a, name), n in r.changed.items() if a == api} for api, _ in r.changed},
         "left": sorted(r.left),
         "values": sorted(r.values),
+        "suggested": sorted(r.suggested),
     }
 
 
@@ -250,6 +252,9 @@ def summary(reports):
         out += [f"    line {line}: {_shown(api, command)}: {why}" for line, api, command, why in r["left"]]
         out += [f"    line {line}: {_shown('cmds', command)} is passed around without being called" for line, _, command in r["values"]]
     out.append(f"\n{len(reports)} files")
+    suggested = sum(len(r.get("suggested", ())) for r in reports.values())
+    if suggested:
+        out.append(f"{suggested} calls left on Maya's modules have a likely Lila call in their TODO, to check and take by hand")
     out += [f"{APIS.get(api, api)}: {done} converted, {left} left" for api, (done, left) in sorted(totals(reports).items())]
     return "\n".join(out)
 
