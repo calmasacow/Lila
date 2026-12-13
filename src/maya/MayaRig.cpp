@@ -1049,8 +1049,15 @@ struct RigBuilder::Impl
                 if (a.shortName != a.longName && nt.attrIndex(a.shortName) < 0 && Graph::validName(a.shortName))
                     def.shortName = a.shortName;
                 def.type = type;
-                // Keyable either way: files often make an attr keyable with setAttr -k, which isn't kept.
-                def.flags = scene::AttrInput | scene::AttrStorable | scene::AttrKeyable;
+                // As addAttr -k and later setAttr -k / -cb leave it; keyable when the file format doesn't say.
+                bool keyable = a.keyable.value_or(true), shown = false;
+                for (const AttrValue& v : mn.attrs)
+                    if (v.attr == a.longName || v.attr == a.shortName)
+                    {
+                        keyable = v.keyable >= 0 ? v.keyable == 1 : keyable;
+                        shown = v.channelBox >= 0 ? v.channelBox == 1 : shown;
+                    }
+                def.flags = scene::AttrInput | scene::AttrStorable | (keyable ? scene::AttrKeyable : shown ? scene::AttrChannelBox : 0u);
                 if (type == PlugType::Enum)
                     def.enumNames = a.enumNames.empty() ? std::vector<std::string>{"0"} : a.enumNames;
                 const double dv = a.defaultValue.value_or(0.0) * unit;

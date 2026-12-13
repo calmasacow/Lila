@@ -432,6 +432,12 @@ TEST_CASE("maya import: units, DAG paths, namespaces and custom attributes")
     CHECK_FALSE(contains(r.skipped, "barrel.health"));
     CHECK(std::get<double>(g.value(g.plug("props:barrel.health"))) == doctest::Approx(7.0));
     CHECK(std::get<double>(g.value(g.plug("props:barrel.hp"))) == doctest::Approx(7.0));
+    // Keyable, channel box or neither, as addAttr -k and setAttr -k / -cb left them.
+    const auto flags = [&](const char* attr) { return g.attr(g.plug(std::string("props:barrel.") + attr)).flags; };
+    CHECK((flags("health") & scene::AttrKeyable) != 0);
+    CHECK((flags("level") & scene::AttrKeyable) == 0);
+    CHECK((flags("level") & scene::AttrChannelBox) != 0);
+    CHECK((flags("secret") & (scene::AttrKeyable | scene::AttrChannelBox)) == 0);
     // Not centimetres, so the cube is baked at its size rather than kept as a live generator.
     MeshPtr box = outMesh(g, "props:box");
     CHECK(box->bounds().size().x == doctest::Approx(200.0));
