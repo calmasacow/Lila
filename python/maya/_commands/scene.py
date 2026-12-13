@@ -141,10 +141,15 @@ _EXPORT_TYPES = {"FBX export": ".fbx", "OBJexport": ".obj", "mayaAscii": ".ma", 
 
 def _export(path, kind, names):
     ext = _EXPORT_TYPES.get(kind, _ext(path)) if kind else _ext(path)
-    if ext in (".ma", ".mb"):
-        raise maya.unsupported("cmds.file: exporting mayaAscii or mayaBinary")
+    if ext == ".mb":
+        raise maya.unsupported("cmds.file: exporting mayaBinary")
     if _ext(path) != ext:
         path += ext
+    if ext == ".ma":
+        from maya._commands import mafile
+
+        mafile.write_curves(path, names if names is not None else cmds.ls(selection=True) or [])
+        return path
     selected = cmds.ls(selection=True, long=True)
     try:
         if names is not None:
@@ -168,6 +173,7 @@ def _export(path, kind, names):
     executeScriptNodes:esn::c defaultNamespace:dns::c anyModified:amf::q withoutCopyNumber:wcn::q
     preserveName:pn::c renameAll:ra::c saveReference:sr::c deferReference:dr::c preserveUndo:pu::c
     importTimeRange:itr:s:c renameToSave:rts::cq lockReference:lck::cq unresolvedName:un::q namespaceOption:nso_:s:c
+    groupLocator:gl::c uiConfiguration:uc::c
     """))
 def _file(c):
     """cmds.file, telling the scene callbacks before and after."""
@@ -276,6 +282,8 @@ def _file_run(c):
         if ns is None and not c.get("mergeNamespacesOnClash") and not c.has("renamingPrefix"):
             ns = None
         new = _import(found, ns)
+        if c.get("groupLocator") and any(n.count("|") == 1 for n in new):
+            raise maya.unsupported("cmds.file: groupLocator on an import with objects in it")
         if c.get("groupReference"):
             tops = [n for n in new if n.count("|") == 1 and cmds.objectType(n, isAType="transform")]
             group = cmds.group(empty=True, name=c.get("groupName") or "group1")

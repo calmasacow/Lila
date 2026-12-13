@@ -518,6 +518,32 @@ TEST_CASE("maya import: animation curves follow Maya's samples")
     }
 }
 
+TEST_CASE("maya import: curves that drive nothing come in as curve nodes")
+{
+    Graph& g = fresh();
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "lila_maya_loose_curves.ma";
+    {
+        std::ofstream f(path);
+        f << "//Maya ASCII scene\ncurrentUnit -l centimeter -a degree -t film;\n"
+             "createNode animCurveTL -n \"CURVE1\";\n\tsetAttr -s 3 \".ktv[0:2]\"  1 0 10 5 20 0;\n\tsetAttr \".pst\" 3;\n"
+             "createNode animCurveTA -n \"CURVE2\";\n\tsetAttr -s 2 \".ktv[0:1]\"  1 0 10 90;\n\tsetAttr -s 2 \".kit[0:1]\"  2 2;\n";
+    }
+    maya::ImportResult r = maya::importMaya(g, path, maya::ImportOptions{});
+    REQUIRE(r.ok);
+    CHECK(r.curves == 2);
+    const anim::Curve a = anim::curveOf(*node(g, "CURVE1"));
+    REQUIRE(a.keys.size() == 3);
+    CHECK(a.keys[1].time == doctest::Approx(10.0 / 24.0));
+    CHECK(a.keys[1].value == doctest::Approx(5.0));
+    CHECK(a.post == anim::Infinity::Cycle);
+    const anim::Curve b = anim::curveOf(*node(g, "CURVE2"));
+    REQUIRE(b.keys.size() == 2);
+    CHECK(b.keys[1].value == doctest::Approx(90.0));
+    CHECK(b.keys[0].in == anim::Tangent::Linear);
+    CHECK(node(g, "CURVE2")->type().name == "animCurveTA");
+    std::filesystem::remove(path);
+}
+
 TEST_CASE("maya import: cameras and image planes from .ma and .mb")
 {
     // Maya 2026 at frame 1: shotCam's eye, view and up directions.

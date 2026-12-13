@@ -3588,6 +3588,23 @@ private:
             mG.connect({curveId, anim::CurveNode::kOutput, -1}, plug);
             ++mR.curves;
         }
+        // Curves that drive nothing, such as an animation library's saved curves, come in as curve nodes of their own.
+        for (int i = 0; i < int(mIx.file.nodes.size()); ++i)
+        {
+            const MNode& cn = mIx.node(i);
+            const char kind = cn.type.size() == 11 && cn.type.starts_with("animCurveT") ? cn.type[10] : '?';
+            if ((kind != 'L' && kind != 'A' && kind != 'U') || mHandled.contains(i) || mIx.out.contains(i))
+                continue;
+            mHandled.insert(i);
+            const double unit = kind == 'L' ? mU.lin : kind == 'A' ? mU.ang : 1.0;
+            std::optional<anim::Curve> curve = readCurve(cn, unit, 1.0, kind == 'A' ? 180.0 / math::kPi : 1.0, &approx);
+            if (!curve)
+                continue;
+            const std::string type = cn.type;
+            NodeId curveId = mG.createNode(*types::find(type), lilaName(cn.name, mOpts.nameSpace, type.c_str()), kNoNode, false)->id();
+            anim::setCurve(mG, curveId, *curve);
+            ++mR.curves;
+        }
         if (approx)
             mR.warnings.push_back("slow, fast, plateau, step next and smooth tangents were approximated with Lila's tangent types");
         for (const auto& [what, count] : skippedTargets)

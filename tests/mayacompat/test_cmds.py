@@ -1,5 +1,6 @@
 """maya.cmds in lilabatch: expectations from Maya's public documentation and how corpus tools use each call."""
 
+import json
 import os
 import sys
 import tempfile
@@ -908,8 +909,8 @@ class BesideLila(Case):
         cmds.rename(cmds.createNode("transform", name="a"), "b")
         cmds.file(new=True, force=True)
         cmds.undoInfo(closeChunk=True)
-        with self.assertRaises(RuntimeError):
-            cmds.undo()
+        cmds.undo()
+        self.assertEqual(cmds.ls("a", "b"), [])
 
     def test_a_component_has_no_channels(self):
         cmds.polyCube(name="box")
@@ -943,6 +944,68 @@ class TimeSlider(Case):
         self.assertTrue(cmds.help(query=True, popupMode=True))
         with self.assertRaises(maya.LilaUnsupportedError):
             cmds.help("polyCube")
+
+
+class UndoInChunks(Case):
+    def test_undo_inside_an_open_chunk(self):
+        cmds.polyCube(name="box")
+        cmds.setAttr("box.tx", 1)
+        cmds.undoInfo(openChunk=True)
+        cmds.undoInfo(openChunk=True)
+        cmds.setAttr("box.tx", 5)
+        cmds.setAttr("box.ty", 2)
+        cmds.undoInfo(closeChunk=True)
+        cmds.undo()
+        cmds.undoInfo(closeChunk=True)
+        self.assertEqual(cmds.getAttr("box.t"), [(1.0, 0.0, 0.0)])
+
+    def test_nothing_to_undo_warns(self):
+        cmds.flushUndo()
+        self.assertIsNone(cmds.undo())
+        self.assertIsNone(cmds.redo())
+
+
+class CurveFiles(Case):
+    def keyed(self):
+        cmds.polyCube(name="c")
+        for t, v in ((1, 0), (5, 2), (9, -1)):
+            cmds.setKeyframe("c", attribute=["tx", "rx", "sx"], time=t, value=v)
+        cmds.keyTangent("c", attribute="tx", time=(5, 5), inTangentType="linear", outTangentType="step")
+        cmds.keyTangent("c", attribute="rx", time=(5, 5), inAngle=20, outAngle=-35)
+        cmds.setInfinity("c", attribute="tx", postInfinite="cycle", preInfinite="oscillate")
+        return cmds.listConnections("c", type="animCurve")
+
+    def test_infinity_numbers_are_mayas(self):
+        curve = self.keyed()[0]
+        self.assertEqual(cmds.getAttr(curve + ".pst"), 3)
+        self.assertEqual(cmds.getAttr(curve + ".preInfinity"), 5)
+        self.assertEqual(cmds.getAttr(curve + ".postInfinity", asString=True), "cycle")
+        cmds.setAttr(curve + ".postInfinity", 4)
+        self.assertEqual(cmds.setInfinity("c", attribute="tx", query=True, postInfinite=True), ["cycleRelative"])
+        with self.assertRaises(RuntimeError):
+            cmds.setAttr(curve + ".postInfinity", 2)
+
+    def test_curves_written_and_read_back(self):
+        import lila.ops as ops
+
+        curves = self.keyed()
+        before = {c: (ops.getAttr(c + ".keys"), cmds.getAttr(c + ".preInfinity"), cmds.getAttr(c + ".postInfinity"), cmds.nodeType(c)) for c in curves}
+        path = os.path.join(tempfile.mkdtemp(), "anim.ma")
+        cmds.select(curves)
+        cmds.file(path, force=True, type="mayaAscii", exportSelected=True, uiConfiguration=False)
+        cmds.file(new=True, force=True)
+        made = cmds.file(path, i=True, groupLocator=True, returnNewNodes=True, namespace="IMP")
+        self.assertEqual(sorted(made), sorted("IMP:" + c for c in curves))
+        for c, (keys, pre, post, kind) in before.items():
+            got = "IMP:" + c
+            self.assertEqual(json.loads(ops.getAttr(got + ".keys")), json.loads(keys))
+            self.assertEqual((cmds.getAttr(got + ".preInfinity"), cmds.getAttr(got + ".postInfinity"), cmds.nodeType(got)), (pre, post, kind))
+
+    def test_only_curves_are_written(self):
+        self.keyed()
+        cmds.select("c")
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.file(os.path.join(tempfile.mkdtemp(), "a.ma"), force=True, type="mayaAscii", exportSelected=True)
 
 
 if __name__ == "__main__":
