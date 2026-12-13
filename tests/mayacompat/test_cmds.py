@@ -1166,6 +1166,16 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class UniqueNamesReturned(Case):
+    def test_parent_and_duplicate_name_what_they_return_uniquely(self):
+        for group in ("grpA", "grpB"):
+            cmds.createNode("transform", name=group)
+            mesh = cmds.polyPlane(name="body", constructionHistory=False)[0]
+            moved = cmds.parent(mesh, group)[0]
+        self.assertEqual(moved, "grpB|body")
+        self.assertEqual(cmds.duplicate("grpA|body", fullPath=True)[0], "|grpA|body1")
+
+
 class PlaybackSpeed(Case):
     def tearDown(self):
         cmds.playbackOptions(playbackSpeed=1, maxPlaybackSpeed=0)

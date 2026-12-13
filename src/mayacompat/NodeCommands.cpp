@@ -811,7 +811,7 @@ json parent(Call& c)
         if (target.shape || target.builtin >= 0 || !g.node(target.id)->type().dag)
             throw CommandError(std::format("parent: {} is not a transform", nameOf(target)));
     }
-    std::vector<std::string> out;
+    std::vector<Obj> moved;
     for (const Obj& o : objs)
     {
         if (o.builtin >= 0)
@@ -838,7 +838,7 @@ json parent(Call& c)
                 g.setParent(o.id, target.id, false);
             }
             refreshParentHelpers(o.id);
-            out.push_back(shortName(o));
+            moved.push_back(o);
             continue;
         }
         const NodeId current = g.parent(o.id);
@@ -849,10 +849,14 @@ json parent(Call& c)
             continue;
         }
         reparent(o, world ? kNoNode : target.id, !relative);
-        out.push_back(shortName(o));
+        moved.push_back(o);
     }
     if (!objs.empty() && !c.on("noConnections"))
         selectObjects(objs);
+    // Named once all have moved, by the shortest path that is still unique.
+    std::vector<std::string> out;
+    for (const Obj& o : moved)
+        out.push_back(nameOf(o));
     return json(out);
 }
 
@@ -962,7 +966,7 @@ json duplicate(Call& c)
             g.rename(id, cleanName(name));
         }
         made.push_back({id});
-        out.push_back(shortName({id}));
+        out.push_back(nameOf({id}, c.on("fullPath")));
         if (!c.on("returnRootsOnly"))
             for (const Obj& k : childrenOf({id}))
                 walk(k, [&](const Obj& x) { out.push_back(c.on("fullPath") ? nameOf(x, true) : nameOf(x)); });
