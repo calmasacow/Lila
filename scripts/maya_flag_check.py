@@ -13,6 +13,9 @@ import _lila
 from maya import cmds  # noqa: F401  (registers the commands written in Python)
 
 KEYWORDS = {"is", "in", "as"}
+# Pairs sharing a short name on purpose: read as one flag, or the short is Maya's for the later one (pasteKey -cp is copies).
+ALIASES = {frozenset(p) for p in (("i", "import"), ("dag", "dagObjects"), ("set", "setNamespace"), ("add", "addTo"), ("controlPoints", "copies"),
+                                  ("insertAfter", "itemArray"), ("new", "newFile"), ("add", "addNamespace"))}
 
 
 def maya_commands(path):
@@ -42,6 +45,14 @@ def main():
                     found.append(f"{name} -{long}: short name '{short}', Maya's is '{want}'")
             elif long in shorts and not any(r[0] == shorts[long] for r in flags):
                 found.append(f"{name} -{long}: Maya's long name is '{shorts[long]}'")
+        # One short name for two flags leaves the earlier unreachable by it, unless the two are read as one.
+        names = {}
+        for row in flags:
+            for key in {row[0], row[1]} - {""}:
+                names.setdefault(key, set()).add(row[0])
+        for key, longs in names.items():
+            if len(longs) > 1 and frozenset(longs) not in ALIASES:
+                found.append(f"{name} -{key}: names {sorted(longs)}")
     print("\n".join(found) or "flag names match")
     if found:
         sys.exit(1)
