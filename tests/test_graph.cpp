@@ -668,3 +668,17 @@ TEST_CASE("cached playback never keeps a placeholder result")
     CHECK(x() == doctest::Approx(3.0));
     run("cachedPlayback", {{"state", false}});
 }
+
+TEST_CASE("a transient node takes everything under it out of the save")
+{
+    run("newScene");
+    run("group", {{"name", "temp"}, {"empty", true}});
+    run("spaceLocator", {{"name", "kid"}});
+    run("parent", {{"args", {"kid", "temp"}}});
+    Graph& g = Graph::current();
+    const NodeId temp = g.findAll("temp").front(), kid = g.findAll("kid").front();
+    CHECK_FALSE(g.unsaved(kid));
+    g.node(temp)->setTransient(true);
+    CHECK(g.unsaved(temp));
+    CHECK(g.unsaved(kid));
+}

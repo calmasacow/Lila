@@ -97,6 +97,8 @@ public:
      */
     void setParent(NodeId child, NodeId parent, bool keepWorld = true, size_t index = SIZE_MAX);
     NodeId parent(NodeId id) const;
+    /** Left out of saved scenes: transient itself, or under a transient node. */
+    bool unsaved(NodeId id) const;
     const std::vector<NodeId>& children(NodeId id) const;
     const std::vector<NodeId>& roots() const { return mRoots; }
     std::vector<NodeId> descendants(NodeId id) const;

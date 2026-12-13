@@ -115,7 +115,7 @@ public:
     /** Reference this node was loaded from; 0 for nodes owned by the scene. */
     uint32_t referenceId() const { return mReference; }
 
-    /** A transient node belongs to the session: it is left out of saved scenes. DG nodes only. */
+    /** A transient node belongs to the session: it and everything under it are left out of saved scenes (Graph::unsaved). */
     bool transient() const { return mTransient; }
     void setTransient(bool on) { mTransient = on; }
 

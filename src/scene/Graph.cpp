@@ -835,6 +835,14 @@ NodeId Graph::parent(NodeId id) const
     return it == mRel.end() ? kNoNode : it->second.parent;
 }
 
+bool Graph::unsaved(NodeId id) const
+{
+    for (NodeId at = id; at != kNoNode; at = parent(at))
+        if (const Node* n = node(at); n && n->transient())
+            return true;
+    return false;
+}
+
 const std::vector<NodeId>& Graph::children(NodeId id) const
 {
     auto it = mRel.find(id);
