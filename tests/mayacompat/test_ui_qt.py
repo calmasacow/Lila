@@ -194,6 +194,16 @@ def test_pyside2_alias():
     assert hasattr(W.QDialog, "exec_")
     assert hasattr(W.QMenu, "exec_") and hasattr(W.QApplication, "exec_")
     assert W.qApp is not None
+    import os
+    import tempfile
+
+    image = os.path.join(tempfile.mkdtemp(), "dot.png")
+    G.QPixmap(4, 4).save(image)
+    label = W.QLabel()
+    label.setPixmap(image)
+    assert label.pixmap().width() == 4
+    assert os.environ["MAYA_APP_DIR"] + "/" == cmds.internalVar(userAppDir=True)
+    assert os.environ["MAYA_LOCATION"] + "/" == cmds.internalVar(mayaInstallDir=True)
 
     def web():
         from PySide2 import QtWebEngineWidgets  # noqa: F401

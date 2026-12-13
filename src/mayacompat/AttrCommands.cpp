@@ -4,6 +4,7 @@
 #include "core/Log.h"
 #include "curve/CurveNodes.h"
 #include "ops/Undo.h"
+#include "scene/Skin.h"
 #include "scene/Transform.h"
 
 #include <algorithm>
@@ -153,9 +154,42 @@ json getAttr(Call& c)
         if (c.on("channelBox"))
             return p.info.channelBox;
         if (c.on("settable"))
-            return p.info.writable && !isLocked(p) && !sourceOf(p);
+        {
+            // Keyed animation still lets setAttr set it, until the time changes.
+            const std::optional<Plug> src = sourceOf(p);
+            return p.info.writable && !isLocked(p) && (!src || posable(src->obj));
+        }
         if (c.on("caching"))
             return false;
+        if (c.on("multiIndices") || c.on("size"))
+            if (p.info.influenceAttr >= 0)
+            {
+                std::vector<uint32_t> out;
+                for (const scene::skin::Influence& inf : scene::skin::influences(graph(), p.obj.id))
+                    out.push_back(inf.index);
+                std::ranges::sort(out);
+                return c.on("size") ? json(out.size()) : out.empty() ? json() : json(out);
+            }
+        if ((c.on("multiIndices") || c.on("size")) && p.info.parent == "weightList" && isSkinWeights(p))
+        {
+            const std::vector<int> out = skinWeightIndices(p);
+            return c.on("size") ? json(out.size()) : out.empty() ? json() : json(out);
+        }
+        if ((c.on("multiIndices") || c.on("size")) && p.info.name == "weightList" && p.element < 0 && isSkinCluster(p.obj))
+        {
+            Plug weights = childPlug(p, "weights");
+            weights.info.outer = -1;
+            const std::vector<int> out = skinWeightIndices(weights);
+            return c.on("size") ? json(out.size()) : out.empty() ? json() : json(out);
+        }
+        if (c.on("multiIndices") && p.info.kind == AttrKind::Compound && p.info.name == "weight" && !p.info.children.empty())
+            if (const std::optional<AttrInfo> first = findAttr(p.obj, p.info.children.front()); first && first->holder != kNoNode)
+            {
+                json out = json::array();
+                for (size_t i = 0; i < p.info.children.size(); ++i)
+                    out.push_back(i);
+                return out;
+            }
         if (c.on("multiIndices"))
         {
             json out = json::array();
@@ -290,9 +324,16 @@ json setAttr(Call& c)
     {
         json v = json::array();
         flattenNumbers(args, v);
-        if (v.size() != 3)
-            throw Unsupported(std::format("setting '{}'", name));
-        execute("xform", json::array({name}), {{"objectSpace", true}, {"translation", v}});
+        if (v.size() == 3)
+        {
+            execute("xform", json::array({name}), {{"objectSpace", true}, {"translation", v}});
+            return nullptr;
+        }
+        const json points = execute("ls", json::array({name}), {{"flatten", true}});
+        if (!points.is_array() || points.empty() || v.size() != points.size() * 3)
+            throw CommandError(std::format("setAttr: '{}' takes three values for each of its points", name));
+        for (size_t i = 0; i < points.size(); ++i)
+            execute("xform", json::array({points[i]}), {{"objectSpace", true}, {"translation", json::array({v[i * 3], v[i * 3 + 1], v[i * 3 + 2]})}});
         return nullptr;
     }
     std::vector<Plug> found;
@@ -302,6 +343,28 @@ json setAttr(Call& c)
         found = plugsNamed(name);
 
     const bool flagsOnly = args.empty();
+    // A deformer's weights over a range: one write of the whole map.
+    if (!flagsOnly && found.size() > 1 && std::ranges::all_of(found, [&](const Plug& p) {
+            return p.obj == found[0].obj && p.element >= 0 && p.info.kind == AttrKind::Derived && p.info.name == "weights" &&
+                   p.info.parent == "weightList";
+        }))
+    {
+        json v = json::array();
+        flattenNumbers(args, v);
+        if (v.size() != found.size())
+            throw CommandError(std::format("setAttr: '{}' takes {} values", name, found.size()));
+        const std::string path = graph().path(found[0].obj.id);
+        json map = ops::execute("deformerWeights", {{"args", {path}}});
+        for (size_t i = 0; i < found.size(); ++i)
+        {
+            const size_t at = size_t(found[i].element);
+            if (at >= map.size())
+                map.insert(map.end(), at + 1 - map.size(), 1.0);
+            map[at] = v[i];
+        }
+        ops::execute("setDeformerWeights", {{"args", {path}}, {"weights", map}});
+        return nullptr;
+    }
     size_t used = 0;
     for (Plug& p : found)
     {
@@ -455,7 +518,10 @@ AttrDef defFrom(const Call& c, const std::string& name, const std::string& type)
     }
     if (c.has("defaultValue") && d.type != PlugType::String && d.type != PlugType::Data && d.type != PlugType::Matrix)
     {
-        const double v = c.get<double>("defaultValue");
+        double v = c.get<double>("defaultValue");
+        // An angle's default is given in Maya's internal unit, radians; the attribute reads in degrees.
+        if (type == "doubleAngle" || type == "floatAngle")
+            v = glm::degrees(v);
         if (d.type == PlugType::Bool)
             d.defaultValue = v != 0.0;
         else if (d.type == PlugType::Float)
@@ -643,6 +709,9 @@ json addAttr(Call& c)
             const auto number = [](const std::optional<double>& v) { return v ? json(*v) : json(); };
             for (const auto& [f, on] : c.flags.items())
             {
+                // The layer makes no proxy attributes.
+                if (f == "usedAsProxy")
+                    return false;
                 if (f == "enumName")
                 {
                     std::string s;
@@ -915,22 +984,11 @@ json listConnections(Call& c)
                 targets.emplace_back(p.obj, p);
         for (const auto& [o, p] : targets)
         {
-            // A compound's children count as the compound, a child only as itself.
-            std::set<std::string> covered;
-            if (p)
-            {
-                std::function<void(const std::string&)> cover = [&](const std::string& n) {
-                    covered.insert(n);
-                    if (const std::optional<AttrInfo> a = findAttr(p->obj, n))
-                        for (const std::string& k : a->children)
-                            cover(k);
-                };
-                cover(p->info.name);
-            }
+            // A plug's own connections only: a compound's children answer for themselves, as mGear's tools rely on.
             const auto matches = [&](const Plug& at) {
                 if (!p)
                     return true;
-                if (!covered.contains(at.info.name))
+                if (at.info.name != p->info.name)
                     return false;
                 return p->element < 0 || at.element < 0 || at.element == p->element;
             };
@@ -942,6 +1000,17 @@ json listConnections(Call& c)
                 for (const Connection& k : outgoingOf(o))
                     if (matches(k.src))
                         report(k.src, k.dst);
+            // A constraint reads its object's parent matrix and pivots, which Maya shows as connections between the two.
+            if (!p && !wantPlugs && !pairs)
+            {
+                if (dest)
+                    for (const Obj& k : childrenOf(o))
+                        if (!graph().node(k.id)->type().dag && isOfType(k, "constraint"))
+                            report(Plug{o}, Plug{k});
+                if (source && isOfType(o, "constraint"))
+                    if (const std::optional<Obj> up = parentOf(o))
+                        report(Plug{o}, Plug{*up});
+            }
         }
     }
     return out.empty() ? json() : json(out);
@@ -1040,7 +1109,12 @@ json listAttr(Call& c)
                     continue;
                 if (c.on("unlocked") && isLocked(p))
                     continue;
-                if (c.on("multi") && !a.multi)
+                // A blendShape's weight elements go by their targets' names, as Maya's aliases them.
+                const bool weightElement = a.holder != kNoNode && a.parent == "weight";
+                if (c.on("multi") && a.name == "weight" && a.kind == AttrKind::Compound && !a.children.empty() &&
+                    findAttr(p.obj, a.children.front()) && findAttr(p.obj, a.children.front())->holder != kNoNode)
+                    continue;
+                if (c.on("multi") && !a.multi && !weightElement)
                     continue;
                 if (c.on("scalar") && (!a.children.empty() || a.type == "matrix" || a.type == "string" || a.type == "message" || a.multi))
                     continue;
@@ -1070,9 +1144,9 @@ json listAttr(Call& c)
                     continue;
                 std::string text = c.on("shortNames") ? a.shortName : a.name;
                 // Children of multis are addressed through them.
-                if (!a.parent.empty() && ancestorMulti(p.obj, a) && a.name.find('.') == std::string::npos)
+                if (!weightElement && !a.parent.empty() && ancestorMulti(p.obj, a) && a.name.find('.') == std::string::npos)
                     text = a.parent + "." + text;
-                if (c.on("multi") && a.attr >= 0)
+                if (c.on("multi") && a.attr >= 0 && !weightElement)
                 {
                     for (const PlugRef& e : graph().elements({p.obj.id, a.attr}))
                         out.push_back(std::format("{}[{}]", text, e.element));
@@ -1266,12 +1340,26 @@ json aliasAttr(Call& c)
         const std::vector<Obj> objs = objects({splitPlug(names.at(0)).first}, false);
         const json& m = meta(objs.at(0).id).value("alias", json::object());
         const std::string part = splitPlug(names[0]).second;
+        // A blendShape's weight elements are aliased by their targets' names.
+        std::vector<std::string> targets;
+        if (const std::optional<AttrInfo> w = findAttr(objs.at(0), "weight"); w && w->kind == AttrKind::Compound)
+            for (const std::string& k : w->children)
+                if (const std::optional<AttrInfo> t = findAttr(objs.at(0), k); t && t->holder != kNoNode)
+                    targets.push_back(k);
         if (!part.empty())
         {
-            const std::string path = attrPath(plug(names[0]));
+            const Plug p = plug(names[0]);
+            if (p.info.holder != kNoNode && p.info.parent == "weight")
+                return p.info.name;
+            const std::string path = attrPath(p);
             return m.contains(path) ? m[path] : json("");
         }
         json out = json::array();
+        for (size_t i = 0; i < targets.size(); ++i)
+        {
+            out.push_back(targets[i]);
+            out.push_back(std::format("weight[{}]", i));
+        }
         for (const auto& [path, alias] : m.items())
         {
             out.push_back(alias);
@@ -1290,7 +1378,7 @@ json aliasAttr(Call& c)
             m[attrPath(p)] = names[i];
         setMeta(p.obj.id, "alias", m.empty() ? json() : m);
     }
-    return nullptr;
+    return c.on("remove") ? json() : json(names.size() / 2);
 }
 
 } // namespace attrs
@@ -1351,7 +1439,8 @@ void registerAttrCommands()
                              flag("exists", "ex", T::Bool, Query),
                              flag("worldSpace", "ws"),
                              flag("internalSet", "is"),
-                             flag("proxy", "pxy", T::String, CreateEdit)};
+                             flag("proxy", "pxy", T::String, CreateEdit),
+                             flag("usedAsProxy", "uap", T::Bool, Query)};
     registerCommand({"addAttr", add, addAttr});
     registerCommand({"deleteAttr", {flag("attribute", "at", T::String, CreateEdit), flag("name", "n", T::String, CreateEdit)}, deleteAttr});
     registerCommand({"renameAttr", {}, renameAttr});
@@ -1378,11 +1467,11 @@ void registerAttrCommands()
     list.push_back(flag("string", "st", T::String, Create, true));
     registerCommand({"listAttr", list, listAttr, false});
     std::vector<Flag> query = asked(
-        {{"exists", "ex"}, {"longName", "ln"}, {"shortName", "s"}, {"niceName", "nn"}, {"attributeType", "at"}, {"listChildren", "lc"},
+        {{"exists", "ex"}, {"longName", "ln"}, {"shortName", "sn"}, {"niceName", "nn"}, {"attributeType", "at"}, {"listChildren", "lc"},
          {"listParent", "lp"}, {"listSiblings", "ls"}, {"numberOfChildren", "nc"}, {"listEnum", "le"}, {"listDefault", "ld"}, {"minExists", "mne"},
-         {"maxExists", "mxe"}, {"softMinExists", "sme"}, {"softMaxExists", "sxe"}, {"rangeExists", "re"}, {"softRangeExists", "sre"},
-         {"minimum", "min"}, {"maximum", "max"}, {"softMin", "smn"}, {"softMax", "smx"}, {"range", "r"}, {"softRange", "s_r"}, {"keyable", "k"},
-         {"channelBox", "ch"}, {"hidden", "h"}, {"multi", "m"}, {"message", "msg"}, {"enum", "e_"}, {"readable", "rd"}, {"writable", "w"},
+         {"maxExists", "mxe"}, {"softMinExists", "sme"}, {"softMaxExists", "sxe"}, {"rangeExists", "re"}, {"softRangeExists", "se"},
+         {"minimum", "min"}, {"maximum", "max"}, {"softMin", "smn"}, {"softMax", "smx"}, {"range", "r"}, {"softRange", "s"}, {"keyable", "k"},
+         {"channelBox", "ch"}, {"hidden", "h"}, {"multi", "m"}, {"message", "msg"}, {"enum", "e"}, {"readable", "rd"}, {"writable", "w"},
          {"storable", "st"}, {"connectable", "c"}, {"usedAsColor", "uac"}, {"usedAsFilename", "uaf"}},
         CreateQuery);
     Flag node = flag("node", "n", T::String, CreateQuery), type = flag("type", "typ", T::String, CreateQuery);
@@ -1390,7 +1479,7 @@ void registerAttrCommands()
     query.push_back(node);
     query.push_back(type);
     registerCommand({"attributeQuery", query, attributeQuery, false});
-    registerCommand({"removeMultiInstance", {flag("b", "b"), flag("allChildren", "ac")}, removeMultiInstance});
+    registerCommand({"removeMultiInstance", {flag("b", "b"), flag("allChildren", "all")}, removeMultiInstance});
     registerCommand({"aliasAttr", {flag("remove", "rm")}, aliasAttr});
 }
 } // namespace lila::mayacompat

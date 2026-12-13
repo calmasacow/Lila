@@ -255,6 +255,87 @@ std::map<std::string, int>& callLog()
     return log;
 }
 
+namespace
+{
+
+/** Old names in a result, as plain names, paths and plug names, swapped for the new ones. */
+void remapNames(json& v, const std::vector<std::pair<std::string, std::string>>& renames)
+{
+    if (v.is_array() || v.is_object())
+    {
+        for (json& item : v)
+            remapNames(item, renames);
+        return;
+    }
+    if (!v.is_string())
+        return;
+    std::string s = v.get<std::string>();
+    std::string out;
+    for (size_t at = 0; at <= s.size();)
+    {
+        const size_t end = std::min(s.find_first_of("|.", at), s.size());
+        std::string segment = s.substr(at, end - at);
+        for (const auto& [from, to] : renames)
+            if (segment == from)
+                segment = to;
+        out += segment;
+        if (end < s.size())
+            out += s[end];
+        if (end < s.size() && s[end] == '.')
+        {
+            out += s.substr(end + 1);
+            break;
+        }
+        at = end + 1;
+    }
+    v = out;
+}
+
+struct CallScope
+{
+    CallScope() { beginCall(); }
+    ~CallScope()
+    {
+        if (!ended)
+            try
+            {
+                endCall();
+            }
+            catch (...)
+            {
+            }
+    }
+    std::vector<std::pair<std::string, std::string>> end()
+    {
+        ended = true;
+        return endCall();
+    }
+    bool ended = false;
+};
+} // namespace
+
+namespace
+{
+struct TimeChange final : UndoAction
+{
+    double from = 0.0, to = 0.0;
+    void set(double t) { ops::execute("currentTime", {{"args", {t}}}); }
+    void undo() override { set(from); }
+    void redo() override { set(to); }
+    bool selectionOnly() const override { return true; }
+};
+} // namespace
+
+void recordTimeChange(double from, double to)
+{
+    if (from == to)
+        return;
+    auto a = std::make_unique<TimeChange>();
+    a->from = from;
+    a->to = to;
+    UndoStack::get().record(std::move(a));
+}
+
 json execute(std::string_view name, json objects, json flags)
 {
     ++callLog()[std::string(name)];
@@ -264,10 +345,21 @@ json execute(std::string_view name, json objects, json flags)
         if (!c)
             throw Unsupported(std::format("cmds.{}", name));
         Call call = parse(*c, std::move(objects), std::move(flags));
-        if (!c->undoable || call.mode == Query || c->scripted)
+        if (call.mode == Query)
             return c->run(call);
+        const auto named = [&](json result, CallScope& scope) {
+            if (const auto renames = scope.end(); !renames.empty())
+                remapNames(result, renames);
+            return result;
+        };
+        if (!c->undoable || c->scripted)
+        {
+            CallScope scope;
+            return named(c->run(call), scope);
+        }
         UndoChunk chunk{std::string(name)};
-        return c->run(call);
+        CallScope scope;
+        return named(c->run(call), scope);
     }
     catch (const Unsupported& e)
     {
@@ -277,6 +369,11 @@ json execute(std::string_view name, json objects, json flags)
     catch (const std::invalid_argument& e)
     {
         throw CommandError(std::format("{}: {}", name, e.what()));
+    }
+    // A command reaching for an object it wasn't given: Maya's error for too few, not an IndexError.
+    catch (const std::out_of_range&)
+    {
+        throw CommandError(std::format("{}: Not enough objects or values.", name));
     }
 }
 

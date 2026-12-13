@@ -870,7 +870,7 @@ void applyDoc(const json& from, const json& to, Keep keep, const std::set<std::s
     const auto currentNodes = [&] {
         std::unordered_map<std::string, NodeId> out;
         for (NodeId id : g.nodes())
-            if (const scene::Node* n = g.node(id); !n->transient() && n->referenceId() == 0)
+            if (const scene::Node* n = g.node(id); !g.unsaved(id) && n->referenceId() == 0)
                 out[graphKey(g, id)] = id;
         return out;
     };
@@ -2013,7 +2013,7 @@ std::vector<RecordedObject> recordedObjects(bool all)
     r.flush();
     Keys here;
     for (NodeId id : g.nodes())
-        if (!g.node(id)->transient())
+        if (!g.unsaved(id))
             here.insert(graphKey(g, id));
 
     struct Seen

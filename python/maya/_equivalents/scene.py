@@ -430,12 +430,15 @@ def parent(c):
     for flag in ("relative", "absolute"):
         if c.has(flag):
             c.needs(is_number(c.fact(flag)), f"the value of '{flag}' isn't known")
+    # Keeping its place, a joint takes the change into its joint orient in Maya and into its rotate in Lila.
+    moved = DAG if c.on("relative") else DAG - {"joint"}
     for i in range(len(c.args)):
         fact = c.fact(i)
-        if isinstance(fact, Items) and fact.items and i < len(c.args) - (not c.has("world")):
-            c.needs(all(isinstance(f, Name) and f.types <= DAG for f in fact.items), "one of the objects may be a shape")
+        child = i < len(c.args) - (not c.has("world"))
+        if isinstance(fact, Items) and fact.items and child:
+            c.needs(all(isinstance(f, Name) and f.types <= moved for f in fact.items), "one of the objects may be a shape or a joint")
         else:
-            c.types(i, DAG)
+            c.types(i, moved if child else DAG)
     return c.same(drop=("absolute",))
 
 

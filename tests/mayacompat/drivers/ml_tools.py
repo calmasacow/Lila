@@ -11,8 +11,11 @@ NAMES = ["ml_utilities", "ml_arcTracer", "ml_breakdown", "ml_centerOfMass", "ml_
          "ml_stopwatch", "ml_toggleVisibility", "ml_transferKeytimes", "ml_worldBake", "ml_convertRotationOrder"]
 
 
-def imports(root):
+def prepare(root):
     kit.add_path(root, "scripts")
+
+
+def imports(root):
     kit.import_all(NAMES)
 
 
@@ -105,4 +108,6 @@ def windows(root):
     assert not failed, " | ".join(failed)
 
 
+# It reads the Channel Box, which only Lila's window has: in Maya too, batch mode has none.
+WINDOW = ["reset_channels"]
 STEPS = [imports, reset_channels, snap, set_key, hold, copy_anim, world_bake, parent_shape, windows]

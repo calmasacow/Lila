@@ -15,7 +15,7 @@ MPxFluidEmitterNode MPxLocatorNode MPxTransformPreRotation MPxTransform_Bounding
 """
 
 _OTHER = """
-MFnCameraSet MFnStandardSurfaceShader MFnUInt64ArrayData MFnPlugin MSyntax MArgDatabase MArgParser MArgList MUserData MImage MDataBlock MDataHandle MArrayDataHandle MArrayDataBuilder
+MFnCameraSet MFnStandardSurfaceShader MFnUInt64ArrayData MFnPlugin MSyntax MArgDatabase MArgParser MArgList MUserData MDataBlock MDataHandle MArrayDataHandle MArrayDataBuilder
 MFnNurbsSurface MItSurfaceCV MNurbsIntersector MFnSubd MFnSubdData MFnSubdNames MFnLattice MFnLatticeData MFnLight MFnNonAmbientLight
 MFnNonExtendedLight MFnAmbientLight MFnDirectionalLight MFnPointLight MFnSpotLight MFnAreaLight MFnVolumeLight MFnLambertShader
 MFnReflectShader MFnBlinnShader MFnPhongShader MFnPhongEShader MFnAnisotropyShader MFnLayeredShader MFnRenderLayer MFnPartition

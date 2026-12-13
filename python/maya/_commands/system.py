@@ -63,7 +63,16 @@ def _undo_info(c):
         lila("undoInfo", closeChunk=True)
     for f in ("state", "stateWithoutFlush"):
         if c.has(f):
-            lila("undoInfo", state=bool(c.get(f)))
+            on = bool(c.get(f))
+            # Turning undo off with state empties the queue as well; stateWithoutFlush keeps it.
+            if f == "state" and not on:
+                lila("flushUndo")
+            if not on and _recording["off_at"] is None:
+                _recording["off_at"] = _lila.maya.om_structure()
+            elif on and _recording["off_at"] is not None:
+                _keep_history_whole()
+                _recording["off_at"] = None
+            lila("undoInfo", state=on)
     if c.get("infinity"):
         lila("undoInfo", limit=0)
     elif c.has("length"):
@@ -71,17 +80,51 @@ def _undo_info(c):
     return None
 
 
+_recording = {"off_at": None}
+
+
+def _keep_history_whole():
+    """Clears Lila's undo history when nodes were made or deleted while a script had undo off: its steps can't replay over them."""
+    if _recording["off_at"] is None:
+        return
+    now = _lila.maya.om_structure()
+    if now != _recording["off_at"]:
+        lila("flushUndo")
+        cmds.warning("Undo history was cleared: nodes were made or deleted while undo was off.")
+    _recording["off_at"] = now
+
+
 @command("undo")
 def _undo(c):
+    """Inside an open chunk, reverts what the chunk has gathered so far and keeps it open, so a script can undo its own edits."""
+    _keep_history_whole()
+    is_open, edits, _ = _lila.maya.om_undo_mark()
+    if is_open:
+        if edits:
+            _lila.maya.om_undo_rollback(0)
+        return _replayed()
     try:
         lila("undo")
     except RuntimeError:
-        raise RuntimeError("There are no more commands to undo.") from None
+        cmds.warning("There are no more commands to undo.")
+    return _replayed()
 
 
 @command("redo")
 def _redo(c):
-    lila("redo")
+    _keep_history_whole()
+    try:
+        lila("redo")
+    except RuntimeError:
+        cmds.warning("There are no more commands to redo.")
+    return _replayed()
+
+
+def _replayed():
+    """What undo and redo change themselves isn't a change made with undo off."""
+    if _recording["off_at"] is not None:
+        _recording["off_at"] = _lila.maya.om_structure()
+    return None
 
 
 @command("flushUndo")
@@ -104,6 +147,12 @@ CONDITIONS = {"SomethingSelected": lambda: bool(cmds.ls(selection=True)), "playi
               "RedoAvailable": lambda: not cmds.undoInfo(query=True, redoQueueEmpty=True),
               "AutoKeyframeState": lambda: cmds.autoKeyframe(query=True, state=True)}
 _jobs = {}
+
+
+def hide_job(ident):
+    """A job an OpenMaya callback runs on: Maya keeps those apart from script jobs, so listJobs and killAll leave it out."""
+    if ident in _jobs:
+        _jobs[ident]["hidden"] = True
 _next_job = [1]
 
 
@@ -160,9 +209,9 @@ def _mel_script(text):
 
 
 @command("scriptJob", *flags("""
-    event:e_:a2:c event:e:a2:c conditionTrue:ct:a2:c conditionFalse:cf:a2:c conditionChange:cc:a2:c attributeChange:ac:a2:c
+    event:e:a2:c event:e:a2:c conditionTrue:ct:a2:c conditionFalse:cf:a2:c conditionChange:cc:a2:c attributeChange:ac:a2:c
     attributeAdded:aa:a2:c attributeDeleted:ad:a2:c connectionChange:con:a2:c nodeDeleted:nd:a2:c nodeNameChanged:nnc:a2:c
-    allChildren:ac_::c uiDeleted:uid:a2:c timeChange:tc:a:c idleEvent:ie:a:c runOnce:ro::c kill:k:i:c killAll:ka::c
+    allChildren:alc::c uiDeleted:uid:a2:c timeChange:tc:a:c idleEvent:ie:a:c runOnce:ro::c kill:k:i:c killAll:ka::c
     killWithScene:kws::c protected:pro::c compressUndo:cu::c replacePrevious:rp::c parent:p:s:c force:f::c
     exists:ex:i:c listJobs:lj::c listEvents:le::c listConditions:lc::c disregardIndex:dri::c permanent:per::c
     undoConnection:uc::c
@@ -172,13 +221,13 @@ def _script_job(c):
         _kill(c.get("kill"), bool(c.get("force")))
         return None
     if c.get("killAll"):
-        for j in list(_jobs):
+        for j in [j for j, job in _jobs.items() if not job.get("hidden")]:
             _kill(j, bool(c.get("force")))
         return None
     if c.has("exists"):
         return c.get("exists") in _jobs
     if c.get("listJobs"):
-        return [f"{i}: {j['text']}" for i, j in sorted(_jobs.items())]
+        return [f"{i}: {j['text']}" for i, j in sorted(_jobs.items()) if not j.get("hidden")]
     if c.get("listEvents"):
         return sorted(k for k, v in EVENTS.items() if v)
     if c.get("listConditions"):
@@ -441,12 +490,12 @@ cmds._python["optionVar"] = _option_var_call
 
 
 @command("about", *flags("""
-    version:v::cq batch:b::cq apiVersion:api::cq majorVersion:mjv::cq minorVersion:mnv::cq patchVersion:ptv::cq
+    version:v::cq batch:b::cq apiVersion:api::cq majorVersion:mjv::cq minorVersion:mnv::cq patchVersion:pv::cq
     installedVersion:iv::cq operatingSystem:os::cq ntOS:nt::cq windows:win::cq macOS:mac::cq linux:li::cq linux64:l64::cq
     win64:w64::cq is64:x64::cq product:p::cq file:f::cq cutIdentifier:c::cq qtVersion:qt::cq currentDate:cd::cq
-    currentTime:ct::cq application:a::cq uiLanguage:uil::cq preferences:pd::cq environmentFile:env::cq tablet:tb::cq
-    buildDirectory:bd::cq operatingSystemVersion:osv::cq evalVersion:ev::cq ioVersion:io_::cq buildVariant:bv::cq
-    localizedResourceLocation:lrl::cq codeset:cs::cq uiLanguageForStartup:uis::cq cutId:ci_::cq macOSx86:osx::cq macOSarm:mos::cq
+    currentTime:ct::cq application:a::cq uiLanguage:uil::cq preferences:pd::cq environmentFile:env::cq tablet:tab::cq
+    buildDirectory:bd::cq operatingSystemVersion:osv::cq evalVersion:ev::cq ioVersion:io::cq buildVariant:bv::cq
+    localizedResourceLocation:lrl::cq codeset:cs::cq uiLanguageForStartup:uis::cq cutId:ci_::cq macOSx86:x86::cq macOSarm:mos::cq
     """))
 def _about(c):
     import time
@@ -513,22 +562,35 @@ def _internal_var(c):
 
 @command("upAxis", *flags("axis:ax:s:ceq rotateView:rv::c"))
 def _up_axis(c):
-    up = _lila.maya.up_axis()
+    up = _lila.pref("general", "/scene/upAxis", "y")
     if c.query:
         return up
-    if c.get("axis", up) != up:
-        raise maya.unsupported("cmds.upAxis: changing the scene's up axis")
+    c.unsupported("rotateView")
+    axis = c.get("axis", up)
+    if axis not in ("y", "z"):
+        raise RuntimeError(f"upAxis: '{axis}' isn't y or z")
+    # A preference in both: it sets which way is up for what is made and shown next, and moves nothing.
+    if axis != up:
+        _lila.set_pref("general", "/scene/upAxis", axis, False)
+        _lila.math.set_up_axis(axis)
     return None
 
 
-@command("loadPlugin", *flags("quiet:qt::c name:n:s:c allPlugins:a::c addCallback:ac:a:c removeCallback:rc:a:c pluginExtension:pe::c qObsolete:qObsolete::c"))
+@command("loadPlugin", *flags("quiet:qt::c name:n:s:c allPlugins:a::c addCallback:ac:a:c removeCallback:rc:a:c pluginExtension:pe::c qObsolete:q::c"))
 def _load_plugin(c):
+    """Lila's own stand-ins load as nothing to do. A Python plug-in file runs, and its commands join cmds."""
+    from maya._om import plugins
+
     out = []
     for n in c.names():
         short = os.path.splitext(os.path.basename(n))[0]
-        if short not in PLUGINS:
+        if short in PLUGINS:
+            out.append(short)
+            continue
+        path = plugins.find(n) if not n.endswith((".mll", ".so", ".bundle")) else None
+        if path is None:
             raise maya.unsupported(f"plug-in '{short}'")
-        out.append(short)
+        out.append(plugins.load(path))
     return out or None
 
 
@@ -539,29 +601,50 @@ PLUGINS = {"fbxmaya": "2020.3.4", "objExport": "14.0", "matrixNodes": "1.0", "qu
 
 @command("unloadPlugin", *flags("force:f::c addCallback:ac:a:c removeCallback:rc:a:c"))
 def _unload_plugin(c):
+    from maya._om import plugins
+
+    for n in c.names():
+        plugins.unload(os.path.splitext(os.path.basename(n))[0])
     return [n for n in c.names()]
 
 
 @command("pluginInfo", *flags("""
     loaded:l::q version:v::q path:p::q name:n::q vendor:vd::q autoload:a::qe listPlugins:ls::q listPluginsPath:lsp::q
-    command:c::q dependNode:dn::q tool:t::q registered:r::q remove:rm::e pluginsInUse:piu::q unloadOk:uo::q settings:set::q
+    command:c::q dependNode:dn::q tool:t::q registered:r::q remove:rm::e pluginsInUse:pu::q unloadOk:uo::q settings:set::q
     apiVersion:av::q savePluginPrefs:spp::e
     modelEditorCommand:mec::q controlCommand:ctc::q constraintCommand:cnc::q device:dv::q translator:tr::q iksolver:ik::q
     data:d::q dependNodeId:dni:s:q dependNodeByType:dnt:s:q dragAndDropBehavior:ddb::q cacheFormat:cf::q contextCommand:ctx::q
     serviceDescriptions:sd::q userNamed:u::q animCurveInterp:aci::q writeRequires:wr::qe renderer:rdr::q
     """))
 def _plugin_info(c):
+    from maya._om import plugins
+
     names = c.names()
     if c.query:
         if c.get("listPlugins"):
-            return sorted(PLUGINS)
+            return sorted({*PLUGINS, *plugins.LOADED})
         if c.get("listPluginsPath"):
-            return sorted(PLUGINS)
+            return sorted(PLUGINS) + sorted(p.path.replace("\\", "/") for p in plugins.LOADED.values())
         if c.get("pluginsInUse"):
             return None
         short = os.path.splitext(os.path.basename(names[0]))[0] if names else ""
         if c.get("loaded") or c.get("registered"):
-            return short in PLUGINS
+            return short in PLUGINS or short in plugins.LOADED
+        loaded = plugins.LOADED.get(short)
+        if loaded is not None:
+            if c.get("version"):
+                return loaded.version
+            if c.get("vendor"):
+                return loaded.vendor
+            if c.get("path"):
+                return loaded.path.replace("\\", "/")
+            if c.get("name"):
+                return short
+            if c.get("command"):
+                return sorted(loaded.commands) or None
+            if c.get("dependNode"):
+                return None
+            return None
         if short not in PLUGINS:
             raise RuntimeError(f"Plug-in, \"{short}\", is not registered.")
         if c.get("version"):
@@ -678,7 +761,7 @@ def _dg_eval(c):
         cmds.getAttr(n) if "." in n else None
 
 
-@command("evaluationManager", *flags("mode:m:s:cq enabled:e_::q invalidate:inv::c disable:dsb::c"))
+@command("evaluationManager", *flags("mode:m:s:cq enabled:e::q invalidate:inv::c disable:dsb::c"))
 def _evaluation_manager(c):
     if c.query:
         return ["off"] if c.get("mode") else False
@@ -692,12 +775,15 @@ def _ogs(c):
         return False
 
 
-@command("cycleCheck", *flags("evaluation:e_::cq all:all::c list:l::c plugs:p::c"))
+@command("cycleCheck", *flags("evaluation:e::cq all:all::c list:l::c plugs:p::c"))
 def _cycle_check(c):
-    return False if c.query else None
+    # Lila refuses connections that would make a cycle, so nothing is ever in one.
+    if c.query or not c.names():
+        return False if c.query else None
+    return [] if c.get("list") else False
 
 
-@command("isolateSelect", *flags("state:st::cq addSelected:add::c removeSelected:rms::c addDagObject:ado:s:c viewObjects:vo::q loadSelected:ls::c update:u::c"))
+@command("isolateSelect", *flags("state:s::cq addSelected:add::c removeSelected:rs::c addDagObject:ado:s:c viewObjects:vo::q loadSelected:ls::c update:u::c"))
 def _isolate(c):
     if c.query:
         return False if c.get("state") else None
@@ -782,7 +868,7 @@ def _timer(c):
     return time.perf_counter() - c.get("startTime") if c.has("startTime") else time.perf_counter()
 
 
-@command("date", *flags("date:d::c time:t::c format:f:s:c"))
+@command("date", *flags("date:d::c time:t::c format:f:s:c shortDate:sd::c shortTime:st::c"))
 def _date(c):
     import time
 
@@ -791,10 +877,15 @@ def _date(c):
         for a, b in (("YYYY", "%Y"), ("YY", "%y"), ("MM", "%m"), ("DD", "%d"), ("hh", "%H"), ("mm", "%M"), ("ss", "%S")):
             fmt = fmt.replace(a, b)
         return time.strftime(fmt)
+    if c.get("date") or c.get("shortDate"):
+        date = "%m/%d" if c.get("shortDate") else "%Y/%m/%d"
+        return time.strftime(date + (" %H:%M" if c.get("shortTime") else " %H:%M:%S" if c.get("time") else ""))
+    if c.get("time") or c.get("shortTime"):
+        return time.strftime("%H:%M" if c.get("shortTime") else "%H:%M:%S")
     return time.strftime("%Y/%m/%d %H:%M:%S")
 
 
-@command("sysFile", *flags("delete:delete::c makeDir:makeDir::c rename:rename:s:c copy:copy:s:c move:move:s:c removeEmptyDir:red::c"))
+@command("sysFile", *flags("delete:delete::c makeDir:md::c rename:ren:s:c copy:cp:s:c move:mov:s:c removeEmptyDir:red::c"))
 def _sys_file(c):
     import shutil
 
@@ -833,11 +924,11 @@ def _attribute_name(c):
 
 
 @command("controller", *flags("""
-    group:g::c parent:p::eq children:c::q pickWalkUp:pwu::q pickWalkDown:pwd::q pickWalkLeft:pwl::q pickWalkRight:pwr::q
-    unparent:up::e index:idx:i:eq isController:ic:s:q! allControllers:ac::q
+    group:g::c parent:p::eq children:cld::q pickWalkUp:pwu::q pickWalkDown:pwd::q pickWalkLeft:pwl::q pickWalkRight:pwr::q
+    unparent:unp::e index:idx:i:eq isController:ic:s:q! allControllers:ac::q
     """), undo=True)
 def _controller(c):
-    names = c.names() or cmds.ls(selection=True)
+    names = c.picked()
 
     def tag(n):
         if cmds.objectType(n) == "controller":
@@ -853,6 +944,8 @@ def _controller(c):
             return tag(names[0] if name is True else name) is not None
         if c.get("allControllers"):
             return cmds.ls(type="controller")
+        if (c.get("parent") or c.get("children")) and tag(names[0]) is None:
+            raise RuntimeError(f"controller: {names[0]} is not a controller")
         if c.get("parent"):
             up = cmds.listConnections(tag(names[0]) + ".parent", source=True, destination=False)
             return cmds.listConnections(up[0] + ".controllerObject", source=True, destination=False)[0] if up else None
@@ -864,6 +957,8 @@ def _controller(c):
     if c.edit:
         if c.get("parent"):
             child, parent = tag(names[0]), tag(names[1])
+            if child is None or parent is None:
+                raise RuntimeError(f"controller: {names[0] if child is None else names[1]} is not a controller")
             cmds.connectAttr(parent + ".message", child + ".parent", force=True)
             cmds.connectAttr(child + ".message", parent + ".children", nextAvailable=True)
         return None
@@ -886,7 +981,7 @@ def _display_rgb(c):
 @command("colorIndex", *flags("hueSaturationValue:hsv::q resetToFactory:rf::c"))
 def _color_index(c):
     """The default 32-colour palette, by index."""
-    index = int(c.objects[0])
+    index = int(c.names()[0])
     if not c.query:
         c.unsupported("resetToFactory")
         raise maya.unsupported("cmds.colorIndex: changing a colour")
@@ -901,7 +996,7 @@ PALETTE = [(0.47, 0.47, 0.47), (0, 0, 0), (0.25, 0.25, 0.25), (0.6, 0.6, 0.6), (
            (0.44, 0.19, 0.63), (0.63, 0.19, 0.42)]
 
 
-@command("dirmap", *flags("enable:en::cq mapDirectory:md:a2:c unmapDirectory:umd:s:c convertDirectory:cd:s:c! getMappedDirectory:gmd:s:c! getAllMappings:gam::c"))
+@command("dirmap", *flags("enable:en::cq mapDirectory:m:a2:c unmapDirectory:um:s:c convertDirectory:cd:s:c! getMappedDirectory:gmd:s:c! getAllMappings:gam::c"))
 def _dirmap(c):
     if c.query:
         return bool(_maps) if c.get("enable") else None
@@ -921,6 +1016,18 @@ def _dirmap(c):
 
 _maps = {}
 
+
+
+@command("help", *flags("popupMode:pm::cq language:lng:s:c documentation:doc::c list:l::c syntaxOnly:so::c"))
+def _help(c):
+    """Popup help, which Lila always shows as tooltips. Help on a command isn't Maya's text."""
+    if c.has("popupMode") and not c.query:
+        if not c.get("popupMode"):
+            cmds.warning("help: Lila always shows tooltips, so popup help stays on.")
+        return None
+    if c.query and c.get("popupMode"):
+        return True
+    raise maya.unsupported("cmds.help: help on a command")
 
 
 @command("helpLine", *flags("height:h:i:ceq width:w:i:ceq parent:p:s:c backgroundColor:bgc:v:ceq enable:en::ceq visible:vis::ceq manage:m::ceq annotation:ann:s:ceq"))

@@ -213,7 +213,7 @@ class WorkspaceControl(DockBase):
         Prop("initialWidth", "iw", "int"),
         Prop("initialHeight", "ih", "int"),
         Prop("minimumWidth", "mw", "int"),
-        Prop("minimumHeight", "mih", "int"),
+        Prop("minimumHeight", "mh", "int"),
         Prop("widthProperty", "wp", "string"),
         Prop("heightProperty", "hp", "string"),
         Prop("dockToMainWindow", "dtm", "tuple", CE, count=2),

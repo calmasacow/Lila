@@ -489,10 +489,11 @@ class Descriptions(unittest.TestCase):
 
     def test_units(self):
         fn = om.MFnUnitAttribute()
+        # addAttr takes an angle's default in radians.
         o = fn.create("twist", "tw", om.MFnUnitAttribute.kAngle, math.pi)
-        self.assertAlmostEqual(o._p.flags()["defaultValue"], 180)
+        self.assertAlmostEqual(o._p.flags()["defaultValue"], math.pi)
         o = fn.create("turn", "tn", om.MAngle(90, om.MAngle.kDegrees))
-        self.assertAlmostEqual(o._p.flags()["defaultValue"], 90)
+        self.assertAlmostEqual(o._p.flags()["defaultValue"], math.pi / 2)
         self.assertAlmostEqual(fn.default.asDegrees(), 90)
 
     def test_enum_and_compound(self):

@@ -746,6 +746,8 @@ class RadioBase(Labelled):
         elif self.parent is not None:
             collection = self.collections.for_parent(self.parent)
         if collection is not None:
+            if not hasattr(collection, "join"):
+                raise RuntimeError(f"{self.type}: '{call.flags.get('collection')}' is not a collection")
             collection.join(self, self.widget)
         self.collection = collection
         self.widget.toggled.connect(self._toggled)
@@ -1006,6 +1008,8 @@ class TextScrollList(Control):
 
     def set_uniqueTag(self, values):
         first = self.widget.count() - len(values)
+        if first < 0:
+            raise RuntimeError("textScrollList: -uniqueTag needs as many items appended as tags")
         for n, tag in enumerate(values):
             self.widget.item(first + n).setData(QtCore.Qt.UserRole, tag)
 
@@ -1095,21 +1099,17 @@ class _DeleteKey(QtCore.QObject):
 
 @ui("iconTextScrollList")
 class IconTextScrollList(TextScrollList):
-    """A text list whose rows have an icon: append takes (label, image)."""
+    """A text list whose rows may have an icon."""
 
     props = [
-        Prop("append", "a", "tuple", CE, multi=True, count=2),
+        Prop("append", "a", "string", CE, multi=True),
         Prop("changeCommand", "cc", "script"),
     ]
     holds = classmethod(lambda cls, item: isinstance(item, IconTextScrollList))
 
     def set_append(self, values):
-        for label, image in values:
-            row = QtWidgets.QListWidgetItem(str(label))
-            picture = core.icon(str(image)) if image else None
-            if picture:
-                row.setIcon(picture)
-            self.widget.addItem(row)
+        for label in values:
+            self.widget.addItem(QtWidgets.QListWidgetItem(str(label)))
 
     def _selected(self):
         super()._selected()
@@ -1123,8 +1123,8 @@ class TreeView(Control):
         Prop("numberOfButtons", "nb", "int", CQ),
         Prop("allowMultiSelection", "ams"),
         Prop("removeAll", "ra", modes=E),
-        Prop("removeItem", "r", "string", E, multi=True),
-        Prop("addItem", "a", "tuple", CE, multi=True, count=2),
+        Prop("removeItem", "ri", "string", E, multi=True),
+        Prop("addItem", "ai", "tuple", CE, multi=True, count=2),
         Prop("displayLabel", "dl", "tuple", QE, multi=True, count=2),
         Prop("expandItem", "ei", "tuple", E, multi=True, count=2),
         Prop("clearSelection", "cs", modes=E),
@@ -1136,13 +1136,13 @@ class TreeView(Control):
         Prop("itemExists", "iex", "string", Q, query_value=True),
         Prop("itemParent", "ip", "string", Q, query_value=True),
         Prop("isItemExpanded", "iie", "string", Q, query_value=True),
-        Prop("itemSelected", "is", "string", Q, query_value=True),
+        Prop("itemSelected", "isl", "string", Q, query_value=True),
         Prop("children", "ch", "any", Q, query_value=True),
         Prop("showItem", "shi", "string", E),
-        Prop("selectCommand", "scc", "script"),
-        Prop("selectionChangedCommand", "sc", "script"),
+        Prop("selectCommand", "sc", "script"),
+        Prop("selectionChangedCommand", "scc", "script"),
         Prop("itemDblClickCommand", "idc", "script"),
-        Prop("itemDblClickCommand2", "id2", "script"),
+        Prop("itemDblClickCommand2", "dc2", "script"),
         Prop("expandCollapseCommand", "ecc", "script"),
         Prop("editLabelCommand", "elc", "script"),
         Prop("contextMenuCommand", "cmc", "script"),
@@ -1371,7 +1371,7 @@ class IconControl(Control):
         Prop("highlightImage", "hi", "string"),
         Prop("disabledImage", "di", "string"),
         Prop("style", "st", "string"),
-        Prop("flat", "f"),
+        Prop("flat", "fla"),
         Prop("marginWidth", "mw", "int"),
         Prop("marginHeight", "mh", "int"),
         Prop("scaleIcon", "sic"),
@@ -1547,7 +1547,7 @@ class IconTextButton(IconControl):
     props = [
         Prop("command", "c", "script"),
         Prop("doubleClickCommand", "dcc", "script"),
-        Prop("commandRepeatable", "cr", keep=True, default=False),
+        Prop("commandRepeatable", "rpt", keep=True, default=False),
         Prop("enableKeyboardFocus", "ekf"),
         Prop("sourceType", "stp", "string"),
         Prop("align", "al", "string", keep=True, default="center"),

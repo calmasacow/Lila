@@ -651,6 +651,8 @@ class RadioButtonGrp(ButtonsGrp):
         share = call.flags.get("shareCollection")
         if share:
             other = core.resolve(share)
+            if not hasattr(other, "members"):
+                raise RuntimeError(f"{self.type}: '{share}' is not a radio button group")
             self.group, self.members = other.group, other.members
             self.members.append(self)
         self.fill_buttons(call.flags.get("numberOfRadioButtons", 1))

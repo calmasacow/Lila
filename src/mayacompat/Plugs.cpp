@@ -5,7 +5,9 @@
 #include "geo/Mesh.h"
 #include "ops/Undo.h"
 #include "scene/MeshNodes.h"
+#include "scene/Deformers.h"
 #include "scene/Morphs.h"
+#include "scene/Skin.h"
 #include "scene/Transform.h"
 
 #include <algorithm>
@@ -182,6 +184,8 @@ struct RenameRow
     const char* maya;
     const char* shortName;
     bool multi;
+    /** The Maya compound it is a child of, if any. */
+    const char* parent = "";
 };
 
 const std::vector<RenameRow>& renames()
@@ -200,6 +204,44 @@ const std::vector<RenameRow>& renames()
         {"morph", "outMesh", "outputGeometry", "og", true},
         {"skinCluster", "outMesh", "outputGeometry", "og", true},
         {"locator", "localScale", "localScale", "los", false},
+        // Lila's own weight store, out of the way of Maya's weightList[v].weights.
+        {"skinCluster", "weights", "lila_weights", "lila_weights", false},
+        {"angleBetween", "a", "vector1", "v1", false},
+        {"angleBetween", "b", "vector2", "v2", false},
+        {"angleBetween", "result", "angle", "angle", false, "axisAngle"},
+        // Maya's primitive nodes, named as Lila's Maya importer reads them.
+        {"polyCube", "width", "width", "w", false},
+        {"polyCube", "height", "height", "h", false},
+        {"polyCube", "depth", "depth", "d", false},
+        {"polyCube", "subdivisionsX", "subdivisionsWidth", "sw", false},
+        {"polyCube", "subdivisionsY", "subdivisionsHeight", "sh", false},
+        {"polyCube", "subdivisionsZ", "subdivisionsDepth", "sd", false},
+        {"polyPlane", "width", "width", "w", false},
+        {"polyPlane", "depth", "height", "h", false},
+        {"polyPlane", "subdivisionsX", "subdivisionsWidth", "sw", false},
+        {"polyPlane", "subdivisionsZ", "subdivisionsHeight", "sh", false},
+        {"polySphere", "radius", "radius", "r", false},
+        {"polySphere", "subdivisionsAxis", "subdivisionsAxis", "sa", false},
+        {"polySphere", "subdivisionsHeight", "subdivisionsHeight", "sh", false},
+        {"polyCylinder", "radius", "radius", "r", false},
+        {"polyCylinder", "subdivisionsAxis", "subdivisionsAxis", "sa", false},
+        {"polyCylinder", "subdivisionsHeight", "subdivisionsHeight", "sh", false},
+        {"polyCone", "radius", "radius", "r", false},
+        {"polyCone", "subdivisionsAxis", "subdivisionsAxis", "sa", false},
+        {"polyCone", "subdivisionsHeight", "subdivisionsHeight", "sh", false},
+        {"polyTorus", "radius", "radius", "r", false},
+        {"polyTorus", "subdivisionsAxis", "subdivisionsAxis", "sa", false},
+        {"polyTorus", "subdivisionsHeight", "subdivisionsHeight", "sh", false},
+        {"polyPipe", "radius", "radius", "r", false},
+        {"polyPipe", "subdivisionsAxis", "subdivisionsAxis", "sa", false},
+        {"polyPipe", "subdivisionsHeight", "subdivisionsHeight", "sh", false},
+        {"polyCylinder", "height", "height", "h", false},
+        {"polyCone", "height", "height", "h", false},
+        {"polyPipe", "height", "height", "h", false},
+        {"polyCylinder", "subdivisionsCaps", "subdivisionsCaps", "sc", false},
+        {"polyCone", "subdivisionsCap", "subdivisionsCap", "sc", false},
+        {"polyTorus", "sectionRadius", "sectionRadius", "sr", false},
+        {"polyPipe", "thickness", "thickness", "t", false},
     };
     return rows;
 }
@@ -248,6 +290,37 @@ const RenameRow* renameOf(const Node& n, const AttrDef& d)
     return nullptr;
 }
 
+/** A Lila enum that Maya numbers differently or has fewer values of: Maya's number for each of Lila's values (the rest Maya lacks),
+    and Maya's names by its numbers, or how many values Maya has when the names aren't given. */
+struct RenumberRow
+{
+    const char* lilaType;
+    const char* lila;
+    const char* shortName;
+    std::vector<int> maya;
+    std::vector<std::string> names;
+    int mayaValues = 0;
+};
+
+const std::vector<RenumberRow>& renumbered()
+{
+    static const std::vector<std::string> infinity = {"constant", "linear", "", "cycle", "cycleRelative", "oscillate"};
+    static const std::vector<RenumberRow> rows = {
+        {"animCurve", "preInfinity", "pre", {0, 1, 3, 4, 5}, infinity},
+        {"animCurve", "postInfinity", "pst", {0, 1, 3, 4, 5}, infinity},
+        {"skinCluster", "skinningMethod", "", {0, 1}, {}, 3},
+    };
+    return rows;
+}
+
+const RenumberRow* renumberedOf(const Node& n, std::string_view lilaName)
+{
+    for (const RenumberRow& r : renumbered())
+        if (lilaName == r.lila && n.type().isA(r.lilaType))
+            return &r;
+    return nullptr;
+}
+
 void shown(AttrInfo& a, NodeId id, const std::string& key)
 {
     const json& m = meta(id);
@@ -257,9 +330,10 @@ void shown(AttrInfo& a, NodeId id, const std::string& key)
     auto f = it->find(key);
     if (f == it->end())
         return;
+    // Two flags, as Maya keeps them: 2 keyable, 1 shown in the Channel Box. A keyable one is shown either way.
     const int state = f->get<int>();
-    a.keyable = state == 2;
-    a.channelBox = state == 1;
+    a.keyable = state & 2;
+    a.channelBox = state & 1;
 }
 
 std::array<std::string, 3> suffixes(const std::string& name, const std::string& type)
@@ -301,6 +375,8 @@ void addLila(std::vector<AttrInfo>& out, const Obj& o, const Node& n, int index)
         a.name = r->maya;
         a.shortName = r->shortName;
         a.multi = a.multi || r->multi;
+        if (*r->parent)
+            a.parent = r->parent;
     }
     if (info.contains("links"))
         a.kind = AttrKind::Link;
@@ -311,6 +387,13 @@ void addLila(std::vector<AttrInfo>& out, const Obj& o, const Node& n, int index)
     a.writable = d.flags & scene::AttrInput;
     a.readable = info.value("readable", true);
     a.enumNames = d.enumNames;
+    if (const RenumberRow* r = renumberedOf(n, d.name))
+    {
+        if (*r->shortName)
+            a.shortName = r->shortName;
+        if (!r->names.empty())
+            a.enumNames = r->names;
+    }
     if (!user && std::ranges::find(lilaOnly(), d.name) != lilaOnly().end())
     {
         a.hidden = true;
@@ -430,6 +513,13 @@ void addDerived(std::vector<AttrInfo>& out, const Obj& o, const Node& n)
                 add("worldMesh", "w", "mesh", true);
             if (n.type().isA("mesh"))
                 add("instObjGroups", "iog", "TdataCompound", true);
+            // Maya can set these; Lila fixes them when it makes the lattice, so setting raises unsupported.
+            if (n.type().isA("lattice"))
+                for (const char* axis : {"s", "t", "u"})
+                {
+                    add(std::format("{}Divisions", axis).c_str(), std::format("{}d", axis).c_str(), "short");
+                    out.back().writable = true;
+                }
             if (n.type().isA("curve"))
             {
                 add("cached", "cc", "nurbsCurve");
@@ -456,7 +546,51 @@ void addDerived(std::vector<AttrInfo>& out, const Obj& o, const Node& n)
         vec("boundingBoxSize", "bbsi", {"boundingBoxSizeX", "boundingBoxSizeY", "boundingBoxSizeZ"}, {"bbsx", "bbsy", "bbsz"}, "boundingBox");
         vec("center", "c", {"boundingBoxCenterX", "boundingBoxCenterY", "boundingBoxCenterZ"}, {"bcx", "bcy", "bcz"});
         if (!o.shape)
+        {
             vec("shear", "sh", {"shearXY", "shearXZ", "shearYZ"}, {"shxy", "shxz", "shyz"});
+            // Maya's shear is writable. Lila's transforms have none, so only zero can be set.
+            for (auto it = out.end() - 4; it != out.end(); ++it)
+                it->writable = true;
+        }
+    }
+    // Maya's angleBetween gives the axis with the angle, as one compound.
+    if (n.type().registered().name == "angleBetween")
+    {
+        AttrInfo aa;
+        aa.name = aa.shortName = "axisAngle";
+        aa.type = "TdataCompound";
+        aa.kind = AttrKind::Compound;
+        aa.writable = false;
+        aa.children = {"axis", "angle"};
+        out.push_back(aa);
+        vec("axis", "axis", {"axisX", "axisY", "axisZ"}, {"axisX", "axisY", "axisZ"}, "axisAngle");
+    }
+    // A deformer's weight map, as Maya's weightList[geometry].weights[point]; Lila's deformers each have one geometry. A
+    // skinCluster's is weightList[vertex].weights[influence].
+    if (scene::deformers::isDeformer(n) || n.type().registered().name == "skinCluster")
+    {
+        AttrInfo list;
+        list.name = "weightList";
+        list.shortName = "wl";
+        list.type = "TdataCompound";
+        list.kind = AttrKind::Compound;
+        list.multi = true;
+        list.children = {"weights"};
+        out.push_back(list);
+        AttrInfo w;
+        w.name = "weights";
+        w.shortName = "w";
+        w.type = "float";
+        w.kind = AttrKind::Derived;
+        w.multi = true;
+        w.parent = "weightList";
+        out.push_back(w);
+    }
+    // Lila's cluster deforms by the handle's world matrix, which is Maya's relative off; only that can be set.
+    if (n.type().registered().name == "softMod" && typeOf(o) == "cluster")
+    {
+        add("relative", "rel", "bool");
+        out.back().writable = true;
     }
     if (n.type().registered().name == "curveInfo")
     {
@@ -609,6 +743,21 @@ const Table& tableOf(const Obj& o)
             }
             out.push_back(std::move(weights));
         }
+        if (n->type().registered().name == "skinCluster")
+            for (const auto& [name, shortName, type, attr] :
+                 {std::tuple{"matrix", "ma", "matrix", int(scene::SkinInfluenceNode::kMatrix)},
+                  std::tuple{"bindPreMatrix", "pm", "matrix", int(scene::SkinInfluenceNode::kBindPreMatrix)},
+                  std::tuple{"lockWeights", "lw", "bool", int(scene::SkinInfluenceNode::kLockWeights)}})
+            {
+                AttrInfo a;
+                a.name = name;
+                a.shortName = shortName;
+                a.type = type;
+                a.kind = AttrKind::Derived;
+                a.multi = true;
+                a.influenceAttr = attr;
+                out.push_back(std::move(a));
+            }
         addDerived(out, o, *n);
         // Added compounds exist only by name; their children are attributes of their own.
         const json& attrs = meta(o.id).value("attrs", json::object());
@@ -810,8 +959,133 @@ json curveArrays(const Plug& p)
     return p.element >= 0 ? (size_t(p.element) < out.size() ? json(out[size_t(p.element)]) : json(0.0)) : out;
 }
 
+/** The nodes with a type of their own (helpers, Maya-made nodes, nodes with added attrs), found again after each edit. */
+std::vector<NodeId> userTypedNodes()
+{
+    static uint64_t structure = 0, version = 0;
+    static const Graph* of = nullptr;
+    static std::vector<NodeId> cached;
+    Graph& g = graph();
+    if (&g != of || g.structure() != structure || g.editVersion() != version)
+    {
+        cached.clear();
+        for (NodeId id : g.nodes())
+            if (const Node* n = g.node(id); n && n->type().userOf)
+                cached.push_back(id);
+        of = &g;
+        structure = g.structure();
+        version = g.editVersion();
+    }
+    return cached;
+}
+
+bool skinObject(const Obj& o)
+{
+    return o.builtin < 0 && graph().node(o.id) && graph().node(o.id)->type().registered().name == "skinCluster";
+}
+
+bool isDeformerWeights(const Plug& p)
+{
+    return p.info.kind == AttrKind::Derived && p.info.name == "weights" && p.info.parent == "weightList" && !skinObject(p.obj);
+}
+
+bool skinWeightsPlug(const Plug& p)
+{
+    return p.info.kind == AttrKind::Derived && p.info.name == "weights" && p.info.parent == "weightList" && skinObject(p.obj);
+}
+
+/** A skinCluster's weights at the current edit, read once for the many per-vertex plugs a loop reads. */
+const scene::WeightTable& skinTable(NodeId id)
+{
+    static NodeId cachedId = kNoNode;
+    static uint64_t cachedVersion = 0;
+    static scene::WeightTable cached;
+    Graph& g = graph();
+    if (id != cachedId || g.editVersion() != cachedVersion)
+    {
+        cached = scene::skin::table(g, id);
+        cachedId = id;
+        cachedVersion = g.editVersion();
+    }
+    return cached;
+}
+
+std::vector<int> skinIndices(const Plug& p)
+{
+    std::vector<int> out;
+    const scene::WeightTable& t = skinTable(p.obj.id);
+    if (p.info.outer < 0)
+    {
+        for (size_t v = 0; v < t.points.size(); ++v)
+            out.push_back(int(v));
+        return out;
+    }
+    if (size_t(p.info.outer) < t.points.size())
+        for (const auto& [inf, w] : t.points[size_t(p.info.outer)])
+            if (w != 0.0f)
+                out.push_back(int(inf));
+    std::ranges::sort(out);
+    return out;
+}
+
+json skinWeights(const Plug& p)
+{
+    if (p.info.outer < 0)
+        throw Unsupported(std::format("'{}' as a whole: name weightList[vertex].weights", plugName(p)));
+    const scene::WeightTable& t = skinTable(p.obj.id);
+    if (size_t(p.info.outer) >= t.points.size())
+        throw CommandError(std::format("No object matches name: {}", plugName(p)));
+    std::map<int, double> row;
+    for (const auto& [inf, w] : t.points[size_t(p.info.outer)])
+        if (w != 0.0f)
+            row[int(inf)] = double(w);
+    if (p.element >= 0)
+        return row.contains(p.element) ? row[p.element] : 0.0;
+    json values = json::array();
+    for (const auto& [inf, w] : row)
+        values.push_back(w);
+    return json::array({tuple(std::move(values))});
+}
+
+void setSkinWeight(const Plug& p, const json& value)
+{
+    json v = value;
+    while (v.is_array() && v.size() == 1)
+        v = json(v[0]);
+    if (p.info.outer < 0 || p.element < 0 || !v.is_number())
+        throw Unsupported(std::format("setting '{}' other than one weight at a time", plugName(p)));
+    const std::vector<scene::skin::Influence> infs = scene::skin::influences(graph(), p.obj.id);
+    if (std::ranges::none_of(infs, [&](const scene::skin::Influence& i) { return int(i.index) == p.element; }))
+        throw CommandError(std::format("setAttr: {} has no influence {}", nameOf(p.obj), p.element));
+    scene::WeightTable t = scene::skin::table(graph(), p.obj.id);
+    if (size_t(p.info.outer) >= t.points.size())
+        throw CommandError(std::format("No object matches name: {}", plugName(p)));
+    t.set(uint32_t(p.info.outer), uint32_t(p.element), float(v.get<double>()));
+    scene::skin::setWeights(graph(), p.obj.id, t);
+}
+
+/** A deformer's weight map at the current edit, read once for the many single-point plugs a range reads. */
+const std::vector<float>& deformerWeights(NodeId id)
+{
+    static NodeId cachedId = kNoNode;
+    static uint64_t cachedVersion = 0;
+    static std::vector<float> cached;
+    Graph& g = graph();
+    g.evaluate();
+    if (id != cachedId || g.editVersion() != cachedVersion)
+    {
+        const scene::MeshPtr in = std::get<scene::MeshPtr>(g.value({id, scene::DeformerNode::kInMesh, -1}));
+        cached = scene::deformers::pointWeights(g, id, in ? in->pointCapacity() : 0);
+        cachedId = id;
+        cachedVersion = g.editVersion();
+    }
+    return cached;
+}
+
 json derived(const Plug& p)
 {
+    if (p.info.influenceAttr >= 0)
+        throw Unsupported(std::format("attribute '{}' as a whole: name an element", plugName(p)));
     const std::string& name = p.info.parent.empty() || p.info.comp < 0 ? p.info.name : p.info.parent;
     const auto vec = [&](const glm::dvec3& v) -> json { return p.info.comp < 0 ? json::array({tuple(vecJson(v))}) : json(v[p.info.comp]); };
     if (p.obj.builtin >= 0)
@@ -824,6 +1098,23 @@ json derived(const Plug& p)
         throw Unsupported(std::format("attribute '{}.{}'", b, name));
     }
     const NodeId id = p.obj.id;
+    if (name == "relative")
+        return false;
+    if (skinWeightsPlug(p))
+        return skinWeights(p);
+    if (isDeformerWeights(p))
+    {
+        const std::vector<float>& w = deformerWeights(id);
+        if (p.element < 0)
+            return json(w);
+        return size_t(p.element) < w.size() ? json(double(w[size_t(p.element)])) : json(1.0);
+    }
+    if (name == "sDivisions" || name == "tDivisions" || name == "uDivisions")
+    {
+        if (const std::optional<std::array<int, 3>> n = latticeDivisions(p.obj))
+            return (*n)[name[0] == 's' ? 0 : name[0] == 't' ? 1 : 2];
+        throw Unsupported(std::format("'{}' of a lattice that deforms nothing", plugName(p)));
+    }
     if (name == "knots" || name == "controlPoints")
         return curveArrays(p);
     if (name == "worldMatrix")
@@ -850,6 +1141,15 @@ json derived(const Plug& p)
         return vec(bounds(p, 3));
     if (name == "shear")
         return vec(glm::dvec3(0.0));
+    if (name == "axis")
+    {
+        const Node& n = *graph().node(id);
+        graph().evaluate();
+        const glm::dvec3 a = std::get<glm::dvec3>(n.value(n.type().attrIndex("a")));
+        const glm::dvec3 b = std::get<glm::dvec3>(n.value(n.type().attrIndex("b")));
+        const glm::dvec3 c = glm::cross(a, b);
+        return vec(glm::length(c) > 1e-12 ? glm::normalize(c) : glm::dvec3(0.0));
+    }
     if (name == "visibility")
         return true;
     if (name == "outColor")
@@ -907,7 +1207,7 @@ PlugRef derivedSource(const Plug& p)
     if (name != "worldInverseMatrix" && name != "inverseMatrix" && !parentSide)
         throw Unsupported(std::format("connecting from '{}'", plugName(p)));
     const std::string role = p.obj.shape && parentSide ? "worldInverseMatrix" : name;
-    for (NodeId h : g.nodes())
+    for (NodeId h : userTypedNodes())
         if (g.node(h)->type().userOf && meta(h).value("helper", "") == role && ownerOf(h) == id)
             return {h, g.node(h)->type().attrIndex("outputMatrix")};
     const NodeId h = makeHelper("inverseMatrix", g.node(id)->name() + "_" + role, role, kNoNode);
@@ -1070,12 +1370,38 @@ std::optional<Plug> linkTarget(const Node& owner, const LinkData& link)
     return Plug{o, *info, index};
 }
 
+/** The skinCluster element plug an influence node's attr stands for. */
+std::optional<Plug> influencePlug(NodeId link, int attr)
+{
+    Graph& g = graph();
+    NodeId skin = link;
+    for (int guard = 0; guard < 100000 && skin != kNoNode && g.node(skin)->type().registered().name == "skinInfluence"; ++guard)
+    {
+        const std::vector<PlugRef> next = g.destinations({skin, scene::SkinInfluenceNode::kLink});
+        skin = next.empty() ? kNoNode : next.front().node;
+    }
+    if (skin == kNoNode || g.node(skin)->type().registered().name != "skinCluster")
+        return std::nullopt;
+    for (const AttrInfo& a : tableOf({skin}).attrs)
+        if (a.influenceAttr == attr)
+        {
+            Plug p{{skin}, a, int(g.node(link)->as<int64_t>(scene::SkinInfluenceNode::kIndex))};
+            p.info.kind = AttrKind::Lila;
+            p.info.attr = attr;
+            p.info.holder = link;
+            return p;
+        }
+    return std::nullopt;
+}
+
 /** The Maya plug a Lila plug is, or nothing for plugs scripts never see. */
 std::optional<Plug> fromRef(const PlugRef& r)
 {
     const Node* n = graph().node(r.node);
     if (!n)
         return std::nullopt;
+    if (n->type().registered().name == "skinInfluence")
+        return influencePlug(r.node, r.attr);
     if (scene::morphs::isTarget(*n))
     {
         const NodeId morph = scene::morphs::morphOf(graph(), r.node);
@@ -1096,6 +1422,14 @@ std::optional<Plug> fromRef(const PlugRef& r)
                 const bool lone = a.multi && !(n->type().attrs[size_t(r.attr)].flags & scene::AttrArray);
                 return Plug{o, a, lone ? 0 : r.element};
             }
+    }
+    // A shape-only node's own matrices are its shape's, which Maya computes from its transform's.
+    if (isShapeOnly(*n) && r.attr >= 0 && n->type().isA("transform"))
+    {
+        const std::string& name = n->type().attrs[size_t(r.attr)].name;
+        if (name == "worldMatrix" || name == "matrix" || name == "parentMatrix")
+            if (const AttrInfo* a = infoOf({r.node, true}, name))
+                return Plug{{r.node, true}, *a, a->multi ? 0 : -1};
     }
     return std::nullopt;
 }
@@ -1124,7 +1458,7 @@ std::optional<Plug> seeThroughSource(const PlugRef& src)
 std::vector<Plug> seeThroughDestinations(const PlugRef& dst)
 {
     std::vector<Plug> out;
-    if (!isHelper(dst.node) || scene::morphs::isTarget(*graph().node(dst.node)))
+    if (!isHelper(dst.node) || scene::morphs::isTarget(*graph().node(dst.node)) || graph().node(dst.node)->type().registered().name == "skinInfluence")
     {
         if (std::optional<Plug> p = fromRef(dst))
             out.push_back(*p);
@@ -1183,7 +1517,7 @@ std::vector<Plug> shadingGroupsOf(const Obj& shape)
         const std::vector<NodeId> found = i < names.size() && !names[i].empty() ? g.findAll(names[i]) : std::vector<NodeId>();
         bool listed = false;
         for (NodeId m : found)
-            for (NodeId n : g.nodes())
+            for (NodeId n : userTypedNodes())
                 if (g.node(n)->type().userOf && meta(n).value("type", "") == "shadingEngine")
                     if (const AttrInfo* ss = infoOf({n}, "surfaceShader"))
                         if (const std::optional<Plug> s = sourceOf({{n}, *ss, -1}); s && s->obj.id == m)
@@ -1207,6 +1541,21 @@ std::string quoteError(const Plug& p)
 } // namespace
 
 using namespace plugs;
+
+bool isSkinCluster(const Obj& o)
+{
+    return skinObject(o);
+}
+
+bool isSkinWeights(const Plug& p)
+{
+    return skinWeightsPlug(p);
+}
+
+std::vector<int> skinWeightIndices(const Plug& p)
+{
+    return skinIndices(p);
+}
 
 PlugRef Plug::ref() const
 {
@@ -1239,6 +1588,58 @@ namespace plugs
 {
 std::optional<Plug> parsePlug(const Obj& o, std::string_view part)
 {
+    // weightList[g].weights[i]: Lila's deformers deform one geometry, index 0.
+    if (part.starts_with("weightList[") || part.starts_with("wl["))
+        if (const AttrInfo* w = [&]() -> const AttrInfo* {
+                for (const AttrInfo& a : tableOf(o).attrs)
+                    if (a.kind == AttrKind::Derived && a.name == "weights" && a.parent == "weightList")
+                        return &a;
+                return nullptr;
+            }())
+        {
+            const size_t open = part.find('['), close = part.find(']');
+            const std::string_view geometry = part.substr(open + 1, close - open - 1);
+            const bool skin = skinObject(o);
+            if (geometry.empty() || geometry.find_first_not_of("0123456789") != std::string_view::npos || (!skin && geometry != "0"))
+                return std::nullopt;
+            std::string_view rest = part.substr(close + 1);
+            if (rest.empty())
+            {
+                if (!skin)
+                    return std::nullopt;
+                for (const AttrInfo& a : tableOf(o).attrs)
+                    if (a.name == "weightList")
+                        return Plug{o, a, std::atoi(std::string(geometry).c_str())};
+                return std::nullopt;
+            }
+            if (!rest.starts_with(".weights") && !rest.starts_with(".w"))
+                return std::nullopt;
+            rest.remove_prefix(rest.starts_with(".weights") ? 8 : 2);
+            int index = -1;
+            if (!rest.empty())
+            {
+                if (rest.front() != '[' || rest.back() != ']')
+                    return std::nullopt;
+                const std::string inner(rest.substr(1, rest.size() - 2));
+                if (inner.empty() || inner.find_first_not_of("0123456789") != std::string::npos)
+                    return std::nullopt;
+                index = std::atoi(inner.c_str());
+            }
+            Plug found{o, *w, index};
+            if (skin)
+                found.info.outer = std::atoi(std::string(geometry).c_str());
+            return found;
+        }
+    // An alias stands for the plug aliasAttr gave it to.
+    if (o.builtin < 0 && graph().node(o.id))
+    {
+        const size_t cut = part.find_first_of(".[");
+        const std::string_view head = part.substr(0, cut);
+        const json aliases = meta(o.id).value("alias", json::object());
+        for (const auto& [path, alias] : aliases.items())
+            if (alias.is_string() && alias.get<std::string>() == head && (cut == std::string_view::npos || part[cut] == '.'))
+                return parsePlug(o, path + std::string(cut == std::string_view::npos ? std::string_view() : part.substr(cut)));
+    }
     Plug p{o, {}, -1};
     bool any = false;
     std::string group;
@@ -1258,6 +1659,20 @@ std::optional<Plug> parsePlug(const Obj& o, std::string_view part)
             index = std::atoi(inner.c_str());
             seg.resize(open);
         }
+        if (!any && index >= 0)
+            if (const AttrInfo* m = infoOf(o, seg); m && m->influenceAttr >= 0)
+            {
+                for (const scene::skin::Influence& inf : scene::skin::influences(graph(), o.id))
+                    if (int(inf.index) == index)
+                        if (std::optional<Plug> q = influencePlug(inf.link, m->influenceAttr))
+                        {
+                            p = *q;
+                            any = true;
+                        }
+                if (!any)
+                    return std::nullopt;
+                continue;
+            }
         if (!any && index >= 0 && (seg == "w" || seg == "weight"))
             if (const AttrInfo* w = infoOf(o, "weight"); w && w->kind == AttrKind::Compound && w->multi && size_t(index) < w->children.size())
             {
@@ -1319,6 +1734,17 @@ Plug plug(std::string_view path)
         throw CommandError(std::format("More than one object matches name: {}", node));
     if (std::optional<Plug> p = tryPlug(path))
         return *p;
+    // Maya's default cameras and shaders have no Lila node behind them to hold their attributes.
+    if (found.size() == 1 && found[0].builtin >= 0)
+        throw Unsupported(std::format("'{}' of Maya's default node '{}'", part.substr(0, part.find_first_of(".[")), node));
+    // A cluster on a curve is the curve's own controls: it has no envelope or weights to read or set.
+    if (found.size() == 1 && found[0].builtin < 0 && meta(found[0].id).value("type", "") == "cluster" &&
+        graph().node(found[0].id)->type().registered().name != "softMod")
+    {
+        const std::string attr = std::string(part.substr(0, part.find_first_of(".[")));
+        if (attr == "envelope" || attr == "en" || attr == "weightList" || attr == "wl" || attr == "weights" || attr == "w")
+            throw Unsupported(std::format("{} on a cluster of a curve", attr));
+    }
     throw CommandError(std::format("No object matches name: {}", path));
 }
 
@@ -1338,6 +1764,8 @@ std::string attrPath(const Plug& p)
         return p.info.name.substr(0, dot) + index + p.info.name.substr(dot);
     if (p.info.comp >= 0 && p.element >= 0)
         return p.info.parent + index + "." + p.info.name;
+    if (p.info.parent == "weightList")
+        return std::format("weightList[{}].weights", std::max(p.info.outer, 0)) + index;
     return p.info.name + index;
 }
 
@@ -1366,7 +1794,16 @@ json getValue(const Plug& p)
     {
     case AttrKind::Message:
     case AttrKind::Link: throw CommandError("Message attributes have no data values.");
-    case AttrKind::Compound: return compound();
+    case AttrKind::Compound:
+        // A skinCluster's weightList[v] is its weights there.
+        if (p.info.name == "weightList" && skinObject(p.obj))
+        {
+            Plug weights = childPlug(p, "weights");
+            weights.info.outer = p.element;
+            weights.element = -1;
+            return skinWeights(weights);
+        }
+        return compound();
     case AttrKind::Derived: return derived(p);
     case AttrKind::Extra:
         if (p.info.attr < 0)
@@ -1404,7 +1841,15 @@ json getValue(const Plug& p)
             return std::get<glm::dvec3>(value)[r.component];
         return fromLila(value, p.info.type);
     }
-    return fromLila(g.value(r), p.info.type);
+    const PlugValue value = g.value(r);
+    if (const RenumberRow* row = renumberedOf(*g.node(r.node), d.name))
+        if (const int64_t* v = std::get_if<int64_t>(&value); v && *v >= 0)
+        {
+            if (size_t(*v) >= row->maya.size())
+                throw Unsupported(std::format("'{}' set to a value Maya doesn't have", plugName(p)));
+            return row->maya[size_t(*v)];
+        }
+    return fromLila(value, p.info.type);
 }
 
 PlugRef ensureRef(const Plug& p)
@@ -1522,13 +1967,49 @@ void setValue(const Plug& p, const json& value)
         }
         if (!p.info.writable)
             throw CommandError(std::format("setAttr: The attribute {} cannot be modified", quoteError(p)));
+        if (p.info.name.starts_with("shear"))
+        {
+            json v = value;
+            while (v.is_array() && v.size() == 1)
+                v = json(v[0]);
+            if (v.is_object() && v.contains("__tuple__"))
+                v = json(v["__tuple__"]);
+            const auto zero = [](const json& x) { return x.is_number() && x.get<double>() == 0.0; };
+            if (zero(v) || (v.is_array() && std::ranges::all_of(v, zero)))
+                return;
+            throw Unsupported("shear on a transform");
+        }
+        if (skinWeightsPlug(p))
+        {
+            setSkinWeight(p, value);
+            return;
+        }
+        if (isDeformerWeights(p))
+        {
+            json v = value;
+            while (v.is_array() && v.size() == 1)
+                v = json(v[0]);
+            if (p.element < 0 || !v.is_number())
+                throw Unsupported(std::format("setting '{}' other than one point at a time", plugName(p)));
+            ops::execute("setDeformerWeights", {{"args", {graph().path(p.obj.id)}}, {"points", {p.element}}, {"value", v.get<double>()}});
+            return;
+        }
+        if (p.info.name == "relative")
+        {
+            json v = value;
+            while (v.is_array() && v.size() == 1)
+                v = json(v[0]);
+            if ((v.is_boolean() && !v.get<bool>()) || (v.is_number() && v.get<double>() == 0.0))
+                return;
+            throw Unsupported("a relative cluster");
+        }
         throw Unsupported(std::format("setting '{}'", plugName(p)));
     default: break;
     }
     if (isLocked(p))
         throw CommandError(std::format("setAttr: The attribute {} is locked or connected and cannot be modified.", quoteError(p)));
     // An animated channel takes the value until the time changes (or a key, with Auto Key on).
-    if (const std::optional<Plug> src = sourceOf(p); src && (!isOfType(src->obj, "animCurve") || (typeOf(src->obj).starts_with("animCurveU") && typeOf(src->obj) != "animCurveTU")))
+    if (const std::optional<Plug> src = sourceOf(p); src && !posable(src->obj))
         throw CommandError(std::format("setAttr: The attribute {} is locked or connected and cannot be modified.", quoteError(p)));
     if (p.info.kind == AttrKind::Extra)
     {
@@ -1595,6 +2076,20 @@ void setValue(const Plug& p, const json& value)
         g.setValue(whole, vec);
         return;
     }
+    if (const RenumberRow* row = renumberedOf(*g.node(r.node), def.name))
+    {
+        const int64_t maya = std::get<int64_t>(toLila(def, -1, value));
+        const auto at = std::ranges::find(row->maya, int(maya));
+        if (at == row->maya.end())
+        {
+            const bool mayas = maya >= 0 && (row->names.empty() ? maya < row->mayaValues : size_t(maya) < row->names.size() && !row->names[size_t(maya)].empty());
+            if (mayas)
+                throw Unsupported(std::format("'{}' value {}", plugName(p), maya));
+            throw CommandError(std::format("setAttr: {} has no value {}", quoteError(p), maya));
+        }
+        g.setValue(r, int64_t(at - row->maya.begin()));
+        return;
+    }
     g.setValue(r, toLila(def, r.component, value));
 }
 
@@ -1634,11 +2129,16 @@ void setShown(const Plug& p, std::optional<bool> keyable, std::optional<bool> ch
     const bool k = keyable.value_or(now.keyable);
     const bool c = channelBox.value_or(now.channelBox);
     json shownMap = meta(p.obj.id).value("shown", json::object());
-    shownMap[p.info.name] = k ? 2 : c ? 1 : 0;
+    shownMap[p.info.name] = (k ? 2 : 0) | (c ? 1 : 0);
     setMeta(p.obj.id, "shown", shownMap);
 }
 
 // ------------------------------------------------------------------------------------------------ connections
+
+bool posable(const Obj& src)
+{
+    return isOfType(src, "animCurve") && !(typeOf(src).starts_with("animCurveU") && typeOf(src) != "animCurveTU");
+}
 
 std::optional<Plug> sourceOf(const Plug& p)
 {
@@ -1711,6 +2211,13 @@ std::vector<Connection> incomingOf(const Obj& o)
             if (const std::optional<PlugRef> src = g.source({a.holder, a.attr}))
                 if (std::optional<Plug> s = seeThroughSource(*src))
                     out.push_back({*s, {o, a, -1}});
+    if (g.node(o.id)->type().registered().name == "skinCluster")
+        for (const scene::skin::Influence& inf : scene::skin::influences(g, o.id))
+            for (int attr : {int(scene::SkinInfluenceNode::kMatrix), int(scene::SkinInfluenceNode::kBindPreMatrix), int(scene::SkinInfluenceNode::kLockWeights)})
+                if (const std::optional<PlugRef> src = g.source({inf.link, attr}))
+                    if (std::optional<Plug> s = seeThroughSource(*src))
+                        if (std::optional<Plug> d = influencePlug(inf.link, attr))
+                            out.push_back({*s, *d});
     for (const AttrInfo& a : tableOf(o).attrs)
         if (a.kind == AttrKind::Link)
             for (const auto& [index, link] : linksOf({o, a, -1}))
@@ -1732,7 +2239,8 @@ std::vector<Connection> outgoingOf(const Obj& o)
     for (const auto& [dst, src] : g.outgoing(o.id))
     {
         // Helpers computing this node's matrices are listed below as the plugs they stand for.
-        if (isHelper(dst.node) && meta(dst.node).value("helper", "") != "pack" && !scene::morphs::isTarget(*g.node(dst.node)))
+        if (isHelper(dst.node) && meta(dst.node).value("helper", "") != "pack" && !scene::morphs::isTarget(*g.node(dst.node)) &&
+            g.node(dst.node)->type().registered().name != "skinInfluence")
             continue;
         std::optional<Plug> s = fromRef(src);
         // A child's matrix inputs read the parent's world matrix directly.
@@ -1742,7 +2250,7 @@ std::vector<Connection> outgoingOf(const Obj& o)
     if (o.shape && g.node(o.id)->type().isA("mesh"))
         for (const Plug& sg : shadingGroupsOf(o))
             out.push_back({{o, *infoOf(o, "instObjGroups"), 0}, sg});
-    for (NodeId h : g.nodes())
+    for (NodeId h : userTypedNodes())
     {
         const Node* n = g.node(h);
         if (!n->type().userOf)
@@ -1828,6 +2336,9 @@ std::string connectPlugs(const Plug& src, const Plug& dst, bool force)
         splitShape(dst.obj.id);
         to = {dst.obj, *infoOf(dst.obj, "visibility"), -1};
     }
+    // Computed plugs that take a set value (shear, a deformer's weights) have nothing to connect into.
+    if (to.info.kind == AttrKind::Derived)
+        throw Unsupported(std::format("connecting into '{}'", plugName(to)));
     if (to.info.kind == AttrKind::Extra)
     {
         if (to.info.name == "inheritsTransform")
@@ -1940,7 +2451,7 @@ bool disconnectPlugs(const Plug& src, const Plug& dst)
 void refreshParentHelpers(NodeId id)
 {
     Graph& g = graph();
-    for (NodeId h : g.nodes())
+    for (NodeId h : userTypedNodes())
     {
         const Node* n = g.node(h);
         if (!n->type().userOf || !meta(h).contains("helper") || ownerOf(h) != id)
@@ -2049,6 +2560,16 @@ void registerPlugKinds()
         t.name = "mayaNode";
         t.doc = "A node Maya scripts keep data and connections on (network, controller, file), named by its Maya type.";
         t.create = [] { return std::make_unique<Node>(); };
+        scene::types::registerType(std::move(t));
+    }
+    if (!scene::types::find("mayaShape"))
+    {
+        scene::NodeType t;
+        t.name = "mayaShape";
+        t.base = scene::types::find("transform");
+        t.dag = true;
+        t.doc = "A Maya shape Lila has no equivalent of (renderSphere, baseLattice), kept for the data and connections scripts put on it. It draws nothing.";
+        t.create = [] { return std::make_unique<scene::Transform>(); };
         scene::types::registerType(std::move(t));
     }
 }

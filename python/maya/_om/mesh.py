@@ -408,15 +408,21 @@ class MFnMesh(MFnDagNode):
         return _ints(self._ns, np.bincount(f, minlength=topo.faces)), _ints(self._ns, (t - topo.offsets[f][:, None]).reshape(-1))
 
     def getPolygonTriangleVertices(self, f, tri):
+        self._face(f)
         t, faces = self._tris()
         mine = t[faces == f]
+        if not 0 <= tri < len(mine):
+            raise IndexError("(kInvalidParameter): Argument is out of range")
         return tuple(self._t.corners[mine[tri]].tolist())
 
     def onBoundary(self, f):
+        self._face(f)
         t = self._t
         return any(t.edge_on_boundary(e) for e in t.face_edges(f))
 
     def isEdgeSmooth(self, e):
+        if not 0 <= e < len(self._t.edges):
+            raise IndexError("(kInvalidParameter): Argument is out of range")
         t = self._t
         corners = [c for f in t.edge_faces(e) for c in range(int(t.offsets[f]), int(t.offsets[f + 1]))]
         n = self._s.normals()
@@ -483,12 +489,17 @@ class MFnMesh(MFnDagNode):
         return rows(self._ns, "MFloatVector", self._vectors(n, space))
 
     def getVertexNormal(self, v, angleWeighted, space=2):
+        if not 0 <= v < len(self._s.points()):
+            raise IndexError("(kInvalidParameter): Argument is out of range")
         n = geom.vertex_normal(self._t, self._s.points(), v, angleWeighted)[None]
         return vec(self._ns, "MVector", self._vectors(n, space)[0])
 
     def isNormalLocked(self, normal_id):
         ids = self._unique_normals()[2]
-        c = int(np.nonzero(ids == normal_id)[0][0])
+        found = np.nonzero(ids == normal_id)[0]
+        if not len(found):
+            raise IndexError("(kInvalidParameter): Argument is out of range")
+        c = int(found[0])
         return self._corner_locked(c)
 
     def _corner_locked(self, c):
@@ -561,11 +572,13 @@ class MFnMesh(MFnDagNode):
         return vec(self._ns, "MVector", self._directions(t, space)[0])
 
     def getFaceVertexTangents(self, f, space=2, uvSet=""):
+        self._face(f)
         t = self._t
         got = self._s.tangents(uvSet or self._s.current_uv_set())[t.offsets[f] : t.offsets[f + 1], :3]
         return rows(self._ns, "MFloatVector", self._directions(got, space))
 
     def getFaceVertexBinormals(self, f, space=2, uvSet=""):
+        self._face(f)
         t = self._t
         return self.getBinormals(space, uvSet)[int(t.offsets[f]) : int(t.offsets[f + 1])]
 
@@ -651,6 +664,7 @@ class MFnMesh(MFnDagNode):
         return dst
 
     def getFaceUVSetNames(self, f):
+        self._face(f)
         return [n for n in self.getUVSetNames() if np.isfinite(self._s.uvs(n)[int(self._t.offsets[f])]).all()]
 
     def setUVs(self, u, v, uvSet=""):
@@ -949,7 +963,11 @@ class MFnMesh(MFnDagNode):
         if up:
             short |= {up[0], strings(cmds.ls(up[0]))[0]}
         out = []
-        for sg in strings(cmds.ls(type="shadingEngine")):
+        # ls leaves Maya's default nodes out, and the default shading group is one.
+        groups = strings(cmds.ls(type="shadingEngine"))
+        if "initialShadingGroup" not in groups and cmds.objExists("initialShadingGroup"):
+            groups.insert(0, "initialShadingGroup")
+        for sg in groups:
             faces, whole = [], False
             for m in strings(cmds.sets(sg, query=True)):
                 node, _, part = m.partition(".")

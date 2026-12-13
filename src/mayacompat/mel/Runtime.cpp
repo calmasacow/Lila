@@ -53,13 +53,15 @@ std::string located(const std::string& file, int line, const std::string& messag
 }
 
 /** Outermost entry from C++ or Python: gives errors their location, and ends with the printing and the deferred work. */
-template <class F> json entry(F f)
+template <class F> json entry(F f, Type* type = nullptr)
 {
     Runtime& rt = runtime();
     Value v;
     try
     {
         v = f();
+        if (type)
+            *type = v.type();
     }
     catch (...)
     {
@@ -406,6 +408,15 @@ std::filesystem::path findScript(const std::string& name)
 json eval(const std::string& source, const std::string& filename)
 {
     return entry([&] { return runSource(source, filename); });
+}
+
+json evalTyped(const std::string& source, std::string& type)
+{
+    static const char* const names[] = {"", "int", "float", "string", "vector", "matrix", "int[]", "float[]", "string[]", "vector[]"};
+    Type t = Type::None;
+    json out = entry([&] { return runSource(source, ""); }, &t);
+    type = names[size_t(t)];
+    return out;
 }
 
 void check(const std::string& source, const std::string& filename)

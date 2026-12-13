@@ -1,6 +1,7 @@
 """The MMessage family, over cmds.scriptJob and the om_callback primitives. A callback's last argument is its client data."""
 
 import itertools
+import re
 import time
 import traceback
 
@@ -47,6 +48,9 @@ def _job(make, **flags):
     token = next(_ids)
     key, value = next(iter(flags.items()))
     job = cmds.scriptJob(**{key: [value, make(token)]})
+    from maya._commands import system
+
+    system.hide_job(job)
 
     def remove():
         if cmds.scriptJob(exists=job):
@@ -61,7 +65,7 @@ class MMessage(Api):
 
     @classmethod
     def removeCallback(cls, token):
-        MCommandMessage._listeners.pop(token, None)
+        MCommandMessage._forget(int(token))
         held = _live.pop(int(token), None)
         if held is None:
             raise RuntimeError("(kInvalidParameter): No such callback")
@@ -359,12 +363,36 @@ class MCommandMessage(MMessage):
     addCommandCallback = classmethod(lambda cls, *a: _no("MCommandMessage.addCommandCallback"))
     _listeners = {}
 
+    _log = None
+
     @classmethod
     def addCommandOutputCallback(cls, fn, clientData=None):
-        """fn(text, kind, data) for the errors MEL raises."""
+        """fn(text, kind, data) for what scripts print and warn, and the errors MEL raises."""
         token = _prim_callback("scene:CommandOutput", lambda t: lambda *a: None)
         cls._listeners[token] = (fn, clientData)
+        if cls._log is None:
+            cls._log = prim("log_listen")(cls._heard)
         return token
+
+    @classmethod
+    def _forget(cls, token):
+        cls._listeners.pop(token, None)
+        if not cls._listeners and cls._log is not None:
+            prim("log_unlisten")(cls._log)
+            cls._log = None
+
+    @classmethod
+    def _heard(cls, level, text):
+        kind = {_lila.LOG_INFO: cls.kInfo, _lila.LOG_OUTPUT: cls.kInfo, _lila.LOG_WARNING: cls.kWarning}.get(level)
+        if kind is None:
+            return
+        # The layer's warnings read "# Warning: text #"; the callback hears the text.
+        text = text.rstrip("\n")
+        if not text:
+            return
+        m = re.fullmatch(r"# Warning: (.*) #", text, re.S)
+        for token, (fn, data) in list(cls._listeners.items()):
+            _call(token, fn, m.group(1) if m else text, kind, data)
 
     @classmethod
     def _error(cls, text):

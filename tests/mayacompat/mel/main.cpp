@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 
 #include "mayacompat/Commands.h"
+#include "mayacompat/MayaCompat.h"
 
 // The interpreter is tested on the command table alone, with commands of the tests' own.
 namespace lila::mayacompat
@@ -14,6 +15,8 @@ void registerAnimCommands() {}
 void registerRigCommands() {}
 void registerGeometryCommands() {}
 void registerSystemCommands() {}
+void beginCall() {}
+std::vector<std::pair<std::string, std::string>> endCall() { return {}; }
 } // namespace lila::mayacompat
 
 int main(int argc, char** argv)

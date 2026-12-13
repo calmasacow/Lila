@@ -6,9 +6,9 @@ from maya._om.core import unsupported
 _om.publish(globals(), 1, "mpx")
 
 
-def asMPxPtr(obj):
-    raise unsupported("OpenMayaMPx.asMPxPtr")
+asMPxPtr = _om.plugins.as_mpx_ptr
 
 
-asHashable = asMPxPtr
+def asHashable(obj):
+    raise unsupported("OpenMayaMPx.asHashable")
 __getattr__ = _om.missing("OpenMayaMPx")

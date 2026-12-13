@@ -86,7 +86,8 @@ json reportJson(const Graph& g, const ImportResult& r)
             {"lightingChannels", r.lightingChannels},
             {"skipped", r.skipped},         {"warnings", r.warnings},          {"format", r.format},
             {"version", r.version},         {"upAxis", r.upAxis},              {"unitCm", r.unitCm},
-            {"fps", r.fps},                 {"references", r.references},      {"converted", r.converted}};
+            {"fps", r.fps},                 {"references", r.references},      {"converted", r.converted},
+            {"mayaNames", r.mayaNames}};
 }
 
 void logReport(const char* cmd, const fs::path& path, const ImportResult& r)

@@ -38,14 +38,19 @@ def _curve_args(points, degree, periodic, knots, weights=None):
 
 
 @command("curve", *flags("""
-    point:p:v*:ce editPoint:ep:v*:c pointWeight:pw:a*:c degree:d:i:c knot:k:f*:c periodic:per::c name:n:s:c append:a::ce
+    point:p:v*:ce editPoint:ep:v*:c pointWeight:pw:a*:c degree:d:f:c knot:k:f*:c periodic:per::c name:n:s:c append:a::ce
     replace:r::ce worldSpace:ws::c objectSpace:os::c bezier:bez::c
     """), undo=True)
 def _curve(c):
-    c.unsupported("append", "replace", "bezier")
+    c.unsupported("append", "bezier")
+    if c.get("replace") and c.get("worldSpace"):
+        c.unsupported("worldSpace")
     if c.edit:
         raise maya.unsupported("cmds.curve in edit mode")
     degree = c.get("degree", 3)
+    if degree != int(degree):
+        raise RuntimeError(f"curve: degree {degree} isn't a whole number")
+    degree = int(degree)
     points = [list(p) for p in c.get("point") or []]
     weights = None
     if c.has("pointWeight"):
@@ -61,6 +66,14 @@ def _curve(c):
     if len(points) < degree + 1:
         raise RuntimeError(f"curve: {len(points)} points can't make a degree {degree} curve")
     args = _curve_args(points, degree, bool(c.get("periodic")), c.get("knot"), weights)
+    if c.get("replace"):
+        target = c.names()[0] if c.names() else None
+        shapes = target and (cmds.listRelatives(target, shapes=True, type="nurbsCurve", fullPath=True) or
+                             cmds.ls(target, type="nurbsCurve", long=True))
+        if not shapes:
+            raise RuntimeError("curve: -replace needs an existing curve")
+        cmds.setAttr(shapes[0] + ".create", *args, type="nurbsCurve")
+        return target
     node = cmds.createNode("transform", name=name)
     shape = cmds.createNode("nurbsCurve", name=node.split("|")[-1] + "Shape", parent=node, skipSelect=True)
     cmds.setAttr(shape + ".create", *args, type="nurbsCurve")
@@ -92,6 +105,8 @@ def _circle(c):
     x = vec.normal(vec.sub(x, vec.scale(n, vec.dot(x, n))))
     y = vec.cross(n, x)
     place = lambda a, r: [centre[i] + r * (math.cos(a) * x[i] + math.sin(a) * y[i]) for i in range(3)]  # noqa: E731
+    if sections < 1:
+        raise RuntimeError("circle: sections must be at least 1")
     if abs(sweep) < 360.0:
         count = sections + 1
         pts = [place(math.radians(sweep) * k / (count - 1), radius) for k in range(count)]
@@ -153,11 +168,24 @@ def _params(curve, per_span):
     return [lo + (hi - lo) * i / count for i in range(count + 1)]
 
 
+def _shape_of_type(name, kind):
+    """The node itself when it is of the type, or its shape of the type; Maya's error otherwise."""
+    if cmds.objectType(name) == kind:
+        return name
+    shapes = cmds.listRelatives(name, shapes=True, fullPath=True, type=kind)
+    if not shapes:
+        raise RuntimeError(f"{name} is not a {kind}")
+    return shapes[0]
+
+
 def _curve_shape(name):
     node = name.split(".")[0]
     if cmds.objectType(node) == "nurbsCurve":
         return node
-    return cmds.listRelatives(node, shapes=True, fullPath=True, type="nurbsCurve")[0]
+    shapes = cmds.listRelatives(node, shapes=True, fullPath=True, type="nurbsCurve")
+    if not shapes:
+        raise RuntimeError(f"{node} is not a curve")
+    return shapes[0]
 
 
 def sample(curve, u, world=True):
@@ -183,7 +211,7 @@ def sample(curve, u, world=True):
 
 
 @command("pointOnCurve", *flags("""
-    parameter:pr:f:c turnOnPercentage:top::c position:p::c normal:n::c normalizedNormal:nn::c tangent:t::c
+    parameter:pr:f:c turnOnPercentage:top::c position:p::c normal:no::c normalizedNormal:nn::c tangent:t::c
     normalizedTangent:nt::c constructionHistory:ch::c curvatureCenter:cc::c curvatureRadius:cr::c
     """))
 def _point_on_curve(c):
@@ -235,7 +263,7 @@ def _camera(c):
     if c.query or c.edit:
         n = (names or cmds.ls(selection=True))[0]
         startup = n.split("|")[-1].replace("Shape", "") in ("persp", "top", "front", "side")
-        shape = n if cmds.objectType(n) == "camera" else cmds.listRelatives(n, shapes=True, fullPath=True)[0]
+        shape = _shape_of_type(n, "camera")
         if c.query:
             if c.has("startupCamera"):
                 return startup
@@ -293,6 +321,13 @@ def _camera(c):
 _PRIM = "name:n:s:c axis:ax:v:ceq constructionHistory:ch::cq createUVs:cuv:i:ceq object:o::c texture:tx:i:ceq nodeState:nds:i:c"
 
 
+# Lila's primitive settings Maya's nodes name differently.
+_MAYA_NAMES = {
+    "polyCube": {"subdivisionsX": "subdivisionsWidth", "subdivisionsY": "subdivisionsHeight", "subdivisionsZ": "subdivisionsDepth"},
+    "polyPlane": {"subdivisionsX": "subdivisionsWidth", "subdivisionsZ": "subdivisionsHeight", "depth": "height"},
+}
+
+
 def _primitive(c, kind, attrs, defaults):
     if c.query or c.edit:
         n = c.names()[0]
@@ -300,6 +335,7 @@ def _primitive(c, kind, attrs, defaults):
             found = [h for h in cmds.listHistory(n) or [] if cmds.objectType(h) == kind]
             n = found[0] if found else n
         for f, a in attrs.items():
+            a = _MAYA_NAMES.get(kind, {}).get(a, a)
             if c.query and c.get(f):
                 return cmds.getAttr(f"{n}.{a}")
             if c.edit and c.has(f):
@@ -319,7 +355,7 @@ def _primitive(c, kind, attrs, defaults):
     axis = list(c.get("axis", (0, 1, 0)))
     cmds.select(top, replace=True)
     if axis != [0, 1, 0]:
-        _reaxis(top, axis)
+        _reaxis(top, axis, kind)
     if c.has("constructionHistory") and not c.get("constructionHistory"):
         cmds.delete(top, constructionHistory=True)
         return [top]
@@ -342,9 +378,14 @@ def _number(kind, top, call):
         cmds.warning(f"{kind}: Lila numbers the vertices, edges and faces of this one differently from Maya.")
 
 
-def _reaxis(top, axis):
+def _reaxis(top, axis, kind):
     """Turns a primitive's points so its own up runs along another axis."""
     n = vec.normal(axis)
+    # Along +x or +z the primitive's own upAxis turns it the same way, and keeps its history.
+    node = next((h for h in cmds.listHistory(top) or [] if cmds.objectType(h) == kind), None)
+    if node and n in ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]):
+        lila("setAttr", _lila.maya.lila_plug(f"{node}.upAxis"), 0 if n[0] else 2)
+        return
     shape = mesh_shape(top)
     if n == [1.0, 0.0, 0.0]:
         rows = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
@@ -397,10 +438,12 @@ def _poly_plane(c):
                       {"width": 1.0, "height": 1.0, "subdivisionsX": 10, "subdivisionsY": 10})
 
 
-@command("polyCone", *flags(_PRIM + " radius:r:f:ceq height:h:f:ceq subdivisionsX:sx:i:ceq subdivisionsAxis:sa:i:ceq subdivisionsHeight:sh:i:ceq subdivisionsCap:sc:i:ceq"), undo=True)
+@command("polyCone", *flags(_PRIM + " radius:r:f:ceq height:h:f:ceq subdivisionsX:sx:i:ceq subdivisionsY:sy:i:ceq subdivisionsZ:sz:i:ceq subdivisionsAxis:sa:i:ceq subdivisionsHeight:sh:i:ceq subdivisionsCap:sc:i:ceq roundCap:rcp::ceq"), undo=True)
 def _poly_cone(c):
-    if c.has("subdivisionsX"):
-        c.flags["subdivisionsAxis"] = c.flags.pop("subdivisionsX")
+    c.unsupported("roundCap")
+    for a, b in (("subdivisionsX", "subdivisionsAxis"), ("subdivisionsY", "subdivisionsHeight"), ("subdivisionsZ", "subdivisionsCap")):
+        if c.has(a):
+            c.flags[b] = c.flags.pop(a)
     return _primitive(c, "polyCone", {k: k for k in ("radius", "height", "subdivisionsAxis", "subdivisionsHeight", "subdivisionsCap")},
                       {"radius": 1.0, "height": 2.0, "subdivisionsAxis": 20, "subdivisionsHeight": 1, "subdivisionsCap": 0})
 
@@ -421,7 +464,7 @@ def _selected_counts(c):
 
 
 @command("polyEvaluate", *flags("""
-    vertex:v::c edge:e_::c edge:e::c face:f::c triangle:t::c uvcoord:uv::c shell:s::c uvShell:us::c vertexComponent:vc::c
+    vertex:v::c edge:e::c edge:e::c face:f::c triangle:t::c uvcoord:uv::c shell:s::c uvShell:us::c vertexComponent:vc::c
     edgeComponent:ec::c faceComponent:fc::c triangleComponent:tc::c uvComponent:uvc::c worldArea:wa::c area:a::c
     boundingBox:b::c boundingBox2d:b2::c worldFaceArea:wfa::c faceArea:fa::c uvSetName:uvs:s:c uvArea:uva::c
     displayStats:ds::c format:fmt::c accurateEvaluation:ae::c
@@ -429,9 +472,11 @@ def _selected_counts(c):
 def _poly_evaluate(c):
     import numpy as np
 
-    c.unsupported("uvShell", "boundingBox2d", "uvArea", "uvSetName")
+    c.unsupported("boundingBox2d", "uvArea", "uvSetName")
+    everything = not any(c.get(f) for f in c.flags if f not in ("format", "accurateEvaluation"))
     names = c.targets()
-    count = _selected_counts(c)
+    selected = _selected_counts(c)
+    count = (lambda kind: selected(kind)) if everything or any(c.get(f) for f in ("vertexComponent", "edgeComponent", "faceComponent", "uvComponent")) else (lambda kind: 0)
     shapes = list(dict.fromkeys(s for s in (mesh_shape(n) for n in names) if s))
     if not shapes:
         return "Nothing counted : no polygonal object is selected."
@@ -439,12 +484,13 @@ def _poly_evaluate(c):
     area = world_area = 0.0
     face_areas = []
     lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
-    shells = 0
+    shells = uv_shells = 0
     for s in shapes:
         path = _lila_name(s)
         p, e, f, k = _lila.mesh_counts(path)
         points, edges, faces, tris = points + p, edges + e, faces + f, tris + k - 2 * f
-        uvs += uv_count(path)
+        if c.get("uvcoord") or everything:
+            uvs += uv_count(path)
         if c.get("area") or c.get("worldArea") or c.get("faceArea") or c.get("worldFaceArea"):
             for world in (False, True):
                 a = _face_areas(path, world)
@@ -457,9 +503,11 @@ def _poly_evaluate(c):
         if c.get("boundingBox"):
             pts = _lila.mesh_points_array(path, world=True)
             lo, hi = np.minimum(lo, pts.min(axis=0)), np.maximum(hi, pts.max(axis=0))
-        if c.get("shell"):
+        if c.get("shell") or everything:
             shells += _shells(path)
-    answers = {"vertex": points, "edge": edges, "face": faces, "triangle": tris, "uvcoord": uvs, "shell": shells,
+        if c.get("uvShell") or everything:
+            uv_shells += _uv_shells(path)
+    answers = {"vertex": points, "edge": edges, "face": faces, "triangle": tris, "uvcoord": uvs, "shell": shells, "uvShell": uv_shells,
                "vertexComponent": count("vtx"), "edgeComponent": count("e"), "faceComponent": count("f"), "uvComponent": count("map"),
                "area": float(area), "worldArea": float(world_area)}
     asked = [f for f in answers if c.get(f)]
@@ -469,9 +517,14 @@ def _poly_evaluate(c):
         return face_areas
     if c.get("triangleComponent"):
         c.unsupported("triangleComponent")
+    if c.get("format"):
+        if not asked:
+            c.unsupported("format")
+        return " ".join(f"{f}={answers[f]}" for f in sorted(asked))
     if len(asked) == 1:
         return answers[asked[0]]
-    return {f: answers[f] for f in (asked or ["vertex", "edge", "face", "triangle", "uvcoord"])}
+    every = ["edge", "edgeComponent", "face", "faceComponent", "shell", "triangle", "uvComponent", "uvShell", "uvcoord", "vertex", "vertexComponent"]
+    return {f: answers[f] for f in (asked or every)}
 
 
 def uv_count(path):
@@ -487,14 +540,50 @@ def uv_count(path):
     return len(np.unique(np.column_stack([corners, np.round(uvs, 6)]), axis=0))
 
 
+def _face_layout(path):
+    """Each face's first corner (with one past the last at the end) and the corners' vertices."""
+    import numpy as np
+
+    arrays = _lila.mesh_face_arrays(path)
+    starts, corners = np.asarray(arrays[0], dtype=np.int64), np.asarray(arrays[1], dtype=np.int64)
+    if len(starts) and starts[0] != 0 or len(starts) == _lila.mesh_counts(path)[2]:
+        starts = np.concatenate([[0], np.cumsum(starts)]).astype(np.int64)
+    return starts, corners
+
+
+def _uv_shells(path):
+    """Maya's uv shells: faces joined through corners sharing a vertex and its uv."""
+    import numpy as np
+
+    if not _lila.mesh_uv_sets(path):
+        return 0
+    starts, corners = _face_layout(path)
+    uvs = np.asarray(_lila.mesh_uv_array(path), dtype=np.float64)
+    keys = np.column_stack([corners, np.round(uvs, 6)]) if len(uvs) == len(corners) else corners[:, None]
+    _, key = np.unique(keys, axis=0, return_inverse=True)
+    face = np.repeat(np.arange(len(starts) - 1), np.diff(starts))
+    parent = list(range(len(starts) - 1))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    first = {}
+    for k, f in zip(key.ravel().tolist(), face.tolist()):
+        if k in first:
+            parent[find(f)] = find(first[k])
+        else:
+            first[k] = f
+    return len({find(f) for f in range(len(parent))})
+
+
 def _face_areas(path, world):
     import numpy as np
 
     pts = _lila.mesh_points_array(path, world=world)
-    arrays = _lila.mesh_face_arrays(path)
-    starts, corners = np.asarray(arrays[0]), np.asarray(arrays[1])
-    if len(starts) and starts[0] != 0 or len(starts) == _lila.mesh_counts(path)[2]:
-        starts = np.concatenate([[0], np.cumsum(starts)])
+    starts, corners = _face_layout(path)
     out = np.zeros(len(starts) - 1)
     for f in range(len(out)):
         loop = pts[corners[starts[f] : starts[f + 1]]]
@@ -554,11 +643,9 @@ def _convert(c):
         topo = _topology(_lila_name(shape))
         for kind, ids in kinds.items():
             if kind == "all":
-                counts = _lila.mesh_counts(_lila_name(shape))
-                found = range({"vtx": counts[0], "e": counts[1], "f": counts[2]}[want])
-            else:
-                found = _convert_ids(topo, kind, ids, want, bool(c.get("internal")))
-            out += _ranges(node, want, sorted(found))
+                out.append(f"{node}.{want}[*]")
+                continue
+            out += _ranges(node, want, sorted(_convert_ids(topo, kind, ids, want, bool(c.get("internal")))))
     return out
 
 
@@ -674,7 +761,7 @@ def _poly_info(c):
 
 @command("polyUVSet", *flags("""
     create:cr::c delete:d::c rename:rn::c copy:cp::c currentUVSet:cuv::cq allUVSets:auv::cq uvSet:uvs:s:cq newUVSet:nuv:s:c
-    allUVSetsIndices:uvi::q perInstance:pi::cq
+    allUVSetsIndices:uvn::q perInstance:pi::cq
     """), undo=True)
 def _uv_set(c):
     out = []
@@ -722,7 +809,8 @@ def _bake(c, names):
 def _triangulate(c):
     names = c.targets()
     for n in names:
-        lila("polyTriangulate", _lila_name(mesh_shape(n)))
+        cmds.select(n, replace=True)
+        lila("polyTriangulate")
     _bake(c, names)
     return None
 
@@ -734,15 +822,33 @@ def _soft_edge(c):
     names = c.targets()
     angle = c.get("angle", 30.0)
     for n in names:
-        if "." in n:
-            cmds.select(n, replace=True)
-            lila("polySoftEdge", angle=angle)
-        else:
-            lila("polySoftEdge", _lila_name(mesh_shape(n)), angle=angle)
+        cmds.select(n, replace=True)
+        lila("polySoftEdge", angle=angle)
     return None
 
 
 _edit("polySoftEdge", _HISTORY + " angle:a:f:ceq", _soft_edge)
+
+
+_split_warned = []
+
+
+@command("polyConnectComponents", *flags(_HISTORY + " adjustEdgeFlow:aef:f:ceq insertWithEdgeFlow:ief::ceq"), undo=True)
+def _connect_components(c):
+    c.unsupported("adjustEdgeFlow", "insertWithEdgeFlow")
+    if c.query or c.edit:
+        raise maya.unsupported("cmds.polyConnectComponents in query or edit mode")
+    names = cmds.ls(c.targets(), flatten=True)
+    kinds = {n.partition(".")[2].split("[")[0] for n in names}
+    if not names or len(kinds) != 1 or kinds - {"vtx", "e"} or len({n.partition(".")[0] for n in names}) != 1:
+        raise maya.unsupported("cmds.polyConnectComponents other than vertices, or edges, of one mesh")
+    cmds.select(names, replace=True)
+    lila("polyConnect")
+    _bake(c, names[:1])
+    if not _split_warned:
+        _split_warned.append(True)
+        cmds.warning("polyConnectComponents: the faces it splits may be numbered differently from Maya's; vertices keep their numbers.")
+    return ["polyConnectComponents1"]
 
 
 def _unite(c):
@@ -771,7 +877,8 @@ def _normal(c):
     if c.get("normalMode", 0) not in (0, 1):
         c.unsupported("normalMode")
     for n in c.targets():
-        lila("polyFlip", _lila_name(mesh_shape(n)))
+        cmds.select(n, replace=True)
+        lila("polyFlip")
 
 
 @command("polyReduce", *flags(_HISTORY + " percentage:p:f:c version:ver:i:c keepBorder:kb::c termination:trm:i:c triangleCount:tct:i:c vertexCount:vct:i:c replaceOriginal:rpo::c"), undo=True)
@@ -785,6 +892,10 @@ def _reduce(c):
 def _create_facet(c):
     import numpy as np
 
+    if not c.get("point"):
+        raise RuntimeError("polyCreateFacet: give the points with -point")
+    if any(len(p) == 0 for p in c.get("point")):
+        raise maya.unsupported("cmds.polyCreateFacet with holes (an empty point)")
     pts = np.array([list(p) for p in c.get("point")], float)
     shape = _lila.maya.om_mesh_create(pts, np.array([len(pts)], np.uint32), np.arange(len(pts), dtype=np.uint32), "")
     top = cmds.listRelatives(shape, parent=True, fullPath=True)[0]
@@ -799,13 +910,13 @@ def _image_plane(c):
     c.unsupported("showInAllViews", "lookThrough", "detach")
     names = c.names()
     if c.query:
-        shape = names[0] if cmds.objectType(names[0]) == "imagePlane" else cmds.listRelatives(names[0], shapes=True, fullPath=True)[0]
+        shape = _shape_of_type(names[0], "imagePlane")
         for f, a in (("fileName", "imageName"), ("width", "width"), ("height", "height")):
             if c.get(f):
                 return cmds.getAttr(f"{shape}.{a}")
         return None
     if c.edit:
-        shape = names[0] if cmds.objectType(names[0]) == "imagePlane" else cmds.listRelatives(names[0], shapes=True, fullPath=True)[0]
+        shape = _shape_of_type(names[0], "imagePlane")
         for f, a in (("width", "width"), ("height", "height")):
             if c.has(f):
                 cmds.setAttr(f"{shape}.{a}", c.get(f))

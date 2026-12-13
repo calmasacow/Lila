@@ -14,6 +14,11 @@ FILE_TYPES = {".ma": "mayaAscii", ".mb": "mayaBinary", ".fbx": "FBX", ".obj": "O
 _state = {"name": "", "namespace": ":", "renamed": ""}
 
 
+def _set_current(ns):
+    _state["namespace"] = ns
+    _lila.maya.set_current_namespace(ns.strip(":"))
+
+
 def lila(name, /, *args, **kwargs):
     call = dict(kwargs)
     if args:
@@ -32,7 +37,9 @@ def _outside(kind):
             return
         _state.update(name="", renamed="")
         if kind != "Save":
-            _state["namespace"] = ":"
+            _set_current(":")
+            _declared.clear()
+            _current_container.clear()
         _lila.maya.om_fire(f"scene:After{kind}")
 
     return told
@@ -69,13 +76,35 @@ def _ext(path):
 
 def _open(path):
     if _ext(path) in (".ma", ".mb"):
-        lila("mayaOpen", path, force=True)
+        _name_shapes(lila("mayaOpen", path, force=True))
     elif _ext(path) == ".lila":
         lila("openScene", path, force=True)
     else:
         lila("newScene")
         lila("importFile", path)
-    _state.update(name=path, renamed="", namespace=":")
+    _state.update(name=path, renamed="")
+    _set_current(":")
+    _declared.clear()
+    _current_container.clear()
+
+
+def _name_shapes(report):
+    """Gives shapes Lila folded into their transform the names they had in the Maya file."""
+    names = (report or {}).get("mayaNames", {}) if isinstance(report, dict) else {}
+    for path, lila_name in names.items():
+        parent = path.rsplit("|", 1)[0]
+        if not parent or names.get(parent) != lila_name:
+            continue
+        ns = lila_name.rsplit("|", 1)[-1].rpartition(":")[0]
+        shape = path.rsplit("|", 1)[-1].rpartition(":")[2]
+        shape = f"{ns}:{shape}" if ns else shape
+        try:
+            transform = cmds.ls(lila_name, long=True)
+            shapes = cmds.listRelatives(transform[0], shapes=True) if transform else None
+            if shapes and shapes[0] != shape:
+                _lila.maya.set_meta(transform[0], "shape", shape)
+        except (RuntimeError, ValueError):
+            pass
 
 
 def _import(path, namespace):
@@ -83,7 +112,7 @@ def _import(path, namespace):
     parent_ns = _state["namespace"].strip(":")
     full = ":".join(n for n in (parent_ns, namespace) if n and n != ":")
     if _ext(path) in (".ma", ".mb"):
-        lila("mayaImport", path, **({"namespace": full} if full else {}))
+        _name_shapes(lila("mayaImport", path, report=True, **({"namespace": full} if full else {})))
     elif full:
         raise maya.unsupported(f"cmds.file: importing {_ext(path)} into a namespace")
     else:
@@ -158,7 +187,7 @@ def _export(path, kind, names):
 
 
 @command("file", *flags("""
-    new:new::c open:o::c save:s::c rename:rn:s:c import:i::c i:i_::c exportSelected:es::c exportAll:ea::c reference:r::cq
+    new:new::c newFile:newFile::c open:o::c save:s::c rename:rn:s:c import:i::c i:i_::c exportSelected:es::c exportAll:ea::c reference:r::cq
     removeReference:rr::c importReference:ir::c loadReference:lr:s:c unloadReference:ur:s:c replaceReference:rpr_:s:c
     force:f::c type:typ:s*:cq namespace:ns:s:cqe options:op:s:c preserveReferences:pr::c returnNewNodes:rnn::c
     mergeNamespacesOnClash:mnc::c ignoreVersion:iv::c prompt:pmt::cq groupReference:gr::c groupName:gn:s:c
@@ -168,9 +197,12 @@ def _export(path, kind, names):
     executeScriptNodes:esn::c defaultNamespace:dns::c anyModified:amf::q withoutCopyNumber:wcn::q
     preserveName:pn::c renameAll:ra::c saveReference:sr::c deferReference:dr::c preserveUndo:pu::c
     importTimeRange:itr:s:c renameToSave:rts::cq lockReference:lck::cq unresolvedName:un::q namespaceOption:nso_:s:c
+    groupLocator:gl::c uiConfiguration:uc::c
     """))
 def _file(c):
     """cmds.file, telling the scene callbacks before and after."""
+    if c.has("newFile"):
+        c.flags["new"] = c.flags.pop("newFile")
     kind = next((k for f, k in (("new", "New"), ("open", "Open"), ("save", "Save"), ("import", "Import"), ("i", "Import"), ("exportSelected", "Export"),
                                 ("exportAll", "Export"), ("reference", "CreateReference"), ("removeReference", "RemoveReference"),
                                 ("loadReference", "LoadReference")) if c.get(f)), None) if c.mode == "create" else None
@@ -202,7 +234,10 @@ def _file_run(c):
     path = names[0] if names else ""
     if c.get("new"):
         lila("newScene")
-        _state.update(name="", renamed="", namespace=":")
+        _state.update(name="", renamed="")
+        _set_current(":")
+        _declared.clear()
+        _current_container.clear()
         return "untitled"
     if c.get("rename") is not None:
         _state["renamed"] = _norm(c.get("rename"))
@@ -276,6 +311,8 @@ def _file_run(c):
         if ns is None and not c.get("mergeNamespacesOnClash") and not c.has("renamingPrefix"):
             ns = None
         new = _import(found, ns)
+        if c.get("groupLocator") and any(n.count("|") == 1 for n in new):
+            raise maya.unsupported("cmds.file: groupLocator on an import with objects in it")
         if c.get("groupReference"):
             tops = [n for n in new if n.count("|") == 1 and cmds.objectType(n, isAType="transform")]
             group = cmds.group(empty=True, name=c.get("groupName") or "group1")
@@ -404,12 +441,14 @@ def _move_nodes(ns, target):
 
 
 @command("namespace", *flags("""
-    add:add:s:c set:set:s:c setNamespace:setN_:s:c exists:ex:s:c! removeNamespace:rm:s:c deleteNamespaceContent:dnc::c
+    add:add:s:c addNamespace:addNamespace:s:c set:set:s:c setNamespace:set:s:c exists:ex:s:c! removeNamespace:rm:s:c deleteNamespaceContent:dnc::c
     mergeNamespaceWithRoot:mnr::c mergeNamespaceWithParent:mnp::c mergeNamespaceWithOther:mno:s:c moveNamespace:mv:s2:c
     parent:p:s:c rename:ren:s2:c force:f::c relativeNames:rel::cq recurse:r::q isRootNamespace:ir:s:c! absoluteName:an::q
     collapseAncestors:ch:s:c validateName:vn:s:c!
     """), undo=True)
 def _namespace(c):
+    if c.has("addNamespace"):
+        c.flags["add"] = c.flags.pop("addNamespace")
     if c.query:
         return False
     if c.has("exists"):
@@ -424,7 +463,7 @@ def _namespace(c):
         full = _absolute(ns) if ns != ":" else ""
         if full and full not in namespaces():
             raise RuntimeError(f"The namespace '{ns}' does not exist.")
-        _state["namespace"] = ":" + full
+        _set_current(":" + full)
         return _state["namespace"]
     if c.has("add"):
         ns = c.get("add")
@@ -456,7 +495,7 @@ def _namespace(c):
         for d in [d for d in _declared if d == ns or d.startswith(ns + ":")]:
             _declared.discard(d)
         if _state["namespace"].strip(":").startswith(ns):
-            _state["namespace"] = ":"
+            _set_current(":")
         return None
     if c.has("rename"):
         old, new = c.get("rename")
@@ -631,8 +670,8 @@ def _sets(c):
         target = c.get("remove")
         items = names or cmds.ls(selection=True)
         if is_shading_group(target):
-            _assign("initialShadingGroup", items)
-            return target
+            # Lila always shades a mesh, so faces can't be left in no shading group.
+            raise maya.unsupported("cmds.sets: removing from a shading group")
         kids = [i for i in items if is_set(i)]
         for k in kids:
             for plug in cmds.listConnections(k, source=False, destination=True, plugs=True) or []:
@@ -716,7 +755,7 @@ def _hypershade(c):
     if c.has("assign"):
         shader = c.get("assign")
         sg = shader if is_shading_group(shader) else shading_group_for(shader)
-        _assign(sg, c.names() or cmds.ls(selection=True))
+        _assign(sg, c.picked())
         return None
     if c.has("objects"):
         members = []
@@ -748,7 +787,7 @@ def shading_group_for(shader):
 # ---------------------------------------------------------------------------------------------- display layers
 
 
-@command("createDisplayLayer", *flags("name:n:s:c empty:e_::c noRecurse:nr::c number:num:i:c makeCurrent:mc::c"), undo=True)
+@command("createDisplayLayer", *flags("name:n:s:c empty:e::c noRecurse:nr::c number:num:i:c makeCurrent:mc::c"), undo=True)
 def _create_layer(c):
     names = [] if c.get("empty") else c.targets()
     call = {"name": c.get("name") or "layer#"}
@@ -799,7 +838,7 @@ def _list_history(c):
         seen.add(node)
         if not (c.get("pruneDagObjects") and cmds.objectType(node, isAType="dagNode")):
             out.append(node)
-        if limit and depth + 1 >= limit:
+        if limit and depth >= limit:
             continue
         near = cmds.listConnections(node, source=not c.get("future"), destination=bool(c.get("future")), shapes=True) or []
         for n in reversed(list(dict.fromkeys(near))):
@@ -823,3 +862,86 @@ def _file_info(c):
         data.update(zip(names[::2], names[1::2]))
     _lila.set_scene_data("mayaFileInfo", data)
     return None
+
+
+# ---------------------------------------------------------------------------------------------- containers
+
+_current_container = {}
+
+
+def _members(container):
+    """The container's nodes, by uuid, still in the scene."""
+    uuids = _lila.maya.get_meta(container, "members") or []
+    return [n for n in (cmds.ls(u) for u in uuids) if n for n in n]
+
+
+def _keep_members(container, names):
+    uuids = list(_lila.maya.get_meta(container, "members") or [])
+    for n in names:
+        for u in cmds.ls(n, uuid=True) or []:
+            if u not in uuids:
+                uuids.append(u)
+    _lila.maya.set_meta(container, "members", uuids)
+
+
+def _gather_current():
+    """Nodes made while a container is current go into it."""
+    name, before = _current_container.get("name"), _current_container.get("before")
+    if name and cmds.objExists(name):
+        _keep_members(name, [n for n in cmds.ls(long=True) if n not in before and n != cmds.ls(name, long=True)[0]])
+        _current_container["before"] = set(cmds.ls(long=True))
+
+
+@command("container", *flags("""
+    name:n:s:c current:c::cqe addNode:an:s*:ce nodeList:nl::q connectionList:cl::q publishAndBind:pb:s2:e
+    publishName:pn:s:eq bindAttr:ba:s2:eq unbindAttr:ua:s:eq includeNetwork:inc::ce includeHierarchyBelow:ihb::ce preview:p::c
+    type:typ:s:cq force:f::ce
+    """), undo=True)
+def _container(c):
+    c.unsupported("includeNetwork", "includeHierarchyBelow", "preview", "publishName", "bindAttr", "unbindAttr")
+    if c.has("type") and c.get("type") != "container":
+        raise maya.unsupported(f"cmds.container: type '{c.get('type')}'")
+    names = c.names()
+    if c.query:
+        target = names[0] if names else _current_container.get("name")
+        if c.get("current"):
+            return _current_container.get("name") or ""
+        if target is None:
+            raise RuntimeError("container: No container specified")
+        _gather_current()
+        members = _members(target)
+        if c.get("nodeList"):
+            return members or None
+        if c.get("connectionList"):
+            inside = set(cmds.ls(members, long=True))
+            out = []
+            for m in members:
+                for plug in cmds.listConnections(m, plugs=True) or []:
+                    if cmds.ls(plug.split(".")[0], long=True)[0] not in inside and plug not in out:
+                        out.append(plug)
+            return out or None
+        c.unsupported(*c.flags)
+        return None
+    if c.edit:
+        node = names[0]
+        if c.has("current"):
+            _gather_current()
+            if c.get("current"):
+                _current_container.update(name=node, before=set(cmds.ls(long=True)))
+            elif _current_container.get("name") == node:
+                _current_container.clear()
+        if c.has("addNode"):
+            _keep_members(node, c.get("addNode"))
+        if c.has("publishAndBind"):
+            plug, published = c.get("publishAndBind")
+            if cmds.ls(plug.split(".")[0], long=True) != cmds.ls(node, long=True):
+                raise maya.unsupported("cmds.container: binding a plug that isn't on the container")
+            cmds.aliasAttr(published, plug)
+        return None
+    node = cmds.createNode("container", name=c.get("name") or "container#", skipSelect=True)
+    if c.has("addNode"):
+        _keep_members(node, c.get("addNode"))
+    if c.get("current"):
+        _gather_current()
+        _current_container.update(name=node, before=set(cmds.ls(long=True)))
+    return node

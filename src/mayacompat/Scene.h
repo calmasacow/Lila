@@ -3,6 +3,7 @@
 #include "mayacompat/MayaCompat.h"
 #include "scene/Graph.h"
 
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -75,6 +76,10 @@ std::string typeOf(const Obj& o);
 /** Maya's type hierarchy for a type, root first, itself last. */
 std::vector<std::string> inheritedTypes(const std::string& mayaType);
 bool isOfType(const Obj& o, const std::string& mayaType);
+/** A lattice's points along s, t and u, read from the ffd it drives; nothing for anything but a lattice. */
+std::optional<std::array<int, 3>> latticeDivisions(const Obj& o);
+/** The point indices a lattice's pt[s][t][u] names (each index a number, a:b or *); nothing when it names no lattice points. */
+std::optional<std::vector<int64_t>> latticePoints(const Obj& o, std::string_view part);
 /** The Lila type createNode makes for a Maya type, "" when there is none. */
 std::string lilaTypeFor(const std::string& mayaType);
 /** Every Maya type createNode and shadingNode can make. */

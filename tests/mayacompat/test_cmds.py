@@ -1,5 +1,6 @@
 """maya.cmds in lilabatch: expectations from Maya's public documentation and how corpus tools use each call."""
 
+import json
 import os
 import sys
 import tempfile
@@ -604,9 +605,34 @@ class Deformers(Case):
     def test_lattice(self):
         cmds.polyCube(name="box", height=2, subdivisionsY=4)
         ffd, cage, base = cmds.lattice("box", divisions=(2, 3, 2))
+        self.assertEqual((ffd, cage, base), ("ffd1", "ffd1Lattice", "ffd1Base"))
+        self.assertEqual(cmds.lattice("box", name="bend")[0::2], ["bend", "bendBase"])
         self.assertEqual((cmds.nodeType(ffd), cmds.nodeType(cmds.listRelatives(cage, shapes=True)[0])), ("ffd", "lattice"))
         cmds.setAttr(cage + ".tx", 2)
         self.near(self.at("box.vtx[0]"), (1.5, -1, 0.5), 3)
+
+    def test_lattice_base_and_points(self):
+        cmds.polyCube(name="box")
+        ffd, cage, base = cmds.lattice("box", divisions=(2, 3, 4))
+        self.assertEqual(cmds.listConnections(ffd + ".baseMatrix"), [base])
+        self.assertEqual(cmds.listConnections(ffd, type="baseLattice", shapes=True), [base + "Shape"])
+        before = self.at("box.vtx[0]")
+        cmds.move(0.1, 0, 0, cage, relative=True)
+        self.near(self.at("box.vtx[0]"), (before[0] + 0.1, before[1], before[2]), 3)
+        cmds.move(0.1, 0, 0, base, relative=True)
+        self.near(self.at("box.vtx[1]"), (0.5, -0.5, 0.5), 3)
+        self.assertEqual([cmds.getAttr(f"{cage}.{a}Divisions") for a in "stu"], [2, 3, 4])
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.setAttr(cage + ".sDivisions", 3)
+        self.assertEqual(len(cmds.ls(cage + ".pt[*][*][*]", flatten=True)), 24)
+        self.assertEqual(cmds.ls(cage + ".pt[1][2][3]", flatten=True), cmds.ls(cage + ".pt[23]", flatten=True))
+        cmds.xform(cage + ".pt[0][1][2]", objectSpace=True, translation=(4, 5, 6))
+        self.near(cmds.xform(cage + ".pt[0][1][2]", query=True, objectSpace=True, translation=True), (4, 5, 6), 5)
+        shape = cmds.listRelatives(cage, shapes=True)[0]
+        cmds.setAttr(shape + ".controlPoints[0:23]", *[x for i in range(24) for x in (i, 0, 0)])
+        self.near(cmds.xform(cage + ".pt[1][2][3]", query=True, objectSpace=True, translation=True), (23, 0, 0), 5)
+        with self.assertRaises(RuntimeError):
+            cmds.setAttr(shape + ".controlPoints[0:23]", 1, 2, 3, 4)
 
     def test_nonlinear(self):
         cmds.polyCylinder(name="tube", height=4, subdivisionsY=8)
@@ -908,14 +934,1072 @@ class BesideLila(Case):
         cmds.rename(cmds.createNode("transform", name="a"), "b")
         cmds.file(new=True, force=True)
         cmds.undoInfo(closeChunk=True)
-        with self.assertRaises(RuntimeError):
-            cmds.undo()
+        cmds.undo()
+        self.assertEqual(cmds.ls("a", "b"), [])
 
     def test_a_component_has_no_channels(self):
         cmds.polyCube(name="box")
         for plug in ("box.vtx[0].tx", "box.vtx[0:3].tx"):
             with self.assertRaises(RuntimeError):
                 cmds.getAttr(plug)
+
+
+class TimeSlider(Case):
+    def test_highlighted_range(self):
+        import lila.ops as ops
+
+        cmds.playbackOptions(minTime=1, maxTime=48)
+        cmds.currentTime(7)
+        ops.timeRange(clear=True)
+        self.assertFalse(cmds.timeControl("timeSlider", query=True, rangeVisible=True))
+        self.assertEqual(cmds.timeControl("timeSlider", query=True, rangeArray=True), [7.0, 8.0])
+        fps = ops.playbackOptions(query=True)["fps"]
+        ops.timeRange(start=10 / fps, end=20 / fps)
+        try:
+            self.assertTrue(cmds.timeControl("timeSlider", query=True, rangeVisible=True))
+            self.assertEqual(cmds.timeControl("timeSlider", query=True, rangeArray=True), [10.0, 21.0])
+            self.assertEqual(mel.eval("timeControl -q -rangeArray $gPlayBackSlider"), [10.0, 21.0])
+        finally:
+            ops.timeRange(clear=True)
+        with self.assertRaises(RuntimeError):
+            cmds.timeControl("noSlider", query=True, rangeVisible=True)
+
+    def test_popup_help(self):
+        cmds.help(popupMode=True)
+        self.assertTrue(cmds.help(query=True, popupMode=True))
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.help("polyCube")
+
+
+class ChannelBoxFlag(Case):
+    def test_kept_apart_from_keyable(self):
+        cmds.createNode("transform", name="t")
+        self.assertEqual((cmds.getAttr("t.tx", keyable=True), cmds.getAttr("t.tx", channelBox=True)), (True, False))
+        cmds.setAttr("t.tx", channelBox=True)
+        self.assertEqual((cmds.getAttr("t.tx", keyable=True), cmds.getAttr("t.tx", channelBox=True)), (True, True))
+        cmds.setAttr("t.tx", keyable=False)
+        self.assertEqual((cmds.getAttr("t.tx", keyable=True), cmds.getAttr("t.tx", channelBox=True)), (False, True))
+
+
+class ObjectsOnly(Case):
+    def test_components_and_plugs_give_their_objects(self):
+        cmds.polyCube(name="box")
+        cmds.createNode("transform", name="t")
+        cmds.select("box.vtx[0:2]")
+        self.assertEqual(cmds.ls(selection=True, objectsOnly=True), ["boxShape"])
+        cmds.select("t")
+        self.assertEqual(cmds.ls(selection=True, objectsOnly=True), ["t"])
+        self.assertEqual(cmds.ls("box.vtx[1]", "t.tx", o=True), ["boxShape", "t"])
+
+
+class DefaultNodePlugs(Case):
+    def test_default_cameras_say_why(self):
+        self.assertEqual(cmds.getAttr("time1.outTime"), cmds.currentTime(query=True))
+        for plug in ("persp.translateX", "perspShape.focalLength", "lambert1.color"):
+            with self.assertRaises(maya.LilaUnsupportedError):
+                cmds.getAttr(plug)
+        with self.assertRaises(RuntimeError):
+            cmds.getAttr("noSuchNode.tx")
+
+
+class CurveClusters(Case):
+    def test_envelope_and_weights_are_unsupported_by_name(self):
+        cmds.circle(name="ring")
+        node, _ = cmds.cluster("ring.cv[0]")
+        for plug in (".envelope", ".weightList[0].weights[0]"):
+            with self.assertRaises(maya.LilaUnsupportedError):
+                cmds.setAttr(node + plug, 0.5)
+        with self.assertRaises(RuntimeError):
+            cmds.getAttr(node + ".noSuchAttr")
+
+
+class PrimitiveNumbering(Case):
+    """What Maya's own examples show of a primitive's numbering, in the pymel command examples of the corpus."""
+
+    def test_cylinder_rings_run_up_and_the_cap_centres_come_last(self):
+        cmds.polyCylinder(name="geo", radius=1, height=6, subdivisionsX=4, subdivisionsY=5, subdivisionsZ=1)
+        # geometryAttrInfo's example: vtx[12:23] and vtx[25] lie from 0.6 to 3 high, all the way round.
+        picked = [cmds.pointPosition(f"geo.vtx[{i}]") for i in [*range(12, 24), 25]]
+        low, high = [min(p[k] for p in picked) for k in range(3)], [max(p[k] for p in picked) for k in range(3)]
+        self.assertEqual([round(x, 4) for x in low + high], [-1.0, 0.6, -1.0, 1.0, 3.0, 1.0])
+        self.assertEqual([round(x, 4) for x in cmds.pointPosition("geo.vtx[24]")], [0.0, -3.0, 0.0])
+
+    def test_plane_rows_run_along_x_from_its_minus_side(self):
+        cmds.polyPlane(name="pl", width=10, height=10, subdivisionsX=5, subdivisionsY=5)
+        # copyDeformerWeights' example mirrors vtx[0, 6, 12, 18] on -x to vtx[5, 11, 17, 23].
+        for left, right in ((0, 5), (6, 11), (12, 17), (18, 23)):
+            a, b = cmds.pointPosition(f"pl.vtx[{left}]"), cmds.pointPosition(f"pl.vtx[{right}]")
+            self.assertAlmostEqual(a[0], -5.0)
+            self.assertAlmostEqual(b[0], 5.0)
+            self.assertAlmostEqual(a[2], b[2])
+
+    def test_plane_faces_start_at_plus_z_and_its_points_follow_them(self):
+        cmds.polyPlane(name="plg", subdivisionsX=4, subdivisionsY=4, width=5, height=5)
+        # polyEvaluate's example: f[2] and f[4] reach from -2.5 to 1.25 across and 0 to 2.5 deep.
+        points = [cmds.pointPosition(v) for v in cmds.ls(cmds.polyListComponentConversion("plg.f[2]", "plg.f[4]", toVertex=True), flatten=True)]
+        self.assertEqual([round(min(p[0] for p in points), 4), round(max(p[0] for p in points), 4)], [-2.5, 1.25])
+        self.assertEqual([round(min(p[2] for p in points), 4), round(max(p[2] for p in points), 4)], [0.0, 2.5])
+        # polyListComponentConversion's examples, on a 3 by 3 plane.
+        cmds.polyPlane(name="p3", subdivisionsX=3, subdivisionsY=3)
+        self.assertEqual(cmds.polyListComponentConversion("p3.vtx[5:6]", "p3.vtx[9:10]", fromVertex=True, toFace=True, internal=True), ["p3.f[4]"])
+        faces = cmds.ls(cmds.polyListComponentConversion("p3.vtx[0]", "p3.vtx[3]", "p3.vtx[8]", toFace=True), flatten=True)
+        self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
+
+
+class ShadingGroupRemoval(Case):
+    def test_removing_from_a_shading_group_is_unsupported(self):
+        shape = cmds.listRelatives(cmds.polyCube()[0], shapes=True)[0]
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.sets(shape, edit=True, remove="initialShadingGroup")
+
+
+class SkinClusterInfluencePlugs(Case):
+    def test_matrix_bindprematrix_and_lockweights_stand_for_the_influences(self):
+        cube = cmds.polyCube()[0]
+        cmds.select(clear=True)
+        j1 = cmds.joint(position=(0, -1, 0))
+        j2 = cmds.joint(position=(0, 1, 0))
+        sk = cmds.skinCluster(j1, j2, cube)[0]
+        self.assertEqual(cmds.listConnections(sk + ".matrix", source=True, destination=False), [j1, j2])
+        self.assertEqual(cmds.listConnections(j2 + ".worldMatrix[0]", plugs=True), [sk + ".matrix[1]"])
+        self.assertEqual(cmds.getAttr(sk + ".matrix", multiIndices=True), [0, 1])
+        self.assertEqual(cmds.getAttr(sk + ".matrix[1]")[13], 1.0)
+        self.assertEqual(cmds.getAttr(sk + ".bindPreMatrix[1]")[13], -1.0)
+        m = [1.0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -2, 0, 1]
+        cmds.setAttr(sk + ".bindPreMatrix[1]", m, type="matrix")
+        self.assertEqual(cmds.getAttr(sk + ".bindPreMatrix[1]")[13], -2.0)
+        cmds.setAttr(sk + ".lockWeights[0]", True)
+        self.assertTrue(cmds.getAttr(sk + ".lockWeights[0]"))
+        with self.assertRaises(RuntimeError):
+            cmds.getAttr(sk + ".matrix[7]")
+
+
+class KeyedChannelsTakeValues(Case):
+    def test_keyed_channels_are_settable_and_posed_by_xform(self):
+        loc = cmds.spaceLocator(name="loc")[0]
+        cmds.setKeyframe(loc, attribute="translateX", time=1, value=0)
+        cmds.setKeyframe(loc, attribute="translateX", time=10, value=4)
+        self.assertTrue(cmds.getAttr("loc.tx", settable=True))
+        cmds.currentTime(5)
+        cmds.xform(loc, worldSpace=True, translation=(3, 0, 0))
+        cmds.setKeyframe("loc.translateX")
+        self.assertEqual(cmds.keyframe("loc.translateX", query=True, timeChange=True), [1.0, 5.0, 10.0])
+        self.assertEqual(cmds.keyframe("loc.translateX", time=(5, 5), query=True, valueChange=True), [3.0])
+        cmds.setKeyframe(loc, attribute="translateX", time=7, value=2)
+        self.assertIs(type(cmds.keyframe("loc.translateX", time=(7, 7), query=True, valueChange=True, timeChange=True)[1]), float)
+        cmds.connectAttr(cmds.createNode("multiplyDivide") + ".outputX", "loc.ty")
+        self.assertFalse(cmds.getAttr("loc.ty", settable=True))
+        with self.assertRaises(RuntimeError):
+            cmds.xform(loc, worldSpace=True, translation=(3, 1, 0))
+
+
+class ConstraintConnections(Case):
+    def test_a_constraint_and_its_object_are_connected(self):
+        a, p = cmds.spaceLocator(name="a")[0], cmds.spaceLocator(name="p")[0]
+        k = cmds.parentConstraint(p, a)[0]
+        self.assertEqual(cmds.listConnections(a, type="constraint"), [k])
+        self.assertIn("a", cmds.listConnections(k, source=True, destination=False))
+        self.assertIsNone(cmds.listConnections(p, type="constraint", source=True, destination=False))
+
+
+class DeleteTakesCurves(Case):
+    def test_curves_driving_only_deleted_nodes_go_with_them(self):
+        g = cmds.group(empty=True, name="g")
+        loc = cmds.spaceLocator(name="loc")[0]
+        cmds.parent(loc, g)
+        cmds.setKeyframe(loc, attribute="rotateY", time=1, value=0)
+        cmds.setKeyframe(loc, attribute="rotateY", time=5, value=4)
+        other = cmds.spaceLocator(name="other")[0]
+        cmds.setKeyframe(other, attribute="tx", time=1, value=2)
+        cmds.connectAttr("other_translateX.output", "loc.tz")
+        cmds.delete(g)
+        self.assertEqual(cmds.ls(type="animCurve"), ["other_translateX"])
+        cmds.undo()
+        self.assertEqual(cmds.listConnections("loc.rotateY", source=True), ["loc_rotateY"])
+
+
+class ApiCallbacksArentJobs(Case):
+    def test_listjobs_leaves_out_openmaya_callbacks(self):
+        from maya.api import OpenMaya as om
+
+        before = set(cmds.scriptJob(listJobs=True) or [])
+        ids = [om.MEventMessage.addEventCallback("timeChanged", lambda *a: None), om.MConditionMessage.addConditionCallback("playingBack", lambda *a: None)]
+        self.assertEqual(set(cmds.scriptJob(listJobs=True) or []), before)
+        cmds.scriptJob(killAll=True)
+        om.MMessage.removeCallbacks(ids)
+
+
+class AngleDefaults(Case):
+    def test_an_angles_default_is_given_in_radians(self):
+        cmds.createNode("transform", name="t")
+        cmds.addAttr("t", longName="ang", attributeType="doubleAngle", defaultValue=0.5, keyable=True)
+        self.assertAlmostEqual(cmds.getAttr("t.ang"), 28.6478897, places=5)
+        self.assertAlmostEqual(cmds.attributeQuery("ang", node="t", listDefault=True)[0], 28.6478897, places=5)
+
+
+class ClosedLines(Case):
+    def test_two_points_make_a_periodic_line(self):
+        c = cmds.curve(degree=1, periodic=True, point=[(0, 1, 0), (0, -1, 0), (0, 1, 0)], knot=[0, 1, 2])
+        shape = cmds.listRelatives(c, shapes=True)[0]
+        self.assertEqual((cmds.getAttr(shape + ".form"), cmds.getAttr(shape + ".spans"), cmds.getAttr(shape + ".degree")), (2, 2, 1))
+
+
+class CompoundConnections(Case):
+    def test_a_compound_lists_its_own_connections_only(self):
+        cmds.createNode("transform", name="s")
+        cmds.setKeyframe("s", attribute="translateX", time=1, value=2)
+        self.assertIsNone(cmds.listConnections("s.translate", source=True, destination=False, plugs=True))
+        self.assertEqual(cmds.listConnections("s.translateX", source=True, destination=False, plugs=True), ["s_translateX.output"])
+        cmds.createNode("transform", name="d")
+        cmds.connectAttr("d.translate", "s.rotate")
+        self.assertEqual(cmds.listConnections("s.rotate", plugs=True), ["d.translate"])
+        self.assertIsNone(cmds.listConnections("s.rotateX", plugs=True))
+
+
+class Shear(Case):
+    def test_zero_sets_and_more_is_unsupported(self):
+        cmds.createNode("transform", name="t")
+        self.assertTrue(cmds.attributeQuery("shearXY", node="t", writable=True))
+        cmds.setAttr("t.shearXY", 0)
+        cmds.setAttr("t.shear", 0, 0, 0)
+        self.assertEqual(cmds.getAttr("t.shear"), [(0.0, 0.0, 0.0)])
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.setAttr("t.shearXY", 0.5)
+
+
+class MayaExamples(Case):
+    def test_poly_evaluate_area_and_format(self):
+        cmds.polyCube(w=1, h=1, d=1)
+        cmds.setAttr("pCube1.scaleY", 2)
+        self.assertAlmostEqual(cmds.polyEvaluate(a=True), 6.0)
+        self.assertAlmostEqual(cmds.polyEvaluate(wa=True), 10.0)
+        cmds.polyPlane(n="plg", sx=4, sy=4, w=5, h=5)
+        self.assertEqual(cmds.polyEvaluate("plg", v=True, f=True, fmt=True), "face=16 vertex=25")
+
+    def test_alias_attr_counts_the_aliases_set(self):
+        cmds.createNode("joint", name="elbow")
+        self.assertEqual(cmds.aliasAttr("roll", "elbow.rx"), 1)
+        cmds.createNode("blendShape", name="blender")
+        self.assertEqual(cmds.aliasAttr("smile", "blender.w[0]", "frown", "blender.w[1]"), 2)
+
+    def test_triangulate_and_soften_take_objects_and_faces(self):
+        cmds.polyCube(n="plg1", sx=3, sy=3, sz=3)
+        cmds.polyTriangulate("plg1.f[0:3]")
+        self.assertEqual(cmds.polyEvaluate("plg1", f=True), 58)
+        cmds.polyCube(n="plg2")
+        cmds.polyTriangulate("plg2")
+        self.assertEqual(cmds.polyEvaluate("plg2", f=True), 12)
+        cmds.polySoftEdge("plg2", a=180)
+
+    def test_poly_normal_reverses_objects_and_faces(self):
+        cmds.polyPlane(n="flat", sx=1, sy=1, ch=False)
+        cmds.polyNormal("flat", normalMode=0)
+        self.assertIn("-1.0", cmds.polyInfo("flat.f[0]", faceNormals=True)[0])
+        cmds.polyNormal("flat.f[0]", normalMode=0)
+        self.assertNotIn("-1.0", cmds.polyInfo("flat.f[0]", faceNormals=True)[0])
+
+    def test_cycle_check_answers_for_a_plug(self):
+        cmds.createNode("transform", n="xNode")
+        self.assertIs(cmds.cycleCheck("xNode.tx"), False)
+        self.assertEqual(cmds.cycleCheck("xNode.tx", list=True), [])
+
+    def test_skin_cluster_edit_takes_the_selected_mesh(self):
+        cmds.select(clear=True)
+        cmds.joint(name="joint1", position=(0, 0, 0))
+        cmds.select(clear=True)
+        cmds.joint(name="joint2", position=(0, 2, 0))
+        cmds.polyPlane(name="pPlane1")
+        skin = cmds.skinCluster("joint1", "pPlane1")[0]
+        cmds.select("pPlane1")
+        cmds.skinCluster(edit=True, ai="joint2")
+        self.assertEqual(sorted(cmds.skinCluster(skin, query=True, influence=True)), ["joint1", "joint2"])
+
+    def test_cone_takes_mayas_xyz_division_names(self):
+        cmds.polyCone(sx=10, sy=15, sz=5)
+        self.assertEqual(cmds.polyCone("pCone1", query=True, subdivisionsHeight=True), 15)
+        self.assertEqual(cmds.polyCone("pCone1", query=True, subdivisionsCap=True), 5)
+
+    def test_anim_layer_state_at_creation(self):
+        cmds.animLayer("layer1", mute=True, solo=True, override=True, passthrough=False, lock=True)
+        self.assertIs(cmds.animLayer("layer1", query=True, mute=True), True)
+        self.assertIs(cmds.animLayer("layer1", query=True, lock=True), True)
+        self.assertIs(cmds.animLayer("layer1", query=True, override=True), True)
+
+    def test_hide_all_and_show_below_and_above(self):
+        top = cmds.createNode("transform", name="grp")
+        mid = cmds.createNode("transform", name="mid", parent=top)
+        cmds.createNode("transform", name="leaf", parent=mid)
+        cmds.createNode("transform", name="other")
+        cmds.select("other")
+        cmds.hide(all=True, clearSelection=True)
+        self.assertFalse(cmds.getAttr("grp.visibility"))
+        self.assertFalse(cmds.getAttr("other.visibility"))
+        self.assertTrue(cmds.getAttr("mid.visibility"))
+        self.assertEqual(cmds.ls(selection=True), [])
+        cmds.hide("leaf")
+        cmds.showHidden("leaf", above=True)
+        self.assertTrue(cmds.getAttr("grp.visibility") and cmds.getAttr("leaf.visibility"))
+        cmds.hide("mid", "leaf")
+        cmds.showHidden("grp", below=True)
+        self.assertTrue(cmds.getAttr("mid.visibility") and cmds.getAttr("leaf.visibility"))
+
+    def test_poly_evaluate_with_no_flags_counts_everything(self):
+        cmds.polyPlane(n="plg", sx=4, sy=4, w=5, h=5)
+        cmds.select("plg.f[2]", "plg.f[4]")
+        self.assertEqual(cmds.polyEvaluate(), {"edge": 40, "edgeComponent": 0, "face": 16, "faceComponent": 2, "shell": 1, "triangle": 32,
+                                               "uvComponent": 0, "uvShell": 1, "uvcoord": 25, "vertex": 25, "vertexComponent": 0})
+        cmds.polyCube(n="c")
+        self.assertEqual(cmds.polyEvaluate("c", uvShell=True), 1)
+        cmds.polyPlane(n="p1")
+        cmds.polyPlane(n="p2")
+        both = cmds.polyUnite("p1", "p2")[0]
+        self.assertEqual(cmds.polyEvaluate(both, uvShell=True, shell=True), {"shell": 2, "uvShell": 2})
+
+    def test_component_conversion_as_in_mayas_example(self):
+        cmds.polyPlane(n="plg", sx=3, sy=3)
+        self.assertEqual(cmds.polyListComponentConversion("plg.vtx[5:6]", "plg.vtx[9:10]", fv=True, tf=True, internal=True), ["plg.f[4]"])
+        self.assertEqual(cmds.ls(cmds.polyListComponentConversion("plg.vtx[0]", "plg.vtx[3]", "plg.vtx[8]", tf=True), flatten=True),
+                         ["plg.f[0]", "plg.f[2]", "plg.f[3]", "plg.f[6]"])
+        self.assertEqual(cmds.polyListComponentConversion("plg", tf=True), ["plg.f[*]"])
+        cmds.polyPlane(w=1, h=1, sx=1, sy=1)
+        self.assertEqual(cmds.polyListComponentConversion("pPlane1.f[0]", ff=True, te=True), ["pPlane1.e[0:3]"])
+
+    def test_skinning_methods_maya_lacks_are_unsupported(self):
+        import maya
+        cmds.select(clear=True)
+        cmds.joint(name="j1")
+        cmds.polyPlane(name="skinned")
+        skin = cmds.skinCluster("j1", "skinned")[0]
+        cmds.skinCluster(skin, edit=True, skinMethod=1)
+        self.assertEqual(cmds.skinCluster(skin, query=True, skinMethod=True), 1)
+        self.assertEqual(cmds.getAttr(skin + ".skinningMethod"), 1)
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.skinCluster(skin, edit=True, skinMethod=2)
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.setAttr(skin + ".skinningMethod", 2)
+        import lila.ops as ops
+        ops.setAttr(cmds.ls(skin)[0] + ".skinningMethod", 2)
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.getAttr(skin + ".skinningMethod")
+
+    def test_angle_between_axis_angle(self):
+        n = cmds.createNode("angleBetween")
+        cmds.setAttr(n + ".vector1", 1, 0, 0)
+        cmds.setAttr(n + ".vector2", 0, 1, 0)
+        self.assertAlmostEqual(cmds.getAttr(n + ".axisAngle.angle"), 90.0)
+        self.assertEqual([round(x, 6) for x in cmds.getAttr(n + ".axis")[0]], [0, 0, 1])
+        self.assertAlmostEqual(cmds.getAttr(n + ".axisZ"), 1.0)
+        self.assertEqual(cmds.attributeQuery("axisAngle", node=n, listChildren=True), ["axis", "angle"])
+        cmds.createNode("transform", name="out")
+        cmds.connectAttr(n + ".axisAngle.angle", "out.rx")
+        self.assertAlmostEqual(cmds.getAttr("out.rx"), 90.0)
+
+    def test_curve_replace_as_in_mayas_example(self):
+        cmds.curve(p=[(0, 0, 0), (3, 5, 6), (5, 6, 7), (9, 9, 9)])
+        self.assertEqual(cmds.curve("curve1", r=True, p=[(0, 0, 0), (3, 5, 6), (10, 12, 14), (9, 9, 9)]), "curve1")
+        self.assertEqual([round(v, 6) for v in cmds.getAttr("curve1.cv[2]")[0]], [10, 12, 14])
+        self.assertEqual(cmds.getAttr("curve1.spans"), 1)
+
+    def test_connect_components_splits_a_face(self):
+        p = cmds.polyPlane(name="sheet", subdivisionsX=4, subdivisionsY=4, constructionHistory=False)[0]
+        cmds.polyConnectComponents(p + ".vtx[7]", p + ".vtx[11]")
+        self.assertEqual(cmds.polyEvaluate(p, face=True, edge=True, vertex=True), {"vertex": 25, "edge": 41, "face": 17})
+        self.assertEqual(cmds.polyInfo(p + ".e[40]", edgeToVertex=True)[0].split()[2:4], ["7", "11"])
+
+    def test_ik_handle_names_a_missing_joint(self):
+        cmds.select(clear=True)
+        cmds.joint(name="joint1")
+        with self.assertRaisesRegex(RuntimeError, "No object matches name: joint5"):
+            cmds.ikHandle(sj="joint1", ee="joint5")
+
+    def test_object_wildcards_expand(self):
+        for i in (1, 2):
+            cmds.createNode("transform", name=f"jt{i}")
+            cmds.setKeyframe(f"jt{i}", attribute="tx", time=1, value=i)
+        cmds.bakeResults("jt*", t=(1, 3), simulation=True)
+        self.assertEqual(cmds.keyframe("jt2.tx", query=True, keyframeCount=True), 3)
+
+    def test_move_and_rotate_values_with_units(self):
+        import math
+        n = cmds.createNode("transform", name="u")
+        cmds.move("1in", "2cm", "0.5m", n)
+        self.assertEqual([round(v, 6) for v in cmds.getAttr(n + ".t")[0]], [2.54, 2.0, 50.0])
+        cmds.rotate("-10deg", "1rad", 0, n)
+        self.assertEqual([round(v, 6) for v in cmds.getAttr(n + ".r")[0]], [-10.0, round(math.degrees(1), 6), 0.0])
+        with self.assertRaises(RuntimeError):
+            cmds.rotate("1in", 0, 0, n)
+
+    def test_a_missing_object_is_mayas_error_not_an_index_error(self):
+        cmds.select(clear=True)
+        for call in (lambda: cmds.polySphere(query=True, radius=True), lambda: cmds.connectionInfo(isSource=True),
+                     lambda: cmds.skinPercent(value=True, query=True), lambda: cmds.controller(edit=True, parent=True)):
+            with self.assertRaises(RuntimeError) as e:
+                call()
+            self.assertNotIsInstance(e.exception, IndexError)
+
+    def test_soft_mod_query_and_edit(self):
+        cmds.polyPlane(name="sm")
+        node = cmds.softMod("sm", falloffRadius=2.0)[0]
+        self.assertEqual(len(cmds.ls(type="softMod")), 1)
+        self.assertAlmostEqual(cmds.softMod(node, query=True, falloffRadius=True), 2.0)
+        cmds.softMod(node, edit=True, falloffRadius=3.0)
+        self.assertAlmostEqual(cmds.getAttr(node + ".falloffRadius"), 3.0)
+        self.assertEqual(len(cmds.ls(type="softMod")), 1)
+
+    def test_selecting_a_component_that_is_not_there(self):
+        cmds.polyCube(name="sc")
+        cmds.select(clear=True)
+        for name in ("sc.vtx[99]", "sc.vtx[-1]"):
+            with self.assertRaisesRegex(RuntimeError, "No object matches name"):
+                cmds.select(name)
+        self.assertEqual(cmds.ls(selection=True), [])
+        cmds.select("sc.vtx[6:99]")
+        self.assertEqual(cmds.ls(selection=True), ["sc.vtx[6:7]"])
+
+    def test_skin_weight_list(self):
+        cmds.polyPlane(name="wp", sx=2, sy=1)
+        cmds.select(clear=True)
+        cmds.joint(name="wj1", p=(-1, 0, 0))
+        cmds.select(clear=True)
+        cmds.joint(name="wj2", p=(1, 0, 0))
+        skin = cmds.skinCluster("wj1", "wj2", "wp")[0]
+        self.assertEqual(cmds.getAttr(skin + ".weightList", multiIndices=True), [0, 1, 2, 3, 4, 5])
+        self.assertEqual(cmds.getAttr(skin + ".weightList[1].weights", multiIndices=True), [0, 1])
+        self.assertEqual([round(w, 6) for w in cmds.getAttr(skin + ".weightList[1].weights")[0]], [0.5, 0.5])
+        cmds.setAttr(skin + ".weightList[0].weights[0]", 0.25)
+        cmds.setAttr(skin + ".wl[0].w[1]", 0.75)
+        self.assertEqual([round(w, 6) for w in cmds.skinPercent(skin, "wp.vtx[0]", query=True, value=True)], [0.25, 0.75])
+        self.assertAlmostEqual(cmds.getAttr(skin + ".weightList[0].weights[1]"), 0.75)
+        with self.assertRaises(RuntimeError):
+            cmds.setAttr(skin + ".weightList[0].weights[7]", 0.5)
+
+    def test_children_of_default_cameras_are_unsupported(self):
+        import maya
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.createNode("joint", parent="top")
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.parent(cmds.createNode("transform"), "persp")
+        self.assertEqual(cmds.ls(type="joint"), [])
+
+    def test_uv_components_are_unsupported_by_name(self):
+        import maya
+        cmds.polyCube(name="uvc")
+        for call in (lambda: cmds.select("uvc.map[4]"), lambda: cmds.ls("uvc.map[*]", flatten=True), lambda: cmds.xform("uvc.map[2]", query=True, t=True)):
+            with self.assertRaisesRegex(maya.LilaUnsupportedError, "map"):
+                call()
+        cmds.curve(name="uvcurve", p=[(0, 0, 0), (1, 1, 0), (2, 0, 0), (3, 1, 0)])
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.ls("uvcurve.u[0.5]")
+        self.assertEqual(cmds.ls("uvcurve.e[0]"), [])
+
+    def test_date_parts(self):
+        import re
+        self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
+        self.assertRegex(cmds.date(time=True), r"^\d\d:\d\d:\d\d$")
+        self.assertTrue(re.match(r"^\d{4}/\d\d/\d\d$", cmds.date(date=True)))
+
+
+class BlendShapeWeightAliases(Case):
+    def test_weights_go_by_their_targets_names(self):
+        body = cmds.polyPlane(name="body", ch=False)[0]
+        a, b = cmds.polyPlane(name="tgtA", ch=False)[0], cmds.polyPlane(name="tgtB", ch=False)[0]
+        bs = cmds.blendShape(a, body)[0]
+        cmds.blendShape(bs, edit=True, target=(body, 1, b, 1.0))
+        self.assertEqual(cmds.listAttr(bs + ".weight", multi=True), ["tgtA", "tgtB"])
+        self.assertEqual(cmds.aliasAttr(bs, query=True), ["tgtA", "weight[0]", "tgtB", "weight[1]"])
+        self.assertEqual(cmds.getAttr(bs + ".weight", multiIndices=True), [0, 1])
+
+
+class SelectKeyAdd(Case):
+    def test_add_and_add_to_keep_the_selection(self):
+        cmds.createNode("transform", name="ctl")
+        for t in (1, 5, 10):
+            cmds.setKeyframe("ctl", attribute="tx", time=t, value=t)
+        cmds.selectKey("ctl.translateX", time=(5, 5))
+        cmds.selectKey("ctl_translateX", add=True, time=(10, 10))
+        self.assertEqual(cmds.keyframe("ctl_translateX", query=True, selected=True, timeChange=True), [5.0, 10.0])
+        cmds.selectKey("ctl_translateX", addTo=True, time=(1, 1))
+        self.assertEqual(len(cmds.keyframe("ctl_translateX", query=True, selected=True, timeChange=True)), 3)
+
+
+class OlderPython(unittest.TestCase):
+    def test_what_mayas_pythons_had(self):
+        import collections
+        import imp  # noqa: F401
+        import logging
+
+        class Two(unittest.TestCase):
+            def test_a(self):
+                pass
+
+            def test_b(self):
+                pass
+
+        self.assertEqual(unittest.makeSuite(Two).countTestCases(), 2)
+        self.assertEqual(list(unittest.getTestCaseNames(Two, "test")), ["test_a", "test_b"])
+        self.assertIs(collections.Mapping, collections.abc.Mapping)
+        self.assertTrue(callable(logging._acquireLock))
+
+    def test_distutils_without_setuptools(self):
+        from maya import _pycompat
+
+        parts = _pycompat._distutils()
+        version = parts["distutils.version"]
+        self.assertGreater(version.LooseVersion("1.10.2"), version.LooseVersion("1.9"))
+        self.assertLess(version.StrictVersion("1.2b1"), version.StrictVersion("1.2"))
+        self.assertEqual(version.StrictVersion("1.2"), version.StrictVersion("1.2.0"))
+        self.assertEqual(parts["distutils.util"].strtobool("Off"), 0)
+        self.assertIs(parts["distutils"].version, version)
+
+
+class StringFromObject(Case):
+    def test_a_dict_is_stored_as_python_writes_it(self):
+        cmds.createNode("network", name="holder")
+        cmds.addAttr("holder", longName="data", dataType="string")
+        cmds.setAttr("holder.data", {"tabs": []}, type="string")
+        self.assertEqual(cmds.getAttr("holder.data"), "{'tabs': []}")
+
+
+class FlagTypes(Case):
+    def test_maya_flag_types(self):
+        c = cmds.curve(d=3.0, p=[(0, 0, 0), (1, 0, 0), (2, 1, 0), (3, 0, 0)])
+        self.assertEqual(cmds.getAttr(cmds.listRelatives(c, shapes=True)[0] + ".degree"), 3)
+        ball = cmds.polySphere()[0]
+        node = cmds.cluster(ball)[0]
+        cmds.percent(node, ball + ".vtx[0]", v=0.5)
+        cmds.percent(node, ball + ".vtx[0]", v=0.5, multiplyPercent=True)
+        cmds.percent(node, ball + ".vtx[0]", v=0.1, addPercent=True)
+        self.assertAlmostEqual(cmds.percent(node, ball + ".vtx[0]", query=True, v=True)[0], 0.35, 5)
+
+
+class MayaFlagNames(Case):
+    def test_short_and_long_names_are_mayas(self):
+        cmds.createNode("transform", name="t")
+        cmds.addAttr("t", longName="mode", attributeType="enum", enumName="a:b")
+        self.assertEqual(cmds.attributeQuery("mode", node="t", e=True), True)
+        self.assertEqual(cmds.attributeQuery("translateX", node="t", sn=True), "tx")
+        self.assertEqual(cmds.file(newFile=True, force=True), "untitled")
+        self.assertEqual(cmds.namespace(addNamespace="ns"), "ns")
+
+
+class Containers(Case):
+    def test_nodes_made_while_current_are_members(self):
+        loc = cmds.spaceLocator()[0]
+        con = cmds.container(name="eq", current=True)
+        md = cmds.createNode("multiplyDivide")
+        cmds.connectAttr(loc + ".tx", md + ".input1X")
+        cmds.container(con, edit=True, current=False)
+        cmds.createNode("transform", name="outside")
+        self.assertEqual(cmds.container(con, query=True, nodeList=True), [md])
+        self.assertEqual(cmds.container(con, query=True, connectionList=True), [loc + ".translateX"])
+        cmds.addAttr(con, longName="_x", attributeType="double")
+        cmds.container(con, edit=True, publishAndBind=[con + "._x", "x"])
+        cmds.setAttr(con + ".x", 3)
+        self.assertEqual(cmds.getAttr(con + "._x"), 3.0)
+
+
+class AngleBetween(Case):
+    def test_mayas_plug_names(self):
+        n = cmds.createNode("angleBetween")
+        cmds.setAttr(n + ".vector1X", 1)
+        cmds.setAttr(n + ".vector2", 0, 1, 0)
+        self.assertAlmostEqual(cmds.getAttr(n + ".angle"), 90.0)
+
+
+class UpAxis(Case):
+    def tearDown(self):
+        import _lila
+
+        _lila.set_pref("general", "/scene/upAxis", "y", False)
+        _lila.math.set_up_axis("y")
+
+    def test_up_axis_is_the_preference(self):
+        cmds.upAxis(axis="z")
+        self.assertEqual(cmds.upAxis(query=True, axis=True), "z")
+        cmds.upAxis(axis="y")
+        self.assertEqual(cmds.upAxis(query=True, axis=True), "y")
+
+
+class KeyframeOptions(Case):
+    def test_respect_keyable_and_a_one_frame_range(self):
+        cmds.createNode("transform", name="t")
+        cmds.addAttr("t", longName="fixed", attributeType="double")
+        cmds.setKeyframe("t.fixed", value=2, respectKeyable=True)
+        self.assertIsNone(cmds.keyframe("t.fixed", query=True))
+        cmds.setKeyframe("t.tx", value=2, time=(4, 4))
+        self.assertEqual(cmds.keyframe("t.tx", query=True, timeChange=True), [4.0])
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.setKeyframe("t.tx", value=2, time=(4, 8))
+
+
+class DoNotWrite(Case):
+    def test_a_dag_node_that_is_not_written_takes_its_children_out_of_the_save(self):
+        from maya.api import OpenMaya as om
+        import lila.ops
+
+        group = cmds.createNode("transform", name="temp")
+        cmds.createNode("transform", name="kid", parent=group)
+        cmds.createNode("transform", name="keep")
+        sel = om.MSelectionList()
+        sel.add(group)
+        om.MFnDependencyNode(sel.getDependNode(0)).setDoNotWrite(True)
+        path = os.path.join(tempfile.mkdtemp(), "s.lila")
+        lila.ops.saveScene(path)
+        lila.ops.openScene(path, force=True)
+        self.assertEqual(cmds.ls(type="transform"), ["keep"])
+
+
+class JointReparent(Case):
+    def test_a_joint_keeps_its_rotate_and_orient_takes_the_rest(self):
+        cmds.select(clear=True)
+        cmds.joint(name="a")
+        cmds.joint(name="b", position=(3, 1, 0))
+        cmds.joint("a", edit=True, orientJoint="xyz", secondaryAxisOrient="yup", children=True)
+        cmds.setAttr("b.rotate", 10, 20, 30)
+        world = cmds.xform("b", query=True, worldSpace=True, matrix=True)
+        c = cmds.parent(cmds.createNode("joint", name="c", parent="b"), "a")[0]
+        self.near(cmds.xform(c, query=True, worldSpace=True, matrix=True), world, 5)
+        self.assertEqual(cmds.getAttr(c + ".rotate"), [(0.0, 0.0, 0.0)])
+
+
+class ImportedShapeNames(Case):
+    def test_a_shape_keeps_its_name_from_the_file(self):
+        path = os.path.join(tempfile.mkdtemp(), "box.ma")
+        with open(path, "w") as f:
+            f.write('//Maya ASCII 2022 scene\nrequires maya "2022";\ncreateNode transform -n "c";\ncreateNode mesh -n "myMesh" -p "c";\n'
+                    'createNode polyCube -n "pc";\nconnectAttr "pc.out" "myMesh.i";\n')
+        cmds.file(path, i=True)
+        self.assertEqual(cmds.listRelatives("c", shapes=True), ["myMesh"])
+        cmds.file(path, i=True, namespace="two")
+        self.assertEqual(cmds.listRelatives("two:c", shapes=True), ["two:myMesh"])
+
+
+class InertPolySplit(Case):
+    def test_an_unconnected_poly_split_is_a_node(self):
+        node = cmds.createNode("polySplit")
+        self.assertEqual((node, cmds.nodeType(node)), ("polySplit1", "polySplit"))
+
+
+class MayaModules(Case):
+    def test_a_module_file_sets_paths_and_runs_its_user_setup(self):
+        from maya import _modules
+
+        root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(root, "mods"))
+        os.makedirs(os.path.join(root, "tool", "scripts"))
+        with open(os.path.join(root, "mods", "tool.mod"), "w") as f:
+            f.write("+ MAYAVERSION:2018 tool 1.0 ../tool\nTOOL_OLD := .\n\n+ MAYAVERSION:%s tool 1.0 ../tool\nTOOL_ROOT := .\nTOOL_FLAG = yes\n" % _modules.VERSION)
+        with open(os.path.join(root, "tool", "scripts", "userSetup.py"), "w") as f:
+            f.write("import os\nos.environ['TOOL_SETUP_RAN'] = '1'\n")
+        saved_path, saved_env = list(sys.path), dict(os.environ)
+        try:
+            os.environ["MAYA_MODULE_PATH"] = os.path.join(root, "mods")
+            _modules.load()
+            scripts = os.path.join(root, "tool", "scripts").replace("\\", "/")
+            self.assertIn(scripts, sys.path)
+            self.assertEqual((os.environ.get("TOOL_FLAG"), os.environ.get("TOOL_OLD")), ("yes", None))
+            self.assertEqual(os.path.normpath(os.environ["TOOL_ROOT"]), os.path.normpath(os.path.join(root, "tool")))
+            _modules.run_user_setup()
+            self.assertEqual(os.environ.get("TOOL_SETUP_RAN"), "1")
+        finally:
+            sys.path[:] = saved_path
+            os.environ.clear()
+            os.environ.update(saved_env)
+            _modules.loaded.clear()
+
+
+class PrimitiveNodeAttributes(Case):
+    def test_primitive_nodes_use_mayas_attribute_names(self):
+        cube, node = cmds.polyCube()
+        cmds.setAttr(node + ".subdivisionsWidth", 2)
+        cmds.setAttr(node + ".sh", 3)
+        self.assertEqual((cmds.polyCube(node, query=True, subdivisionsX=True), cmds.getAttr(node + ".subdivisionsHeight")), (2, 3))
+        plane, pnode = cmds.polyPlane(height=4)
+        self.assertEqual(cmds.getAttr(pnode + ".height"), 4)
+
+
+class PrimitiveAxis(Case):
+    def test_an_x_or_z_axis_keeps_history(self):
+        cube, node = cmds.polyCylinder(axis=(1, 0, 0), height=4)
+        self.near(cmds.exactWorldBoundingBox(cube)[0::3], [-2, 2], 5)
+        cmds.setAttr(node + ".height", 6)
+        self.near(cmds.exactWorldBoundingBox(cube)[0::3], [-3, 3], 5)
+        self.assertEqual(cmds.polyCylinder(axis=(0, 0, 1))[1], "polyCylinder2")
+
+
+class ExpressionNoise(Case):
+    def test_noise_is_unsupported(self):
+        cmds.createNode("transform", name="t")
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.expression(string="t.tx = noise(time);")
+
+
+class InertShapes(Case):
+    def test_a_render_sphere_holds_data_and_draws_nothing(self):
+        shape = cmds.createNode("renderSphere")
+        cmds.setAttr(shape + ".radius", 0)
+        node = cmds.rename(cmds.listRelatives(shape, parent=True)[0], "holder")
+        cmds.addAttr(node, longName="data", dataType="string")
+        cmds.setAttr(node + ".data", "x", type="string")
+        self.assertEqual((cmds.nodeType(node), cmds.nodeType(cmds.listRelatives(node, shapes=True)[0])), ("transform", "renderSphere"))
+        self.assertEqual(cmds.ls(type="renderSphere"), ["holderShape"])
+        self.assertEqual(cmds.getAttr(node + ".data"), "x")
+
+
+class BoxOfDependencyNodes(Case):
+    def test_nodes_outside_the_hierarchy_add_nothing(self):
+        cmds.polyCube(name="box")
+        net = cmds.createNode("network")
+        self.near(cmds.exactWorldBoundingBox(["box", net]), [-0.5, -0.5, -0.5, 0.5, 0.5, 0.5], 5)
+
+
+class MixedSelection(Case):
+    def test_objects_and_components_in_one_select(self):
+        loc = cmds.spaceLocator(name="loc")[0]
+        cmds.polyCube(name="body")
+        cmds.select([loc, "body.f[0]"])
+        self.assertEqual(cmds.ls(selection=True), ["loc", "body.f[0]"])
+        cmds.select([loc, "body.f[1]"], deselect=True)
+        self.assertEqual(cmds.ls(selection=True), ["body.f[0]"])
+
+
+class UndoableTime(Case):
+    def test_current_time_is_an_undo_step(self):
+        cmds.currentTime(5)
+        cmds.currentTime(7)
+        cmds.undo()
+        self.assertEqual(cmds.currentTime(query=True), 5)
+        cmds.redo()
+        self.assertEqual(cmds.currentTime(query=True), 7)
+
+
+class LsOfNothing(Case):
+    def test_an_empty_list_names_nothing(self):
+        cmds.polyCube()
+        self.assertEqual(cmds.ls([]), [])
+        self.assertTrue(cmds.ls())
+
+
+class ConnectIntoComputed(Case):
+    def test_connecting_into_shear_or_weights_is_unsupported(self):
+        d = cmds.createNode("decomposeMatrix")
+        cmds.createNode("transform", name="t")
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.connectAttr(d + ".outputShear", "t.shear", force=True)
+        cmds.polySphere(name="ball")
+        node = cmds.cluster("ball")[0]
+        cmds.addAttr("t", longName="w", attributeType="double")
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.connectAttr("t.w", node + ".weightList[0].weights[0]")
+
+
+class DeformerNames(Case):
+    def test_deformers_take_mayas_default_names(self):
+        cmds.polySphere(name="ball")
+        self.assertEqual(cmds.deltaMush("ball"), ["deltaMush1"])
+        self.assertEqual(cmds.nonLinear("ball", type="bend"), ["bend1", "bend1Handle"])
+        self.assertEqual(cmds.softMod("ball"), ["softMod1", "softMod1Handle"])
+        self.assertEqual(cmds.nonLinear("ball", type="twist", name="spin"), ["spin", "spinHandle"])
+        self.assertEqual(cmds.deformer("ball", type="deltaMush"), ["deltaMush2"])
+
+
+class DeformerWeightList(Case):
+    def test_weight_list_reads_and_writes_the_weight_map(self):
+        cmds.polySphere(name="ball")
+        node = cmds.cluster("ball")[0]
+        self.assertEqual(cmds.getAttr(node + ".weightList[0].weights[3]"), 1.0)
+        cmds.setAttr(node + ".weightList[0].weights[3]", 0.25)
+        cmds.setAttr(node + ".weightList[0].weights[0:2]", 0.5, 0.5, 0.5, size=3)
+        self.near(cmds.getAttr(node + ".wl[0].w[0:4]"), [0.5, 0.5, 0.5, 0.25, 1.0], 5)
+        import lila.ops
+
+        self.near(lila.ops.deformerWeights(node)[:4], [0.5, 0.5, 0.5, 0.25], 5)
+        with self.assertRaises(RuntimeError):
+            cmds.getAttr(node + ".weightList[1].weights[0]")
+
+
+class ClusterRelative(Case):
+    def test_clusters_are_not_relative(self):
+        cmds.polySphere(name="ball")
+        node = cmds.cluster("ball")[0]
+        self.assertFalse(cmds.getAttr(node + ".relative"))
+        cmds.setAttr(node + ".relative", False)
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.setAttr(node + ".relative", True)
+
+
+class ReorderDeformers(Case):
+    def test_the_second_deforms_just_before_the_first(self):
+        cmds.polySphere(name="ball")
+        for name in ("one", "two", "three"):
+            cmds.cluster("ball", name=name)
+        history = lambda: [h for h in cmds.listHistory("ball", pruneDagObjects=True) if h in ("one", "two", "three")]
+        self.assertEqual(history(), ["three", "two", "one"])
+        cmds.reorderDeformers("three", "one", "ball")
+        self.assertEqual(history(), ["three", "one", "two"])
+        cmds.reorderDeformers("two", "three", "ball")
+        self.assertEqual(history(), ["one", "two", "three"])
+        cmds.undo()
+        self.assertEqual(history(), ["three", "one", "two"])
+
+
+class NoProxies(Case):
+    def test_used_as_proxy_is_false(self):
+        cmds.createNode("transform", name="src")
+        cmds.addAttr("src", longName="blink", attributeType="double")
+        self.assertFalse(cmds.addAttr("src.blink", query=True, usedAsProxy=True))
+
+
+class LayerMembers(Case):
+    def test_edit_attribute_adds_a_plug_through_a_blend(self):
+        cmds.createNode("transform", name="node")
+        cmds.setKeyframe("node", attribute="tx", time=1, value=1)
+        layer = cmds.animLayer("layer1")
+        cmds.animLayer(layer, edit=True, attribute="node.tx")
+        blend, out = cmds.listConnections("node.tx", source=True, plugs=True)[0].split(".")
+        self.assertIn("animBlendNodeBase", cmds.nodeType(blend, inherited=True))
+        base = f"{blend}.inputA{out[len('output'):]}"
+        self.assertTrue(cmds.nodeType(cmds.listConnections(base, source=True)[0]).startswith("animCurve"))
+
+
+class UniqueNamesReturned(Case):
+    def test_parent_and_duplicate_name_what_they_return_uniquely(self):
+        for group in ("grpA", "grpB"):
+            cmds.createNode("transform", name=group)
+            mesh = cmds.polyPlane(name="body", constructionHistory=False)[0]
+            moved = cmds.parent(mesh, group)[0]
+        self.assertEqual(moved, "grpB|body")
+        self.assertEqual(cmds.duplicate("grpA|body", fullPath=True)[0], "|grpA|body1")
+
+
+class PlaybackSpeed(Case):
+    def tearDown(self):
+        cmds.playbackOptions(playbackSpeed=1, maxPlaybackSpeed=0)
+
+    def test_maya_speed_numbers(self):
+        for speed, cap in ((0, 0), (0, 1), (1, 0), (0.25, 0), (2, 0)):
+            cmds.playbackOptions(playbackSpeed=speed, maxPlaybackSpeed=cap)
+            self.assertEqual((cmds.playbackOptions(query=True, playbackSpeed=True), cmds.playbackOptions(query=True, maxPlaybackSpeed=True)), (speed, cap))
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.playbackOptions(maxPlaybackSpeed=2)
+
+
+class HistoryLevels(Case):
+    def test_levels_counts_steps_upstream_of_the_node(self):
+        cmds.polyCube(name="box")
+        node = cmds.deltaMush("box")[0]
+        shape = cmds.listRelatives("box", shapes=True)[0]
+        self.assertEqual(cmds.listHistory(shape, levels=1), [shape, node])
+        self.assertIn("polyCube1", cmds.listHistory(shape, levels=2))
+
+
+class Aliases(Case):
+    def test_an_alias_names_its_plug(self):
+        cmds.createNode("transform", name="ctl")
+        cmds.aliasAttr("slide", "ctl.translateX")
+        cmds.setAttr("ctl.slide", 5.0)
+        self.assertEqual(cmds.getAttr("ctl.translateX"), 5.0)
+        self.assertEqual(cmds.aliasAttr("ctl", query=True), ["slide", "translateX"])
+        self.assertTrue(cmds.attributeQuery("slide", node="ctl", exists=True))
+        cmds.aliasAttr("ctl.slide", remove=True)
+        with self.assertRaises(RuntimeError):
+            cmds.getAttr("ctl.slide")
+
+
+class CurrentNamespace(Case):
+    def tearDown(self):
+        cmds.namespace(set=":")
+
+    def test_new_nodes_go_into_the_current_namespace(self):
+        cmds.namespace(add="char01")
+        cmds.namespace(set="char01")
+        npo = cmds.createNode("transform", name="arm_npo")
+        ctl = cmds.createNode("transform", name="arm_ctl", parent=npo)
+        box = cmds.polyCube(name="box")
+        rooted = cmds.createNode("transform", name=":rooted")
+        self.assertEqual((npo, ctl, box[0], rooted), ("char01:arm_npo", "char01:arm_ctl", "char01:box", "rooted"))
+        self.assertEqual(cmds.listRelatives(box[0], shapes=True), ["char01:boxShape"])
+        self.assertEqual(mel.eval('createNode "transform" -n "fromMel"'), "char01:fromMel")
+        cmds.undo()
+        self.assertFalse(cmds.objExists("char01:fromMel") or cmds.objExists("fromMel"))
+        cmds.namespace(set=":")
+        self.assertEqual(cmds.createNode("transform", name="later"), "later")
+
+
+class RecursiveLs(Case):
+    def test_a_plain_name_is_found_in_namespaces(self):
+        cmds.namespace(add="char")
+        cmds.createNode("transform", name="char:head")
+        cmds.createNode("transform", name="head")
+        self.assertEqual(sorted(cmds.ls("head", recursive=True, long=True)), ["|char:head", "|head"])
+        self.assertEqual(cmds.ls("head", long=True), ["|head"])
+
+    def test_an_attribute_pattern_is_found_in_namespaces(self):
+        cmds.namespace(add="ns")
+        for name in ("holder", "ns:other", "ns:bare"):
+            cmds.createNode("network", name=name)
+        for name in ("holder", "ns:other"):
+            cmds.addAttr(name, longName="tag", dataType="string")
+        self.assertEqual(sorted(cmds.ls("*.tag", objectsOnly=True, recursive=True)), ["holder", "ns:other"])
+        self.assertEqual(cmds.ls("*.tag"), ["holder.tag"])
+
+
+class NamespacesGo(Case):
+    def test_a_new_scene_has_none_of_the_last_ones(self):
+        import lila.ops as ops
+
+        cmds.namespace(add="chrA")
+        cmds.file(new=True, force=True)
+        self.assertFalse(cmds.namespace(exists="chrA"))
+        cmds.namespace(add="chrA")
+        ops.newScene()
+        self.assertFalse(cmds.namespace(exists="chrA"))
+
+
+class SelectedKeys(Case):
+    def test_keyframe_without_objects_moves_the_selected_keys(self):
+        cmds.createNode("transform", name="ctl")
+        for t in (1, 5, 10):
+            cmds.setKeyframe("ctl", attribute="tx", time=t, value=t)
+        cmds.selectKey("ctl.translateX", time=(5, 5))
+        self.assertEqual(cmds.keyframe(query=True, selected=True, name=True), ["ctl_translateX"])
+        self.assertEqual(cmds.keyframe(edit=True, relative=True, timeChange=2, option="over"), 1)
+        self.assertEqual(cmds.keyframe("ctl.translateX", query=True, timeChange=True), [1.0, 7.0, 10.0])
+        self.assertEqual(cmds.keyframe("ctl.translateX", query=True, selected=True), [7.0])
+
+
+class UndoInChunks(Case):
+    def test_undo_inside_an_open_chunk(self):
+        cmds.polyCube(name="box")
+        cmds.setAttr("box.tx", 1)
+        cmds.undoInfo(openChunk=True)
+        cmds.undoInfo(openChunk=True)
+        cmds.setAttr("box.tx", 5)
+        cmds.setAttr("box.ty", 2)
+        cmds.undoInfo(closeChunk=True)
+        cmds.undo()
+        cmds.undoInfo(closeChunk=True)
+        self.assertEqual(cmds.getAttr("box.t"), [(1.0, 0.0, 0.0)])
+
+    def test_nothing_to_undo_warns(self):
+        cmds.flushUndo()
+        self.assertIsNone(cmds.undo())
+        self.assertIsNone(cmds.redo())
+
+
+class PythonPlugins(Case):
+    SOURCE = """
+import maya.api.OpenMaya as om
+from maya import cmds
+
+
+def maya_useNewAPI():
+    pass
+
+
+class Bump(om.MPxCommand):
+    def doIt(self, args):
+        db = om.MArgDatabase(self.syntax(), args)
+        node = db.getObjectStrings()[0]
+        by = db.flagArgumentDouble("by", 0) if db.isFlagSet("by") else 1.0
+        cmds.setAttr(node + ".tx", cmds.getAttr(node + ".tx") + by)
+        self.setResult(cmds.getAttr(node + ".tx"))
+
+    def isUndoable(self):
+        return True
+
+
+def syntax():
+    s = om.MSyntax()
+    s.addFlag("-b", "-by", om.MSyntax.kDouble)
+    return s
+
+
+def initializePlugin(plugin):
+    om.MFnPlugin(plugin, "Studio", "1.2").registerCommand("bump", Bump, syntax)
+
+
+def uninitializePlugin(plugin):
+    om.MFnPlugin(plugin).deregisterCommand("bump")
+"""
+
+    def test_a_command_from_a_python_plugin(self):
+        path = os.path.join(tempfile.mkdtemp(), "bumper.py")
+        with open(path, "w") as f:
+            f.write(self.SOURCE)
+        self.assertEqual(cmds.loadPlugin(path), ["bumper"])
+        try:
+            self.assertEqual((cmds.pluginInfo("bumper", query=True, version=True), cmds.pluginInfo("bumper", query=True, command=True)), ("1.2", ["bump"]))
+            cmds.createNode("transform", name="t")
+            self.assertEqual(cmds.bump("t", by=2.5), 2.5)
+            cmds.undo()
+            self.assertEqual(cmds.getAttr("t.tx"), 0.0)
+            cmds.redo()
+            self.assertEqual(cmds.getAttr("t.tx"), 2.5)
+        finally:
+            cmds.unloadPlugin("bumper")
+        self.assertFalse(hasattr(cmds, "bump") or cmds.pluginInfo("bumper", query=True, loaded=True))
+
+    def test_a_compiled_plugin_is_unsupported(self):
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.loadPlugin("mgear_solvers")
+
+
+class UndoState(Case):
+    def test_state_off_empties_the_queue(self):
+        cmds.createNode("transform", name="t")
+        cmds.undoInfo(state=False)
+        cmds.undoInfo(state=True)
+        cmds.undo()
+        self.assertTrue(cmds.objExists("t"))
+
+    def test_undoing_past_what_was_done_with_recording_off(self):
+        cmds.createNode("transform", name="t")
+        cmds.rename("t", "u")
+        cmds.undoInfo(stateWithoutFlush=False)
+        cmds.delete("u")
+        cmds.undoInfo(stateWithoutFlush=True)
+        cmds.undo()
+        cmds.undo()
+        cmds.redo()
+        self.assertFalse(cmds.objExists("u"))
+
+
+class CurveFiles(Case):
+    def keyed(self):
+        cmds.polyCube(name="c")
+        for t, v in ((1, 0), (5, 2), (9, -1)):
+            cmds.setKeyframe("c", attribute=["tx", "rx", "sx"], time=t, value=v)
+        cmds.keyTangent("c", attribute="tx", time=(5, 5), inTangentType="linear", outTangentType="step")
+        cmds.keyTangent("c", attribute="rx", time=(5, 5), inAngle=20, outAngle=-35)
+        cmds.setInfinity("c", attribute="tx", postInfinite="cycle", preInfinite="oscillate")
+        return cmds.listConnections("c", type="animCurve")
+
+    def test_infinity_numbers_are_mayas(self):
+        curve = self.keyed()[0]
+        self.assertEqual(cmds.getAttr(curve + ".pst"), 3)
+        self.assertEqual(cmds.getAttr(curve + ".preInfinity"), 5)
+        self.assertEqual(cmds.getAttr(curve + ".postInfinity", asString=True), "cycle")
+        cmds.setAttr(curve + ".postInfinity", 4)
+        self.assertEqual(cmds.setInfinity("c", attribute="tx", query=True, postInfinite=True), ["cycleRelative"])
+        with self.assertRaises(RuntimeError):
+            cmds.setAttr(curve + ".postInfinity", 2)
+
+    def test_curves_that_drive_nothing_import(self):
+        path = os.path.join(tempfile.mkdtemp(), "anim.ma")
+        with open(path, "w") as f:
+            f.write('currentUnit -l centimeter -a degree -t film;\ncreateNode animCurveTL -n "CURVE1";\n\tsetAttr -s 2 ".ktv[0:1]"  1 0 10 5;\n'
+                    '\tsetAttr ".pst" 3;\n')
+        made = cmds.file(path, i=True, groupLocator=True, returnNewNodes=True, namespace="IMP")
+        self.assertEqual(made, ["IMP:CURVE1"])
+        self.assertEqual(cmds.keyframe("IMP:CURVE1", query=True, valueChange=True), [0.0, 5.0])
+        self.assertEqual(cmds.getAttr("IMP:CURVE1.postInfinity"), 3)
+
+    def test_ma_isnt_written(self):
+        self.keyed()
+        cmds.select(cmds.listConnections("c", type="animCurve"))
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.file(os.path.join(tempfile.mkdtemp(), "a.ma"), force=True, type="mayaAscii", exportSelected=True)
 
 
 if __name__ == "__main__":

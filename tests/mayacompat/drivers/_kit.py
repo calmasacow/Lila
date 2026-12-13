@@ -88,13 +88,15 @@ def unit_tests(module):
         raise AssertionError(f"{len(bad)} of {result.testsRun}: " + " | ".join(lines[:8]))
 
 
-def functions(module, names=None):
-    """Runs a module's test_* functions, each in a new scene; raises listing the ones that failed."""
+def functions(module, names=None, fresh=None):
+    """Runs a module's test_* functions, each in a new scene that fresh(), when given, sets up; raises listing the ones that failed."""
     import traceback
 
     failed, ran = [], 0
     for name in names or [n for n in dir(module) if n.startswith("test_")]:
         cmds.file(new=True, force=True)
+        if fresh:
+            fresh()
         ran += 1
         try:
             getattr(module, name)()

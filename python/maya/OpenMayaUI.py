@@ -1,5 +1,7 @@
 """maya.OpenMayaUI: finding the Qt widgets behind UI names, and the active view."""
 
+import os
+
 import maya
 
 try:
@@ -173,6 +175,19 @@ class M3dView:
     def refresh(self, all=False, force=False):
         for widget in _panels().viewports() if all else [self._panel.widget]:
             widget.repaint() if force else widget.update()
+
+    def readColorBuffer(self, image, readRGBA=False):
+        """Fills an MImage with what the view shows, drawn again offscreen at the view's size."""
+        import tempfile
+
+        import lila
+
+        if not _panels().active_view(self._panel):
+            raise maya.unsupported("M3dView.readColorBuffer of a view that is not the active one")
+        with tempfile.TemporaryDirectory() as folder:
+            path = lila.ops.captureView(view="active", display="viewport", overlays=True, width=self.portWidth(), height=self.portHeight(),
+                                        path=os.path.join(folder, "view.png"))
+            image.readFromFile(path)
 
     def scheduleRefresh(self):
         self._panel.widget.update()

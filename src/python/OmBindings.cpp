@@ -1,4 +1,6 @@
 #include "core/Events.h"
+#include "core/Log.h"
+#include "core/MainQueue.h"
 #include "curve/CurveNodes.h"
 #include "geo/Attribute.h"
 #include "geo/Mesh.h"
@@ -529,6 +531,26 @@ void onChange(scene::Change change, NodeId id)
     }
 }
 
+/** How many times nodes were made, deleted, reparented or connected in the current graph since this was first asked. */
+uint64_t structureCount()
+{
+    static uint64_t count = 0;
+    static const Graph* listening = nullptr;
+    if (listening != &graph())
+    {
+        listening = &graph();
+        graph().addListener(
+            [](scene::Change c, NodeId) {
+                using scene::Change;
+                if (c == Change::Created || c == Change::Deleted || c == Change::Reparented || c == Change::Connection || c == Change::Cleared ||
+                    c == Change::Reset)
+                    ++count;
+            },
+            true);
+    }
+    return count;
+}
+
 bool fireKind(const std::string& kind);
 std::set<std::string>& busy();
 
@@ -544,9 +566,13 @@ void followEvents()
                 if (e == events::Event::TimeChanged)
                     fireKind("time");
                 fireKind("event:" + std::string(events::name(e)));
-                // Nothing may reach Python once it is gone.
+                // Nothing may reach Python once it is gone. Released outside the map: a released function's owner can
+                // remove its other callbacks as it goes.
                 if (e == events::Event::Shutdown)
-                    callbacks().clear();
+                {
+                    std::map<int, Callback> gone;
+                    gone.swap(callbacks());
+                }
             });
     ops::addExecuteListener([](const ExecuteEvent& e) {
         static const std::map<std::string, std::string, std::less<>> kinds = {{"newScene", "New"}, {"openScene", "Open"}, {"saveScene", "Save"}};
@@ -624,11 +650,46 @@ void bindOm(nb::module_& r)
         const Obj o = objOf(id, shape);
         setMeta(o.id, o.shape && !isShapeOnly(*graph().node(o.id)) ? "shapeUuid" : "uuid", uuid);
     });
+    r.def(
+        "om_log_listen",
+        [](nb::callable fn) {
+            // Main thread only, and not again while one runs: a listener that prints would hear itself.
+            // Dropped without a decref once Python has shut down: the sink can outlive it until the process exits.
+            auto held = std::shared_ptr<nb::callable>(new nb::callable(std::move(fn)), [](nb::callable* c) {
+                if (Py_IsInitialized())
+                {
+                    nb::gil_scoped_acquire gil;
+                    delete c;
+                }
+            });
+            return log::addSink([held](const LogEntry& e) {
+                static bool busy = false;
+                if (!mainq::isMainThread() || busy)
+                    return;
+                busy = true;
+                {
+                    nb::gil_scoped_acquire gil;
+                    try
+                    {
+                        (*held)(int(e.level), e.text);
+                    }
+                    catch (nb::python_error& err)
+                    {
+                        err.restore();
+                        PyErr_Print();
+                    }
+                }
+                busy = false;
+            });
+        },
+        nb::arg("fn"), "Calls fn(level, text) for each log entry written on the main thread. Returns an id for om_log_unlisten.");
+    r.def("om_log_unlisten", [](int id) { log::removeSink(id); });
     r.def("om_undo_mark", [] {
         UndoStack& u = UndoStack::get();
         return nb::make_tuple(u.chunkOpen(), u.openEdits(), u.newestId());
     });
     r.def("om_undo_rollback", [](size_t edits) { UndoStack::get().rollbackTo(edits); });
+    r.def("om_structure", &structureCount, "A number that changes whenever a node is made, deleted, reparented or connected.");
     r.def("om_mesh_version", &meshVersion);
     r.def("om_mesh_create", &meshCreate);
     r.def("om_mesh_set", &meshSet);
@@ -670,7 +731,10 @@ void bindOm(nb::module_& r)
         return out;
     });
     r.def("om_callback_add", &addCallback, nb::arg("kind"), nb::arg("fn"), nb::arg("id") = 0, nb::arg("shape") = false);
-    r.def("om_callback_remove", [](int token) { callbacks().erase(token); });
+    r.def("om_callback_remove", [](int token) {
+        // Released once the map is whole again, since releasing it can run a __del__ that removes others.
+        auto gone = callbacks().extract(token);
+    });
     r.def("om_fire", &fireKind);
     r.def("set_time", [](double seconds) {
         graph().setTime(seconds, false);
@@ -690,8 +754,6 @@ void bindOm(nb::module_& r)
     });
     r.def("om_set_transient", [](uint32_t id, bool on) {
         scene::Node* n = graph().node(NodeId(id));
-        if (n && n->type().dag)
-            throw Unsupported("MFnDependencyNode.setDoNotWrite on a DAG node");
         if (n)
             n->setTransient(on);
     });
