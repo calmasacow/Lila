@@ -184,6 +184,8 @@ struct RenameRow
     const char* maya;
     const char* shortName;
     bool multi;
+    /** The Maya compound it is a child of, if any. */
+    const char* parent = "";
 };
 
 const std::vector<RenameRow>& renames()
@@ -204,7 +206,7 @@ const std::vector<RenameRow>& renames()
         {"locator", "localScale", "localScale", "los", false},
         {"angleBetween", "a", "vector1", "v1", false},
         {"angleBetween", "b", "vector2", "v2", false},
-        {"angleBetween", "result", "angle", "angle", false},
+        {"angleBetween", "result", "angle", "angle", false, "axisAngle"},
         // Maya's primitive nodes, named as Lila's Maya importer reads them.
         {"polyCube", "width", "width", "w", false},
         {"polyCube", "height", "height", "h", false},
@@ -371,6 +373,8 @@ void addLila(std::vector<AttrInfo>& out, const Obj& o, const Node& n, int index)
         a.name = r->maya;
         a.shortName = r->shortName;
         a.multi = a.multi || r->multi;
+        if (*r->parent)
+            a.parent = r->parent;
     }
     if (info.contains("links"))
         a.kind = AttrKind::Link;
@@ -546,6 +550,18 @@ void addDerived(std::vector<AttrInfo>& out, const Obj& o, const Node& n)
             for (auto it = out.end() - 4; it != out.end(); ++it)
                 it->writable = true;
         }
+    }
+    // Maya's angleBetween gives the axis with the angle, as one compound.
+    if (n.type().registered().name == "angleBetween")
+    {
+        AttrInfo aa;
+        aa.name = aa.shortName = "axisAngle";
+        aa.type = "TdataCompound";
+        aa.kind = AttrKind::Compound;
+        aa.writable = false;
+        aa.children = {"axis", "angle"};
+        out.push_back(aa);
+        vec("axis", "axis", {"axisX", "axisY", "axisZ"}, {"axisX", "axisY", "axisZ"}, "axisAngle");
     }
     // A deformer's weight map, as Maya's weightList[geometry].weights[point]. Lila's deformers each have one geometry.
     if (scene::deformers::isDeformer(n) && n.type().registered().name != "skinCluster")
@@ -1020,6 +1036,15 @@ json derived(const Plug& p)
         return vec(bounds(p, 3));
     if (name == "shear")
         return vec(glm::dvec3(0.0));
+    if (name == "axis")
+    {
+        const Node& n = *graph().node(id);
+        graph().evaluate();
+        const glm::dvec3 a = std::get<glm::dvec3>(n.value(n.type().attrIndex("a")));
+        const glm::dvec3 b = std::get<glm::dvec3>(n.value(n.type().attrIndex("b")));
+        const glm::dvec3 c = glm::cross(a, b);
+        return vec(glm::length(c) > 1e-12 ? glm::normalize(c) : glm::dvec3(0.0));
+    }
     if (name == "visibility")
         return true;
     if (name == "outColor")

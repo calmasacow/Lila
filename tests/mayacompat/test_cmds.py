@@ -1282,6 +1282,18 @@ class MayaExamples(Case):
         with self.assertRaises(maya.LilaUnsupportedError):
             cmds.getAttr(skin + ".skinningMethod")
 
+    def test_angle_between_axis_angle(self):
+        n = cmds.createNode("angleBetween")
+        cmds.setAttr(n + ".vector1", 1, 0, 0)
+        cmds.setAttr(n + ".vector2", 0, 1, 0)
+        self.assertAlmostEqual(cmds.getAttr(n + ".axisAngle.angle"), 90.0)
+        self.assertEqual([round(x, 6) for x in cmds.getAttr(n + ".axis")[0]], [0, 0, 1])
+        self.assertAlmostEqual(cmds.getAttr(n + ".axisZ"), 1.0)
+        self.assertEqual(cmds.attributeQuery("axisAngle", node=n, listChildren=True), ["axis", "angle"])
+        cmds.createNode("transform", name="out")
+        cmds.connectAttr(n + ".axisAngle.angle", "out.rx")
+        self.assertAlmostEqual(cmds.getAttr("out.rx"), 90.0)
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
