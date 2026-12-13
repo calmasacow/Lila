@@ -1355,8 +1355,8 @@ void registerNodeCommands()
                      createNode});
     registerCommand({"shadingNode",
                      {flag("name", "n", T::String), flag("parent", "p", T::String), flag("skipSelect", "ss"), flag("shared", "s"),
-                      flag("asShader", "asShader"), flag("asTexture", "asTexture"), flag("asUtility", "asUtility"), flag("asLight", "asLight"),
-                      flag("asRendering", "asRendering"), flag("asPostProcess", "asPostProcess"), flag("isColorManaged", "icm")},
+                      flag("asShader", "asShader"), flag("asTexture", "at"), flag("asUtility", "au"), flag("asLight", "al"),
+                      flag("asRendering", "ar"), flag("asPostProcess", "app"), flag("isColorManaged", "icm")},
                      shadingNode});
     registerCommand({"delete",
                      {flag("constructionHistory", "ch"), flag("constraints", "cn"), flag("all", "all"), flag("channels", "c")},

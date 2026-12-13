@@ -576,7 +576,7 @@ def _up_axis(c):
     return None
 
 
-@command("loadPlugin", *flags("quiet:qt::c name:n:s:c allPlugins:a::c addCallback:ac:a:c removeCallback:rc:a:c pluginExtension:pe::c qObsolete:qObsolete::c"))
+@command("loadPlugin", *flags("quiet:qt::c name:n:s:c allPlugins:a::c addCallback:ac:a:c removeCallback:rc:a:c pluginExtension:pe::c qObsolete:q::c"))
 def _load_plugin(c):
     """Lila's own stand-ins load as nothing to do. A Python plug-in file runs, and its commands join cmds."""
     from maya._om import plugins
@@ -877,7 +877,7 @@ def _date(c):
     return time.strftime("%Y/%m/%d %H:%M:%S")
 
 
-@command("sysFile", *flags("delete:delete::c makeDir:makeDir::c rename:rename:s:c copy:copy:s:c move:move:s:c removeEmptyDir:red::c"))
+@command("sysFile", *flags("delete:delete::c makeDir:md::c rename:ren:s:c copy:cp:s:c move:mov:s:c removeEmptyDir:red::c"))
 def _sys_file(c):
     import shutil
 
