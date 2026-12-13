@@ -75,7 +75,7 @@ def _ext(path):
 
 def _open(path):
     if _ext(path) in (".ma", ".mb"):
-        lila("mayaOpen", path, force=True)
+        _name_shapes(lila("mayaOpen", path, force=True))
     elif _ext(path) == ".lila":
         lila("openScene", path, force=True)
     else:
@@ -86,12 +86,31 @@ def _open(path):
     _declared.clear()
 
 
+def _name_shapes(report):
+    """Gives shapes Lila folded into their transform the names they had in the Maya file."""
+    names = (report or {}).get("mayaNames", {}) if isinstance(report, dict) else {}
+    for path, lila_name in names.items():
+        parent = path.rsplit("|", 1)[0]
+        if not parent or names.get(parent) != lila_name:
+            continue
+        ns = lila_name.rsplit("|", 1)[-1].rpartition(":")[0]
+        shape = path.rsplit("|", 1)[-1].rpartition(":")[2]
+        shape = f"{ns}:{shape}" if ns else shape
+        try:
+            transform = cmds.ls(lila_name, long=True)
+            shapes = cmds.listRelatives(transform[0], shapes=True) if transform else None
+            if shapes and shapes[0] != shape:
+                _lila.maya.set_meta(transform[0], "shape", shape)
+        except (RuntimeError, ValueError):
+            pass
+
+
 def _import(path, namespace):
     before = set(cmds.ls(long=True))
     parent_ns = _state["namespace"].strip(":")
     full = ":".join(n for n in (parent_ns, namespace) if n and n != ":")
     if _ext(path) in (".ma", ".mb"):
-        lila("mayaImport", path, **({"namespace": full} if full else {}))
+        _name_shapes(lila("mayaImport", path, report=True, **({"namespace": full} if full else {})))
     elif full:
         raise maya.unsupported(f"cmds.file: importing {_ext(path)} into a namespace")
     else:

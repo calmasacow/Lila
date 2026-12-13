@@ -1167,6 +1167,18 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class ImportedShapeNames(Case):
+    def test_a_shape_keeps_its_name_from_the_file(self):
+        path = os.path.join(tempfile.mkdtemp(), "box.ma")
+        with open(path, "w") as f:
+            f.write('//Maya ASCII 2022 scene\nrequires maya "2022";\ncreateNode transform -n "c";\ncreateNode mesh -n "myMesh" -p "c";\n'
+                    'createNode polyCube -n "pc";\nconnectAttr "pc.out" "myMesh.i";\n')
+        cmds.file(path, i=True)
+        self.assertEqual(cmds.listRelatives("c", shapes=True), ["myMesh"])
+        cmds.file(path, i=True, namespace="two")
+        self.assertEqual(cmds.listRelatives("two:c", shapes=True), ["two:myMesh"])
+
+
 class InertPolySplit(Case):
     def test_an_unconnected_poly_split_is_a_node(self):
         node = cmds.createNode("polySplit")
