@@ -1095,21 +1095,17 @@ class _DeleteKey(QtCore.QObject):
 
 @ui("iconTextScrollList")
 class IconTextScrollList(TextScrollList):
-    """A text list whose rows have an icon: append takes (label, image)."""
+    """A text list whose rows may have an icon."""
 
     props = [
-        Prop("append", "a", "tuple", CE, multi=True, count=2),
+        Prop("append", "a", "string", CE, multi=True),
         Prop("changeCommand", "cc", "script"),
     ]
     holds = classmethod(lambda cls, item: isinstance(item, IconTextScrollList))
 
     def set_append(self, values):
-        for label, image in values:
-            row = QtWidgets.QListWidgetItem(str(label))
-            picture = core.icon(str(image)) if image else None
-            if picture:
-                row.setIcon(picture)
-            self.widget.addItem(row)
+        for label in values:
+            self.widget.addItem(QtWidgets.QListWidgetItem(str(label)))
 
     def _selected(self):
         super()._selected()

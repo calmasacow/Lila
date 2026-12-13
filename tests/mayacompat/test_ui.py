@@ -703,6 +703,14 @@ def test_option_menu():
     assert cmds.optionMenu("o", q=True, value=True) == "New"
 
 
+def test_icon_text_scroll_list_appends_labels():
+    cmds.window()
+    cmds.columnLayout()
+    cmds.iconTextScrollList("il", append=["a", "b"])
+    cmds.iconTextScrollList("il", e=True, append="c")
+    assert cmds.iconTextScrollList("il", q=True, allItems=True) == ["a", "b", "c"]
+
+
 def test_text_scroll_list():
     calls = []
     cmds.window()
