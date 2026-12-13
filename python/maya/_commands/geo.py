@@ -475,7 +475,8 @@ def _poly_evaluate(c):
     c.unsupported("boundingBox2d", "uvArea", "uvSetName")
     everything = not any(c.get(f) for f in c.flags if f not in ("format", "accurateEvaluation"))
     names = c.targets()
-    count = _selected_counts(c)
+    selected = _selected_counts(c)
+    count = (lambda kind: selected(kind)) if everything or any(c.get(f) for f in ("vertexComponent", "edgeComponent", "faceComponent", "uvComponent")) else (lambda kind: 0)
     shapes = list(dict.fromkeys(s for s in (mesh_shape(n) for n in names) if s))
     if not shapes:
         return "Nothing counted : no polygonal object is selected."
@@ -488,7 +489,8 @@ def _poly_evaluate(c):
         path = _lila_name(s)
         p, e, f, k = _lila.mesh_counts(path)
         points, edges, faces, tris = points + p, edges + e, faces + f, tris + k - 2 * f
-        uvs += uv_count(path)
+        if c.get("uvcoord") or everything:
+            uvs += uv_count(path)
         if c.get("area") or c.get("worldArea") or c.get("faceArea") or c.get("worldFaceArea"):
             for world in (False, True):
                 a = _face_areas(path, world)
