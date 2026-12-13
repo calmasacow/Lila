@@ -9,6 +9,7 @@
 #include "scene/Components.h"
 #include "scene/MeshNodes.h"
 #include "scene/ObjectSets.h"
+#include "scene/Rig.h"
 #include "scene/Transform.h"
 
 #include <algorithm>
@@ -818,7 +819,21 @@ void reparent(const Obj& child, NodeId parent, bool keepWorld)
     const scene::NodeType& t = g.node(child.id)->type();
     if (!t.dag)
         throw CommandError(std::format("{} is not in the hierarchy", nameOf(child)));
+    const auto* joint = dynamic_cast<const scene::Joint*>(g.node(child.id));
+    const bool free = joint && !g.source({child.id, Transform::kRotate}) && !g.source({child.id, Transform::kRotate, 0}) &&
+                      !g.source({child.id, Transform::kRotate, 1}) && !g.source({child.id, Transform::kRotate, 2});
+    const glm::dvec3 rotate = joint ? joint->as<glm::dvec3>(Transform::kRotate) : glm::dvec3(0.0);
     g.setParent(child.id, parent, keepWorld);
+    // A joint keeps its rotate; what keeping its place takes goes into its joint orient, as in Maya.
+    if (keepWorld && free)
+    {
+        const auto order = scene::RotateOrder(joint->as<int64_t>(Transform::kRotateOrder));
+        const glm::dmat3 now = glm::dmat3(scene::eulerToMatrix(joint->as<glm::dvec3>(Transform::kRotate), order));
+        const glm::dmat3 was = glm::dmat3(scene::eulerToMatrix(rotate, order));
+        const glm::dmat3 orient = glm::dmat3(scene::eulerToMatrix(joint->as<glm::dvec3>(scene::Joint::kJointOrient), scene::RotateOrder::XYZ));
+        g.setValue({child.id, scene::Joint::kJointOrient}, scene::matrixToEuler(orient * now * glm::transpose(was), scene::RotateOrder::XYZ));
+        g.setValue({child.id, Transform::kRotate}, rotate);
+    }
     refreshParentHelpers(child.id);
 }
 

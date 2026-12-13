@@ -1167,6 +1167,19 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class JointReparent(Case):
+    def test_a_joint_keeps_its_rotate_and_orient_takes_the_rest(self):
+        cmds.select(clear=True)
+        cmds.joint(name="a")
+        cmds.joint(name="b", position=(3, 1, 0))
+        cmds.joint("a", edit=True, orientJoint="xyz", secondaryAxisOrient="yup", children=True)
+        cmds.setAttr("b.rotate", 10, 20, 30)
+        world = cmds.xform("b", query=True, worldSpace=True, matrix=True)
+        c = cmds.parent(cmds.createNode("joint", name="c", parent="b"), "a")[0]
+        self.near(cmds.xform(c, query=True, worldSpace=True, matrix=True), world, 5)
+        self.assertEqual(cmds.getAttr(c + ".rotate"), [(0.0, 0.0, 0.0)])
+
+
 class ImportedShapeNames(Case):
     def test_a_shape_keeps_its_name_from_the_file(self):
         path = os.path.join(tempfile.mkdtemp(), "box.ma")
