@@ -1021,6 +1021,22 @@ class PrimitiveNumbering(Case):
         self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
 
 
+class DeleteTakesCurves(Case):
+    def test_curves_driving_only_deleted_nodes_go_with_them(self):
+        g = cmds.group(empty=True, name="g")
+        loc = cmds.spaceLocator(name="loc")[0]
+        cmds.parent(loc, g)
+        cmds.setKeyframe(loc, attribute="rotateY", time=1, value=0)
+        cmds.setKeyframe(loc, attribute="rotateY", time=5, value=4)
+        other = cmds.spaceLocator(name="other")[0]
+        cmds.setKeyframe(other, attribute="tx", time=1, value=2)
+        cmds.connectAttr("other_translateX.output", "loc.tz")
+        cmds.delete(g)
+        self.assertEqual(cmds.ls(type="animCurve"), ["other_translateX"])
+        cmds.undo()
+        self.assertEqual(cmds.listConnections("loc.rotateY", source=True), ["loc_rotateY"])
+
+
 class ApiCallbacksArentJobs(Case):
     def test_listjobs_leaves_out_openmaya_callbacks(self):
         from maya.api import OpenMaya as om

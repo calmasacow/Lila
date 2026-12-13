@@ -634,10 +634,15 @@ void deleteObject(const Obj& o)
         for (const Obj& k : childrenOf({d, isShapeOnly(*g.node(d))}))
             if (!g.node(k.id)->type().dag)
                 constraints.push_back(k.id);
+    std::vector<NodeId> curves;
     for (NodeId d : doomed)
         for (const auto& [dst, src] : g.incoming(d))
+        {
             if (isHelper(src.node) && meta(src.node).contains("helper"))
                 constraints.push_back(src.node);
+            else if (isOfType({src.node, false}, "animCurve"))
+                curves.push_back(src.node);
+        }
     // A constraint going leaves what it held where it is, its blend with it.
     if (isOfType(o, "constraint") && !typeOf(o).starts_with("scale") && !typeOf(o).starts_with("poleVector") && g.node(o.id))
     {
@@ -653,6 +658,10 @@ void deleteObject(const Obj& o)
         g.deleteNode(o.id);
     for (NodeId k : constraints)
         if (g.node(k))
+            g.deleteNode(k);
+    // An animation curve left driving nothing goes with what it animated.
+    for (NodeId k : curves)
+        if (g.node(k) && g.outgoing(k).empty())
             g.deleteNode(k);
 }
 
