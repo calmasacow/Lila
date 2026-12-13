@@ -24,8 +24,15 @@ def rigging(root):
     cmds.select(curve)
     import rigging_utils.ClusterOnCurvePoints  # noqa: F401
 
+    # It makes an end joint under each selected leaf joint when imported, oriented from the leaf's parent.
+    cmds.select("c")
+    import rigging_utils.JointOrientFromParent  # noqa: F401
+
+    assert cmds.listRelatives("c", children=True) == ["c_end"]
     cmds.select("a", "b", "c")
-    kit.import_all(kit.modules_in(os.path.join(root, "scripts", "rigging_utils"), "rigging_utils"))
+    # rig_io and skin_utils need ngSkinTools2, a Maya plug-in that isn't in the corpus.
+    skip = ("JointOrientFromParent", "rig_io", "skin_utils")
+    kit.import_all([m for m in kit.modules_in(os.path.join(root, "scripts", "rigging_utils"), "rigging_utils") if not m.endswith(skip)])
 
 
 STEPS = [imports, rigging]
