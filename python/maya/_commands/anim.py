@@ -78,6 +78,21 @@ def _current_time(c):
 _RANGES = {"minTime": "minTime", "maxTime": "maxTime", "animationStartTime": "animationStartTime", "animationEndTime": "animationEndTime"}
 
 
+# Maya's playbackSpeed numbers: 0 plays every frame, the rest are multiples of real time.
+_SPEEDS = {"everyFrame": 0.0, "everyFrameMaxRealTime": 0.0, "realTime": 1.0, "half": 0.5, "twice": 2.0}
+
+
+def _speed_call(c, now):
+    cap = c.get("maxPlaybackSpeed") if c.has("maxPlaybackSpeed") else (1.0 if now.get("playbackSpeed") == "everyFrameMaxRealTime" else 0.0)
+    if cap not in (0, 1):
+        raise maya.unsupported(f"cmds.playbackOptions: maxPlaybackSpeed {cap:g}")
+    speed = c.get("playbackSpeed") if c.has("playbackSpeed") else _SPEEDS.get(now.get("playbackSpeed"), 1.0)
+    if speed == 0:
+        return {"playbackSpeed": "everyFrameMaxRealTime" if cap == 1 else "everyFrame"}
+    named = {1.0: "realTime", 0.5: "half", 2.0: "twice"}.get(float(speed))
+    return {"playbackSpeed": named} if named else {"playbackSpeed": "custom", "speedMultiplier": float(speed)}
+
+
 @command("playbackOptions", *flags("""
     minTime:min:a:ceq maxTime:max:a:ceq animationStartTime:ast:a:ceq animationEndTime:aet:a:ceq loop:l:s:ceq
     playbackSpeed:ps:f:ceq by:by:f:ceq framesPerSecond:fps::q view:v:s:ceq maxPlaybackSpeed:mps:f:ceq
@@ -91,7 +106,12 @@ def _playback(c):
         if c.get("loop"):
             return now.get("loop", "continuous") if isinstance(now.get("loop"), str) else ("continuous" if now.get("loop", True) else "once")
         if c.get("playbackSpeed"):
-            return float(now.get("playbackSpeed", 1.0)) if isinstance(now.get("playbackSpeed"), (int, float)) else 1.0
+            speed = now.get("playbackSpeed", "realTime")
+            if speed == "custom":
+                return float(now.get("speedMultiplier", 1.0))
+            return _SPEEDS.get(speed, 1.0)
+        if c.get("maxPlaybackSpeed"):
+            return 1.0 if now.get("playbackSpeed") == "everyFrameMaxRealTime" else 0.0
         if c.get("by"):
             return 1.0
         if c.get("framesPerSecond"):
@@ -106,6 +126,8 @@ def _playback(c):
         c.unsupported("by")
     if c.has("loop"):
         call["loop"] = c.get("loop") == "continuous" if isinstance(now.get("loop"), bool) else c.get("loop")
+    if c.has("playbackSpeed") or c.has("maxPlaybackSpeed"):
+        call.update(_speed_call(c, now))
     if call:
         lila("playbackOptions", **call)
     return None

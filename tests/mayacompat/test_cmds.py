@@ -1166,6 +1166,18 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class PlaybackSpeed(Case):
+    def tearDown(self):
+        cmds.playbackOptions(playbackSpeed=1, maxPlaybackSpeed=0)
+
+    def test_maya_speed_numbers(self):
+        for speed, cap in ((0, 0), (0, 1), (1, 0), (0.25, 0), (2, 0)):
+            cmds.playbackOptions(playbackSpeed=speed, maxPlaybackSpeed=cap)
+            self.assertEqual((cmds.playbackOptions(query=True, playbackSpeed=True), cmds.playbackOptions(query=True, maxPlaybackSpeed=True)), (speed, cap))
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.playbackOptions(maxPlaybackSpeed=2)
+
+
 class HistoryLevels(Case):
     def test_levels_counts_steps_upstream_of_the_node(self):
         cmds.polyCube(name="box")
