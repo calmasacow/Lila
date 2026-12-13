@@ -821,7 +821,7 @@ def icon_path(name):
     if not name:
         return None
     if name.startswith(":"):
-        return name if QtCore.QFile.exists(name) else _missing(name)
+        return name if QtCore.QFile.exists(name) else _lila_icon(name) or _missing(name)
     if os.path.isfile(name):
         return name
     for folder in os.environ.get("XBMLANGPATH", "").split(os.pathsep):
@@ -829,7 +829,39 @@ def icon_path(name):
         candidate = os.path.join(folder, name)
         if folder and os.path.isfile(candidate):
             return candidate
-    return _missing(name)
+    return _lila_icon(name) or _missing(name)
+
+
+# Maya's own icons that tools name, drawn with Lila's icon of the same meaning.
+_MAYA_ICONS = {
+    "arrowDown": "arrow-down", "arrowUp": "arrow-up", "arrowLeft": "arrow-left", "arrowRight": "arrow-right", "item_up": "chevron-up",
+    "item_down": "chevron-down", "left": "chevron-left", "fileNew": "file-plus", "fileOpen": "folder-open", "fileSave": "device-floppy",
+    "delete": "trash", "help": "help", "menuIconHelp": "help", "home": "home", "lock": "lock", "Lock_ON": "lock", "Lock_OFF": "lock-open",
+    "filter": "filter", "filter_active": "filter-check", "grid": "grid-3x3", "list": "list", "camera": "camera", "locator": "map-pin",
+    "kinJoint": "bone", "ikHandle": "bone", "pythonFamily": "brand-python", "advancedSettings": "settings", "confirm": "check",
+    "cycle": "refresh", "hidden": "eye-off", "pinItem": "pin", "Bookmark": "bookmark", "layerEditor": "stack-2", "Light": "bulb",
+    "clockwise": "rotate-clockwise", "loadPreset": "folder-open", "menuIconAdd": "plus", "addClip": "plus", "imageDisplay": "photo",
+    "mesh": "cube", "nurbsCurve": "vector-spline", "blendShape": "adjustments", "bakeAnimation": "keyframes", "motionTrail": "route",
+    "increaseDepth": "chevrons-down", "reduceDepth": "chevrons-up",
+}
+
+
+def _lila_icon(name):
+    """A tinted copy of Lila's icon for one of Maya's, or None."""
+    tabler = _MAYA_ICONS.get(os.path.splitext(name.lstrip(":/").rsplit("/", 1)[-1])[0])
+    source = tabler and os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+                                     "resources", "icons", "tabler", tabler + ".svg")
+    if not source or not os.path.isfile(source):
+        return None
+    import tempfile
+
+    colour = QtWidgets.QApplication.palette().color(QtGui.QPalette.ButtonText).name()
+    made = os.path.join(tempfile.gettempdir(), "lila-maya-icons", f"{tabler}-{colour[1:]}.svg")
+    if not os.path.isfile(made):
+        os.makedirs(os.path.dirname(made), exist_ok=True)
+        with open(source, encoding="utf-8") as f, open(made, "w", encoding="utf-8") as out:
+            out.write(f.read().replace("currentColor", colour))
+    return made
 
 
 def _missing(name):
