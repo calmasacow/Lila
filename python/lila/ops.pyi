@@ -17,7 +17,7 @@ def addAnimLayerMembers(*objects: Any, layer: str | None = None, l: str | None =
         layer: Animation layer. Default: the active one. Short form l.
     """
 
-def addAttr(*objects: Any, longName: str | None = None, shortName: str | None = None, niceName: str | None = None, attributeType: str | None = None, parent: str | None = None, numberOfChildren: int | None = None, dataType: str | None = None, multi: bool | None = None, defaultValue: Any | None = None, minValue: float | None = None, maxValue: float | None = None, softMinValue: float | None = None, softMaxValue: float | None = None, enumName: str | None = None, keyable: bool | None = None, hidden: bool | None = None, usedAsColor: bool | None = None, usedAsFilename: bool | None = None, category: str | None = None, doc: str | None = None, ln: str | None = None, sn: str | None = None, nn: str | None = None, at: str | None = None, p: str | None = None, nc: int | None = None, dt: str | None = None, m: bool | None = None, dv: Any | None = None, min: float | None = None, max: float | None = None, smn: float | None = None, smx: float | None = None, en: str | None = None, k: bool | None = None, h: bool | None = None, uac: bool | None = None, uaf: bool | None = None) -> Any:
+def addAttr(*objects: Any, longName: str | None = None, shortName: str | None = None, niceName: str | None = None, attributeType: str | None = None, parent: str | None = None, numberOfChildren: int | None = None, dataType: str | None = None, multi: bool | None = None, defaultValue: Any | None = None, minValue: float | None = None, maxValue: float | None = None, softMinValue: float | None = None, softMaxValue: float | None = None, enumName: str | None = None, keyable: bool | None = None, hidden: bool | None = None, output: bool | None = None, usedAsColor: bool | None = None, usedAsFilename: bool | None = None, category: str | None = None, doc: str | None = None, ln: str | None = None, sn: str | None = None, nn: str | None = None, at: str | None = None, p: str | None = None, nc: int | None = None, dt: str | None = None, m: bool | None = None, dv: Any | None = None, min: float | None = None, max: float | None = None, smn: float | None = None, smx: float | None = None, en: str | None = None, k: bool | None = None, h: bool | None = None, uac: bool | None = None, uaf: bool | None = None) -> Any:
     """Add an attribute to objects (Maya's addAttr). Use attributeType for a single value or, with multi, an array of them. Use dataType for strings and arrays (stringArray, doubleArray, Int32Array, vectorArray). attributeType='compound' groups the attributes then added with parent=. A multi compound gives each element every child, as in node.targets[2].weight. Compounds nest one level. Saved with the scene. Returns the new plugs.
 
     Args:
@@ -38,6 +38,7 @@ def addAttr(*objects: Any, longName: str | None = None, shortName: str | None = 
         enumName: Enum labels, 'low:medium:high'. Short form en.
         keyable: Show it in the channel box, where it can be keyed. Short form k. Default False.
         hidden: Hide it from editors. Short form h. Default False.
+        output: An output the node's code sets, read-only in editors. Only node types that compute added outputs take one, such as pythonExpression. Default False.
         usedAsColor: A double3 holding a colour: editors show a swatch. Short form uac. Default False.
         usedAsFilename: A string holding a file path: editors offer a file browser. Short form uaf. Default False.
         category: A heading the Attribute Editor groups it under.
@@ -5718,7 +5719,7 @@ def lessonProgress(*objects: Any, reset: bool | None = None) -> Any:
         reset: Forget the progress and start the lesson over next time. Default False.
     """
 
-def lessonRecord(start: bool | None = None, stop: bool | None = None, marker: str | None = None, dir: str | None = None, interval: float | None = None) -> Any:
+def lessonRecord(start: bool | None = None, stop: bool | None = None, marker: str | None = None, dir: str | None = None, interval: float | None = None, auto: bool | None = None) -> Any:
     """Record a lesson take: what you do, markers between steps, and checkpoint scenes. Returns the recorder's status.
 
     Args:
@@ -5727,6 +5728,7 @@ def lessonRecord(start: bool | None = None, stop: bool | None = None, marker: st
         marker: Drop a step boundary here, with this note (empty for none).
         dir: With start: the folder to record into. A new one under recordings when left out.
         interval: With start: seconds between periodic checkpoints. Default 180.0.
+        auto: With start: each edit becomes a step by itself (markers still add boundaries). Off: only markers make steps. general.json /apprentice/autoSteps when left out (on).
     """
 
 def lessonReplay(*objects: Any, time: float | None = None, checkpoint: int | None = None) -> Any:
@@ -6776,7 +6778,7 @@ def objExists(*objects: Any) -> Any:
         objects: name.
     """
 
-def objectDisplay(*objects: Any, lock: str | None = None, template: bool | None = None, boundingBox: bool | None = None, castsShadows: bool | None = None, receiveShadows: bool | None = None, renderable: bool | None = None, toggle: str | None = None, l: str | None = None, tmp: bool | None = None, bb: bool | None = None, csh: bool | None = None, rcsh: bool | None = None, rnd: bool | None = None, tg: str | None = None) -> Any:
+def objectDisplay(*objects: Any, lock: str | None = None, template: bool | None = None, boundingBox: bool | None = None, castsShadows: bool | None = None, receiveShadows: bool | None = None, renderable: bool | None = None, alwaysInTimelapse: bool | None = None, toggle: str | None = None, l: str | None = None, tmp: bool | None = None, bb: bool | None = None, csh: bool | None = None, rcsh: bool | None = None, rnd: bool | None = None, ait: bool | None = None, tg: str | None = None) -> Any:
     """Set how objects draw and whether the viewport can pick them. Its children take each state too. Defaults to the selection. Returns the objects.
 
     Args:
@@ -6787,7 +6789,8 @@ def objectDisplay(*objects: Any, lock: str | None = None, template: bool | None 
         castsShadows: Cast shadows. Short form csh.
         receiveShadows: Have shadows fall on it. Short form rcsh.
         renderable: Draw in renders. Short form rnd.
-        toggle: Flip this state. Every object ends up the same: changed from the default unless they all were already. Short form tg. One of 'lock', 'template', 'boundingBox', 'castsShadows', 'receiveShadows', 'renderable'.
+        alwaysInTimelapse: Show in every frame of a timelapse, as it is now. Short form ait.
+        toggle: Flip this state. Every object ends up the same: changed from the default unless they all were already. Short form tg. One of 'lock', 'template', 'boundingBox', 'castsShadows', 'receiveShadows', 'renderable', 'alwaysInTimelapse'.
     """
 
 def ocioInfo(config: str | None = None, display: str | None = None, *, cfg: str | None = None, dsp: str | None = None) -> Any:
@@ -7114,6 +7117,81 @@ def parentConstraint(*objects: Any, maintainOffset: bool | None = None, weight: 
         name: Name for a new constraint. Short form n.
         skipTranslate: Axes left alone, e.g. ["y"]. Short form st.
         skipRotate: Axes left alone. Short form sr.
+    """
+
+def particleAddDisplay(*objects: Any) -> Any:
+    """Give a particle simulation a Particle Display node after its Simulation zone, for its viewport drawing settings. Returns the node.
+
+    Args:
+        objects: mesh.
+    """
+
+def particleBakeTextures(*objects: Any, start: int | None = None, end: int | None = None, folder: str | None = None, name: str | None = None, unrealAxes: bool | None = None) -> Any:
+    """Bake a particle simulation into cache textures: one row per particle, one column per frame, for playback in Unreal.
+
+    Writes T_<name>_Pos, T_<name>_Rot and T_<name>_Col as float EXR, and <name>.particles.json with the counts, frame rate, bounds and each row's id and frames alive. Returns the files written.
+
+    Args:
+        objects: mesh.
+        start: First frame. Defaults to the playback range's.
+        end: Last frame. Defaults to the playback range's.
+        folder: Folder for the textures and layout. Defaults to the Unreal link's cache folder.
+        name: Base name of the files. Defaults to the mesh's.
+        unrealAxes: Write positions and rotations in Unreal's axes (Z up). Default True.
+    """
+
+def particleCache(*objects: Any, start: int | None = None, end: int | None = None) -> Any:
+    """Save a particle simulation to disk, one file per frame, and play it from there. Edits upstream no longer change it until particleClearCache. Returns the folder.
+
+    Args:
+        objects: mesh.
+        start: First frame. Defaults to the playback range's.
+        end: Last frame. Defaults to the playback range's.
+    """
+
+def particleClearCache(*objects: Any) -> Any:
+    """Drop a particle simulation's disk cache, so it simulates again.
+
+    Args:
+        objects: mesh.
+    """
+
+def particleCreate(*objects: Any, preset: str | None = None, p: str | None = None) -> Any:
+    """Make a particle simulation from a preset: a Simulation zone of particle nodes applied to the emitter mesh.
+
+    Presets: tears, sweatFlick, sparks, dustKick, rain, snow, confetti, spray. The emitter is the first selected mesh (a new one when none is), and a second selected mesh is the collider for presets that collide (the emitter itself otherwise). Rate is exposed on the modifier, to key or drive. Returns the group, modifier and emitter.
+
+    Args:
+        objects: emitter [collider].
+        preset: Which preset. Short form p. Default 'tears'.
+    """
+
+def particleExportAlembic(*objects: Any, start: int | None = None, end: int | None = None, file: str | None = None, f: str | None = None) -> Any:
+    """Write a particle simulation to Alembic: an OPoints with positions, ids, velocities and widths per frame, and Cd, Alpha, age and orient as arbitrary parameters. Returns the file.
+
+    Args:
+        objects: mesh.
+        start: First frame. Defaults to the playback range's.
+        end: Last frame. Defaults to the playback range's.
+        file: The .abc to write. Short form f.
+    """
+
+def particleExportUsd(*objects: Any, start: int | None = None, end: int | None = None, file: str | None = None, instancer: bool | None = None, f: str | None = None) -> Any:
+    """Write a particle simulation to USD: a Points prim (or a PointInstancer) with points, ids, velocities, widths and primvars per frame, in Lila's axes (Y up, cm). Returns the file.
+
+    Args:
+        objects: mesh.
+        start: First frame. Defaults to the playback range's.
+        end: Last frame. Defaults to the playback range's.
+        file: The .usda to write. Short form f.
+        instancer: Write a PointInstancer of a unit sphere instead of Points. Default False.
+    """
+
+def particleSetCollider(*objects: Any) -> Any:
+    """Make a particle simulation collide with another mesh instead of its emitter. Collide and Stick and Slide read it.
+
+    Args:
+        objects: mesh collider.
     """
 
 def pasteKey(*objects: Any, attribute: Any | None = None, time: float | None = None, option: str | None = None, at: Any | None = None, t: float | None = None, o: str | None = None) -> Any:
@@ -8178,6 +8256,21 @@ def putOnTurntable(*objects: Any) -> Any:
         objects: objects.
     """
 
+def pythonExpression(*objects: Any, name: str | None = None, code: str | None = None, inputs: Any | None = None, outputs: Any | None = None, remove: Sequence[Any] | None = None, stateful: bool | None = None, startFrame: int | None = None, query: bool | None = None, n: str | None = None, c: str | None = None, i: Any | None = None, o: Any | None = None, rm: Sequence[Any] | None = None, st: bool | None = None, sf: int | None = None, q: bool | None = None) -> Any:
+    """Make a pythonExpression node, or edit the one given: Python computing outputs from typed inputs. pythonExpression(code='aim = Matrix(...)', inputs={'target': 'ctrl.worldMatrix', 'gain': 'float'}, outputs={'aim': 'box.offsetParentMatrix'}). A port is a type (float, int, bool, vector, matrix, string) or a plug to connect, which gives the type. stateful=True keeps state from frame to frame. Returns the node, or with query its code, ports and settings.
+
+    Args:
+        objects: node.
+        name: Name for a new node. Short form n.
+        code: The Python. Short form c.
+        inputs: Inputs to add: {name: type or 'node.attr'}. Plugs are connected into them. Short form i.
+        outputs: Outputs to add: {name: type or 'node.attr'}. They are connected to the plugs. Short form o.
+        remove: Ports to delete, by name. Short form rm.
+        stateful: Keep state from frame to frame (state, first and dt in the code). Short form st.
+        startFrame: Stateful: the frame state starts empty. Defaults to the playback start. Short form sf.
+        query: Return {node, code, inputs, outputs, stateful, startFrame, error}. Short form q. Default False.
+    """
+
 def quadRemesh(*objects: Any, preset: str | None = None, method: str | None = None, targetFaces: int | None = None, countTolerance: float | None = None, timeout: float | None = None, targetEdgeLength: float | None = None, adaptivity: float | None = None, useHardEdges: bool | None = None, sharpAngle: float | None = None, symmetry: str | None = None, middleSmoothing: float | None = None, guides: Sequence[Any] | None = None, guidePoints: Sequence[Any] | None = None, featureGuides: Sequence[Any] | None = None, featureGuidePoints: Sequence[Any] | None = None, densityHandles: Sequence[Any] | None = None, pureQuads: bool | None = None, jointDensity: float | None = None, jointDensityReach: float | None = None, jointPoleAvoidance: float | None = None, edgesAround: int | None = None, resolveGaps: bool | None = None, poles: Sequence[Any] | None = None, relaxIterations: int | None = None, transferUvs: bool | None = None, transferNormals: bool | None = None, keepSource: bool | None = None, hideSource: bool | None = None, name: str | None = None) -> Any:
     """Auto quad remesh. Makes a new all-quad mesh whose edge flow follows curvature, hard edges and guide curves, at about the target face count, optionally with UVs and normals transferred from the source. Open borders, sharp creases and their corners and cone tips are kept. Where the layout folds at a part too thin or tight for the requested size (a strip narrower than the edge length) it retries finer. The face count can then be higher. The kept source is hidden. Runs off the UI thread with a cancellable progress bar, and gives up after timeout= seconds with an error saying how far it got, changing nothing. Returns {name, metrics, layout, attempts: [{layout, faces, defects, irregular}] for every layout tried, notes: where the result departs from what was asked}. With poles= it also returns where each pole ended up, {point, position, valence, valenceMatched}, or null where none came out near it.
 
@@ -8714,7 +8807,7 @@ def renameTheme(*objects: Any, name: str | None = None, to: str | None = None, n
         to: New name.
     """
 
-def render(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, renderPass: str | None = None, passes: str | None = None, path: str | None = None, frame: float | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, ps: str | None = None, p: str | None = None, f: float | None = None) -> Any:
+def render(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, frame: float | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, f: float | None = None) -> Any:
     """Render one frame of the scene through a camera, with the post process and lens, and write it. Returns the path.
 
     Args:
@@ -8725,7 +8818,8 @@ def render(camera: str | None = None, width: int | None = None, height: int | No
         samples: Jittered frames averaged per picture: antialiasing, depth of field and motion blur; 64 by default. Short form s.
         motionBlur: Blur what moves across the camera's shutter. Short form mb.
         transparent: No backdrop: alpha is coverage (png, tif, exr, psd). Short form tr.
-        renderPass: beauty; wireframe (beauty with every edge drawn, for breakdowns); or id (each object a flat colour from its path, for compositing mattes). Short form rp. One of 'beauty', 'wireframe', 'id'. Default 'beauty'.
+        renderPass: beauty, wireframe (beauty with every edge drawn, for breakdowns), wireOnly (the edges alone, seen through), or id (each object a flat colour from its path, for compositing mattes). The Render panel's choice by default. Short form rp. One of 'beauty', 'wireframe', 'wireOnly', 'id'.
+        wireColor: Edge colour for wireframe and wireOnly, linear [r, g, b]. Near black by default. Short form wc.
         passes: Compositing passes beside the beauty in a multilayer EXR, comma separated: depth, normal, motion, cryptoObject, cryptoMaterial, or all. Short form ps.
         path: Image to write: png, jpg, tga, tif, exr (linear light) or psd. The Render panel's images, numbered, when left out. Short form p.
         frame: Frame to render. Default is the current one. Short form f.
@@ -8744,7 +8838,7 @@ def renderMaterialThumbnail(*objects: Any, size: int | None = None, mesh: str | 
         all: Every library material (the scene's sets excluded). Default False.
     """
 
-def renderSequence(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, renderPass: str | None = None, passes: str | None = None, path: str | None = None, video: str | None = None, write: str | None = None, codec: str | None = None, quality: float | None = None, start: float | None = None, end: float | None = None, step: float | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, ps: str | None = None, p: str | None = None, v: str | None = None, wr: str | None = None, q: float | None = None, st: float | None = None, en: float | None = None, by: float | None = None) -> Any:
+def renderSequence(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, video: str | None = None, write: str | None = None, codec: str | None = None, quality: float | None = None, start: float | None = None, end: float | None = None, step: float | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, v: str | None = None, wr: str | None = None, q: float | None = None, st: float | None = None, en: float | None = None, by: float | None = None) -> Any:
     """Render a frame range through a camera into an image sequence, an .mp4, or both. Returns {frames, path, video}.
 
     Args:
@@ -8755,7 +8849,8 @@ def renderSequence(camera: str | None = None, width: int | None = None, height: 
         samples: Jittered frames averaged per picture: antialiasing, depth of field and motion blur; 64 by default. Short form s.
         motionBlur: Blur what moves across the camera's shutter. Short form mb.
         transparent: No backdrop: alpha is coverage (png, tif, exr, psd). Short form tr.
-        renderPass: beauty; wireframe (beauty with every edge drawn, for breakdowns); or id (each object a flat colour from its path, for compositing mattes). Short form rp. One of 'beauty', 'wireframe', 'id'. Default 'beauty'.
+        renderPass: beauty, wireframe (beauty with every edge drawn, for breakdowns), wireOnly (the edges alone, seen through), or id (each object a flat colour from its path, for compositing mattes). The Render panel's choice by default. Short form rp. One of 'beauty', 'wireframe', 'wireOnly', 'id'.
+        wireColor: Edge colour for wireframe and wireOnly, linear [r, g, b]. Near black by default. Short form wc.
         passes: Compositing passes beside the beauty in a multilayer EXR, comma separated: depth, normal, motion, cryptoObject, cryptoMaterial, or all. Short form ps.
         path: Images to write, #### standing for the frame number (added when missing). Short form p.
         video: An .mp4 to encode the frames into. Short form v.
@@ -8767,7 +8862,40 @@ def renderSequence(camera: str | None = None, width: int | None = None, height: 
         step: Frames between renders (1 by default). Short form by.
     """
 
-def renderTurntable(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, renderPass: str | None = None, passes: str | None = None, path: str | None = None, video: str | None = None, write: str | None = None, codec: str | None = None, quality: float | None = None, frames: int | None = None, turns: float | None = None, spin: str | None = None, turntable: str | None = None, pitch: float | None = None, yaw: float | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, ps: str | None = None, p: str | None = None, v: str | None = None, wr: str | None = None, q: float | None = None, fr: int | None = None, tt: str | None = None) -> Any:
+def renderTimelapse(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, video: str | None = None, write: str | None = None, codec: str | None = None, quality: float | None = None, framesPerStep: int | None = None, duration: float | None = None, undone: bool | None = None, look: str | None = None, spin: str | None = None, turns: float | None = None, turntable: str | None = None, pitch: float | None = None, yaw: float | None = None, hold: float | None = None, finale: float | None = None, finaleWireframe: bool | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, v: str | None = None, wr: str | None = None, q: float | None = None, fs: int | None = None, du: float | None = None, tt: str | None = None) -> Any:
+    """Render the scene's recorded undo history as a timelapse of the work, into images, an .mp4, or both, with the scene's lights, post process and render settings. Needs a recording (undoHistoryRecord). The scene is put back as it was afterwards. Returns {frames, rendered, states, path, video}. rendered is lower than frames where the picture doesn't change.
+
+    Args:
+        camera: Camera to render through. Default is the active view's camera. Short form c.
+        width: Pixels. Default is the scene's render resolution. Short form w.
+        height: Pixels. Default is the scene's render resolution. Short form h.
+        scale: Percent of the resolution (screen percentage); 100 by default.
+        samples: Jittered frames averaged per picture: antialiasing, depth of field and motion blur; 64 by default. Short form s.
+        motionBlur: Blur what moves across the camera's shutter. Short form mb.
+        transparent: No backdrop: alpha is coverage (png, tif, exr, psd). Short form tr.
+        renderPass: beauty, wireframe (beauty with every edge drawn, for breakdowns), wireOnly (the edges alone, seen through), or id (each object a flat colour from its path, for compositing mattes). The Render panel's choice by default. Short form rp. One of 'beauty', 'wireframe', 'wireOnly', 'id'.
+        wireColor: Edge colour for wireframe and wireOnly, linear [r, g, b]. Near black by default. Short form wc.
+        passes: Compositing passes beside the beauty in a multilayer EXR, comma separated: depth, normal, motion, cryptoObject, cryptoMaterial, or all. Short form ps.
+        path: Images to write, #### standing for the frame number. Short form p.
+        video: An .mp4 to encode the timelapse into. Short form v.
+        write: With path and video left out: images, video or both, at the Render panel's paths. The Render panel's choice by default, else video. Short form wr. One of 'images', 'video', 'both'.
+        codec: Video codec: h264 (default) or hevc. One of 'h264', 'hevc'.
+        quality: Video quality, 0 to 1 (0.6 by default). Short form q.
+        framesPerStep: Frames each recorded state shows for, 2 by default. Ignored with duration. Short form fs.
+        duration: Seconds the build takes in the video, skipping or holding states to fit. 0 (the default) uses framesPerStep. Short form du.
+        undone: Show work that was later undone too, as it happened. Off by default, so the video builds straight to the result.
+        look: final (default) keeps lights, post processes and render settings as they are now for the whole video. recorded uses each state's own. Cameras and turntables always stay as they are now. One of 'final', 'recorded'.
+        spin: none (default) renders through the camera. object, camera and lights circle the finished model's bounds as renderTurntable does. turntable turns a turntable node through the view's camera. One of 'none', 'object', 'camera', 'lights', 'turntable'.
+        turns: Turns over the build with spin, 1 by default.
+        turntable: The turntable for spin=turntable. Default is the selected one or the first. Short form tt.
+        pitch: Orbit elevation in degrees (negative looks down), -15 by default.
+        yaw: Starting orbit angle around the up axis in degrees, 35 by default.
+        hold: Seconds the finished model holds at the end, 1 by default.
+        finale: Seconds of one closing turn around the finished model after the hold, 0 (the default) for none. Uses spin, or object with spin=none.
+        finaleWireframe: Draw the model's edges over it during the closing turn, to show its topology. Off by default.
+    """
+
+def renderTurntable(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, video: str | None = None, write: str | None = None, codec: str | None = None, quality: float | None = None, frames: int | None = None, turns: float | None = None, spin: str | None = None, turntable: str | None = None, pitch: float | None = None, yaw: float | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, v: str | None = None, wr: str | None = None, q: float | None = None, fr: int | None = None, tt: str | None = None) -> Any:
     """Render a loop turning around the selection (or everything shown), framed to fit, into images, an .mp4, or both. The last frame stops one step short of the first, so the video loops. Returns {frames, path, video}.
 
     Args:
@@ -8778,7 +8906,8 @@ def renderTurntable(camera: str | None = None, width: int | None = None, height:
         samples: Jittered frames averaged per picture: antialiasing, depth of field and motion blur; 64 by default. Short form s.
         motionBlur: Blur what moves across the camera's shutter. Short form mb.
         transparent: No backdrop: alpha is coverage (png, tif, exr, psd). Short form tr.
-        renderPass: beauty; wireframe (beauty with every edge drawn, for breakdowns); or id (each object a flat colour from its path, for compositing mattes). Short form rp. One of 'beauty', 'wireframe', 'id'. Default 'beauty'.
+        renderPass: beauty, wireframe (beauty with every edge drawn, for breakdowns), wireOnly (the edges alone, seen through), or id (each object a flat colour from its path, for compositing mattes). The Render panel's choice by default. Short form rp. One of 'beauty', 'wireframe', 'wireOnly', 'id'.
+        wireColor: Edge colour for wireframe and wireOnly, linear [r, g, b]. Near black by default. Short form wc.
         passes: Compositing passes beside the beauty in a multilayer EXR, comma separated: depth, normal, motion, cryptoObject, cryptoMaterial, or all. Short form ps.
         path: Images to write, #### standing for the frame number. Short form p.
         video: An .mp4 to encode the turntable into. Short form v.
@@ -12073,7 +12202,7 @@ def texLayerStack(*objects: Any) -> Any:
     """
 
 def texLiveStatus() -> Any:
-    """The viewport's live texture sets. Each gives its material, warm-ups compiled ahead, tiles, the last error and evaluation levels (size, idle, plans, passes, compiles, GPU milliseconds). The idle value is whether every set has finished its latest edit."""
+    """The viewport's live texture sets. Each gives its material, warm-ups compiled ahead, tiles, the last error and evaluation levels (size, idle, plans, passes, compiles, GPU milliseconds). The idle value is whether every set has finished its latest edit. The stroke value is how long the last live paint stroke's dabs took to reach the screen: batches, medianMs, p95Ms, maxMs."""
 
 def texMaterialFromMaps(*objects: Any, folder: str | None = None, recursive: bool | None = None, tier: str | None = None, category: str | None = None, path: str | None = None, set: str | None = None) -> Any:
     """Make materials from texture maps. Each file's channel comes from its name (BaseColor, albedo, diff, rough, gloss, metal, nrm or normal with dx or gl, height or disp, ao, emissive, opacity, and packed ORM, ARM, RMA, MRA). Files differing only by that token make one material, and a size in the name (200cm, 2m) sets its scale. Packed maps are split, DirectX normals are flipped and gloss is inverted. Writes a .lilamat per material to the library (tier, category, or path), or with set= adds each as a material layer. Returns one entry per material with its maps and warnings.
@@ -12976,6 +13105,34 @@ def unbindSkin(*objects: Any) -> Any:
 def undo() -> Any:
     """Undo the last command."""
 
+def undoHistoryBringBack(*objects: Any, entry: int | None = None, e: int | None = None) -> Any:
+    """Copy an object out of the recorded undo history into the scene as it is now, with its children, generators and any of its materials the scene lacks. An object still in the scene stays, and the copy gets a name of its own. Returns the copy.
+
+    Args:
+        objects: path.
+        entry: The step to take it from, from undoHistoryObjects. Default is the newest that has it. Short form e.
+    """
+
+def undoHistoryDelete() -> Any:
+    """Stop recording the open scene's undo history and delete its history file."""
+
+def undoHistoryInfo() -> Any:
+    """The open scene's recorded undo history: {recording, path, bytes, states, entries, progression} (progression is how many states a timelapse shows without undone work)."""
+
+def undoHistoryObjects(all: bool | None = None) -> Any:
+    """Objects the recorded undo history holds that the scene no longer has, newest first: [{path, type, missing, versions: [{entry, time, label}]}]. entry is for undoHistoryBringBack.
+
+    Args:
+        all: List the scene's own top-level objects too, for going back to an earlier version of one. Default False.
+    """
+
+def undoHistoryRecord(on: bool | None = None) -> Any:
+    """Record the open scene's undo history: every state an undo step leaves, saved with the scene into its history file, so the steps come back when it opens again and renderTimelapse can replay the work. Kept with the scene. Returns {recording, path}.
+
+    Args:
+        on: False stops recording. The file stays until undoHistoryDelete. Default True.
+    """
+
 def undoInfo(openChunk: bool | None = None, closeChunk: bool | None = None, chunkName: str | None = None, state: bool | None = None, limit: int | None = None, memoryBudget: float | None = None, history: bool | None = None, *, ock: bool | None = None, cck: bool | None = None, cn: str | None = None, st: bool | None = None, l: int | None = None, mb: float | None = None, h: bool | None = None) -> Any:
     """Query or control the undo queue. openChunk/closeChunk group everything in between into one undo step.
 
@@ -13281,6 +13438,20 @@ def unrealSendGroom(*objects: Any, folder: str | None = None, name: str | None =
 
 def unrealSendInk() -> Any:
     """Send the scene's Line Sets to Unreal's open level as post process lines: each becomes an instance of M_LilaInk (built on MF_LilaInk, which your own post process materials can use) on an unbound post process volume labelled LilaInk. Objects a Line Set includes by name, and objects with ink off, get a custom stencil the lines read; send them first with unrealPlaceInstances. Unreal draws outlines, contours and creases; strokes and the other line types stay in Lila. Returns what was set."""
+
+def unrealSendParticles(*objects: Any, start: int | None = None, end: int | None = None, folder: str | None = None, name: str | None = None, place: bool | None = None) -> Any:
+    """Send a particle simulation to Unreal as a baked Niagara system that plays it back in sync.
+
+    Bakes the cache textures, then LilaLink imports them and makes MF_LilaParticleCache (if missing), a material on it, a card mesh with one camera-facing quad per particle and NS_<name>, whose user parameters Time, Play Rate and Loop drive it. Returns what Unreal made.
+
+    Args:
+        objects: mesh.
+        start: First frame. Defaults to the playback range's.
+        end: Last frame. Defaults to the playback range's.
+        folder: Content folder for the assets. Default '/Game/Lila/Particles'.
+        name: Asset base name. Defaults to the mesh's.
+        place: Place the system in the level at the mesh's position. Default True.
+    """
 
 def unrealSendPointCloud(*objects: Any, spacing: float | None = None, clip: bool | None = None, folder: str | None = None, s: float | None = None) -> Any:
     """Send a point cloud to Unreal's open level through its LiDAR Point Cloud plugin: cut by its clip boxes, thinned to spacing, written as LAS in the level's coordinates and shown on a LidarPointCloudActor named after the cloud. A georeferenced scene puts the level on its place on the Earth first. Returns what Unreal made.
