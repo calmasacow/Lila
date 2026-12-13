@@ -505,6 +505,12 @@ void addDerived(std::vector<AttrInfo>& out, const Obj& o, const Node& n)
                 it->writable = true;
         }
     }
+    // Lila's cluster deforms by the handle's world matrix, which is Maya's relative off; only that can be set.
+    if (n.type().registered().name == "softMod" && typeOf(o) == "cluster")
+    {
+        add("relative", "rel", "bool");
+        out.back().writable = true;
+    }
     if (n.type().registered().name == "curveInfo")
     {
         add("knots", "kn", "double", true);
@@ -888,6 +894,8 @@ json derived(const Plug& p)
         throw Unsupported(std::format("attribute '{}.{}'", b, name));
     }
     const NodeId id = p.obj.id;
+    if (name == "relative")
+        return false;
     if (name == "sDivisions" || name == "tDivisions" || name == "uDivisions")
     {
         if (const std::optional<std::array<int, 3>> n = latticeDivisions(p.obj))
@@ -1667,6 +1675,15 @@ void setValue(const Plug& p, const json& value)
             if (zero(v) || (v.is_array() && std::ranges::all_of(v, zero)))
                 return;
             throw Unsupported("shear on a transform");
+        }
+        if (p.info.name == "relative")
+        {
+            json v = value;
+            while (v.is_array() && v.size() == 1)
+                v = json(v[0]);
+            if ((v.is_boolean() && !v.get<bool>()) || (v.is_number() && v.get<double>() == 0.0))
+                return;
+            throw Unsupported("a relative cluster");
         }
         throw Unsupported(std::format("setting '{}'", plugName(p)));
     default: break;

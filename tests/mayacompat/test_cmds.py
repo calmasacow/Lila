@@ -1166,6 +1166,16 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class ClusterRelative(Case):
+    def test_clusters_are_not_relative(self):
+        cmds.polySphere(name="ball")
+        node = cmds.cluster("ball")[0]
+        self.assertFalse(cmds.getAttr(node + ".relative"))
+        cmds.setAttr(node + ".relative", False)
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.setAttr(node + ".relative", True)
+
+
 class ReorderDeformers(Case):
     def test_the_second_deforms_just_before_the_first(self):
         cmds.polySphere(name="ball")
