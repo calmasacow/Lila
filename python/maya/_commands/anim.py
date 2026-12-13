@@ -934,8 +934,8 @@ def _mute(c):
 
 
 @command("animLayer", *flags("""
-    exists:ex::q root:r::q children:c::q parent:p:s:cqe selected:sel::qe preferred:prf::qe attribute:at:s*:qe weight:w:f:qe
-    mute:m::qe solo:s::qe lock:l::qe override:o::cqe animCurves:anc::q layeredPlug:lp:s:q! bestLayer:bl::q
+    exists:ex::q root:r::q children:c::q parent:p:s:cqe selected:sel::qe preferred:prf::qe attribute:at:s*:qe weight:w:f:cqe
+    mute:m::cqe solo:s::cqe lock:l::cqe override:o::cqe animCurves:anc::q layeredPlug:lp:s:q! bestLayer:bl::q
     bestAnimLayer:blr::q affectedLayers:afl::q addSelectedObjects:aso::ce maxLayers:ml::q passthrough:pth::cqe
     """), undo=True)
 def _anim_layer(c):
@@ -968,9 +968,16 @@ def _anim_layer(c):
         if c.has("attribute"):
             lila("addAnimLayerMembers", *[_lila_plug(p) for p in c.get("attribute")], layer=names[0])
         return None
+    if c.get("parent") not in (None, "BaseAnimation"):
+        c.unsupported("parent")
     members = [_lila_node(n) for n in cmds.ls(selection=True, long=True)] if c.get("addSelectedObjects") else []
     call = {"name": names[0] if names else "AnimLayer1", "mode": "override" if c.get("override") else "additive"}
     if not members:
         call["empty"] = True
     r = lila("createAnimLayer", *members, **call)
-    return r if isinstance(r, str) else r.get("name")
+    name = r if isinstance(r, str) else r.get("name")
+    # A layer straight under the base has no parent layer to pass through to, so passthrough changes nothing.
+    state = {f: c.get(f) for f in ("weight", "mute", "solo", "lock") if c.has(f)}
+    if state:
+        lila("editAnimLayer", name, **state)
+    return name

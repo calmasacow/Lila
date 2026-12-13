@@ -1219,6 +1219,12 @@ class MayaExamples(Case):
         self.assertEqual(cmds.polyCone("pCone1", query=True, subdivisionsHeight=True), 15)
         self.assertEqual(cmds.polyCone("pCone1", query=True, subdivisionsCap=True), 5)
 
+    def test_anim_layer_state_at_creation(self):
+        cmds.animLayer("layer1", mute=True, solo=True, override=True, passthrough=False, lock=True)
+        self.assertIs(cmds.animLayer("layer1", query=True, mute=True), True)
+        self.assertIs(cmds.animLayer("layer1", query=True, lock=True), True)
+        self.assertIs(cmds.animLayer("layer1", query=True, override=True), True)
+
     def test_date_parts(self):
         import re
         self.assertRegex(cmds.date(shortDate=True), r"^\d\d/\d\d$")
