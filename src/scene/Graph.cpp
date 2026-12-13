@@ -227,7 +227,13 @@ void MeshSetAction::apply(const paging::UndoMesh& m)
         paging::setPaged(g, *n, p.attr, m.record);
 }
 
-void DeleteAction::undo() { GraphAccess::attach(g, std::move(held), parent, index); }
+void DeleteAction::undo()
+{
+    // Nothing came back when the node was already gone, deleted while recording was off.
+    if (!held)
+        return;
+    GraphAccess::attach(g, std::move(held), parent != kNoNode && !g.node(parent) ? kNoNode : parent, index);
+}
 void DeleteAction::redo() { held = GraphAccess::detach(g, id); }
 
 Graph& Graph::current()
@@ -778,7 +784,10 @@ std::vector<NodeId> Graph::nodes() const
 
 void Graph::renameRaw(NodeId id, const std::string& name)
 {
+    // Undo can replay an edit of a node a script deleted with recording off; there is nothing left to change.
     Node* n = node(id);
+    if (!n)
+        return;
     eraseName(n->mName, id);
     n->mName = name;
     auto colon = name.rfind(':');
@@ -849,6 +858,8 @@ std::vector<NodeId> Graph::descendants(NodeId id) const
 
 void Graph::reparentRaw(NodeId child, NodeId newParent, size_t index)
 {
+    if (!node(child) || (newParent != kNoNode && !node(newParent)))
+        return;
     auto& rel = mRel[child];
     auto& oldSib = siblings(rel.parent);
     std::erase(oldSib, child);
@@ -999,6 +1010,8 @@ const AttrDef& Graph::attr(const PlugRef& p) const
 void Graph::setRaw(const PlugRef& p, const PlugValue& v)
 {
     Node* n = node(p.node);
+    if (!n)
+        return;
     if (p.element >= 0)
     {
         elementRaw(p) = v;
@@ -1258,6 +1271,8 @@ bool Graph::setDrivenVec(const PlugRef& dst, const PlugRef& src, const glm::dvec
 
 void Graph::holdRaw(const PlugRef& dst, const PlugValue& v)
 {
+    if (!node(dst.node))
+        return;
     PlugValue& slot = node(dst.node)->mValues[dst.attr];
     if (const glm::dvec3* vec = std::get_if<glm::dvec3>(&v))
         slot = *vec;
@@ -1335,6 +1350,8 @@ void Graph::loosen(const PlugRef& src, const PlugRef& dst)
 
 void Graph::reconnect(const PlugRef& src, const PlugRef& dst)
 {
+    if (!node(src.node) || !node(dst.node))
+        return;
     connectRaw(src, dst);
     if (loops(src, dst))
         loosen(src, dst);
@@ -1604,6 +1621,8 @@ void Graph::eraseElementRaw(const PlugRef& p)
 void Graph::setElementsRaw(const PlugRef& array, const std::vector<std::pair<int, PlugValue>>& elements)
 {
     Node* n = node(array.node);
+    if (!n)
+        return;
     if (n->mElements.size() < n->type().attrs.size())
         n->mElements.resize(n->type().attrs.size());
     n->mElements[size_t(array.attr)] = elements;
@@ -1696,6 +1715,8 @@ void Graph::remapAttrRefs(NodeId id, const std::function<int(int)>& map)
 void Graph::insertAttrRaw(NodeId id, int index, const AttrState& s)
 {
     Node* n = node(id);
+    if (!n)
+        return;
     if (!n->mOwnType)
     {
         n->mOwnType = std::make_shared<NodeType>(*n->mType);
@@ -1722,6 +1743,8 @@ void Graph::insertAttrRaw(NodeId id, int index, const AttrState& s)
 Graph::AttrState Graph::removeAttrRaw(NodeId id, int index)
 {
     Node* n = node(id);
+    if (!n || !n->mOwnType || size_t(index) >= n->mOwnType->attrs.size())
+        return {};
     AttrState s{n->mOwnType->attrs[size_t(index)], n->mValues[size_t(index)], n->elements(index), n->lockMask(index)};
     n->mOwnType->attrs.erase(n->mOwnType->attrs.begin() + index);
     n->mValues.erase(n->mValues.begin() + index);
@@ -1868,6 +1891,8 @@ PlugValue convertValue(const PlugValue& v, const AttrDef& def)
 void Graph::replaceAttrRaw(NodeId id, int index, const AttrState& s)
 {
     Node* n = node(id);
+    if (!n || !n->mOwnType)
+        return;
     n->mOwnType->attrs[size_t(index)] = s.def;
     n->mValues[size_t(index)] = s.value;
     if (!n->mElements.empty() || !s.elements.empty())
@@ -1951,6 +1976,8 @@ void Graph::editAttr(const PlugRef& p, AttrDef def)
 void Graph::moveAttrRaw(NodeId id, int from, int to)
 {
     Node* n = node(id);
+    if (!n)
+        return;
     auto rotate = [&](auto& v) {
         if (v.empty())
             return;
@@ -2340,6 +2367,8 @@ void Graph::evaluateDirty(const std::vector<NodeId>* only)
 
 void Graph::selectRaw(std::vector<NodeId> ids)
 {
+    // A selection undo brings back may name a node deleted while recording was off.
+    std::erase_if(ids, [this](NodeId id) { return !node(id); });
     mSelection = std::move(ids);
     ++mSelectionSerial;
     mVersion.fetch_add(1, std::memory_order_relaxed);
