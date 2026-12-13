@@ -48,7 +48,7 @@ def undo_info(c):
     return c.same()
 
 
-@equivalent("undo", "redo", "flushUndo", returns=lambda c: Lit(None))
+@equivalent("flushUndo", returns=lambda c: Lit(None))
 def undo(c):
     c.only()
     c.needs(not c.args, "it is given something")

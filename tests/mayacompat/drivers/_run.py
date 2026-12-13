@@ -108,6 +108,8 @@ if "prepare" in space:
     space["prepare"](folder.replace("\\", "/"))
 for fn in steps:
     cmds.file(new=True, force=True)
+    # Each step starts as a fresh session would: a progress window an earlier step died with is closed.
+    cmds.progressWindow(endProgress=True)
     step(fn.__name__, fn, folder.replace("\\", "/"))
 
 if app and not in_window:

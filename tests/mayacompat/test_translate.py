@@ -90,7 +90,7 @@ CONVERTS = {
     "flushUndo": ["cmds.flushUndo()"],
     "currentUnit": ['cmds.currentUnit(time="%s")' % u for u in ("film", "ntsc", "palf")],
     "autoKeyframe": ["cmds.autoKeyframe(state=True)\nresult = cmds.autoKeyframe(q=True, state=True)", "cmds.autoKeyframe(e=True, st=False)"],
-    "undo": ['cmds.createNode("transform", name="q")\ncmds.undo()\ncmds.redo()', "result = cmds.undo()"],
+    "flushUndo": ['cmds.createNode("transform", name="q")\ncmds.flushUndo()', "result = cmds.flushUndo()"],
     "currentTime": ["result = cmds.currentTime(q=True) + 1", "cmds.currentTime(9, e=True)", "x = 3\ncmds.currentTime(x + 2, edit=False)\nresult = cmds.currentTime(q=True)"],
     "playbackOptions": ["result = cmds.playbackOptions(q=True, min=True), cmds.playbackOptions(q=True, maxTime=True), cmds.playbackOptions(q=True, ast=True)",
                         "cmds.playbackOptions(min=3, maxTime=5 + 4)", "cmds.playbackOptions(ast=-3, aet=100)", "result = cmds.playbackOptions(q=True, fps=True)"],
@@ -227,7 +227,7 @@ class Behaviour(unittest.TestCase):
         from maya import _registry
 
         rules = {n for n, e in _registry.EQUIVALENTS.items() if e.rule}
-        self.assertEqual(rules - {n.strip() for n in CONVERTS} - {"redo", "refresh", "showHidden"}, set())
+        self.assertEqual(rules - {n.strip() for n in CONVERTS} - {"refresh", "showHidden"}, set())
 
     def test_every_node_type(self):
         from maya._equivalents import scene
@@ -351,14 +351,14 @@ class Golden(unittest.TestCase):
         self.assertIn("    lila_undoInfo(openChunk=True)\n", text)
 
     def test_a_parameter_called_cmds(self):
-        text, report = translate.source("def build(cmds):\n    cmds.undo()\n")
-        self.assertEqual((text, report["converted"], report["kept"]), ("def build(cmds):\n    cmds.undo()\n", 0, 0))
+        text, report = translate.source("def build(cmds):\n    cmds.flushUndo()\n")
+        self.assertEqual((text, report["converted"], report["kept"]), ("def build(cmds):\n    cmds.flushUndo()\n", 0, 0))
 
     def test_header(self):
-        text, _ = translate.source('#!/usr/bin/env python\n# -*- coding: utf-8 -*-\n"""Doc."""\nfrom __future__ import print_function\n\nfrom maya import cmds\n\n# why\ncmds.undo()  # this\n')
-        self.assertEqual(text, '#!/usr/bin/env python\n# -*- coding: utf-8 -*-\n"""Doc."""\nfrom __future__ import print_function\n\nfrom lila.ops import undo\n\n# why\nundo()  # this\n')
-        text, _ = translate.source("import maya.cmds as mc\r\nmc.undo()\r\n")
-        self.assertEqual(text, "from lila.ops import undo\r\nundo()\r\n")
+        text, _ = translate.source('#!/usr/bin/env python\n# -*- coding: utf-8 -*-\n"""Doc."""\nfrom __future__ import print_function\n\nfrom maya import cmds\n\n# why\ncmds.flushUndo()  # this\n')
+        self.assertEqual(text, '#!/usr/bin/env python\n# -*- coding: utf-8 -*-\n"""Doc."""\nfrom __future__ import print_function\n\nfrom lila.ops import flushUndo\n\n# why\nflushUndo()  # this\n')
+        text, _ = translate.source("import maya.cmds as mc\r\nmc.flushUndo()\r\n")
+        self.assertEqual(text, "from lila.ops import flushUndo\r\nflushUndo()\r\n")
 
     def test_qt(self):
         text, _ = translate.source("from PySide2 import QtWidgets\nb = QtWidgets.QPushButton()\n")
@@ -405,26 +405,26 @@ class Golden(unittest.TestCase):
         self.assertEqual({k: v[1] for k, v in report["apis"].items()}, {"pymel": 2, "OpenMaya": 1})
 
     def test_deep(self):
-        for text in ("x = " + " + ".join(["a"] * 2500) + "\ncmds.undo()\n", "if a == 0:\n    pass\n" + "".join(f"elif a == {i}:\n    pass\n" for i in range(1, 1500)) + "cmds.undo()\n"):
+        for text in ("x = " + " + ".join(["a"] * 2500) + "\ncmds.flushUndo()\n", "if a == 0:\n    pass\n" + "".join(f"elif a == {i}:\n    pass\n" for i in range(1, 1500)) + "cmds.flushUndo()\n"):
             made, report = translate.source(kit.HEAD + text)
             self.assertEqual((report["error"], report["converted"]), (None, 1))
 
     def test_separators_that_end_no_line(self):
-        tool = kit.HEAD + "x = 'a\u2028b\x0cc\x85'\n\x0ccmds.undo()\ny = 'é'; cmds.undo()\n"
+        tool = kit.HEAD + "x = 'a\u2028b\x0cc\x85'\n\x0ccmds.flushUndo()\ny = 'é'; cmds.flushUndo()\n"
         text, _ = translate.source(tool)
-        self.assertEqual(text, tool.replace(kit.HEAD, "from lila.ops import undo\n").replace("cmds.", ""))
+        self.assertEqual(text, tool.replace(kit.HEAD, "from lila.ops import flushUndo\n").replace("cmds.", ""))
 
     def test_a_command_the_file_replaces(self):
-        text, report = translate.source(kit.HEAD + "cmds.undo = print\ncmds.undo()\ncmds.redo()\n")
-        self.assertEqual(report["left"], [(3, "cmds", "undo", "the file replaces it with its own")])
-        self.assertIn("\nredo()\n", text)
+        text, report = translate.source(kit.HEAD + "cmds.flushUndo = print\ncmds.flushUndo()\ncmds.warning('x')\n")
+        self.assertEqual(report["left"], [(3, "cmds", "flushUndo", "the file replaces it with its own")])
+        self.assertIn("\nwarning('x')\n", text)
 
     def test_files_that_take_from_each_other(self):
-        tool = kit.HEAD + "cmds.undo()\n"
+        tool = kit.HEAD + "cmds.flushUndo()\n"
         self.assertNotIn("import cmds", translate.source(tool, module="util")[0])
         self.assertIn("import cmds", translate.source(tool, facts.Foreign(names={"cmds"}), "util")[0])
         text, _ = translate.source(tool, facts.Foreign(names={"*"}, stars={"util"}), "util")
-        self.assertIn("from lila.ops import undo as _lila_undo\nfrom maya import cmds\n_lila_undo()\n", text)
+        self.assertIn("from lila.ops import flushUndo as _lila_flushUndo\nfrom maya import cmds\n_lila_flushUndo()\n", text)
 
     def test_not_python_3(self):
         text, report = translate.source("print 'x'\n")
@@ -434,9 +434,9 @@ class Golden(unittest.TestCase):
 
 class Editor(unittest.TestCase):
     def test_result(self):
-        made = translate.for_editor(kit.HEAD + "cmds.undo()\ncmds.ls()\n", "<Untitled-1>")
+        made = translate.for_editor(kit.HEAD + "cmds.flushUndo()\ncmds.ls()\n", "<Untitled-1>")
         self.assertTrue(made["changed"])
-        self.assertIn("undo()\n", made["text"])
+        self.assertIn("flushUndo()\n", made["text"])
         self.assertEqual(made["report"], "Translated 1 Maya call, 1 left on Maya's modules\n  File \"<Untitled-1>\", line 3: maya.cmds.ls: shapes and components may be in it")
 
     def test_nothing_to_do(self):
@@ -478,13 +478,13 @@ class Files(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             source, out = os.path.join(d, "in"), os.path.join(d, "out")
             os.makedirs(os.path.join(source, "sub"))
-            files = {"a.py": b"\xef\xbb\xbffrom maya import cmds\r\ncmds.undo()\r\n", "sub/b.py": "# -*- coding: latin-1 -*-\nx = '\u00e9'\n".encode("latin-1"), "c.txt": b"kept", "bad.py": b"x = '\xff'\n"}
+            files = {"a.py": b"\xef\xbb\xbffrom maya import cmds\r\ncmds.flushUndo()\r\n", "sub/b.py": "# -*- coding: latin-1 -*-\nx = '\u00e9'\n".encode("latin-1"), "c.txt": b"kept", "bad.py": b"x = '\xff'\n"}
             for name, data in files.items():
                 with open(os.path.join(source, name), "wb") as f:
                     f.write(data)
             reports = translate.folder(source, out)
             read = {name: open(os.path.join(out, name), "rb").read() for name in files}
-            self.assertEqual(read, {**files, "a.py": b"\xef\xbb\xbffrom lila.ops import undo\r\nundo()\r\n"})
+            self.assertEqual(read, {**files, "a.py": b"\xef\xbb\xbffrom lila.ops import flushUndo\r\nflushUndo()\r\n"})
             self.assertEqual({name: open(os.path.join(source, name), "rb").read() for name in files}, files)
             self.assertIn("encoding", reports["bad.py"]["error"])
             self.assertIn("a.py: maya.cmds 1 converted 0 left", translate.summary(reports))
