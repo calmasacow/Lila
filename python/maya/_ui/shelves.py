@@ -29,7 +29,7 @@ class ShelfLayout(layouts.Layout):
         Prop("cellHeight", "ch", "int"),
         Prop("cellWidthHeight", "cwh", "tuple", count=2),
         Prop("style", "st", "string"),
-        Prop("spacing", "sp", "int"),
+        Prop("spacing", "spa", "int"),
         Prop("position", "pos", "tuple", E, multi=True, count=2),
         Prop("preventOverride", "po", keep=True, default=False),
         Prop("version", "ver", "string", keep=True, default=""),

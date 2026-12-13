@@ -458,7 +458,7 @@ class FormLayout(Layout):
 @ui("flowLayout")
 class FlowLayout(Layout):
     qt_layout = form.Flow
-    props = [Prop("columnSpacing", "cs", "int"), Prop("wrap", "wr"), Prop("vertical", "vr", modes=CQ)]
+    props = [Prop("columnSpacing", "cs", "int"), Prop("wrap", "wr"), Prop("vertical", "v", modes=CQ)]
 
     def set_columnSpacing(self, v):
         self.layout.spacing_x = v
@@ -1655,7 +1655,7 @@ DELETE_KINDS = {
     "control": ("ctl", ("control", "layout", "window")),
     "menu": ("m", ("menu",)),
     "menuItem": ("mi", ("menuItem",)),
-    "collection": ("cll", ("collection",)),
+    "collection": ("cl", ("collection",)),
     "radioMenuItemCollection": ("ric", ("collection",)),
     "panel": ("pnl", ("panel",)),
 }

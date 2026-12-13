@@ -135,7 +135,7 @@ def _playback(c):
     return None
 
 
-@command("timeControl", *flags("rangeVisible:rv::q rangeArray:ra::q range:rng::q forceRedraw:fr::ce exists:ex::c"))
+@command("timeControl", *flags("rangeVisible:rv::q rangeArray:ra::q range:rng::q forceRedraw:fd::ce exists:ex::c"))
 def _time_control(c):
     """The time slider's highlighted range, which is Lila's Shift + drag selection on it."""
     names = c.names()
@@ -581,7 +581,7 @@ def evaluate(curve, frame):
 
 @command("selectKey", *flags("""
     attribute:at:s*:c time:t:r*:c index:index:r*:c add:add::c remove:rm::c replace:r::c toggle:tgl::c clear:cl::c
-    keyframe:k::c inTangent:it::c outTangent:ot::c addTo:add_::c includeUpperBound:iub::c hierarchy:hi:s:c
+    keyframe:k::c inTangent:it::c outTangent:ot::c addTo:add::c includeUpperBound:iub::c hierarchy:hi:s:c
     """))
 def _select_key(c):
     if c.get("clear"):
@@ -645,7 +645,7 @@ def _copy_key(c):
     return _cut(c, True)
 
 
-@command("pasteKey", *flags(_KEY_PICK + "timeOffset:to:a:c valueOffset:vo:f:c copies:cp_:i:c connect:c::c clipboard:cb:s:c"), undo=True)
+@command("pasteKey", *flags(_KEY_PICK + "timeOffset:to:a:c valueOffset:vo:f:c copies:cp:i:c connect:c::c clipboard:cb:s:c"), undo=True)
 def _paste_key(c):
     c.unsupported("selectKey", "animLayer", "connect")
     option = c.get("option", "insert")
@@ -819,7 +819,7 @@ def _region(c):
     c.unsupported("keyframeRegionCurrentTimeCtx")
 
 
-@command("autoKeyframe", *flags("state:st::ceq characterOption:co:s:ceq addAttr:a:s:c"))
+@command("autoKeyframe", *flags("state:st::ceq characterOption:co:s:ceq addAttr:aa:s:c"))
 def _auto_key(c):
     if c.query:
         r = lila("autoKeyframe")
@@ -831,8 +831,8 @@ def _auto_key(c):
 
 @command("bakeResults", *flags("""
     simulation:sm::c time:t:r:c sampleBy:sb:f:c attribute:at:s*:c hierarchy:hi:s:c shape:s::c preserveOutsideKeys:pok::c
-    disableImplicitControl:dic::c sparseAnimCurveBake:sac::c removeBakedAttributeFromLayer:rba::c
-    removeBakedAnimFromLayer:rbl::c bakeOnOverrideLayer:bol::c minimizeRotation:mr::c controlPoints:cp::c
+    disableImplicitControl:dic::c sparseAnimCurveBake:sac::c removeBakedAttributeFromLayer:ral::c
+    removeBakedAnimFromLayer:rba::c bakeOnOverrideLayer:bol::c minimizeRotation:mr::c controlPoints:cp::c
     oversamplingRate:osr:i:c resolveWithoutLayer:rwl:s*:c destinationLayer:dl:s:c smart:sr::c
     """), undo=True)
 def _bake_results(c):
@@ -893,7 +893,7 @@ def _unwind(plugs, samples):
                 b[1][i] += 360.0
 
 
-@command("filterCurve", *flags("filter:f:s:c startTime:s:a:c endTime:e_:a:c tolerance:tol:f:c period:per:f:c kernel:ker:s:c"), undo=True)
+@command("filterCurve", *flags("filter:f:s:c startTime:s:a:c endTime:e:a:c tolerance:tol:f:c period:per:f:c kernel:ker:s:c"), undo=True)
 def _filter_curve(c):
     if c.get("filter", "euler") != "euler":
         c.unsupported("filter")
@@ -934,7 +934,7 @@ def _mute(c):
 @command("animLayer", *flags("""
     exists:ex::q root:r::q children:c::q parent:p:s:cqe selected:sel::qe preferred:prf::qe attribute:at:s*:qe weight:w:f:qe
     mute:m::qe solo:s::qe lock:l::qe override:o::cqe animCurves:anc::q layeredPlug:lp:s:q! bestLayer:bl::q
-    bestAnimLayer:bal::q affectedLayers:afl::q addSelectedObjects:aso::ce maxLayers:ml::q passthrough:pth::cqe
+    bestAnimLayer:blr::q affectedLayers:afl::q addSelectedObjects:aso::ce maxLayers:ml::q passthrough:pth::cqe
     """), undo=True)
 def _anim_layer(c):
     layers = {l.get("name"): l for l in (lila("listAnimLayers") or []) if isinstance(l, dict)}

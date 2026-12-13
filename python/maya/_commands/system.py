@@ -209,9 +209,9 @@ def _mel_script(text):
 
 
 @command("scriptJob", *flags("""
-    event:e_:a2:c event:e:a2:c conditionTrue:ct:a2:c conditionFalse:cf:a2:c conditionChange:cc:a2:c attributeChange:ac:a2:c
+    event:e:a2:c event:e:a2:c conditionTrue:ct:a2:c conditionFalse:cf:a2:c conditionChange:cc:a2:c attributeChange:ac:a2:c
     attributeAdded:aa:a2:c attributeDeleted:ad:a2:c connectionChange:con:a2:c nodeDeleted:nd:a2:c nodeNameChanged:nnc:a2:c
-    allChildren:ac_::c uiDeleted:uid:a2:c timeChange:tc:a:c idleEvent:ie:a:c runOnce:ro::c kill:k:i:c killAll:ka::c
+    allChildren:alc::c uiDeleted:uid:a2:c timeChange:tc:a:c idleEvent:ie:a:c runOnce:ro::c kill:k:i:c killAll:ka::c
     killWithScene:kws::c protected:pro::c compressUndo:cu::c replacePrevious:rp::c parent:p:s:c force:f::c
     exists:ex:i:c listJobs:lj::c listEvents:le::c listConditions:lc::c disregardIndex:dri::c permanent:per::c
     undoConnection:uc::c
@@ -490,12 +490,12 @@ cmds._python["optionVar"] = _option_var_call
 
 
 @command("about", *flags("""
-    version:v::cq batch:b::cq apiVersion:api::cq majorVersion:mjv::cq minorVersion:mnv::cq patchVersion:ptv::cq
+    version:v::cq batch:b::cq apiVersion:api::cq majorVersion:mjv::cq minorVersion:mnv::cq patchVersion:pv::cq
     installedVersion:iv::cq operatingSystem:os::cq ntOS:nt::cq windows:win::cq macOS:mac::cq linux:li::cq linux64:l64::cq
     win64:w64::cq is64:x64::cq product:p::cq file:f::cq cutIdentifier:c::cq qtVersion:qt::cq currentDate:cd::cq
-    currentTime:ct::cq application:a::cq uiLanguage:uil::cq preferences:pd::cq environmentFile:env::cq tablet:tb::cq
-    buildDirectory:bd::cq operatingSystemVersion:osv::cq evalVersion:ev::cq ioVersion:io_::cq buildVariant:bv::cq
-    localizedResourceLocation:lrl::cq codeset:cs::cq uiLanguageForStartup:uis::cq cutId:ci_::cq macOSx86:osx::cq macOSarm:mos::cq
+    currentTime:ct::cq application:a::cq uiLanguage:uil::cq preferences:pd::cq environmentFile:env::cq tablet:tab::cq
+    buildDirectory:bd::cq operatingSystemVersion:osv::cq evalVersion:ev::cq ioVersion:io::cq buildVariant:bv::cq
+    localizedResourceLocation:lrl::cq codeset:cs::cq uiLanguageForStartup:uis::cq cutId:ci_::cq macOSx86:x86::cq macOSarm:mos::cq
     """))
 def _about(c):
     import time
@@ -610,7 +610,7 @@ def _unload_plugin(c):
 
 @command("pluginInfo", *flags("""
     loaded:l::q version:v::q path:p::q name:n::q vendor:vd::q autoload:a::qe listPlugins:ls::q listPluginsPath:lsp::q
-    command:c::q dependNode:dn::q tool:t::q registered:r::q remove:rm::e pluginsInUse:piu::q unloadOk:uo::q settings:set::q
+    command:c::q dependNode:dn::q tool:t::q registered:r::q remove:rm::e pluginsInUse:pu::q unloadOk:uo::q settings:set::q
     apiVersion:av::q savePluginPrefs:spp::e
     modelEditorCommand:mec::q controlCommand:ctc::q constraintCommand:cnc::q device:dv::q translator:tr::q iksolver:ik::q
     data:d::q dependNodeId:dni:s:q dependNodeByType:dnt:s:q dragAndDropBehavior:ddb::q cacheFormat:cf::q contextCommand:ctx::q
@@ -761,7 +761,7 @@ def _dg_eval(c):
         cmds.getAttr(n) if "." in n else None
 
 
-@command("evaluationManager", *flags("mode:m:s:cq enabled:e_::q invalidate:inv::c disable:dsb::c"))
+@command("evaluationManager", *flags("mode:m:s:cq enabled:e::q invalidate:inv::c disable:dsb::c"))
 def _evaluation_manager(c):
     if c.query:
         return ["off"] if c.get("mode") else False
@@ -775,12 +775,12 @@ def _ogs(c):
         return False
 
 
-@command("cycleCheck", *flags("evaluation:e_::cq all:all::c list:l::c plugs:p::c"))
+@command("cycleCheck", *flags("evaluation:e::cq all:all::c list:l::c plugs:p::c"))
 def _cycle_check(c):
     return False if c.query else None
 
 
-@command("isolateSelect", *flags("state:st::cq addSelected:add::c removeSelected:rms::c addDagObject:ado:s:c viewObjects:vo::q loadSelected:ls::c update:u::c"))
+@command("isolateSelect", *flags("state:s::cq addSelected:add::c removeSelected:rs::c addDagObject:ado:s:c viewObjects:vo::q loadSelected:ls::c update:u::c"))
 def _isolate(c):
     if c.query:
         return False if c.get("state") else None
@@ -916,8 +916,8 @@ def _attribute_name(c):
 
 
 @command("controller", *flags("""
-    group:g::c parent:p::eq children:c::q pickWalkUp:pwu::q pickWalkDown:pwd::q pickWalkLeft:pwl::q pickWalkRight:pwr::q
-    unparent:up::e index:idx:i:eq isController:ic:s:q! allControllers:ac::q
+    group:g::c parent:p::eq children:cld::q pickWalkUp:pwu::q pickWalkDown:pwd::q pickWalkLeft:pwl::q pickWalkRight:pwr::q
+    unparent:unp::e index:idx:i:eq isController:ic:s:q! allControllers:ac::q
     """), undo=True)
 def _controller(c):
     names = c.names() or cmds.ls(selection=True)
@@ -984,7 +984,7 @@ PALETTE = [(0.47, 0.47, 0.47), (0, 0, 0), (0.25, 0.25, 0.25), (0.6, 0.6, 0.6), (
            (0.44, 0.19, 0.63), (0.63, 0.19, 0.42)]
 
 
-@command("dirmap", *flags("enable:en::cq mapDirectory:md:a2:c unmapDirectory:umd:s:c convertDirectory:cd:s:c! getMappedDirectory:gmd:s:c! getAllMappings:gam::c"))
+@command("dirmap", *flags("enable:en::cq mapDirectory:m:a2:c unmapDirectory:um:s:c convertDirectory:cd:s:c! getMappedDirectory:gmd:s:c! getAllMappings:gam::c"))
 def _dirmap(c):
     if c.query:
         return bool(_maps) if c.get("enable") else None
@@ -1006,7 +1006,7 @@ _maps = {}
 
 
 
-@command("help", *flags("popupMode:pm::cq language:lng:s:c documentation:doc::c list:lst::c syntaxOnly:so::c"))
+@command("help", *flags("popupMode:pm::cq language:lng:s:c documentation:doc::c list:l::c syntaxOnly:so::c"))
 def _help(c):
     """Popup help, which Lila always shows as tooltips. Help on a command isn't Maya's text."""
     if c.has("popupMode") and not c.query:

@@ -1167,6 +1167,16 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class MayaFlagNames(Case):
+    def test_short_and_long_names_are_mayas(self):
+        cmds.createNode("transform", name="t")
+        cmds.addAttr("t", longName="mode", attributeType="enum", enumName="a:b")
+        self.assertEqual(cmds.attributeQuery("mode", node="t", e=True), True)
+        self.assertEqual(cmds.attributeQuery("translateX", node="t", sn=True), "tx")
+        self.assertEqual(cmds.file(newFile=True, force=True), "untitled")
+        self.assertEqual(cmds.namespace(addNamespace="ns"), "ns")
+
+
 class Containers(Case):
     def test_nodes_made_while_current_are_members(self):
         loc = cmds.spaceLocator()[0]

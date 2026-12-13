@@ -892,7 +892,7 @@ def _pose(node):
     name:n:s:c target:t:a*:ceq weight:w:t2*:ceq geometry:g:s*:eq frontOfChain:foc::c before:bf::c after:af::c
     origin:o:s:c topologyCheck:tc::ce weightCount:wc:i:ceq inBetween:ib::e inBetweenType:ibt:s:e remove:rm::e
     parallel:par::c split:sp::c exclusive:ex:s:c normalizationGroups:ng::q tangentSpace:ts::ce resetTargetDelta:rtd:t2*:e
-    envelope:en:f:ceq automatic:at::c mergeTarget:mt:a*:e suppressDialog:sd::e
+    envelope:en:f:ceq automatic:at::c mergeTarget:mgt:a*:e suppressDialog:sd::e
     """), undo=True)
 def _blend_shape(c):
     names = c.names()

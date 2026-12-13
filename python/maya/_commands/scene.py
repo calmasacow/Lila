@@ -187,7 +187,7 @@ def _export(path, kind, names):
 
 
 @command("file", *flags("""
-    new:new::c open:o::c save:s::c rename:rn:s:c import:i::c i:i_::c exportSelected:es::c exportAll:ea::c reference:r::cq
+    new:new::c newFile:newFile::c open:o::c save:s::c rename:rn:s:c import:i::c i:i_::c exportSelected:es::c exportAll:ea::c reference:r::cq
     removeReference:rr::c importReference:ir::c loadReference:lr:s:c unloadReference:ur:s:c replaceReference:rpr_:s:c
     force:f::c type:typ:s*:cq namespace:ns:s:cqe options:op:s:c preserveReferences:pr::c returnNewNodes:rnn::c
     mergeNamespacesOnClash:mnc::c ignoreVersion:iv::c prompt:pmt::cq groupReference:gr::c groupName:gn:s:c
@@ -201,6 +201,8 @@ def _export(path, kind, names):
     """))
 def _file(c):
     """cmds.file, telling the scene callbacks before and after."""
+    if c.has("newFile"):
+        c.flags["new"] = c.flags.pop("newFile")
     kind = next((k for f, k in (("new", "New"), ("open", "Open"), ("save", "Save"), ("import", "Import"), ("i", "Import"), ("exportSelected", "Export"),
                                 ("exportAll", "Export"), ("reference", "CreateReference"), ("removeReference", "RemoveReference"),
                                 ("loadReference", "LoadReference")) if c.get(f)), None) if c.mode == "create" else None
@@ -439,12 +441,14 @@ def _move_nodes(ns, target):
 
 
 @command("namespace", *flags("""
-    add:add:s:c set:set:s:c setNamespace:setN_:s:c exists:ex:s:c! removeNamespace:rm:s:c deleteNamespaceContent:dnc::c
+    add:add:s:c addNamespace:addNamespace:s:c set:set:s:c setNamespace:set:s:c exists:ex:s:c! removeNamespace:rm:s:c deleteNamespaceContent:dnc::c
     mergeNamespaceWithRoot:mnr::c mergeNamespaceWithParent:mnp::c mergeNamespaceWithOther:mno:s:c moveNamespace:mv:s2:c
     parent:p:s:c rename:ren:s2:c force:f::c relativeNames:rel::cq recurse:r::q isRootNamespace:ir:s:c! absoluteName:an::q
     collapseAncestors:ch:s:c validateName:vn:s:c!
     """), undo=True)
 def _namespace(c):
+    if c.has("addNamespace"):
+        c.flags["add"] = c.flags.pop("addNamespace")
     if c.query:
         return False
     if c.has("exists"):
@@ -783,7 +787,7 @@ def shading_group_for(shader):
 # ---------------------------------------------------------------------------------------------- display layers
 
 
-@command("createDisplayLayer", *flags("name:n:s:c empty:e_::c noRecurse:nr::c number:num:i:c makeCurrent:mc::c"), undo=True)
+@command("createDisplayLayer", *flags("name:n:s:c empty:e::c noRecurse:nr::c number:num:i:c makeCurrent:mc::c"), undo=True)
 def _create_layer(c):
     names = [] if c.get("empty") else c.targets()
     call = {"name": c.get("name") or "layer#"}

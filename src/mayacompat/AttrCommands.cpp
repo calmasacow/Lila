@@ -1428,11 +1428,11 @@ void registerAttrCommands()
     list.push_back(flag("string", "st", T::String, Create, true));
     registerCommand({"listAttr", list, listAttr, false});
     std::vector<Flag> query = asked(
-        {{"exists", "ex"}, {"longName", "ln"}, {"shortName", "s"}, {"niceName", "nn"}, {"attributeType", "at"}, {"listChildren", "lc"},
+        {{"exists", "ex"}, {"longName", "ln"}, {"shortName", "sn"}, {"niceName", "nn"}, {"attributeType", "at"}, {"listChildren", "lc"},
          {"listParent", "lp"}, {"listSiblings", "ls"}, {"numberOfChildren", "nc"}, {"listEnum", "le"}, {"listDefault", "ld"}, {"minExists", "mne"},
-         {"maxExists", "mxe"}, {"softMinExists", "sme"}, {"softMaxExists", "sxe"}, {"rangeExists", "re"}, {"softRangeExists", "sre"},
-         {"minimum", "min"}, {"maximum", "max"}, {"softMin", "smn"}, {"softMax", "smx"}, {"range", "r"}, {"softRange", "s_r"}, {"keyable", "k"},
-         {"channelBox", "ch"}, {"hidden", "h"}, {"multi", "m"}, {"message", "msg"}, {"enum", "e_"}, {"readable", "rd"}, {"writable", "w"},
+         {"maxExists", "mxe"}, {"softMinExists", "sme"}, {"softMaxExists", "sxe"}, {"rangeExists", "re"}, {"softRangeExists", "se"},
+         {"minimum", "min"}, {"maximum", "max"}, {"softMin", "smn"}, {"softMax", "smx"}, {"range", "r"}, {"softRange", "s"}, {"keyable", "k"},
+         {"channelBox", "ch"}, {"hidden", "h"}, {"multi", "m"}, {"message", "msg"}, {"enum", "e"}, {"readable", "rd"}, {"writable", "w"},
          {"storable", "st"}, {"connectable", "c"}, {"usedAsColor", "uac"}, {"usedAsFilename", "uaf"}},
         CreateQuery);
     Flag node = flag("node", "n", T::String, CreateQuery), type = flag("type", "typ", T::String, CreateQuery);
@@ -1440,7 +1440,7 @@ void registerAttrCommands()
     query.push_back(node);
     query.push_back(type);
     registerCommand({"attributeQuery", query, attributeQuery, false});
-    registerCommand({"removeMultiInstance", {flag("b", "b"), flag("allChildren", "ac")}, removeMultiInstance});
+    registerCommand({"removeMultiInstance", {flag("b", "b"), flag("allChildren", "all")}, removeMultiInstance});
     registerCommand({"aliasAttr", {flag("remove", "rm")}, aliasAttr});
 }
 } // namespace lila::mayacompat

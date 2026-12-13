@@ -183,7 +183,7 @@ def sample(curve, u, world=True):
 
 
 @command("pointOnCurve", *flags("""
-    parameter:pr:f:c turnOnPercentage:top::c position:p::c normal:n::c normalizedNormal:nn::c tangent:t::c
+    parameter:pr:f:c turnOnPercentage:top::c position:p::c normal:no::c normalizedNormal:nn::c tangent:t::c
     normalizedTangent:nt::c constructionHistory:ch::c curvatureCenter:cc::c curvatureRadius:cr::c
     """))
 def _point_on_curve(c):
@@ -434,7 +434,7 @@ def _selected_counts(c):
 
 
 @command("polyEvaluate", *flags("""
-    vertex:v::c edge:e_::c edge:e::c face:f::c triangle:t::c uvcoord:uv::c shell:s::c uvShell:us::c vertexComponent:vc::c
+    vertex:v::c edge:e::c edge:e::c face:f::c triangle:t::c uvcoord:uv::c shell:s::c uvShell:us::c vertexComponent:vc::c
     edgeComponent:ec::c faceComponent:fc::c triangleComponent:tc::c uvComponent:uvc::c worldArea:wa::c area:a::c
     boundingBox:b::c boundingBox2d:b2::c worldFaceArea:wfa::c faceArea:fa::c uvSetName:uvs:s:c uvArea:uva::c
     displayStats:ds::c format:fmt::c accurateEvaluation:ae::c
@@ -687,7 +687,7 @@ def _poly_info(c):
 
 @command("polyUVSet", *flags("""
     create:cr::c delete:d::c rename:rn::c copy:cp::c currentUVSet:cuv::cq allUVSets:auv::cq uvSet:uvs:s:cq newUVSet:nuv:s:c
-    allUVSetsIndices:uvi::q perInstance:pi::cq
+    allUVSetsIndices:uvn::q perInstance:pi::cq
     """), undo=True)
 def _uv_set(c):
     out = []
