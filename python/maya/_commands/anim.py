@@ -410,13 +410,15 @@ def _lila_plug(plug):
 
 
 @command("setKeyframe", *flags("""
-    attribute:at:s*:ceq time:t:a*:ceq value:v:f:ce insert:i::c inTangentType:itt:s:ce outTangentType:ott:s:ce
+    attribute:at:s*:c time:t:a*:c value:v:f:ce insert:i::c inTangentType:itt:s:ce outTangentType:ott:s:ce
     breakdown:bd::ceq hierarchy:hi:s:c shape:s::c controlPoints:cp::c respectKeyable:rk::c animated:an::c
     preserveCurveShape:pcs::c minimizeRotation:mr::c identity:id::c float:f:f*:c dirtyDG:dd::c noResolve:nr::c
     animLayer:al:s:c useCurrentLockedWeights:lw::c clip:c:s:c
     """), undo=True)
 def _set_keyframe(c):
     c.unsupported("controlPoints", "identity", "float", "animLayer", "clip", "useCurrentLockedWeights")
+    if c.query or c.edit:
+        raise maya.unsupported(f"cmds.setKeyframe in {c.mode} mode")
     names = c.targets()
     if not names:
         raise RuntimeError("setKeyframe: no objects to key")
