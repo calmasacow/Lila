@@ -29,7 +29,7 @@ void installOnce()
     }
 }
 
-fs::path freshDir(const char* name)
+fs::path freshUndoDir(const char* name)
 {
     const fs::path dir = fs::temp_directory_path() / "lila_tests" / "undo_record" / name;
     std::error_code ec;
@@ -85,7 +85,7 @@ bool exists(const std::string& name) { return run("objExists", {{"args", {name}}
 TEST_CASE("undo history: recorded steps come back after reopening and undo through them")
 {
     installOnce();
-    const fs::path scene = freshDir("reopen") / "shot.lila";
+    const fs::path scene = freshUndoDir("reopen") / "shot.lila";
     std::error_code ec;
     fs::remove(ur::storeFor(scene), ec);
 
@@ -161,7 +161,7 @@ TEST_CASE("undo history: a replay shows earlier states and puts the scene back")
 TEST_CASE("undo history: recording by default leaves a scene's own setting alone")
 {
     installOnce();
-    const fs::path dir = freshDir("default");
+    const fs::path dir = freshUndoDir("default");
     const fs::path plain = dir / "plain.lila", off = dir / "off.lila";
     std::error_code ec;
     for (const fs::path& p : {plain, off})
@@ -242,7 +242,7 @@ TEST_CASE("undo history: a replay with the recorded look gives back today's rend
 TEST_CASE("undo history: render settings changed after the last step don't add one when the scene reopens")
 {
     installOnce();
-    const fs::path scene = freshDir("settings") / "shot.lila";
+    const fs::path scene = freshUndoDir("settings") / "shot.lila";
     std::error_code ec;
     fs::remove(ur::storeFor(scene), ec);
     run("newScene");
@@ -262,7 +262,7 @@ TEST_CASE("undo history: render settings changed after the last step don't add o
 TEST_CASE("undo history: every step comes back as it was, however often it is walked or replayed")
 {
     installOnce();
-    const fs::path scene = freshDir("walk") / "shot.lila";
+    const fs::path scene = freshUndoDir("walk") / "shot.lila";
     std::error_code ec;
     fs::remove(ur::storeFor(scene), ec);
     run("newScene");
