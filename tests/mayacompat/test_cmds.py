@@ -1011,6 +1011,18 @@ class PrimitiveNumbering(Case):
         self.assertEqual(faces, ["p3.f[0]", "p3.f[2]", "p3.f[3]", "p3.f[6]"])
 
 
+class NamespacesGo(Case):
+    def test_a_new_scene_has_none_of_the_last_ones(self):
+        import lila.ops as ops
+
+        cmds.namespace(add="chrA")
+        cmds.file(new=True, force=True)
+        self.assertFalse(cmds.namespace(exists="chrA"))
+        cmds.namespace(add="chrA")
+        ops.newScene()
+        self.assertFalse(cmds.namespace(exists="chrA"))
+
+
 class UndoInChunks(Case):
     def test_undo_inside_an_open_chunk(self):
         cmds.polyCube(name="box")

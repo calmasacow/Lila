@@ -33,6 +33,7 @@ def _outside(kind):
         _state.update(name="", renamed="")
         if kind != "Save":
             _state["namespace"] = ":"
+            _declared.clear()
         _lila.maya.om_fire(f"scene:After{kind}")
 
     return told
@@ -76,6 +77,7 @@ def _open(path):
         lila("newScene")
         lila("importFile", path)
     _state.update(name=path, renamed="", namespace=":")
+    _declared.clear()
 
 
 def _import(path, namespace):
@@ -204,6 +206,7 @@ def _file_run(c):
     if c.get("new"):
         lila("newScene")
         _state.update(name="", renamed="", namespace=":")
+        _declared.clear()
         return "untitled"
     if c.get("rename") is not None:
         _state["renamed"] = _norm(c.get("rename"))
