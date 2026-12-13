@@ -47,8 +47,7 @@ def animation(root):
     cmds.setKeyframe("cube", attribute="tx", time=1, value=0)
     cmds.setKeyframe("cube", attribute="tx", time=10, value=5)
     path = tempfile.mkdtemp() + "/a.anim"
-    # Its Maya ASCII option: Lila writes no .mb.
-    mutils.saveAnim(["cube"], path, time=(1, 10), metadata={}, fileType="mayaAscii")
+    mutils.saveAnim(["cube"], path, time=(1, 10), metadata={})
     cmds.cutKey("cube", attribute="tx", clear=True)
     mutils.loadAnims([path], objects=["cube"])
     assert cmds.keyframe("cube.tx", query=True, valueChange=True) == [0, 5]

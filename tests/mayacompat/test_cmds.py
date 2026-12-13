@@ -1073,25 +1073,19 @@ class CurveFiles(Case):
         with self.assertRaises(RuntimeError):
             cmds.setAttr(curve + ".postInfinity", 2)
 
-    def test_curves_written_and_read_back(self):
-        import lila.ops as ops
-
-        curves = self.keyed()
-        before = {c: (ops.getAttr(c + ".keys"), cmds.getAttr(c + ".preInfinity"), cmds.getAttr(c + ".postInfinity"), cmds.nodeType(c)) for c in curves}
+    def test_curves_that_drive_nothing_import(self):
         path = os.path.join(tempfile.mkdtemp(), "anim.ma")
-        cmds.select(curves)
-        cmds.file(path, force=True, type="mayaAscii", exportSelected=True, uiConfiguration=False)
-        cmds.file(new=True, force=True)
+        with open(path, "w") as f:
+            f.write('currentUnit -l centimeter -a degree -t film;\ncreateNode animCurveTL -n "CURVE1";\n\tsetAttr -s 2 ".ktv[0:1]"  1 0 10 5;\n'
+                    '\tsetAttr ".pst" 3;\n')
         made = cmds.file(path, i=True, groupLocator=True, returnNewNodes=True, namespace="IMP")
-        self.assertEqual(sorted(made), sorted("IMP:" + c for c in curves))
-        for c, (keys, pre, post, kind) in before.items():
-            got = "IMP:" + c
-            self.assertEqual(json.loads(ops.getAttr(got + ".keys")), json.loads(keys))
-            self.assertEqual((cmds.getAttr(got + ".preInfinity"), cmds.getAttr(got + ".postInfinity"), cmds.nodeType(got)), (pre, post, kind))
+        self.assertEqual(made, ["IMP:CURVE1"])
+        self.assertEqual(cmds.keyframe("IMP:CURVE1", query=True, valueChange=True), [0.0, 5.0])
+        self.assertEqual(cmds.getAttr("IMP:CURVE1.postInfinity"), 3)
 
-    def test_only_curves_are_written(self):
+    def test_ma_isnt_written(self):
         self.keyed()
-        cmds.select("c")
+        cmds.select(cmds.listConnections("c", type="animCurve"))
         with self.assertRaises(maya.LilaUnsupportedError):
             cmds.file(os.path.join(tempfile.mkdtemp(), "a.ma"), force=True, type="mayaAscii", exportSelected=True)
 

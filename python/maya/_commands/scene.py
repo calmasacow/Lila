@@ -141,15 +141,10 @@ _EXPORT_TYPES = {"FBX export": ".fbx", "OBJexport": ".obj", "mayaAscii": ".ma", 
 
 def _export(path, kind, names):
     ext = _EXPORT_TYPES.get(kind, _ext(path)) if kind else _ext(path)
-    if ext == ".mb":
-        raise maya.unsupported("cmds.file: exporting mayaBinary")
+    if ext in (".ma", ".mb"):
+        raise maya.unsupported("cmds.file: exporting mayaAscii or mayaBinary")
     if _ext(path) != ext:
         path += ext
-    if ext == ".ma":
-        from maya._commands import mafile
-
-        mafile.write_curves(path, names if names is not None else cmds.ls(selection=True) or [])
-        return path
     selected = cmds.ls(selection=True, long=True)
     try:
         if names is not None:
