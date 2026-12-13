@@ -5,6 +5,7 @@
 #include "geo/Mesh.h"
 #include "ops/Undo.h"
 #include "scene/MeshNodes.h"
+#include "scene/Deformers.h"
 #include "scene/Morphs.h"
 #include "scene/Skin.h"
 #include "scene/Transform.h"
@@ -505,6 +506,26 @@ void addDerived(std::vector<AttrInfo>& out, const Obj& o, const Node& n)
                 it->writable = true;
         }
     }
+    // A deformer's weight map, as Maya's weightList[geometry].weights[point]. Lila's deformers each have one geometry.
+    if (scene::deformers::isDeformer(n) && n.type().registered().name != "skinCluster")
+    {
+        AttrInfo list;
+        list.name = "weightList";
+        list.shortName = "wl";
+        list.type = "TdataCompound";
+        list.kind = AttrKind::Compound;
+        list.multi = true;
+        list.children = {"weights"};
+        out.push_back(list);
+        AttrInfo w;
+        w.name = "weights";
+        w.shortName = "w";
+        w.type = "float";
+        w.kind = AttrKind::Derived;
+        w.multi = true;
+        w.parent = "weightList";
+        out.push_back(w);
+    }
     // Lila's cluster deforms by the handle's world matrix, which is Maya's relative off; only that can be set.
     if (n.type().registered().name == "softMod" && typeOf(o) == "cluster")
     {
@@ -878,6 +899,29 @@ json curveArrays(const Plug& p)
     return p.element >= 0 ? (size_t(p.element) < out.size() ? json(out[size_t(p.element)]) : json(0.0)) : out;
 }
 
+bool isDeformerWeights(const Plug& p)
+{
+    return p.info.kind == AttrKind::Derived && p.info.name == "weights" && p.info.parent == "weightList";
+}
+
+/** A deformer's weight map at the current edit, read once for the many single-point plugs a range reads. */
+const std::vector<float>& deformerWeights(NodeId id)
+{
+    static NodeId cachedId = kNoNode;
+    static uint64_t cachedVersion = 0;
+    static std::vector<float> cached;
+    Graph& g = graph();
+    g.evaluate();
+    if (id != cachedId || g.editVersion() != cachedVersion)
+    {
+        const scene::MeshPtr in = std::get<scene::MeshPtr>(g.value({id, scene::DeformerNode::kInMesh, -1}));
+        cached = scene::deformers::pointWeights(g, id, in ? in->pointCapacity() : 0);
+        cachedId = id;
+        cachedVersion = g.editVersion();
+    }
+    return cached;
+}
+
 json derived(const Plug& p)
 {
     if (p.info.influenceAttr >= 0)
@@ -896,6 +940,13 @@ json derived(const Plug& p)
     const NodeId id = p.obj.id;
     if (name == "relative")
         return false;
+    if (isDeformerWeights(p))
+    {
+        const std::vector<float>& w = deformerWeights(id);
+        if (p.element < 0)
+            return json(w);
+        return size_t(p.element) < w.size() ? json(double(w[size_t(p.element)])) : json(1.0);
+    }
     if (name == "sDivisions" || name == "tDivisions" || name == "uDivisions")
     {
         if (const std::optional<std::array<int, 3>> n = latticeDivisions(p.obj))
@@ -1343,6 +1394,37 @@ namespace plugs
 {
 std::optional<Plug> parsePlug(const Obj& o, std::string_view part)
 {
+    // weightList[g].weights[i]: Lila's deformers deform one geometry, index 0.
+    if (part.starts_with("weightList[") || part.starts_with("wl["))
+        if (const AttrInfo* w = [&]() -> const AttrInfo* {
+                for (const AttrInfo& a : tableOf(o).attrs)
+                    if (a.kind == AttrKind::Derived && a.name == "weights" && a.parent == "weightList")
+                        return &a;
+                return nullptr;
+            }())
+        {
+            const size_t open = part.find('['), close = part.find(']');
+            const std::string_view geometry = part.substr(open + 1, close - open - 1);
+            if (geometry != "0")
+                return std::nullopt;
+            std::string_view rest = part.substr(close + 1);
+            if (rest.empty())
+                return std::nullopt;
+            if (!rest.starts_with(".weights") && !rest.starts_with(".w"))
+                return std::nullopt;
+            rest.remove_prefix(rest.starts_with(".weights") ? 8 : 2);
+            int index = -1;
+            if (!rest.empty())
+            {
+                if (rest.front() != '[' || rest.back() != ']')
+                    return std::nullopt;
+                const std::string inner(rest.substr(1, rest.size() - 2));
+                if (inner.empty() || inner.find_first_not_of("0123456789") != std::string::npos)
+                    return std::nullopt;
+                index = std::atoi(inner.c_str());
+            }
+            return Plug{o, *w, index};
+        }
     // An alias stands for the plug aliasAttr gave it to.
     if (o.builtin < 0 && graph().node(o.id))
     {
@@ -1451,7 +1533,8 @@ Plug plug(std::string_view path)
     if (found.size() == 1 && found[0].builtin >= 0)
         throw Unsupported(std::format("'{}' of Maya's default node '{}'", part.substr(0, part.find_first_of(".[")), node));
     // A cluster on a curve is the curve's own controls: it has no envelope or weights to read or set.
-    if (found.size() == 1 && found[0].builtin < 0 && meta(found[0].id).value("type", "") == "cluster")
+    if (found.size() == 1 && found[0].builtin < 0 && meta(found[0].id).value("type", "") == "cluster" &&
+        graph().node(found[0].id)->type().registered().name != "softMod")
     {
         const std::string attr = std::string(part.substr(0, part.find_first_of(".[")));
         if (attr == "envelope" || attr == "en" || attr == "weightList" || attr == "wl" || attr == "weights" || attr == "w")
@@ -1476,6 +1559,8 @@ std::string attrPath(const Plug& p)
         return p.info.name.substr(0, dot) + index + p.info.name.substr(dot);
     if (p.info.comp >= 0 && p.element >= 0)
         return p.info.parent + index + "." + p.info.name;
+    if (p.info.parent == "weightList")
+        return "weightList[0].weights" + index;
     return p.info.name + index;
 }
 
@@ -1675,6 +1760,16 @@ void setValue(const Plug& p, const json& value)
             if (zero(v) || (v.is_array() && std::ranges::all_of(v, zero)))
                 return;
             throw Unsupported("shear on a transform");
+        }
+        if (isDeformerWeights(p))
+        {
+            json v = value;
+            while (v.is_array() && v.size() == 1)
+                v = json(v[0]);
+            if (p.element < 0 || !v.is_number())
+                throw Unsupported(std::format("setting '{}' other than one point at a time", plugName(p)));
+            ops::execute("setDeformerWeights", {{"args", {graph().path(p.obj.id)}}, {"points", {p.element}}, {"value", v.get<double>()}});
+            return;
         }
         if (p.info.name == "relative")
         {

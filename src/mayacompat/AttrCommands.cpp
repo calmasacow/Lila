@@ -323,6 +323,28 @@ json setAttr(Call& c)
         found = plugsNamed(name);
 
     const bool flagsOnly = args.empty();
+    // A deformer's weights over a range: one write of the whole map.
+    if (!flagsOnly && found.size() > 1 && std::ranges::all_of(found, [&](const Plug& p) {
+            return p.obj == found[0].obj && p.element >= 0 && p.info.kind == AttrKind::Derived && p.info.name == "weights" &&
+                   p.info.parent == "weightList";
+        }))
+    {
+        json v = json::array();
+        flattenNumbers(args, v);
+        if (v.size() != found.size())
+            throw CommandError(std::format("setAttr: '{}' takes {} values", name, found.size()));
+        const std::string path = graph().path(found[0].obj.id);
+        json map = ops::execute("deformerWeights", {{"args", {path}}});
+        for (size_t i = 0; i < found.size(); ++i)
+        {
+            const size_t at = size_t(found[i].element);
+            if (at >= map.size())
+                map.insert(map.end(), at + 1 - map.size(), 1.0);
+            map[at] = v[i];
+        }
+        ops::execute("setDeformerWeights", {{"args", {path}}, {"weights", map}});
+        return nullptr;
+    }
     size_t used = 0;
     for (Plug& p : found)
     {

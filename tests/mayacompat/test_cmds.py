@@ -1166,6 +1166,21 @@ class Shear(Case):
             cmds.setAttr("t.shearXY", 0.5)
 
 
+class DeformerWeightList(Case):
+    def test_weight_list_reads_and_writes_the_weight_map(self):
+        cmds.polySphere(name="ball")
+        node = cmds.cluster("ball")[0]
+        self.assertEqual(cmds.getAttr(node + ".weightList[0].weights[3]"), 1.0)
+        cmds.setAttr(node + ".weightList[0].weights[3]", 0.25)
+        cmds.setAttr(node + ".weightList[0].weights[0:2]", 0.5, 0.5, 0.5, size=3)
+        self.near(cmds.getAttr(node + ".wl[0].w[0:4]"), [0.5, 0.5, 0.5, 0.25, 1.0], 5)
+        import lila.ops
+
+        self.near(lila.ops.deformerWeights(node)[:4], [0.5, 0.5, 0.5, 0.25], 5)
+        with self.assertRaises(RuntimeError):
+            cmds.getAttr(node + ".weightList[1].weights[0]")
+
+
 class ClusterRelative(Case):
     def test_clusters_are_not_relative(self):
         cmds.polySphere(name="ball")
