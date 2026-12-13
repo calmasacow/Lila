@@ -504,6 +504,48 @@ class Files(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     translate.folder(source, inside)
 
+    def test_mel_calls_between_files(self):
+        import importlib
+        import tempfile
+
+        files = {
+            "names.mel": 'global proc string RMPrefix(string $s) { return ("pre_" + $s); }\nglobal proc stays() { hilite; }\n',
+            "use.mel": "global proc string useIt(string $s) { return RMPrefix($s) + RMPrefix(\"b\"); }\nglobal proc useStays() { stays(); }\n",
+            "loud.mel": 'global proc string withStatements() { return "x"; }\nprint "loaded\\n";\n',
+            "useLoud.mel": "global proc string useLoud() { return withStatements(); }\n",
+            "dup1.mel": 'global proc string dup() { return "1"; }\n',
+            "dup2.mel": 'global proc string dup() { return "2"; }\n',
+            "useDup.mel": "global proc string useDup() { return dup(); }\n",
+        }
+        with tempfile.TemporaryDirectory() as d:
+            source, out = os.path.join(d, "in"), os.path.join(d, "out")
+            os.makedirs(source)
+            for name, text in files.items():
+                with open(os.path.join(source, name), "w", encoding="utf-8") as f:
+                    f.write(text)
+            reports = translate.folder(source, out)
+            made = open(os.path.join(out, "use.py"), encoding="utf-8").read()
+            self.assertIn("from names import RMPrefix", made)
+            self.assertNotIn("stays", made.split("def useIt")[0])
+            left = {(f, proc): why for f, r in reports.items() for _, api, proc, why in r["left"] if api == "procs"}
+            self.assertIn(("use.mel", "useStays"), left)
+            self.assertIn("isn't in the file", left["useLoud.mel", "useLoud"])
+            self.assertIn("isn't in the file", left["useDup.mel", "useDup"])
+            sys.path.insert(0, out)
+            try:
+                for name in ("names", "use"):
+                    sys.modules.pop(name, None)
+                use = importlib.import_module("use")
+                self.assertEqual(use.useIt("a"), "pre_apre_b")
+            finally:
+                sys.path.remove(out)
+                for name in ("names", "use"):
+                    sys.modules.pop(name, None)
+            from maya import mel
+
+            mel.eval('source "{0}/names.mel"; source "{0}/use.mel";'.format(source.replace("\\", "/")))
+            self.assertEqual(mel.eval('useIt("a")'), "pre_apre_b")
+
     def test_attribute_table_is_current(self):
         script = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts", "maya_attribute_table.py")
         done = subprocess.run([sys.executable, "-q", "-b", script, "--check"], capture_output=True, text=True, timeout=280)

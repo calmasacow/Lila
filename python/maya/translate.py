@@ -14,6 +14,7 @@ import ast
 import collections
 import contextlib
 import importlib
+import keyword
 import os
 import re
 import shutil
@@ -114,18 +115,18 @@ def _read(path):
         return None, None
 
 
-def mel_source(text, name=""):
+def mel_source(text, name="", others=None):
     """(Python, report) of a MEL script: its procs as functions, and what they call as source() has it.
 
     The report is source()'s, with the procs under "procs" in "apis" and "left", and the calls under "cmds from MEL". What can't be
-    written in Python exactly stays in MEL, and the MEL file still has to be there for it.
+    written in Python exactly stays in MEL, and the MEL file still has to be there for it. others: as mel.python_of takes it.
     """
     _load()
     from maya._translate import mel
 
     try:
         with _deep():
-            python, told = mel.python_of(text, name)
+            python, told = mel.python_of(text, name, others)
     except RecursionError:
         return "", _empty("it is nested too deeply")
     if told["error"]:
@@ -143,20 +144,54 @@ def mel_source(text, name=""):
     return python, report
 
 
-def _mel_file(full, target, beside):
-    """Writes a .mel file's Python beside its copy, as tool.py or tool_mel.py when there is a tool.py. The .mel keeps its own callers."""
-    try:
-        with open(full, encoding="utf-8", newline="") as f:
-            text = f.read()
-    except UnicodeDecodeError:
-        return _empty("its encoding can't be read")
-    python, report = mel_source(text, os.path.basename(full))
-    if python:
-        stem = os.path.splitext(target)[0]
-        taken = os.path.basename(stem) + ".py" in beside
-        with open(f"{stem}_mel.py" if taken else f"{stem}.py", "w", encoding="utf-8", newline="\n") as made:
-            made.write(python)
-    return report
+def _mel_module(f, beside):
+    """The module a .mel file's Python is written as: tool, or tool_mel when there is a tool.py."""
+    stem = os.path.splitext(f)[0]
+    return stem + "_mel" if stem + ".py" in beside else stem
+
+
+def _mel_folder(base, files, out):
+    """Writes the Python of a folder's .mel files beside their copies. Returns {file: report}. The .mel files keep their own callers.
+
+    A call of a global proc that one other file of the folder defines imports that file's function, when the file has no statements
+    outside procs (sourcing it would run them) and the proc became a function. It goes round until no more procs stay.
+    """
+    from maya._translate import mel
+
+    _load()
+    texts, reports, procs, defined = {}, {}, {}, collections.defaultdict(list)
+    for f in sorted(x for x in files if x.endswith(".mel")):
+        try:
+            with open(os.path.join(base, f), encoding="utf-8", newline="") as made:
+                texts[f] = made.read()
+        except UnicodeDecodeError:
+            reports[f] = _empty("its encoding can't be read")
+            continue
+        try:
+            with _deep():
+                parsed = mel.File(texts[f].removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n"))
+        except (RuntimeError, RecursionError):
+            continue
+        module = _mel_module(f, files)
+        for name, p in parsed.procs.items():
+            if p["global"]:
+                defined[name].append(f)
+                if not parsed.script and module.isidentifier() and not keyword.iskeyword(module) and module not in sys.stdlib_module_names:
+                    procs[name] = {"module": module, "params": p["params"], "returns": p["returns"], "changed": parsed.changed[name], "file": f}
+    usable = {name for name, p in procs.items() if len(defined[name]) == 1}
+    while True:
+        made = {f: mel_source(text, f, {n: procs[n] for n in usable if procs[n]["file"] != f}) for f, text in texts.items()}
+        stayed = {(f, proc) for f, (_, r) in made.items() for _, api, proc, _ in r["left"] if api == "procs"}
+        kept = {n for n in usable if (procs[n]["file"], n) not in stayed and made[procs[n]["file"]][0]}
+        if kept == usable:
+            break
+        usable = kept
+    for f, (python, report) in made.items():
+        reports[f] = report
+        if python:
+            with open(os.path.join(out, _mel_module(f, files) + ".py"), "w", encoding="utf-8", newline="\n") as written:
+                written.write(python)
+    return reports
 
 
 def _seen(path):
@@ -207,13 +242,15 @@ def folder(path, out, trace=None):
     reports, by_others = {}, _by_others(_seen(path))
     for base, dirs, files in os.walk(path):
         dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git")]
+        if any(f.endswith(".mel") for f in files):
+            os.makedirs(os.path.join(out, os.path.relpath(base, path)), exist_ok=True)
+            for f, report in _mel_folder(base, files, os.path.join(out, os.path.relpath(base, path))).items():
+                reports[os.path.relpath(os.path.join(base, f), path)] = report
         for f in files:
             full = os.path.join(base, f)
             rel = os.path.relpath(full, path)
             target = os.path.join(out, rel)
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            if f.endswith(".mel"):
-                reports[rel] = _mel_file(full, target, files)
             if not f.endswith(".py"):
                 shutil.copyfile(full, target)
                 continue
