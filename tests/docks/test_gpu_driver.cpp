@@ -66,6 +66,8 @@ TEST_CASE("gpu driver: the shipped list loads and every release parses")
     auto legacy = gpuDriver::lineFor(list, 0x1002, "AMD Radeon RX 6800");
     CHECK(gpuDriver::releasesBehind(*legacy, *gpuDriver::parseVersion("32.0.22021.1009")) > 5);
     CHECK(gpuDriver::releasesBehind(*legacy, *gpuDriver::parseVersion("32.0.21045.26001")) == 0);
+    // A release newer than the list's newest is up to date, though the shared driver's version is higher still.
+    CHECK(gpuDriver::releasesBehind(*legacy, *gpuDriver::parseVersion("32.0.21045.29003")) == 0);
     for (const auto& [id, vendor] : list["vendors"].items())
         for (const json& line : vendor["lines"])
         {

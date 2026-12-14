@@ -45,7 +45,8 @@ LILA_UI_API std::optional<Line> lineFor(const nlohmann::json& list, uint32_t ven
 
 /**
  * How many of the line's releases are newer than installed: the ones listed before it, or for a version the line does not
- * list, the ones with a higher version. Releases are listed newest first.
+ * list, the ones listed before the first release it isn't older than. Releases are listed newest first, and an older
+ * release can carry a higher version when a vendor moves between driver branches.
  */
 LILA_UI_API int releasesBehind(const Line& line, const Version& installed);
 
