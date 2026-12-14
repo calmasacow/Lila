@@ -814,7 +814,7 @@ class Body:
 
     def spare(self, name):
         """A Python name nothing here uses."""
-        while name in self.names or name in self.file.procs or name in USED or keyword.iskeyword(name):
+        while name in self.names or name in self.file.procs or name in self.file.others or name in USED or keyword.iskeyword(name):
             name += "_"
         return name
 
@@ -831,7 +831,7 @@ class Body:
             while f"{name}_{n}" in self.names:
                 n += 1
             py = f"{name}_{n}"
-        while keyword.iskeyword(py) or py in USED or py in self.file.procs:
+        while keyword.iskeyword(py) or py in USED or py in self.file.procs or py in self.file.others:
             py += "_"
         self.names.add(py)
         scope[name] = Var(name, py, kind, param, shared)
@@ -1363,7 +1363,10 @@ class Body:
             raise Left(f"{name} isn't translated")
         table = flags_of(name)
         if table is None:
-            raise Left(f"{name} isn't in the file, nor a command Lila has")
+            other = self.file.others.get(name)
+            if other is None:
+                raise Left(f"{name} isn't in the file, nor a command Lila has")
+            return self.passed(name, other["params"], other["returns"], other["changed"], args)
         return self.command(name, table, args)
 
     def own(self, name, proc, args):
@@ -1372,17 +1375,21 @@ class Body:
             raise Left(f"it calls {name}, which stays in MEL")
         if isinstance(self, Script) and name not in self.file.defined:
             raise Left(f"{name} is called before it is defined")
-        if len(args) != len(proc["params"]):
+        return self.passed(name, proc["params"], proc["returns"], self.file.changed[name], args)
+
+    def passed(self, name, params, returns, changed, args):
+        """A call of a proc's function, given its parameters and the places of the arrays it changes."""
+        if len(args) != len(params):
             raise Left(f"{name} is called with the wrong number of arguments")
         out = []
-        for i, (a, param) in enumerate(zip(args, proc["params"])):
+        for i, (a, param) in enumerate(zip(args, params)):
             v = self.value(a["value"], param["type"])
             out.append(self.to(v, param["type"]).text)
-            if is_array(v.kind) and i in self.file.changed[name] and a["value"]["kind"] == "var":
+            if is_array(v.kind) and i in changed and a["value"]["kind"] == "var":
                 if v.var is None:
                     raise Left(f"{name} changes the global ${a['value']['name']}")
                 self.state.forget(v.var)
-        return Code(f"{name}({', '.join(out)})", proc["returns"] or "none", fresh=True, parts=(f"{name}(", out, ")"))
+        return Code(f"{name}({', '.join(out)})", returns or "none", fresh=True, parts=(f"{name}(", out, ")"))
 
     def message(self, args):
         """What warning, error and eval join their arguments into."""
@@ -2561,8 +2568,9 @@ def scanned(text):
 class File:
     """A script being translated."""
 
-    def __init__(self, text):
+    def __init__(self, text, others=None):
         self.tree = _lila.maya.mel_parse(text)
+        self.others = others or {}
         self.rows = text.split("\n")
         self.comments, self.braces = scanned(text)
         self.builtins = set(_lila.maya.mel_builtins())
@@ -2778,7 +2786,7 @@ class File:
         chunks, why = self.chunks(done)
         left = [(line, name, reason) for name, (line, reason) in self.left.items()] + ([why] if why else [])
         report = {"procs": [n for n in self.procs if n in done], "left": sorted(left), "error": None}
-        return assembled(chunks) if done or self.script and not why else "", report
+        return assembled(chunks, self.others) if done or self.script and not why else "", report
 
     def chunks(self, done):
         """([(what, lines)] in the script's order, why the statements outside procs stay or None)."""
@@ -2825,8 +2833,8 @@ class File:
         return out
 
 
-def assembled(chunks):
-    """The file: its imports, then the chunks with the blank lines Python code has."""
+def assembled(chunks, others=None):
+    """The file: its imports, then the chunks with the blank lines Python code has. others: the procs other files define, by name."""
     lines, last = [], None
     for what, rows in chunks:
         if not any(rows):
@@ -2844,12 +2852,20 @@ def assembled(chunks):
     own = [f"import {m}" for m in uses if m in ("json", "math", "re")]
     maya = [m for m in uses if m not in ("json", "math", "re")]
     head = own + [""] * bool(own and maya) + ([f"from maya import {', '.join(maya)}"] if maya else [])
+    modules = {}
+    for name, other in sorted((others or {}).items()):
+        if re.search(rf"(?<![\w.]){name}\(", text):
+            modules.setdefault(other["module"], []).append(name)
+    if modules:
+        head += [""] * bool(head) + [f"from {m} import {', '.join(names)}" for m, names in sorted(modules.items())]
     first = next((what for what, rows in chunks if any(rows)), "")
     return "\n".join(head + ["", ""][: 2 if first == "def" else 1] * bool(head) + [text]) + "\n"
 
 
-def python_of(text, filename=""):
+def python_of(text, filename="", others=None):
     """(Python source, report) of a MEL script.
+
+    others: global procs of other files whose functions it may import, {name: {"module", "params", "returns", "changed"}}.
 
     The report's keys:
       procs  the procs that became functions
@@ -2861,7 +2877,7 @@ def python_of(text, filename=""):
 
     text = text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     try:
-        file = File(text)
+        file = File(text, others)
     except RuntimeError as e:
         why = str(e).split("\n")[-1]
         return "", {"procs": [], "left": [], "error": f"{filename}: {why}" if filename else why}

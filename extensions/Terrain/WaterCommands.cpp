@@ -815,7 +815,7 @@ json sendTerrainWater(const std::string& terrain, double timeoutSeconds)
     std::shared_ptr<link::RpcClient> client = link::Link::get().client();
     const json features = link::Link::get().status().value("features", json::array());
     if (!client || !features.is_array() || std::find(features.begin(), features.end(), json("terrainWater")) == features.end())
-        throw std::runtime_error("the LilaLink plugin in Unreal predates terrain water. Rebuild it from Lila's ue/LilaLink");
+        throw std::runtime_error("the LilaLink plugin in Unreal predates terrain water. Update it with File > Install LilaLink in Project...");
     const json params = unrealWaterParams(w, linkKey(t), label(t));
     const int timeoutMs = int(std::clamp(timeoutSeconds, 1.0, 3600.0) * 1000.0);
     link::RpcResult r = client->call("setWater", params, timeoutMs);

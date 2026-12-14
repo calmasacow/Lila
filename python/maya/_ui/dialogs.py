@@ -340,7 +340,7 @@ def file_dialog(call):
 
 
 @function("colorEditor", Flag("rgbValue", "rgb", "vec3"), Flag("hsvValue", "hsv", "vec3"), Flag("alpha", "a", "float", CQ),
-          Flag("result", "r", modes=CQ), Flag("parent", "p", "string", C), Flag("mini", "mi", modes=C))
+          Flag("result", "r", modes=CQ), Flag("parent", "p", "string", C), Flag("mini", "m", modes=C))
 def color_editor(call):
     """Asks for a colour. Create mode returns "r g b accepted" as Maya does; query reads the last answer."""
     from . import controls, groups
@@ -404,7 +404,7 @@ def toast(text, seconds):
     Flag("fadeOutTime", "fot", "int", C),
     Flag("dragKill", "dk", modes=C),
     Flag("clickKill", "ck", modes=C),
-    Flag("hide", "h", modes=C),
+    Flag("hide", "hd", modes=C),
     Flag("clear", "cl", "string", C),
 )
 def in_view_message(call):

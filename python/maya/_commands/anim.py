@@ -64,18 +64,35 @@ def _current_unit(c):
     return c.get("linear") or c.get("angle") or c.get("time")
 
 
-@command("currentTime", *flags("update:u::ce"))
+@command("currentTime", *flags("update:u::ce"), undo=True)
 def _current_time(c):
     if c.query:
         return lila("currentTime") * fps()
     if not c.objects:
         return lila("currentTime") * fps()
     t = frames(c.objects[0])
-    lila("currentTime", t / fps())
+    before = lila("currentTime")
+    lila("currentTime", t / fps(), **({"update": False} if c.has("update") and not c.get("update") else {}))
+    _lila.maya.record_time_change(before, t / fps())
     return t
 
 
 _RANGES = {"minTime": "minTime", "maxTime": "maxTime", "animationStartTime": "animationStartTime", "animationEndTime": "animationEndTime"}
+
+
+# Maya's playbackSpeed numbers: 0 plays every frame, the rest are multiples of real time.
+_SPEEDS = {"everyFrame": 0.0, "everyFrameMaxRealTime": 0.0, "realTime": 1.0, "half": 0.5, "twice": 2.0}
+
+
+def _speed_call(c, now):
+    cap = c.get("maxPlaybackSpeed") if c.has("maxPlaybackSpeed") else (1.0 if now.get("playbackSpeed") == "everyFrameMaxRealTime" else 0.0)
+    if cap not in (0, 1):
+        raise maya.unsupported(f"cmds.playbackOptions: maxPlaybackSpeed {cap:g}")
+    speed = c.get("playbackSpeed") if c.has("playbackSpeed") else _SPEEDS.get(now.get("playbackSpeed"), 1.0)
+    if speed == 0:
+        return {"playbackSpeed": "everyFrameMaxRealTime" if cap == 1 else "everyFrame"}
+    named = {1.0: "realTime", 0.5: "half", 2.0: "twice"}.get(float(speed))
+    return {"playbackSpeed": named} if named else {"playbackSpeed": "custom", "speedMultiplier": float(speed)}
 
 
 @command("playbackOptions", *flags("""
@@ -91,7 +108,12 @@ def _playback(c):
         if c.get("loop"):
             return now.get("loop", "continuous") if isinstance(now.get("loop"), str) else ("continuous" if now.get("loop", True) else "once")
         if c.get("playbackSpeed"):
-            return float(now.get("playbackSpeed", 1.0)) if isinstance(now.get("playbackSpeed"), (int, float)) else 1.0
+            speed = now.get("playbackSpeed", "realTime")
+            if speed == "custom":
+                return float(now.get("speedMultiplier", 1.0))
+            return _SPEEDS.get(speed, 1.0)
+        if c.get("maxPlaybackSpeed"):
+            return 1.0 if now.get("playbackSpeed") == "everyFrameMaxRealTime" else 0.0
         if c.get("by"):
             return 1.0
         if c.get("framesPerSecond"):
@@ -106,9 +128,35 @@ def _playback(c):
         c.unsupported("by")
     if c.has("loop"):
         call["loop"] = c.get("loop") == "continuous" if isinstance(now.get("loop"), bool) else c.get("loop")
+    if c.has("playbackSpeed") or c.has("maxPlaybackSpeed"):
+        call.update(_speed_call(c, now))
     if call:
         lila("playbackOptions", **call)
     return None
+
+
+@command("timeControl", *flags("rangeVisible:rv::q rangeArray:ra::q range:rng::q forceRedraw:fd::ce exists:ex::c"))
+def _time_control(c):
+    """The time slider's highlighted range, which is Lila's Shift + drag selection on it."""
+    names = c.names()
+    if c.get("exists"):
+        return names == ["timeSlider"]
+    if names != ["timeSlider"]:
+        raise RuntimeError(f"Object '{names[0] if names else ''}' not found.")
+    if not c.query:
+        return None
+    picked = lila("timeRange")
+    if c.get("rangeVisible"):
+        return bool(picked["active"])
+    # Maya gives the frame after the last one highlighted, and the current frame alone when nothing is.
+    if picked["active"]:
+        start, end = round(picked["start"] * fps(), 6), round(picked["end"] * fps(), 6) + 1.0
+    else:
+        start = float(cmds.currentTime(query=True))
+        end = start + 1.0
+    if c.get("rangeArray"):
+        return [start, end]
+    return f'"{start:g}:{end:g}"'
 
 
 def _time_scale():
@@ -362,19 +410,21 @@ def _lila_plug(plug):
 
 
 @command("setKeyframe", *flags("""
-    attribute:at:s*:ceq time:t:a*:ceq value:v:f:ce insert:i::c inTangentType:itt:s:ce outTangentType:ott:s:ce
+    attribute:at:s*:c time:t:a*:c value:v:f:ce insert:i::c inTangentType:itt:s:ce outTangentType:ott:s:ce
     breakdown:bd::ceq hierarchy:hi:s:c shape:s::c controlPoints:cp::c respectKeyable:rk::c animated:an::c
     preserveCurveShape:pcs::c minimizeRotation:mr::c identity:id::c float:f:f*:c dirtyDG:dd::c noResolve:nr::c
     animLayer:al:s:c useCurrentLockedWeights:lw::c clip:c:s:c
     """), undo=True)
 def _set_keyframe(c):
     c.unsupported("controlPoints", "identity", "float", "animLayer", "clip", "useCurrentLockedWeights")
+    if c.query or c.edit:
+        raise maya.unsupported(f"cmds.setKeyframe in {c.mode} mode")
     names = c.targets()
     if not names:
         raise RuntimeError("setKeyframe: no objects to key")
     if c.get("hierarchy") in ("below", "both"):
         names = names + (cmds.listRelatives(names, allDescendents=True, type="transform", fullPath=True) or [])
-    times = [frames(t) for t in c.get("time", [])] if isinstance(c.get("time", []), list) else [frames(c.get("time"))]
+    times = [_key_time(t) for t in (c.get("time", []) if isinstance(c.get("time", []), list) else [c.get("time")])]
     times = times or [_current_frame()]
     itt = _tangent(c, c.get("inTangentType")) if c.has("inTangentType") else None
     ott = _tangent(c, c.get("outTangentType")) if c.has("outTangentType") else None
@@ -396,6 +446,8 @@ def _set_keyframe(c):
     for plug in plugs_of(names, c.get("attribute") or []):
         if cmds.getAttr(plug, lock=True):
             continue
+        if c.get("respectKeyable") and not cmds.getAttr(plug, keyable=True):
+            continue
         if c.get("animated") and not curve_for(plug):
             continue
         for t in times:
@@ -412,6 +464,15 @@ def _set_keyframe(c):
                 _set_key(plug, t, current, itt, ott, bool(c.get("breakdown")))
                 count += 1
     return count
+
+
+def _key_time(t):
+    """A time to key at; a range from a time to itself is that time."""
+    if isinstance(t, (tuple, list)):
+        if len(t) == 2 and frames(t[0]) == frames(t[1]):
+            return frames(t[0])
+        raise maya.unsupported("cmds.setKeyframe: a time range")
+    return frames(t)
 
 
 def _current_frame():
@@ -450,7 +511,10 @@ _selected_keys = {}
     includeUpperBound:iub::ceq indexValue:iv::q tickDrawSpecial:tds::ceq animation:an:s:ceq clipboard:cb:s:ceq
     """), undo=True)
 def _keyframe(c):
-    found = curves_of(c)
+    # Given no objects, it works on the selected keys, as the Graph Editor does.
+    on_selected = not c.names() and any(_selected_keys.values()) and (
+        (c.query and (c.get("selected") or c.get("lastSelected"))) or (not c.query and not c.has("time") and not c.has("index")))
+    found = [(Curve(n), None) for n, times in _selected_keys.items() if times and cmds.objExists(n)] if on_selected else curves_of(c)
     if c.query:
         if c.get("eval"):
             out = []
@@ -472,9 +536,9 @@ def _keyframe(c):
         if c.get("keyframeCount"):
             return sum(len(k) for _, k in picked)
         if c.get("timeChange") and c.get("valueChange"):
-            return [x for curve, keys in picked for k in keys for x in (curve.time(k), k["v"])] or None
+            return [x for curve, keys in picked for k in keys for x in (curve.time(k), float(k["v"]))] or None
         if c.get("valueChange"):
-            return [k["v"] for _, keys in picked for k in keys] or None
+            return [float(k["v"]) for _, keys in picked for k in keys] or None
         if c.get("indexValue"):
             return [curve.keys.index(k) for curve, keys in picked for k in keys] or None
         if c.get("breakdown"):
@@ -483,7 +547,11 @@ def _keyframe(c):
         return out or None
     count = 0
     for curve, _ in found:
-        for k in _between(c, curve):
+        keys = _between(c, curve)
+        if on_selected:
+            keys = [k for k in keys if curve.time(k) in _selected_keys[curve.node]]
+            _selected_keys[curve.node] = set(_selected_keys[curve.node]) - {curve.time(k) for k in keys}
+        for k in keys:
             if c.has("valueChange"):
                 k["v"] = k["v"] + float(c.get("valueChange")) if c.get("relative") else float(c.get("valueChange"))
             if c.has("timeChange"):
@@ -491,6 +559,8 @@ def _keyframe(c):
                 k["t"] = k["t"] + t if c.get("relative") else t
             if c.has("breakdown"):
                 k["bd"] = bool(c.get("breakdown"))
+            if on_selected:
+                _selected_keys[curve.node].add(curve.time(k))
             count += 1
         merged = {}
         for k in curve.keys:
@@ -513,9 +583,11 @@ def evaluate(curve, frame):
 
 @command("selectKey", *flags("""
     attribute:at:s*:c time:t:r*:c index:index:r*:c add:add::c remove:rm::c replace:r::c toggle:tgl::c clear:cl::c
-    keyframe:k::c inTangent:it::c outTangent:ot::c addTo:add_::c includeUpperBound:iub::c hierarchy:hi:s:c
+    keyframe:k::c inTangent:it::c outTangent:ot::c addTo:add::c includeUpperBound:iub::c hierarchy:hi:s:c
     """))
 def _select_key(c):
+    if c.get("addTo"):
+        c.flags["add"] = c.flags.pop("addTo")
     if c.get("clear"):
         _selected_keys.clear()
         return 0
@@ -577,7 +649,7 @@ def _copy_key(c):
     return _cut(c, True)
 
 
-@command("pasteKey", *flags(_KEY_PICK + "timeOffset:to:a:c valueOffset:vo:f:c copies:cp_:i:c connect:c::c clipboard:cb:s:c"), undo=True)
+@command("pasteKey", *flags(_KEY_PICK + "timeOffset:to:a:c valueOffset:vo:f:c copies:cp:i:c connect:c::c clipboard:cb:s:c"), undo=True)
 def _paste_key(c):
     c.unsupported("selectKey", "animLayer", "connect")
     option = c.get("option", "insert")
@@ -742,6 +814,8 @@ def _set_infinity(c):
             if c.query and c.get(flag):
                 out.append(next(k for k, v in kinds.items() if v == lila("getAttr", f"{curve.node}.{attr}")))
             elif not c.query and c.has(flag):
+                if c.get(flag) not in kinds:
+                    raise RuntimeError(f"setInfinity: Invalid argument for -{flag}: {c.get(flag)}")
                 lila("setAttr", f"{curve.node}.{attr}", kinds[c.get(flag)])
     return out or None
 
@@ -751,7 +825,7 @@ def _region(c):
     c.unsupported("keyframeRegionCurrentTimeCtx")
 
 
-@command("autoKeyframe", *flags("state:st::ceq characterOption:co:s:ceq addAttr:a:s:c"))
+@command("autoKeyframe", *flags("state:st::ceq characterOption:co:s:ceq addAttr:aa:s:c"))
 def _auto_key(c):
     if c.query:
         r = lila("autoKeyframe")
@@ -763,8 +837,8 @@ def _auto_key(c):
 
 @command("bakeResults", *flags("""
     simulation:sm::c time:t:r:c sampleBy:sb:f:c attribute:at:s*:c hierarchy:hi:s:c shape:s::c preserveOutsideKeys:pok::c
-    disableImplicitControl:dic::c sparseAnimCurveBake:sac::c removeBakedAttributeFromLayer:rba::c
-    removeBakedAnimFromLayer:rbl::c bakeOnOverrideLayer:bol::c minimizeRotation:mr::c controlPoints:cp::c
+    disableImplicitControl:dic::c sparseAnimCurveBake:sac::c removeBakedAttributeFromLayer:ral::c
+    removeBakedAnimFromLayer:rba::c bakeOnOverrideLayer:bol::c minimizeRotation:mr::c controlPoints:cp::c
     oversamplingRate:osr:i:c resolveWithoutLayer:rwl:s*:c destinationLayer:dl:s:c smart:sr::c
     """), undo=True)
 def _bake_results(c):
@@ -825,7 +899,7 @@ def _unwind(plugs, samples):
                 b[1][i] += 360.0
 
 
-@command("filterCurve", *flags("filter:f:s:c startTime:s:a:c endTime:e_:a:c tolerance:tol:f:c period:per:f:c kernel:ker:s:c"), undo=True)
+@command("filterCurve", *flags("filter:f:s:c startTime:s:a:c endTime:e:a:c tolerance:tol:f:c period:per:f:c kernel:ker:s:c"), undo=True)
 def _filter_curve(c):
     if c.get("filter", "euler") != "euler":
         c.unsupported("filter")
@@ -864,9 +938,9 @@ def _mute(c):
 
 
 @command("animLayer", *flags("""
-    exists:ex::q root:r::q children:c::q parent:p:s:cqe selected:sel::qe preferred:prf::qe attribute:at:s*:qe weight:w:f:qe
-    mute:m::qe solo:s::qe lock:l::qe override:o::cqe animCurves:anc::q layeredPlug:lp:s:q! bestLayer:bl::q
-    bestAnimLayer:bal::q affectedLayers:afl::q addSelectedObjects:aso::ce maxLayers:ml::q passthrough:pth::cqe
+    exists:ex::q root:r::q children:c::q parent:p:s:cqe selected:sel::qe preferred:prf::qe attribute:at:s*:qe weight:w:f:cqe
+    mute:m::cqe solo:s::cqe lock:l::cqe override:o::cqe animCurves:anc::q layeredPlug:lp:s:q! bestLayer:bl::q
+    bestAnimLayer:blr::q affectedLayers:afl::q addSelectedObjects:aso::ce maxLayers:ml::q passthrough:pth::cqe
     """), undo=True)
 def _anim_layer(c):
     layers = {l.get("name"): l for l in (lila("listAnimLayers") or []) if isinstance(l, dict)}
@@ -892,12 +966,22 @@ def _anim_layer(c):
         return None
     if c.edit:
         call = {f: c.get(f) for f in ("weight", "mute", "solo", "lock") if c.has(f)}
-        c.unsupported(*[f for f in c.flags if f not in call])
-        lila("editAnimLayer", names[0], **call)
+        c.unsupported(*[f for f in c.flags if f not in call and f != "attribute"])
+        if call:
+            lila("editAnimLayer", names[0], **call)
+        if c.has("attribute"):
+            lila("addAnimLayerMembers", *[_lila_plug(p) for p in c.get("attribute")], layer=names[0])
         return None
+    if c.get("parent") not in (None, "BaseAnimation"):
+        c.unsupported("parent")
     members = [_lila_node(n) for n in cmds.ls(selection=True, long=True)] if c.get("addSelectedObjects") else []
     call = {"name": names[0] if names else "AnimLayer1", "mode": "override" if c.get("override") else "additive"}
     if not members:
         call["empty"] = True
     r = lila("createAnimLayer", *members, **call)
-    return r if isinstance(r, str) else r.get("name")
+    name = r if isinstance(r, str) else r.get("name")
+    # A layer straight under the base has no parent layer to pass through to, so passthrough changes nothing.
+    state = {f: c.get(f) for f in ("weight", "mute", "solo", "lock") if c.has(f)}
+    if state:
+        lila("editAnimLayer", name, **state)
+    return name

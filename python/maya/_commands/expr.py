@@ -9,7 +9,7 @@ from maya import cmds
 from maya._commands.scene import lila
 
 _FUNCTIONS = {"sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "sqrt", "pow", "exp", "log", "floor", "ceil", "min", "max", "clamp",
-              "noise", "rand", "fmod", "sign", "deg_to_rad", "rad_to_deg", "smoothstep", "linstep", "hypot", "trunc"}
+              "rand", "fmod", "sign", "deg_to_rad", "rad_to_deg", "smoothstep", "linstep", "hypot", "trunc"}
 _INTEGER = {"trunc"}
 _NAMES = {"time": False, "frame": False}
 _MAX_LOOP = 1000
@@ -358,6 +358,8 @@ class _Script:
                     self.need(",")
             if text in ("int", "float") and len(args) == 1:
                 return self.as_type(args[0], text == "int")
+            if text == "noise":
+                _reject(self.text, "noise(), whose values aren't Maya's")
             if text not in _FUNCTIONS:
                 _reject(self.text, f"'{text}()'")
             return _Value(f"{text}({', '.join(a.text for a in args)})", text in _INTEGER)

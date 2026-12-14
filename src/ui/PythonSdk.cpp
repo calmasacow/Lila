@@ -388,7 +388,8 @@ json dispatch(const std::string& op, const json& a, const std::vector<PyCall>& f
                                           {"paths", paths},
                                           {"name", d.name},
                                           {"node", d.node},
-                                          {"time", d.time}}}));
+                                          {"time", d.time},
+                                          {"key", d.key}}}));
         };
         const events::SubscriptionId id = events::subscribe(*e, call, owner);
         // Startup is over for a late subscriber (a reload, or an extension loaded later): it runs now, as it would have then.

@@ -310,3 +310,27 @@ TEST_CASE("bakeSkinWeights over animation with helper joints captures what weigh
     g.setTime(10.0 / fps);
     CHECK(maxDistance(points(mesh), mushed) < r["maxError"].get<double>() * 3.0);
 }
+
+TEST_CASE("skin rows read and write a few points and leave the rest as they were")
+{
+    const std::string mesh = skinnedArm();
+    const NodeId skin = skinOf(mesh);
+    const WeightTable before = skin::table(graph(), skin);
+    const std::vector<uint32_t> points{3, 7};
+    WeightTable rows = skin::rows(graph(), skin, points);
+    REQUIRE(rows.points.size() == 2);
+    CHECK(rows.points[0] == before.points[3]);
+    rows.points[0] = {{0, 0.25f}, {1, 0.75f}};
+    for (const WeightTable::Entry& e : rows.points[0])
+        rows.markAuthored(0, e.first);
+    skin::setRows(graph(), skin, points, rows);
+    const WeightTable after = skin::table(graph(), skin);
+    REQUIRE(after.points.size() == before.points.size());
+    CHECK(after.get(3, 0) == doctest::Approx(0.25f));
+    CHECK(after.get(3, 1) == doctest::Approx(0.75f));
+    for (size_t p = 0; p < before.points.size(); ++p)
+        if (p != 3)
+            CHECK(after.points[p] == before.points[p]);
+    run("undo");
+    CHECK(skin::table(graph(), skin).points == before.points);
+}

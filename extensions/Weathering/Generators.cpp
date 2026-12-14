@@ -903,7 +903,7 @@ json runInteriorSend(const Args& a)
     }
     const json features = link::Link::get().status().value("features", json::array());
     if (!features.is_array() || std::ranges::find(features, json("weatheringInteriors")) == features.end())
-        throw CommandError("windowInteriorSend: the LilaLink plugin in this editor is too old for interiors. Rebuild it from Lila's ue/LilaLink");
+        throw CommandError("windowInteriorSend: the LilaLink plugin in this editor is too old for interiors. Update it with File > Install LilaLink in Project...");
     link::Link::get().waitIdle();
     std::shared_ptr<link::RpcClient> client = link::Link::get().client();
     if (!client)

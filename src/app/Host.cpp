@@ -220,6 +220,15 @@ Options parse(int argc, char** argv)
             o.translateFrom = argv[++i];
             o.translateTo = argv[++i];
         }
+        else if (a == "--workspace")
+        {
+            if (i + 1 >= argc)
+            {
+                o.error = "--workspace takes a folder: --workspace <dir> [scene]";
+                break;
+            }
+            o.workspace = argv[++i];
+        }
         else if (a == "--from-setup")
             o.fromSetup = true;
         else if ((a == "-c" || a == "--command") && i + 1 < argc)
@@ -260,6 +269,7 @@ std::string usage()
            "  --export-args \"<kwargs>\"          Flags for that format's export command as Python keyword arguments,\n"
            "                                    e.g. \"profile='unity', units='m'\" for exportFbx.\n"
            "  --translate-maya <folder> <out>   Rewrite a folder of Maya Python tools as Lila scripts.\n"
+           "  --workspace <dir>                 Open dir as the workspace, whatever folder the scene is in.\n"
            "  -q, --quiet                       Print only warnings and errors (LILA_LOG_LEVEL=warning does the same).\n"
            "  --batch-run <inputs...> [flags]   Run a script over many files in parallel workers. --batch-run --help\n"
            "                                    lists its flags. Takes the rest of the command line.\n"
@@ -372,12 +382,20 @@ void startCore()
 
 fs::path openStartupWorkspace(const Options& o)
 {
+    const fs::path chosen = o.workspace.empty() ? fs::path() : fs::absolute(paths::fromUtf8(o.workspace));
+    if (!chosen.empty())
+    {
+        if (fs::is_directory(chosen))
+            Workspace::get().open(chosen);
+        else
+            log::error("--workspace: not a folder: {}", o.workspace);
+    }
     if (!o.path.empty())
     {
         fs::path p = fs::absolute(o.path);
-        if (fs::is_directory(p))
+        if (chosen.empty() && fs::is_directory(p))
             Workspace::get().open(p);
-        else if (auto ws = Workspace::detect(p))
+        else if (auto ws = chosen.empty() ? Workspace::detect(p) : std::nullopt)
             Workspace::get().open(*ws);
         const bool scene = io::translators::forPath(io::translators::Op::Open, p) != nullptr;
         if (scene && !o.batch)
@@ -395,7 +413,7 @@ fs::path openStartupWorkspace(const Options& o)
         }
         return {};
     }
-    if (o.batch)
+    if (o.batch || !chosen.empty())
         return {};
     if (PrefStore::get().value<bool>("general", "/reopenLastFolder", true))
     {

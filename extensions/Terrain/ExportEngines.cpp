@@ -1428,7 +1428,7 @@ json sendEngineVariant(const Args& a, const Heightfield& local, const glm::dmat4
     if (regions == "off" || (regions == "auto" && !huge))
         return nullptr;
     std::shared_ptr<link::RpcClient> client =
-        linkWith("landscapeRegions", "terrainSendToUnreal", "the LilaLink plugin in Unreal predates region imports. Rebuild it from Lila's ue/LilaLink");
+        linkWith("landscapeRegions", "terrainSendToUnreal", "the LilaLink plugin in Unreal predates region imports. Update it with File > Install LilaLink in Project...");
     UnrealOptions uo;
     uo.pad = a.get<bool>("pad", false);
     const EngineLayers el = layersFromArgs(a);

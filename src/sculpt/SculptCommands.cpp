@@ -6,7 +6,7 @@
 #include "core/Profile.h"
 #include "geo/ColorSets.h"
 #include "geo/Symmetry.h"
-#include "io/UndoRecord.h"
+#include "io/SceneFile.h"
 #include "retopo/Retopo.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
@@ -86,13 +86,21 @@ void addSessionBytes(UndoShared& shared, const Session& s)
             shared.add(d.get(), detailBytes(*d));
 }
 
+void syncQuiet(const std::shared_ptr<Session>& s, bool levels, bool colors = true);
+
 /** Switches the open session; undo switches back. */
 struct SwitchAction : UndoAction
 {
     std::shared_ptr<Session> from, to;
     SwitchAction(std::shared_ptr<Session> f, std::shared_ptr<Session> t) : from(std::move(f)), to(std::move(t)) {}
-    void undo() override { setActive(from); }
-    void redo() override { setActive(to); }
+    void undo() override { open(from); }
+    void redo() override { open(to); }
+    static void open(const std::shared_ptr<Session>& s)
+    {
+        setActive(s);
+        if (s)
+            syncQuiet(s, true);
+    }
     void sharedBytes(UndoShared& shared) const override
     {
         for (const auto& s : {from, to})
@@ -107,6 +115,9 @@ std::function<void(const std::optional<glm::dvec3>&)>& pivotHandler()
     return fn;
 }
 
+/** Whether the step changed polypaint: strokes on a painted sculpt record colors even when they only move points. */
+bool recolors(const StrokeRecord& r) { return r.colorBefore != r.colorAfter; }
+
 struct StrokeAction : UndoAction
 {
     std::shared_ptr<Session> session;
@@ -115,6 +126,7 @@ struct StrokeAction : UndoAction
     void undo() override
     {
         session->sculpt.apply(record, true);
+        syncQuiet(session, false, recolors(record));
         if (record.pivotMoved && pivotHandler())
             pivotHandler()(record.pivotBefore);
         notify();
@@ -122,6 +134,7 @@ struct StrokeAction : UndoAction
     void redo() override
     {
         session->sculpt.apply(record, false);
+        syncQuiet(session, false, recolors(record));
         if (record.pivotMoved && pivotHandler())
             pivotHandler()(record.pivotAfter);
         notify();
@@ -153,7 +166,7 @@ std::shared_ptr<Session> requireSession(const char* cmd)
     if (!s)
         throw CommandError(std::string(cmd) + ": not in sculpt mode. Run sculptEnter first");
     if (!graph().node(s->node))
-        throw CommandError(std::string(cmd) + ": the sculpted mesh no longer exists. Run sculptCancel");
+        throw CommandError(std::string(cmd) + ": the sculpted mesh no longer exists. Run sculptExit");
     return s;
 }
 
@@ -505,7 +518,7 @@ void store(Node& n, const std::shared_ptr<Session>& s, const geo::Mesh& written)
     g.setValue({id, levelAttr(n, kLevelAttr, scene::PlugType::Int, int64_t(0), "The sculpt level the mesh is at."), -1}, int64_t(s->level));
     g.setValue({id, levelAttr(n, kPointsAttr, scene::PlugType::Int, int64_t(-1), "The points at that level."), -1}, int64_t(written.numPoints()));
     g.setValue({id, levelAttr(n, kFacesAttr, scene::PlugType::Int, int64_t(-1), "The faces at that level."), -1}, int64_t(written.numFaces()));
-    g.setValue({id, levelAttr(n, kStampAttr, scene::PlugType::Int, int64_t(0), "The level's positions at exit."), -1}, positionStamp(written));
+    g.setValue({id, levelAttr(n, kStampAttr, scene::PlugType::Int, int64_t(0), "The level's positions as sculpted."), -1}, positionStamp(written));
 }
 
 /** The session Enter Sculpt opens on n: its stored levels when they still fit its topology, else its mesh at level 0. */
@@ -560,29 +573,102 @@ std::shared_ptr<Session> openSession(Node& n, int startLevels)
     return s;
 }
 
-/** Writes the sculpted level into the mesh and stores the levels on it. Returns the mesh as written. */
-/** The mesh Exit would leave on `plug`, which holds `mesh` now. */
-geo::Mesh sessionMesh(const Session& s, geo::Mesh mesh)
-{
-    const geo::Mesh& at = s.sculpt.mesh();
-    // The level the mesh was at keeps the mesh itself (its UVs and any edits since), its points moved.
-    if (s.base == s.stack->levels[size_t(s.level)] && mesh.pointCapacity() == at.pointCapacity() && mesh.numFaces() == at.numFaces())
-    {
-        for (Index p = 0; p < mesh.pointCapacity(); ++p)
-            if (mesh.pointValid(p))
-                mesh.setPosition(p, at.position(p));
-        return withPolypaint(std::move(mesh), s.sculpt);
-    }
-    return withPolypaint(at, s.sculpt);
-}
-
-geo::Mesh writeBack(const Session& s, Node& n)
+/** Writes the sculpted level into the mesh, with its polypaint when `colors`. Returns the mesh as written. */
+MeshPtr writeBack(Session& s, Node& n, bool colors = true)
 {
     Graph& g = graph();
-    PlugRef plug = scene::modifiers::editPlug(g, n.id());
-    geo::Mesh mesh = sessionMesh(s, storedMesh(plug));
-    g.setValue(plug, MeshPtr(std::make_shared<geo::Mesh>(mesh)));
-    return mesh;
+    const PlugRef plug = scene::modifiers::editPlug(g, n.id());
+    const MeshPtr cur = std::get<MeshPtr>(g.storedValue(plug));
+    const geo::Mesh& at = s.sculpt.mesh();
+    // The session's own last write, or the level the mesh was at (keeping its UVs and any edits since): only the points
+    // move, so the copy shares everything else.
+    const bool keep = cur && (cur == s.written || (s.base == s.stack->levels[size_t(s.level)] && cur->pointCapacity() == at.pointCapacity() &&
+                                                    cur->numFaces() == at.numFaces()));
+    std::shared_ptr<geo::Mesh> mesh;
+    if (keep)
+    {
+        mesh = std::make_shared<geo::Mesh>(*cur, geo::Mesh::Share{});
+        std::ranges::copy(at.positions(), mesh->positions().begin());
+    }
+    else
+        mesh = std::make_shared<geo::Mesh>(at);
+    // A copy of the session's last write already has its polypaint, unless this step changed it.
+    if (s.sculpt.painted() && (colors || !keep || cur != s.written))
+        *mesh = withPolypaint(std::move(*mesh), s.sculpt);
+    MeshPtr out = std::move(mesh);
+    g.setValue(plug, out);
+    s.written = out;
+    return out;
+}
+
+/** The session whose strokes are in its mesh but not yet in its stored levels. */
+std::weak_ptr<Session>& unstored()
+{
+    static std::weak_ptr<Session> s;
+    return s;
+}
+
+void storeLevels(Node& n, const std::shared_ptr<Session>& s, const geo::Mesh& written)
+{
+    if (s->stack->top() > 0)
+        store(n, s, written);
+    else
+        clearStored(n);
+    unstored().reset();
+}
+
+/**
+ * Writes the sculpted level into the mesh, so the scene always holds the sculpt. With levels, stores every level on it
+ * too; strokes leave that to flushLevels, as stepping the sculpt up to the finest level costs far more than a stroke.
+ */
+void sync(const std::shared_ptr<Session>& s, bool levels, bool colors = true)
+{
+    LILA_ZONE();
+
+    Node* n = graph().node(s->node);
+    if (!n)
+        return;
+    const MeshPtr written = writeBack(*s, *n, colors);
+    if (levels)
+        storeLevels(*n, s, *written);
+    else if (s->stack->top() > 0)
+        unstored() = s;
+}
+
+/** Runs fn without undo steps of its own: the session's steps write the mesh again when undone or redone. */
+template <class Fn>
+void quietly(Fn&& fn)
+{
+    UndoStack& undo = UndoStack::get();
+    const bool was = undo.enabled();
+    undo.setEnabled(false);
+    try
+    {
+        fn();
+    }
+    catch (...)
+    {
+        undo.setEnabled(was);
+        throw;
+    }
+    undo.setEnabled(was);
+}
+
+void syncQuiet(const std::shared_ptr<Session>& s, bool levels, bool colors)
+{
+    quietly([&] { sync(s, levels, colors); });
+}
+
+/** Stores the levels of the open session where strokes left them behind its mesh. */
+void flushLevels()
+{
+    const std::shared_ptr<Session> s = unstored().lock();
+    Node* n = s && s == activeRef() ? graph().node(s->node) : nullptr;
+    if (!n)
+        return unstored().reset();
+    const MeshPtr mesh = std::get<MeshPtr>(graph().storedValue(scene::modifiers::editPlug(graph(), n->id())));
+    if (mesh)
+        quietly([&] { storeLevels(*n, s, *mesh); });
 }
 
 /** Records the switch to `to` as an undo step and makes it the open session. */
@@ -590,7 +676,7 @@ json switchTo(const std::shared_ptr<Session>& from, std::shared_ptr<Session> to,
 {
     UndoChunk chunk(undoName);
     UndoStack::get().record(std::make_unique<SwitchAction>(from, to));
-    setActive(to);
+    SwitchAction::open(to);
     return levelJson(*to);
 }
 
@@ -687,16 +773,7 @@ void registerCommands()
 {
     using T = ArgType;
 
-    // Strokes live in the session until Exit, so a recorded undo history takes the mesh from there.
-    io::undoRecord::addLiveValues([] {
-        std::vector<io::undoRecord::LiveValue> out;
-        std::shared_ptr<Session> s = activeRef();
-        if (!s || !graph().node(s->node))
-            return out;
-        const PlugRef plug = scene::modifiers::editPlug(graph(), s->node);
-        out.push_back({plug, std::make_shared<const geo::Mesh>(sessionMesh(*s, storedMesh(plug)))});
-        return out;
-    });
+    io::onBeforeWrite(flushLevels);
 
     graph().addListener([](scene::Change c, NodeId) {
         if (c == scene::Change::Cleared && activeRef())
@@ -725,7 +802,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "sculptEnter",
-        .doc = "Enter sculpt mode on a mesh. Strokes sculpt the mesh itself. Levels stored by an earlier sculptExit come back, "
+        .doc = "Enter sculpt mode on a mesh. Strokes sculpt the mesh itself. Levels stored by an earlier sculpt come back, "
                "at the level the mesh is at. Edits made to the mesh since that keep its topology apply to them too. levels adds "
                "that many subdivision levels to a mesh without any. Returns {mesh, level, levels, points, faces}.",
         .positionalDoc = "mesh",
@@ -746,6 +823,8 @@ void registerCommands()
             if (prev)
                 ops::execute("sculptExit", json::object());
             std::shared_ptr<Session> s = openSession(n, a.get<int>("levels"));
+            // Recorded, unlike the syncs after it, so undoing Enter gives back the mesh as it was.
+            sync(s, true);
             UndoStack::get().record(std::make_unique<SwitchAction>(activeRef(), s));
             setActive(s);
             log::info("sculptEnter {}: level {} of {}, {} points, {} faces", n.path(), s->level, s->stack->top(), s->sculpt.mesh().numPoints(),
@@ -758,35 +837,19 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "sculptExit",
-        .doc = "Leave sculpt mode. The mesh stays at the level being sculpted, and every level is stored on it for the next "
-               "sculptEnter (sculptDeleteLevels removes them). Polypaint goes to the mesh's polypaint color set. Returns "
-               "{mesh, level, levels}.",
-        .run = [](const Args&) -> json {
-            std::shared_ptr<Session> s = requireSession("sculptExit");
-            Node& n = *graph().node(s->node);
-            UndoChunk chunk("Exit Sculpt");
-            const geo::Mesh written = writeBack(*s, n);
-            if (s->stack->top() > 0)
-                store(n, s, written);
-            else
-                clearStored(n);
-            UndoStack::get().record(std::make_unique<SwitchAction>(s, nullptr));
-            setActive(nullptr);
-            return {{"mesh", n.path()}, {"level", s->level}, {"levels", s->stack->top()}};
-        },
-    });
-
-    ops::registerCommand({
-        .name = "sculptCancel",
-        .doc = "Leave sculpt mode without changing the mesh or its stored levels, discarding this session's sculpting.",
+        .doc = "Leave sculpt mode. Strokes are in the mesh as they are made, at the level being sculpted, with every level "
+               "stored on it for the next sculptEnter (sculptDeleteLevels removes them) and polypaint in its polypaint color "
+               "set. Returns {mesh, level, levels}.",
         .run = [](const Args&) -> json {
             std::shared_ptr<Session> s = activeRef();
             if (!s)
-                return nullptr;
-            UndoChunk chunk("Cancel Sculpt");
+                throw CommandError("sculptExit: not in sculpt mode");
+            UndoChunk chunk("Exit Sculpt");
+            flushLevels();
             UndoStack::get().record(std::make_unique<SwitchAction>(s, nullptr));
             setActive(nullptr);
-            return nullptr;
+            const Node* n = graph().node(s->node);
+            return {{"mesh", n ? n->path() : std::string()}, {"level", s->level}, {"levels", s->stack->top()}};
         },
     });
 
@@ -883,8 +946,10 @@ void registerCommands()
             size_t count = rec.points.size();
             if (!rec.empty())
             {
+                const bool colors = recolors(rec);
                 UndoChunk chunk("Sculpt Stroke");
                 UndoStack::get().record(std::make_unique<StrokeAction>(s, std::move(rec)));
+                syncQuiet(s, false, colors);
             }
             notify();
             return {{"points", count}};
@@ -909,8 +974,10 @@ void registerCommands()
             size_t count = rec.points.size();
             if (!rec.empty())
             {
+                const bool colors = recolors(rec);
                 UndoChunk chunk("Sculpt Mask");
                 UndoStack::get().record(std::make_unique<StrokeAction>(s, std::move(rec)));
+                syncQuiet(s, false, colors);
             }
             notify();
             return {{"points", count}};
@@ -929,8 +996,10 @@ void registerCommands()
             size_t count = rec.points.size();
             if (!rec.empty())
             {
+                const bool colors = recolors(rec);
                 UndoChunk chunk(clear ? "Clear Polypaint" : "Fill Polypaint");
                 UndoStack::get().record(std::make_unique<StrokeAction>(s, std::move(rec)));
+                syncQuiet(s, false, colors);
             }
             notify();
             return {{"points", count}};

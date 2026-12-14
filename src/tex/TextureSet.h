@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -166,9 +167,9 @@ struct EvaluateOptions
 
 /**
  * Images for External buffers evaluateSet and exportSet can't make themselves (paint layers): the set, the buffer name
- * and the UDIM tile. An empty image leaves the buffer to the evaluator's fallback.
+ * and the UDIM tile. Null leaves the buffer to the evaluator's fallback. Buffers with the same content may share one image.
  */
-using ExternalSource = std::function<image::Image(scene::Node& set, const std::string& name, int udim)>;
+using ExternalSource = std::function<std::shared_ptr<const image::Image>(scene::Node& set, const std::string& name, int udim)>;
 LILA_SCENE_API void setExternalSource(ExternalSource fn);
 
 /**

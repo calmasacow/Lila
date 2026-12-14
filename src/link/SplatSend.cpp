@@ -158,7 +158,7 @@ json sendSplat(const Args& a)
         throw CommandError("unrealSendSplat: not connected to Unreal");
     const json features = Link::get().status().value("features", json::array());
     if (!features.is_array() || std::ranges::find(features, json("gaussianSplat")) == features.end())
-        throw CommandError("unrealSendSplat: the LilaLink plugin in this editor predates Gaussian splats. Rebuild it from Lila's ue/LilaLink");
+        throw CommandError("unrealSendSplat: the LilaLink plugin in this editor predates Gaussian splats. Update it with File > Install LilaLink in Project...");
 
     // Collision is made the first time; after that the UCX_ mesh under the splat is what goes, edits included.
     if (collision && !splat::collisionNode(g, n))

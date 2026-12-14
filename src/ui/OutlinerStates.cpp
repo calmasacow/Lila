@@ -144,6 +144,10 @@ std::string prefKey(Id id) { return std::string("/outliner/icons/") + def(id).ke
 
 bool shownAsIcon(Id id) { return PrefStore::get().value<bool>("general", prefKey(id), def(id).icon); }
 
+constexpr const char* kShowOffPref = "/outliner/showOffIcons";
+
+bool showOffIcons() { return PrefStore::get().value<bool>("general", kShowOffPref, false); }
+
 Value valueOf(scene::Graph& g, scene::NodeId id, Id state)
 {
     const scene::Node* n = g.node(id);
@@ -292,6 +296,8 @@ std::vector<std::string> iconActions()
     std::vector<std::string> out;
     for (const Def& d : kDefs)
         out.push_back(std::string("outliner.icon.") + d.key);
+    out.push_back("");
+    out.push_back("outliner.showOffIcons");
     return out;
 }
 
@@ -307,5 +313,10 @@ void registerActions()
                       .checked = [id] { return shownAsIcon(id); },
                       .icon = d.iconOff});
     }
+    actions::add({.id = "outliner.showOffIcons", .label = "Always Show Icons", .category = "Outliner Icons",
+                  .run = [] { PrefStore::get().set("general", kShowOffPref, !showOffIcons()); },
+                  .doc = "Shows every state icon on outliner rows while the state is off, not only under the cursor.",
+                  .python = "lila.prefs.set(\"general\", \"/outliner/showOffIcons\", True)",
+                  .checked = [] { return showOffIcons(); }});
 }
 } // namespace lila::ui::outlinerStates

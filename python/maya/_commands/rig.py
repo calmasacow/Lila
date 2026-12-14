@@ -229,7 +229,7 @@ _CONSTRAINT = """
 
 
 def _constrain(c, kind, driven, call):
-    names = c.names() or cmds.ls(selection=True, long=True)
+    names = c.picked(long=True)
     if c.query:
         node = _find_constraint(names, kind)
         if not node:
@@ -337,7 +337,7 @@ def _weighted_node(c, kind, output, names):
 @command("scaleConstraint", *flags(_CONSTRAINT + "skip:sk:s*:c offset:o:v:ceq scaleCompensate:sc::c"), undo=True)
 def _scale_constraint(c):
     c.unsupported("scaleCompensate")
-    names = c.names() or cmds.ls(selection=True, long=True)
+    names = c.picked(long=True)
     if c.query or c.edit:
         return _constrain(c, "scaleConstraint", "s", {})
     if len(names) < 2:
@@ -367,7 +367,7 @@ def _scale_constraint(c):
 
 @command("poleVectorConstraint", *flags(_CONSTRAINT), undo=True)
 def _pole_vector(c):
-    names = c.names() or cmds.ls(selection=True, long=True)
+    names = c.picked(long=True)
     if c.query or c.edit:
         return _constrain(c, "poleVectorConstraint", "p", {})
     *targets, handle = names
@@ -467,6 +467,9 @@ def _ik_handle(c):
 
 def _between_joints(start, end):
     """The chain from a joint down to one under it, both included."""
+    for name in (start, end):
+        if not cmds.ls(name):
+            raise RuntimeError(f"No object matches name: {name}")
     chain = [cmds.ls(end, long=True)[0]]
     root = cmds.ls(start, long=True)[0]
     while chain[0] != root:
@@ -612,7 +615,10 @@ def _skin_cluster(c):
         if c.get("normalizeWeights"):
             return int(cmds.getAttr(skin + ".normalizeWeights"))
         if c.get("skinMethod"):
-            return int(cmds.getAttr(skin + ".skinningMethod"))
+            method = int(cmds.getAttr(skin + ".skinningMethod"))
+            if method not in (0, 1):
+                raise maya.unsupported("cmds.skinCluster: a skinning method Maya doesn't have (centres of rotation or direct delta mush)")
+            return method
         if c.get("bindMethod"):
             return 0
         if c.has("lockWeights"):
@@ -620,7 +626,8 @@ def _skin_cluster(c):
         c.unsupported(*c.flags)
         return None
     if c.edit:
-        return _skin_edit(c, skin_of(names[0]) if names else None)
+        picked = names or cmds.ls(selection=True)
+        return _skin_edit(c, skin_of(picked[0]) if picked else None)
     c.unsupported("ignoreHierarchy", "useGeometry", "weightDistribution" if c.get("weightDistribution") else "")
     picked = names or cmds.ls(selection=True, long=True)
     joints, geometry = [], []
@@ -728,6 +735,9 @@ def _skin_edit(c, skin):
         if weight not in (None, 0, 0.0):
             raise maya.unsupported("cmds.skinCluster: addInfluence with a weight")
         del before
+        joints = joints if isinstance(joints, (list, tuple)) else [joints]
+        if any(cmds.nodeType(j) != "joint" for j in joints):
+            raise maya.unsupported("cmds.skinCluster: an influence that isn't a joint")
         lila("addInfluence", _lila_name(mesh), *[_lila_name(j) for j in joints])
         if c.get("lockWeights"):
             for j in joints:
@@ -744,6 +754,8 @@ def _skin_edit(c, skin):
     if c.has("normalizeWeights"):
         lila("setAttr", skin + ".normalizeWeights", c.get("normalizeWeights"))
     if c.has("skinMethod"):
+        if c.get("skinMethod") not in (0, 1):
+            raise maya.unsupported(f"cmds.skinCluster: skinMethod {c.get('skinMethod')}")
         lila("setAttr", skin + ".skinningMethod", c.get("skinMethod"))
     if c.has("maximumInfluences"):
         lila("setAttr", skin + ".maxInfluences", c.get("maximumInfluences"))
@@ -784,6 +796,22 @@ def vertices(comps):
     return list(dict.fromkeys(out))
 
 
+_weight_tables = {}
+
+
+def _skin_table(ident):
+    """A skin's weights, points by influences, read again only after the scene changes. Read-only: copy to change it."""
+    version = _lila.maya.edit_version()
+    cached = _weight_tables.get(ident)
+    if cached is None or cached[0] != version:
+        table = _lila.maya.om_skin_get(ident)
+        table.flags.writeable = False
+        if len(_weight_tables) > 64:
+            _weight_tables.clear()
+        cached = _weight_tables[ident] = (version, table)
+    return cached[1]
+
+
 @command("skinPercent", *flags("""
     transformValue:tv:t2*:c transform:t:s:cq! value:v::cq normalize:nrm::c relative:r::c zeroRemainingInfluences:zri::c
     pruneWeights:prw:f:c ignoreBelow:ib:f:cq! resetToDefault:rtd::c transformMoveWeights:tmw:s*:c
@@ -796,9 +824,8 @@ def _skin_percent(c):
     ident = _lila.maya.om_id(skin)[0]
     joints = influences(skin)
     ids = vertices(comps)
-    weights = _lila.maya.om_skin_get(ident)
     if c.query:
-        rows = weights[ids]
+        rows = _lila.maya.om_skin_rows(ident, np.asarray(ids, dtype=np.uint32))
         mean = rows.mean(axis=0) if len(ids) else np.zeros(len(joints))
         below = c.get("ignoreBelow", -1.0)
         if c.get("transform") and c.get("transform") is not True:
@@ -812,7 +839,7 @@ def _skin_percent(c):
         cols = [joints.index(cmds.ls(j)[0]) for j, _ in pairs]
         values = np.array([[float(v) for _, v in pairs]] * len(ids))
         if c.get("relative"):
-            values = weights[np.ix_(ids, cols)] + values
+            values = _skin_table(ident)[np.ix_(ids, cols)] + values
         if c.get("zeroRemainingInfluences"):
             full = np.zeros((len(ids), len(joints)))
             full[:, cols] = values
@@ -820,11 +847,11 @@ def _skin_percent(c):
         else:
             _lila.maya.om_skin_set(ident, np.array(ids, np.uint32), np.array(cols, np.uint32), values, c.get("normalize", True) is not False)
     if c.has("pruneWeights"):
-        rows = weights[ids].copy()
+        rows = _skin_table(ident)[ids].copy()
         rows[rows < c.get("pruneWeights")] = 0.0
         _lila.maya.om_skin_set(ident, np.array(ids, np.uint32), np.arange(len(joints), dtype=np.uint32), rows, c.get("normalize", True) is not False)
     elif c.get("normalize") and not c.has("transformValue"):
-        _lila.maya.om_skin_set(ident, np.array(ids, np.uint32), np.arange(len(joints), dtype=np.uint32), weights[ids].copy(), True)
+        _lila.maya.om_skin_set(ident, np.array(ids, np.uint32), np.arange(len(joints), dtype=np.uint32), _skin_table(ident)[ids].copy(), True)
     return None
 
 
@@ -834,9 +861,11 @@ def _skin_percent(c):
     """), undo=True)
 def _copy_skin(c):
     c.unsupported("uvSpace", "smooth")
-    names = c.names() or cmds.ls(selection=True)
+    names = c.picked()
     source = c.get("sourceSkin") or skin_of(names[0])
     target = c.get("destinationSkin") or skin_of(names[-1])
+    if not source or not target or not _skinned(source) or not _skinned(target):
+        raise RuntimeError("copySkinWeights: give a skinned source and destination")
     a, b = _skinned(source)[0], _skinned(target)[0]
     if not c.get("noMirror") and (c.has("mirrorMode") or source == target):
         axis = {"YZ": "x", "XZ": "y", "XY": "z"}[c.get("mirrorMode", "YZ")]
@@ -892,7 +921,7 @@ def _pose(node):
     name:n:s:c target:t:a*:ceq weight:w:t2*:ceq geometry:g:s*:eq frontOfChain:foc::c before:bf::c after:af::c
     origin:o:s:c topologyCheck:tc::ce weightCount:wc:i:ceq inBetween:ib::e inBetweenType:ibt:s:e remove:rm::e
     parallel:par::c split:sp::c exclusive:ex:s:c normalizationGroups:ng::q tangentSpace:ts::ce resetTargetDelta:rtd:t2*:e
-    envelope:en:f:ceq automatic:at::c mergeTarget:mt:a*:e suppressDialog:sd::e
+    envelope:en:f:ceq automatic:at::c mergeTarget:mgt:a*:e suppressDialog:sd::e
     """), undo=True)
 def _blend_shape(c):
     names = c.names()
@@ -987,6 +1016,8 @@ def _deform(c, kind, default, **extra):
     meshes = [_lila_name(mesh_shape(n)) for n in picked if mesh_shape(n)]
     if not meshes:
         raise RuntimeError(f"{c.name}: no geometry to deform")
+    if "name" not in extra and default.endswith("#"):
+        extra["name"] = free_name(default)
     before = set(cmds.ls())
     r = lila(kind, *meshes, **extra)
     new = [n for n in cmds.ls() if n not in before]
@@ -1004,7 +1035,7 @@ def _delta_mush(c):
         return None
     node = names[0] if c.edit else None
     if not c.edit:
-        _, new = _deform(c, "deltaMush", "deltaMush1", **({"name": c.get("name")} if c.has("name") else {}))
+        _, new = _deform(c, "deltaMush", "deltaMush#", **({"name": c.get("name")} if c.has("name") else {}))
         node = next(n for n in new if cmds.objectType(n) == "deltaMush")
     for f, a in attrs.items():
         if c.has(f):
@@ -1064,47 +1095,94 @@ def _cluster(c):
     return [node, handle]
 
 
+@command("reorderDeformers", *flags("name:n:s:c"), undo=True)
+def _reorder_deformers(c):
+    """Puts the second deformer directly after the first in the history order, so it deforms just before it."""
+    names = c.names()
+    if len(names) < 2:
+        raise RuntimeError("reorderDeformers: expected two deformers")
+    first, second, shapes = names[0], names[1], names[2:] or cmds.ls(selection=True)
+    if not shapes:
+        raise RuntimeError("reorderDeformers: no geometry given")
+    for shape in shapes:
+        mesh = mesh_shape(shape)
+        if not mesh:
+            raise maya.unsupported(f"cmds.reorderDeformers: deformers on '{shape}'")
+        applied = [m["name"] for m in lila("modifierStack", _lila_name(mesh))["modifiers"]]
+        a, b = _lila_short(first), _lila_short(second)
+        for d, given in ((a, first), (b, second)):
+            if d not in applied:
+                raise RuntimeError(f"reorderDeformers: '{given}' does not deform '{shape}'")
+        order = [m for m in applied if m != b]
+        order.insert(order.index(a), b)
+        steps = order.index(b) - applied.index(b)
+        if steps:
+            lila("moveModifier", b, by=steps)
+    return None
+
+
 @command("lattice", *flags("""
     name:n:s:c divisions:dv:t3:ceq objectCentered:oc::c ldivisions:ldv:t3:ceq outsideLattice:ol:i:ceq geometry:g:s*:eq
     position:pos:v:c scale:s:v:c removeTweaks:rt::e latticeReset:lr::e frontOfChain:foc::c
     """), undo=True)
 def _lattice(c):
     c.unsupported("ldivisions", "outsideLattice", "geometry", "removeTweaks", "latticeReset")
+    if c.has("objectCentered") and not c.get("objectCentered"):
+        raise maya.unsupported("cmds.lattice: a lattice not centred on its objects")
     if c.query:
         if c.get("divisions"):
             return list(cmds.getAttr(c.names()[0] + ".divisions")[0])
         return None
     if c.edit:
         return None
-    call = {"divisions": list(c.get("divisions", (2, 5, 2)))}
-    if c.has("name"):
-        call["name"] = c.get("name")
-    r, _ = _deform(c, "lattice", "ffd1", **call)
+    name = free_name(c.get("name") or "ffd#")
+    r, _ = _deform(c, "lattice", "ffd1", divisions=list(c.get("divisions", (2, 5, 2))), name=name + "Lattice")
     cage, *ffds = r
-    base = cmds.createNode("transform", name=cage.split("|")[-1] + "Base", skipSelect=True)
-    if c.has("position"):
-        cmds.xform(cage, worldSpace=True, translation=list(c.get("position")))
-    return [ffds[0], maya_name(cage), base]
+    ffds[0] = cmds.rename(ffds[0], name)
+    cage = maya_name(cage)
+    # The base is the lattice's rest box: moving the lattice away from it deforms, moving both together doesn't.
+    base = cmds.createNode("transform", name=name + "Base", skipSelect=True)
+    shape = cmds.createNode("baseLattice", name=name + "BaseShape", parent=base, skipSelect=True)
+    cmds.xform(base, worldSpace=True, matrix=cmds.xform(cage, query=True, worldSpace=True, matrix=True))
+    for ffd in ffds:
+        cmds.connectAttr(shape + ".worldMatrix[0]", ffd + ".baseMatrix")
+    for node in (cage, base):
+        if c.has("position"):
+            cmds.xform(node, worldSpace=True, translation=list(c.get("position")))
+        if c.has("scale"):
+            cmds.xform(node, scale=list(c.get("scale")))
+    return [ffds[0], cage, base]
 
 
 @command("nonLinear", *flags("type:typ:s:c name:n:s:c defaultScale:ds::c geometry:g:s*:eq"), undo=True)
 def _nonlinear(c):
-    c.unsupported("geometry")
-    r, _ = _deform(c, "nonlinear", "nonLinear1", type=c.get("type", "bend"), **({"name": c.get("name")} if c.has("name") else {}))
+    c.unsupported("geometry", "defaultScale")
+    r, _ = _deform(c, "nonlinear", c.get("type", "bend") + "#", type=c.get("type", "bend"), **({"name": c.get("name")} if c.has("name") else {}))
     handle, *nodes = r
-    return [nodes[0], maya_name(handle)]
+    return [nodes[0], cmds.rename(maya_name(handle), maya_name(nodes[0]) + "Handle")]
 
 
 @command("softMod", *flags("name:n:s:c falloffRadius:fr:f:ceq falloffCenter:fc:v:ceq weightedNode:wn:t2:c envelope:en:f:ceq"), undo=True)
 def _soft_mod(c):
     c.unsupported("weightedNode")
-    r, _ = _deform(c, "softMod", "softMod1", **({"name": c.get("name")} if c.has("name") else {}))
-    handle, *nodes = r
-    if c.has("falloffRadius"):
-        cmds.setAttr(nodes[0] + ".falloffRadius", c.get("falloffRadius"))
-    if c.has("falloffCenter"):
-        cmds.setAttr(nodes[0] + ".falloffCenter", *c.get("falloffCenter"))
-    return [nodes[0], maya_name(handle)]
+    values = ("falloffRadius", "falloffCenter", "envelope")
+    if c.query:
+        asked = next((f for f in values if c.get(f)), None)
+        if asked is None:
+            c.unsupported(*c.flags)
+            return None
+        v = cmds.getAttr(f"{c.names()[0]}.{asked}")
+        return list(v[0]) if asked == "falloffCenter" else v
+    if c.edit:
+        node = c.names()[0]
+    else:
+        r, _ = _deform(c, "softMod", "softMod#", **({"name": c.get("name")} if c.has("name") else {}))
+        handle, *nodes = r
+        node = nodes[0]
+    for f in values:
+        if c.has(f):
+            cmds.setAttr(f"{node}.{f}", *(c.get(f) if f == "falloffCenter" else [c.get(f)]))
+    return None if c.edit else [node, cmds.rename(maya_name(handle), maya_name(node) + "Handle")]
 
 
 @command("deformer", *flags("type:typ:s:c name:n:s:c geometry:g:s*:eq geometryIndices:gi::q remove:rm::e before:bf::c after:af::c frontOfChain:foc::c"), undo=True)
@@ -1123,15 +1201,23 @@ def _deformer(c):
     return getattr(cmds, known[c.get("type")])(*names, **({"name": c.get("name")} if c.has("name") else {}))
 
 
-@command("percent", *flags("value:v:f:cq relative:r::c multiplyPercent:mp:f:c addPercent:ap:f:c dropoffPosition:dp:v:c"), undo=True)
+@command("percent", *flags("value:v:f:cq relative:r::c multiplyPercent:mp::c addPercent:ap::c dropoffPosition:dp:v:c"), undo=True)
 def _percent(c):
     names = c.names()
     node, ids = names[0], vertices(names[1:] or cmds.ls(selection=True))
+    w = lila("deformerWeights", node) or []
     if c.query:
-        w = lila("deformerWeights", node) or []
         return [float(w[i]) if i < len(w) else 1.0 for i in ids]
-    c.unsupported("multiplyPercent", "addPercent", "dropoffPosition", "relative")
-    lila("setDeformerWeights", node, points=ids, value=c.get("value"))
+    c.unsupported("dropoffPosition", "relative")
+    value = c.get("value", 1.0)
+    if c.get("multiplyPercent") or c.get("addPercent"):
+        # Each point's weight times the value, or plus it.
+        whole = list(w) + [1.0] * (max(ids, default=-1) + 1 - len(w))
+        for i in ids:
+            whole[i] = whole[i] * value if c.get("multiplyPercent") else whole[i] + value
+        lila("setDeformerWeights", node, weights=whole)
+        return None
+    lila("setDeformerWeights", node, points=ids, value=value)
     return None
 
 
@@ -1174,11 +1260,15 @@ def _sdk(c):
         raise RuntimeError("setDrivenKeyframe: no current driver")
     at = c.get("driverValue")
     if at is None:
-        at = float(cmds.getAttr(driver))
+        at = cmds.getAttr(driver)
+        if not isinstance(at, (int, float)):
+            raise RuntimeError(f"setDrivenKeyframe: the driver {driver} is not a single number")
     for p in plugs_of(names, c.get("attribute") or []):
         value = c.get("value")
         if value is None:
-            value = float(cmds.getAttr(p))
+            value = cmds.getAttr(p)
+            if not isinstance(value, (int, float)):
+                raise RuntimeError(f"setDrivenKeyframe: {p} is not a single number")
         _driven_key(p, driver, float(at), float(value), c.get("inTangentType"), c.get("outTangentType"))
     return len(names)
 

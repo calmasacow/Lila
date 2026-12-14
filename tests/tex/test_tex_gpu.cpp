@@ -700,7 +700,7 @@ TEST_CASE("tex gpu: mesh maps at another resolution than the set read as on the 
     {
         CAPTURE(mapRes);
         EvalOptions o;
-        o.externals = wavyMaps(p, mapRes);
+        o.externals = shareImages(wavyMaps(p, mapRes));
         REQUIRE_FALSE(o.externals.empty());
         EvalResult cpu = evaluateCpu(p, o);
         EvalResult gpuRes = texgpu::evaluate(p, o);
@@ -720,7 +720,7 @@ TEST_CASE("tex gpu: compact buffers share memory and match the CPU")
     layeredSet("Packed", 64);
     const Plan p = setPlan("Packed", 64);
     EvalOptions o;
-    o.externals = wavyMaps(p, 64);
+    o.externals = shareImages(wavyMaps(p, 64));
     EvalResult cpu = evaluateCpu(p, o);
 
     auto evalWith = [&](bool compact, texgpu::Stats& stats) {
@@ -766,7 +766,7 @@ TEST_CASE("tex gpu: a 4K set with many generator layers and 4K mesh maps evaluat
     layeredSet("Big", 4096);
     const Plan p = setPlan("Big", 4096);
     EvalOptions o;
-    o.externals = wavyMaps(p, 4096);
+    o.externals = shareImages(wavyMaps(p, 4096));
     EvalResult gpuRes = texgpu::evaluate(p, o);
     o.externals.clear();
     REQUIRE(gpuRes.outputs.size() >= 7);
@@ -774,7 +774,7 @@ TEST_CASE("tex gpu: a 4K set with many generator layers and 4K mesh maps evaluat
     // The same plan at 64 on the CPU matches the 4K result averaged down to 64.
     const Plan small = setPlan("Big", 64);
     EvalOptions so;
-    so.externals = wavyMaps(small, 64);
+    so.externals = shareImages(wavyMaps(small, 64));
     EvalResult cpu = evaluateCpu(small, so);
     for (const auto& [name, img] : gpuRes.outputs)
     {
@@ -807,7 +807,7 @@ TEST_CASE("tex gpu: outputs too large for one GPU buffer evaluate in pages, or o
     image::Image map{64, 32, {}, {}};
     for (int i = 0; i < 64 * 32; ++i)
         map.rgba.insert(map.rgba.end(), {float(i % 64) / 63.0f, float(i / 64) / 31.0f, 0.5f, 1.0f});
-    o.externals["map"] = map;
+    o.externals["map"] = shareImage(map);
 
     const EvalResult whole = texgpu::evaluate(p, o);
     // One float output at 256 x 256 is 1 MB: a byte less makes every output go page by page.

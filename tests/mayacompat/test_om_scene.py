@@ -39,6 +39,82 @@ class Scene(unittest.TestCase):
             self.assertAlmostEqual(x, y, places)
 
 
+class Images(unittest.TestCase):
+    def test_base_function_set_object_from_a_path(self):
+        from maya import cmds
+
+        cmds.createNode("transform", name="fnb")
+        sel = om.MSelectionList()
+        sel.add("fnb")
+        fn = om.MFnBase(sel.getDagPath(0)) if om.MFnBase(sel.getDependNode(0)) else None
+        self.assertTrue(fn.object().hasFn(om.MFn.kTransform))
+
+    def test_negative_indices_are_out_of_range(self):
+        from maya import cmds
+
+        cmds.polyCube(name="neg")
+        cmds.curve(name="negc", p=[(0, 0, 0), (1, 1, 0), (2, 0, 0), (3, 1, 0)])
+        sel = om.MSelectionList()
+        sel.add("neg")
+        sel.add("negc")
+        mesh, curve = om.MFnMesh(sel.getDagPath(0)), om.MFnNurbsCurve(sel.getDagPath(1))
+        for call in (lambda: mesh.isEdgeSmooth(-1), lambda: mesh.getPolygonTriangleVertices(0, -1), lambda: mesh.getVertexNormal(-1, True),
+                     lambda: curve.knot(-1), lambda: mesh.getFaceVertexTangents(99)):
+            with self.assertRaises(IndexError):
+                call()
+
+    def test_image_files(self):
+        import os
+        import tempfile
+
+        from maya.api import OpenMaya as om2
+
+        image = om2.MImage()
+        image.create(40, 20)
+        self.assertEqual(image.getSize(), [40, 20])
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.png")
+            image.writeToFile(path, "png")
+            again = om2.MImage()
+            again.readFromFile(path)
+            again.resize(20, 20, True)
+            self.assertEqual(again.getSize(), [20, 10])
+            with self.assertRaises(RuntimeError):
+                again.readFromFile(os.path.join(folder, "missing.png"))
+
+
+class CommandResults(Scene):
+    def test_a_result_is_typed_as_mel_typed_it(self):
+        r = om1.MCommandResult()
+        R = om1.MCommandResult
+        for command, kind in (("int $a = 3; $a", R.kInt), ("string $s[] = {}; $s", R.kStringArray), ("float $f[] = {1.5}; $f", R.kDoubleArray),
+                              ("<<1, 2, 3>>", R.kVector), ("vector $v[] = {<<1, 2, 3>>}; $v", R.kVectorArray)):
+            om1.MGlobal.executeCommand(command, r)
+            self.assertEqual(r.resultType(), kind, command)
+        v = om1.MVector()
+        om1.MGlobal.executeCommand("<<1, 2, 3>>", r)
+        r.getResult(v)
+        self.assertEqual((v.x, v.y, v.z), (1, 2, 3))
+
+
+class CommandOutput(Scene):
+    def test_output_warnings_and_errors_reach_the_callback(self):
+        from maya import cmds, mel
+
+        heard = []
+        cb = om1.MCommandMessage.addCommandOutputCallback(lambda text, kind, data: heard.append((kind, text)), None)
+        cmds.warning("careful")
+        try:
+            mel.eval('error "bad"')
+        except RuntimeError:
+            pass
+        om1.MMessage.removeCallback(cb)
+        cmds.warning("after")
+        self.assertIn((om1.MCommandMessage.kWarning, "careful"), heard)
+        self.assertTrue(any(k == om1.MCommandMessage.kError and "bad" in t for k, t in heard))
+        self.assertFalse(any("after" in t for k, t in heard))
+
+
 class Handles(Scene):
     def test_types(self):
         t, s = cmds.polyCube(constructionHistory=False)[0], "pCubeShape1"
@@ -776,6 +852,8 @@ class Meshes(Scene):
         self.close(f.getUVs()[0], [x + 1 for x in u], 5)
 
     def test_shading(self):
+        shaders, ids = self.fn.getConnectedShaders(0)
+        self.assertEqual(([om.MFnDependencyNode(s).name() for s in shaders], list(ids)), (["initialShadingGroup"], [0] * 6))
         red = cmds.shadingNode("lambert", asShader=True, name="red")
         sg = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name="redSG")
         cmds.connectAttr(red + ".outColor", sg + ".surfaceShader", force=True)
@@ -1031,6 +1109,31 @@ class Callbacks(Scene):
         cmds.createNode("transform")
         self.assertEqual(self.got, [])
         self.assertRaises(RuntimeError, om.MMessage.removeCallback, i)
+
+    def test_a_callback_whose_owner_removes_others_as_it_goes(self):
+        class Owner:
+            def __init__(self):
+                self.ids = []
+
+            def __del__(self):
+                for i in self.ids:
+                    try:
+                        om.MMessage.removeCallback(i)
+                    except RuntimeError:
+                        pass
+
+            def hear(self, *args):
+                pass
+
+        owner = Owner()
+        first = om.MDGMessage.addNodeAddedCallback(owner.hear)
+        others = [om.MDGMessage.addNodeAddedCallback(lambda *a: None) for _ in range(20)]
+        owner.ids = others
+        del owner
+        # The last reference to the owner goes with its first callback, and its __del__ removes the rest.
+        om.MMessage.removeCallback(first)
+        for i in others:
+            self.assertRaises(RuntimeError, om.MMessage.removeCallback, i)
 
     def test_scene(self):
         self.ids.append(om.MSceneMessage.addCallback(om.MSceneMessage.kAfterNew, self.note, "data"))

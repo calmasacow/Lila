@@ -282,7 +282,7 @@ void registerTextureCommands()
                 throw CommandError("unrealSendTextures: not connected to Unreal");
             const json features = Link::get().status().value("features", json::array());
             if (!features.is_array() || std::ranges::find(features, json("textures")) == features.end())
-                throw CommandError("unrealSendTextures: the LilaLink plugin in this editor is too old for importTextures. Rebuild it from Lila's ue/LilaLink");
+                throw CommandError("unrealSendTextures: the LilaLink plugin in this editor is too old for importTextures. Update it with File > Install LilaLink in Project...");
             for (const json& m : params["materials"])
                 if (m.contains("material"))
                     noteMaterialParents(json::array({m["material"]}));

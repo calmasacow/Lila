@@ -432,6 +432,12 @@ TEST_CASE("maya import: units, DAG paths, namespaces and custom attributes")
     CHECK_FALSE(contains(r.skipped, "barrel.health"));
     CHECK(std::get<double>(g.value(g.plug("props:barrel.health"))) == doctest::Approx(7.0));
     CHECK(std::get<double>(g.value(g.plug("props:barrel.hp"))) == doctest::Approx(7.0));
+    // Keyable, channel box or neither, as addAttr -k and setAttr -k / -cb left them.
+    const auto flags = [&](const char* attr) { return g.attr(g.plug(std::string("props:barrel.") + attr)).flags; };
+    CHECK((flags("health") & scene::AttrKeyable) != 0);
+    CHECK((flags("level") & scene::AttrKeyable) == 0);
+    CHECK((flags("level") & scene::AttrChannelBox) != 0);
+    CHECK((flags("secret") & (scene::AttrKeyable | scene::AttrChannelBox)) == 0);
     // Not centimetres, so the cube is baked at its size rather than kept as a live generator.
     MeshPtr box = outMesh(g, "props:box");
     CHECK(box->bounds().size().x == doctest::Approx(200.0));
@@ -516,6 +522,75 @@ TEST_CASE("maya import: animation curves follow Maya's samples")
             CHECK(cy.evaluate(frame / 24.0) == doctest::Approx(value).epsilon(0.05));
         }
     }
+}
+
+TEST_CASE("maya import: vertex tweaks on a cube or plane with history land on Maya's points")
+{
+    Graph& g = fresh();
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "lila_maya_tweaked_cube.ma";
+    {
+        std::ofstream f(path);
+        f << "//Maya ASCII scene\ncurrentUnit -l centimeter -a degree -t film;\ncreateNode transform -n \"c\";\n"
+             "createNode mesh -n \"cShape\" -p \"c\";\n\tsetAttr \".pt[2]\" -type \"float3\" 0 3 0 ;\n"
+             "createNode polyCube -n \"pc\";\nconnectAttr \"pc.out\" \"cShape.i\";\n";
+    }
+    maya::ImportResult r = maya::importMaya(g, path, maya::ImportOptions{});
+    REQUIRE(r.ok);
+    CHECK_FALSE(contains(r.warnings, "vertex tweaks"));
+    const scene::MeshPtr mesh = std::get<scene::MeshPtr>(g.value({node(g, "c")->id(), scene::MeshNode::kOutMesh}));
+    REQUIRE(mesh);
+    // Maya's cube numbers its third point at (-0.5, 0.5, 0.5).
+    bool moved = false;
+    for (geo::Index p = 0; p < mesh->pointCapacity(); ++p)
+        moved = moved || glm::length(mesh->position(p) - glm::dvec3(-0.5, 3.5, 0.5)) < 1e-6;
+    CHECK(moved);
+    std::filesystem::remove(path);
+
+    // A plane's first point is on its -x, +z corner.
+    fresh();
+    {
+        std::ofstream f(path);
+        f << "//Maya ASCII scene\ncurrentUnit -l centimeter -a degree -t film;\ncreateNode transform -n \"p\";\n"
+             "createNode mesh -n \"pShape\" -p \"p\";\n\tsetAttr \".pt[0]\" -type \"float3\" 0 1 0 ;\n"
+             "createNode polyPlane -n \"pp\";\n\tsetAttr \".w\" 2;\n\tsetAttr \".h\" 2;\n\tsetAttr \".sw\" 2;\n\tsetAttr \".sh\" 2;\n"
+             "connectAttr \"pp.out\" \"pShape.i\";\n";
+    }
+    r = maya::importMaya(g, path, maya::ImportOptions{});
+    REQUIRE(r.ok);
+    CHECK_FALSE(contains(r.warnings, "vertex tweaks"));
+    const scene::MeshPtr plane = std::get<scene::MeshPtr>(g.value({node(g, "p")->id(), scene::MeshNode::kOutMesh}));
+    REQUIRE(plane);
+    moved = false;
+    for (geo::Index p = 0; p < plane->pointCapacity(); ++p)
+        moved = moved || glm::length(plane->position(p) - glm::dvec3(-1.0, 1.0, 1.0)) < 1e-6;
+    CHECK(moved);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("maya import: curves that drive nothing come in as curve nodes")
+{
+    Graph& g = fresh();
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "lila_maya_loose_curves.ma";
+    {
+        std::ofstream f(path);
+        f << "//Maya ASCII scene\ncurrentUnit -l centimeter -a degree -t film;\n"
+             "createNode animCurveTL -n \"CURVE1\";\n\tsetAttr -s 3 \".ktv[0:2]\"  1 0 10 5 20 0;\n\tsetAttr \".pst\" 3;\n"
+             "createNode animCurveTA -n \"CURVE2\";\n\tsetAttr -s 2 \".ktv[0:1]\"  1 0 10 90;\n\tsetAttr -s 2 \".kit[0:1]\"  2 2;\n";
+    }
+    maya::ImportResult r = maya::importMaya(g, path, maya::ImportOptions{});
+    REQUIRE(r.ok);
+    CHECK(r.curves == 2);
+    const anim::Curve a = anim::curveOf(*node(g, "CURVE1"));
+    REQUIRE(a.keys.size() == 3);
+    CHECK(a.keys[1].time == doctest::Approx(10.0 / 24.0));
+    CHECK(a.keys[1].value == doctest::Approx(5.0));
+    CHECK(a.post == anim::Infinity::Cycle);
+    const anim::Curve b = anim::curveOf(*node(g, "CURVE2"));
+    REQUIRE(b.keys.size() == 2);
+    CHECK(b.keys[1].value == doctest::Approx(90.0));
+    CHECK(b.keys[0].in == anim::Tangent::Linear);
+    CHECK(node(g, "CURVE2")->type().name == "animCurveTA");
+    std::filesystem::remove(path);
 }
 
 TEST_CASE("maya import: cameras and image planes from .ma and .mb")

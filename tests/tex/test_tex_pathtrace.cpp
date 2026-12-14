@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "core/CrashHandler.h"
 #include "render/DriverGuard.h"
 #include "render/Environment.h"
 #include "render/FrameState.h"
@@ -10,11 +11,15 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
 
+#include <process.h>
+
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 using namespace lila::render;
 
@@ -354,6 +359,44 @@ TEST_CASE("the path tracer shows instance colours as the rasterised view does")
     CHECK(trace(kept(colored), 4) == trace(kept(plain), 4));
 }
 
+namespace
+{
+/** Stands in for the crash report a crash of this process writes after the work began; returns the folder. */
+std::filesystem::path crashReportNow()
+{
+    const std::filesystem::path d = lila::crash::reportsDir() / ("guardtest_" + std::to_string(_getpid()));
+    std::error_code ec;
+    std::filesystem::remove_all(d, ec);
+    std::filesystem::create_directories(d, ec);
+    std::ofstream(d / "report.txt") << "guard test\n";
+    return d;
+}
+} // namespace
+
+TEST_CASE("driver guard drops the marker of work a closed or killed process left, which no crash report follows")
+{
+    const std::string saved = driverGuard::device();
+    const std::string what = "driver guard kill test";
+    driverGuard::setDevice("test gpu driver 1");
+    driverGuard::clear(what);
+    std::error_code ec;
+    std::filesystem::remove_all(lila::crash::reportsDir() / ("guardtest_" + std::to_string(_getpid())), ec);
+    driverGuard::begin(what);
+    driverGuard::setDevice("test gpu driver 1");
+    CHECK_FALSE(driverGuard::blocked(what));
+    driverGuard::setDevice("test gpu driver 1");
+    CHECK_FALSE(driverGuard::blocked(what));
+
+    // A crash report from before the work began is another run's.
+    const std::filesystem::path old = crashReportNow();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    driverGuard::begin(what);
+    driverGuard::setDevice("test gpu driver 1");
+    CHECK_FALSE(driverGuard::blocked(what));
+    std::filesystem::remove_all(old, ec);
+    driverGuard::setDevice(saved);
+}
+
 TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, until the driver changes")
 {
     const std::string saved = driverGuard::device();
@@ -366,8 +409,9 @@ TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, unt
     driverGuard::setDevice("test gpu driver 1");
     CHECK_FALSE(driverGuard::blocked(what));
 
-    // A marker left by a process that is no longer running is a crash; setDevice stands in for the next launch.
+    // A marker left by a process that crashed blocks the work; setDevice stands in for the next launch.
     driverGuard::begin(what);
+    const std::filesystem::path report = crashReportNow();
     driverGuard::setDevice("test gpu driver 1");
     CHECK(driverGuard::blocked(what));
     driverGuard::setDevice("test gpu driver 1");
@@ -380,6 +424,7 @@ TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, unt
 
     driverGuard::setContent(what, "shader 1");
     driverGuard::begin(what);
+    crashReportNow();
     driverGuard::setDevice("test gpu driver 1");
     CHECK(driverGuard::blocked(what));
     driverGuard::setContent(what, "shader 2");
@@ -387,6 +432,7 @@ TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, unt
 
     // clear() lifts a block; a finished scope leaves none behind.
     driverGuard::begin(what);
+    crashReportNow();
     driverGuard::setDevice("test gpu driver 1");
     driverGuard::setContent(what, "shader 2");
     CHECK(driverGuard::blocked(what));
@@ -399,6 +445,8 @@ TEST_CASE("driver guard blocks work that crashed on the same GPU and driver, unt
     driverGuard::setContent(what, "shader 2");
     CHECK_FALSE(driverGuard::blocked(what));
 
+    std::error_code ec;
+    std::filesystem::remove_all(report, ec);
     driverGuard::setDevice(saved);
 }
 
@@ -414,7 +462,8 @@ TEST_CASE("compute shaders that crashed the driver are listed by entry point unt
     CHECK(driverGuard::blockedCompute().empty());
     CHECK_FALSE(driverGuard::blocked(dab));
 
-    // The next run finds the marker that one left behind.
+    // The next run finds the marker that one left behind, with the crash report that followed it.
+    const std::filesystem::path report = crashReportNow();
     driverGuard::setDevice("test gpu driver 1");
     CHECK(driverGuard::blockedCompute() == std::vector<std::string>{"guardTestCS"});
     CHECK(driverGuard::blocked(dab));
@@ -423,6 +472,8 @@ TEST_CASE("compute shaders that crashed the driver are listed by entry point unt
     driverGuard::clearCompute();
     CHECK(driverGuard::blockedCompute().empty());
     CHECK_FALSE(driverGuard::blocked(dab));
+    std::error_code ec;
+    std::filesystem::remove_all(report, ec);
     driverGuard::setDevice(saved);
 }
 

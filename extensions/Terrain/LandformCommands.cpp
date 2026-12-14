@@ -397,13 +397,13 @@ json finishRegion(Node& proxy, const json& info, bool keep, bool cancel, bool ke
     const std::string cmd = "terrainSculptRegion";
     const std::string terrain = info.value("terrain", std::string());
     const std::string proxyPath = proxy.path();
-    // The proxy's sculpt session closes first, so its last strokes are in the mesh.
+    // The proxy's sculpt session closes first.
     if (auto s = sculpt::active(); s && s->node == proxy.id() && ops::find("sculptExit"))
     {
         // The bake reads the proxy's grid, which is its level 0.
         if (!cancel && s->level > 0)
             ops::execute("sculptLevel", {{"level", 0}});
-        ops::execute(cancel ? "sculptCancel" : "sculptExit", json::object());
+        ops::execute("sculptExit", json::object());
     }
     const Target t = findTarget(terrain, cmd);
     const int x0 = info.value("x0", 0), z0 = info.value("z0", 0), step = std::max(1, info.value("step", 1));

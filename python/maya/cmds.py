@@ -10,6 +10,9 @@ _python = {}
 
 def _wrap(name):
     def command(*args, **flags):
+        # A string value given as another object is stored as Python writes it, as Maya does.
+        if name == "setAttr" and flags.get("type", flags.get("typ")) == "string" and len(args) > 1:
+            args = (args[0], *(a if isinstance(a, str) else str(a) for a in args[1:]))
         return _maya_api.execute(name, args, flags)
 
     command.__name__ = command.__qualname__ = name

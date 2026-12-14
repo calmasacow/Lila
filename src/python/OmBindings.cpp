@@ -1,4 +1,6 @@
 #include "core/Events.h"
+#include "core/Log.h"
+#include "core/MainQueue.h"
 #include "curve/CurveNodes.h"
 #include "geo/Attribute.h"
 #include "geo/Mesh.h"
@@ -127,7 +129,7 @@ void meshSetUvs(int64_t id, const std::string& set, const nb::ndarray<const floa
     const scene::MeshPtr now = std::get<scene::MeshPtr>(graph().value(base));
     if (!now || uvs.size() != size_t(now->numCorners()) * 2)
         throw CommandError("mesh uvs: expected one uv per face vertex");
-    auto edited = std::make_shared<geo::Mesh>(*now);
+    auto edited = std::make_shared<geo::Mesh>(*now, geo::Mesh::Share{});
     std::span<glm::vec2> dst = edited->cornerAttrs().getOrAdd<glm::vec2>(set.empty() ? "uv0" : set);
     size_t at = 0;
     for (geo::Index f = 0; f < edited->faceCapacity(); ++f)
@@ -249,19 +251,40 @@ nb::object skinGet(int64_t id)
     return array(std::move(out), {t.points.size(), infs.size()});
 }
 
+/** Like skinGet, for the given vertices only. */
+nb::object skinRows(int64_t id, const Uints& vertices)
+{
+    const NodeId skin = skinOf(id);
+    const std::vector<scene::skin::Influence> infs = influencesOf(skin);
+    const std::vector<uint32_t> points(vertices.data(), vertices.data() + vertices.size());
+    const scene::WeightTable t = scene::skin::rows(graph(), skin, points);
+    std::vector<double> out(points.size() * infs.size(), 0.0);
+    std::map<uint32_t, size_t> column;
+    for (size_t i = 0; i < infs.size(); ++i)
+        column[infs[i].index] = i;
+    for (size_t p = 0; p < points.size(); ++p)
+        for (const auto& [inf, w] : t.points[p])
+            if (auto it = column.find(inf); it != column.end())
+                out[p * infs.size() + it->second] = double(w);
+    return array(std::move(out), {points.size(), infs.size()});
+}
+
 void skinSet(int64_t id, const Uints& vertices, const Uints& influences, const Doubles& weights, bool normalize)
 {
     UndoChunk chunk("skin weights");
     const NodeId skin = skinOf(id);
     const std::vector<scene::skin::Influence> infs = influencesOf(skin);
-    scene::WeightTable t = scene::skin::table(graph(), skin);
     if (weights.size() != vertices.size() * influences.size())
         throw CommandError("skin weights: expected one weight per vertex and influence");
+    const scene::MeshPtr in = scene::skin::inputMesh(graph(), skin);
+    const std::vector<uint32_t> points(vertices.data(), vertices.data() + vertices.size());
+    // Only the vertices given are read and written: a script setting one vertex at a time stays cheap on a large mesh.
+    scene::WeightTable t = scene::skin::rows(graph(), skin, points);
     for (size_t v = 0; v < vertices.size(); ++v)
     {
-        const uint32_t p = vertices.data()[v];
-        if (p >= t.points.size())
-            throw CommandError(std::format("skin weights: no vertex {}", p));
+        const uint32_t p = uint32_t(v);
+        if (!in || points[v] >= in->pointCapacity())
+            throw CommandError(std::format("skin weights: no vertex {}", points[v]));
         std::vector<char> given = scene::skin::lockMask(infs);
         for (size_t k = 0; k < influences.size(); ++k)
         {
@@ -276,7 +299,7 @@ void skinSet(int64_t id, const Uints& vertices, const Uints& influences, const D
         if (normalize)
             t.normalize(p, influences.size() < infs.size() ? given : scene::skin::lockMask(infs));
     }
-    scene::skin::setWeights(graph(), skin, t);
+    scene::skin::setRows(graph(), skin, points, t);
 }
 
 std::vector<std::pair<int64_t, bool>> deformedShapes(int64_t id)
@@ -529,6 +552,26 @@ void onChange(scene::Change change, NodeId id)
     }
 }
 
+/** How many times nodes were made, deleted, reparented or connected in the current graph since this was first asked. */
+uint64_t structureCount()
+{
+    static uint64_t count = 0;
+    static const Graph* listening = nullptr;
+    if (listening != &graph())
+    {
+        listening = &graph();
+        graph().addListener(
+            [](scene::Change c, NodeId) {
+                using scene::Change;
+                if (c == Change::Created || c == Change::Deleted || c == Change::Reparented || c == Change::Connection || c == Change::Cleared ||
+                    c == Change::Reset)
+                    ++count;
+            },
+            true);
+    }
+    return count;
+}
+
 bool fireKind(const std::string& kind);
 std::set<std::string>& busy();
 
@@ -544,9 +587,13 @@ void followEvents()
                 if (e == events::Event::TimeChanged)
                     fireKind("time");
                 fireKind("event:" + std::string(events::name(e)));
-                // Nothing may reach Python once it is gone.
+                // Nothing may reach Python once it is gone. Released outside the map: a released function's owner can
+                // remove its other callbacks as it goes.
                 if (e == events::Event::Shutdown)
-                    callbacks().clear();
+                {
+                    std::map<int, Callback> gone;
+                    gone.swap(callbacks());
+                }
             });
     ops::addExecuteListener([](const ExecuteEvent& e) {
         static const std::map<std::string, std::string, std::less<>> kinds = {{"newScene", "New"}, {"openScene", "Open"}, {"saveScene", "Save"}};
@@ -624,11 +671,46 @@ void bindOm(nb::module_& r)
         const Obj o = objOf(id, shape);
         setMeta(o.id, o.shape && !isShapeOnly(*graph().node(o.id)) ? "shapeUuid" : "uuid", uuid);
     });
+    r.def(
+        "om_log_listen",
+        [](nb::callable fn) {
+            // Main thread only, and not again while one runs: a listener that prints would hear itself.
+            // Dropped without a decref once Python has shut down: the sink can outlive it until the process exits.
+            auto held = std::shared_ptr<nb::callable>(new nb::callable(std::move(fn)), [](nb::callable* c) {
+                if (Py_IsInitialized())
+                {
+                    nb::gil_scoped_acquire gil;
+                    delete c;
+                }
+            });
+            return log::addSink([held](const LogEntry& e) {
+                static bool busy = false;
+                if (!mainq::isMainThread() || busy)
+                    return;
+                busy = true;
+                {
+                    nb::gil_scoped_acquire gil;
+                    try
+                    {
+                        (*held)(int(e.level), e.text);
+                    }
+                    catch (nb::python_error& err)
+                    {
+                        err.restore();
+                        PyErr_Print();
+                    }
+                }
+                busy = false;
+            });
+        },
+        nb::arg("fn"), "Calls fn(level, text) for each log entry written on the main thread. Returns an id for om_log_unlisten.");
+    r.def("om_log_unlisten", [](int id) { log::removeSink(id); });
     r.def("om_undo_mark", [] {
         UndoStack& u = UndoStack::get();
         return nb::make_tuple(u.chunkOpen(), u.openEdits(), u.newestId());
     });
     r.def("om_undo_rollback", [](size_t edits) { UndoStack::get().rollbackTo(edits); });
+    r.def("om_structure", &structureCount, "A number that changes whenever a node is made, deleted, reparented or connected.");
     r.def("om_mesh_version", &meshVersion);
     r.def("om_mesh_create", &meshCreate);
     r.def("om_mesh_set", &meshSet);
@@ -640,6 +722,7 @@ void bindOm(nb::module_& r)
     r.def("om_curve_get", &curveGet);
     r.def("om_curve_set", &curveSet);
     r.def("om_skin_get", &skinGet);
+    r.def("om_skin_rows", &skinRows);
     r.def("om_skin_set", &skinSet);
     r.def("om_skin_blend_get", [](int64_t id) {
         const size_t count = scene::skin::table(graph(), skinOf(id)).points.size();
@@ -670,7 +753,10 @@ void bindOm(nb::module_& r)
         return out;
     });
     r.def("om_callback_add", &addCallback, nb::arg("kind"), nb::arg("fn"), nb::arg("id") = 0, nb::arg("shape") = false);
-    r.def("om_callback_remove", [](int token) { callbacks().erase(token); });
+    r.def("om_callback_remove", [](int token) {
+        // Released once the map is whole again, since releasing it can run a __del__ that removes others.
+        auto gone = callbacks().extract(token);
+    });
     r.def("om_fire", &fireKind);
     r.def("set_time", [](double seconds) {
         graph().setTime(seconds, false);
@@ -690,8 +776,6 @@ void bindOm(nb::module_& r)
     });
     r.def("om_set_transient", [](uint32_t id, bool on) {
         scene::Node* n = graph().node(NodeId(id));
-        if (n && n->type().dag)
-            throw Unsupported("MFnDependencyNode.setDoNotWrite on a DAG node");
         if (n)
             n->setTransient(on);
     });

@@ -1,5 +1,6 @@
 """What every OpenMaya class here shares: the two class families (2.0 and 1.0), unsupported errors, and the _lila.maya primitives."""
 
+import functools
 import types
 
 import _lila
@@ -77,15 +78,22 @@ def prim(name):
     return fn
 
 
+@functools.cache
 def has_prim(name):
     return hasattr(_lila.maya, "om_" + name)
 
 
 class _Cmds:
-    def __getattr__(self, name):
-        from maya import cmds
+    """maya.cmds, imported on first use: it imports this package."""
 
-        return getattr(cmds, name)
+    module = None
+
+    def __getattr__(self, name):
+        if _Cmds.module is None:
+            from maya import cmds
+
+            _Cmds.module = cmds
+        return getattr(_Cmds.module, name)
 
 
 cmds = _Cmds()

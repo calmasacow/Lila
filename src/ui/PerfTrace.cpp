@@ -9,6 +9,7 @@
 #include "io/SceneFile.h"
 #include "ops/Command.h"
 #include "render/Renderer.h"
+#include "render/VulkanContext.h"
 #include "ui/Actions.h"
 #include "ui/FileDialog.h"
 
@@ -562,6 +563,33 @@ private:
 };
 
 QPointer<TraceDialog> gDialog;
+
+/** The GPU memory heaps: what Lila allocated in each and what the driver counts for this process. */
+json gpuHeaps()
+{
+    json out = json::array();
+    render::VulkanContext* vk = render::Renderer::get().context();
+    if (!vk || !vk->allocator)
+        return out;
+    constexpr double kMB = 1048576.0;
+    const VkPhysicalDeviceMemoryProperties* props = nullptr;
+    vmaGetMemoryProperties(vk->allocator, &props);
+    VmaBudget budgets[VK_MAX_MEMORY_HEAPS];
+    vmaGetHeapBudgets(vk->allocator, budgets);
+    for (uint32_t h = 0; h < props->memoryHeapCount; ++h)
+    {
+        json heap = {{"deviceLocal", (props->memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0},
+                     {"allocatedMB", std::round(double(budgets[h].statistics.allocationBytes) / kMB)},
+                     {"blocksMB", std::round(double(budgets[h].statistics.blockBytes) / kMB)}};
+        if (vk->memoryBudget)
+        {
+            heap["usageMB"] = std::round(double(budgets[h].usage) / kMB);
+            heap["budgetMB"] = std::round(double(budgets[h].budget) / kMB);
+        }
+        out.push_back(std::move(heap));
+    }
+    return out;
+}
 } // namespace
 
 fs::path folder() { return paths::userConfigDir() / "perf-traces"; }
@@ -630,7 +658,9 @@ void registerAll(QWidget* mainWindow)
                "to wait for the releaser to finish first. Use types=N to list the N most numerous live objects with virtual functions "
                "by class (shared objects as std::_Ref_count_obj2<T>), to find what holds memory after a scene is replaced. Use "
                "holders=<class text> to follow references back from samples= such objects depth= levels. It names each holder "
-               "(class, static variable or block size), and it stops the whole process while it scans.",
+               "(class, static variable or block size), and it stops the whole process while it scans. gpu lists the GPU memory heaps: "
+               "deviceLocal, allocatedMB (Lila's allocations), blocksMB (the memory blocks holding them) and usageMB and budgetMB "
+               "(the driver's count for this process, when it reports one). Memory of heaps that aren't device local is in commitMB.",
         .flags = {{"heaps", "h", ArgType::Bool, false, "Walk the process heaps."},
                   {"drain", "d", ArgType::Bool, false, "Wait for the background releaser first."},
                   {.name = "types", .shortName = "t", .type = ArgType::Int, .defaultValue = 0, .doc = "List the most numerous live object types.", .min = 0, .max = 1000},
@@ -652,6 +682,7 @@ void registerAll(QWidget* mainWindow)
             out["commitMB"] = std::round(double(pm.commit) / kMB);
             out["workingSetMB"] = std::round(double(pm.workingSet) / kMB);
             out["releasePending"] = release::pending();
+            out["gpu"] = gpuHeaps();
             if (a.get<bool>("heaps", false))
             {
                 const HeapUse h = heapUse();

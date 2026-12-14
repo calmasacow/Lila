@@ -51,6 +51,9 @@ add_test(NAME lila_viewport_extension_python COMMAND lila_viewport_extension_tes
 add_test(NAME lila_python_action_error COMMAND lila_viewport_extension_tests --no-skip "--test-case=a Python action that raises*")
 add_test(NAME lila_extensions_python_nodes COMMAND lila_extensions_tests --no-skip "--test-case=python nodes API*")
 add_test(NAME lila_extensions_python_expressions COMMAND lila_extensions_tests --no-skip "--test-case=python expressions*")
+if(WIN32)
+    add_test(NAME lila_extensions_python_junction COMMAND lila_extensions_tests --no-skip "--test-case=python extension: a folder junctioned*")
+endif()
 add_test(NAME lila_extensions_python_group_reload COMMAND lila_extensions_tests --no-skip "--test-case=python extension: reloading one that rebuilds*")
 add_test(NAME lila_extensions_python_registries COMMAND lila_extensions_tests --no-skip "--test-case=scene extension points from Python*")
 

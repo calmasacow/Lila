@@ -1012,7 +1012,7 @@ json sendVolumeToUnreal(uint64_t modifier, const glm::dmat4& world, const json& 
     if (!features.is_array() || std::find(features.begin(), features.end(), json("landscapeVolume")) == features.end())
     {
         const std::string w = "the LilaLink plugin in Unreal predates terrain volumes, so the landscape has no holes and the pieces keep their imported "
-                              "materials. Rebuild LilaLink from Lila's ue/LilaLink";
+                              "materials. Update it with File > Install LilaLink in Project...";
         log::warn("terrainSendToUnreal: {}", w);
         out["warnings"].push_back(w);
         return out;

@@ -3233,6 +3233,14 @@ image::Image readChannel(NodeId set, const std::string& buffer, const std::strin
     return img;
 }
 
+ChannelState channelState(NodeId set, const std::string& buffer, const std::string& channel, int udim)
+{
+    Layer* l = findLayer({set, buffer});
+    if (!l || !l->sizes.count(udim))
+        return ChannelState::Missing;
+    return l->tiles.contains({channel, udim}) ? ChannelState::Painted : ChannelState::Blank;
+}
+
 std::map<std::string, std::vector<uint8_t>> pageBytes(NodeId set, const std::string& buffer)
 {
     std::map<std::string, std::vector<uint8_t>> out;

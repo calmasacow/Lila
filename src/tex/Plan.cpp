@@ -666,6 +666,68 @@ private:
             if (!changed)
                 break;
         }
+        splitLongPasses();
+    }
+
+    /** The outputs a pass computing r fuses: r and what it reads, up to buffers and constants. */
+    std::vector<Ref> fusedRefs(const Ref& r, bool rootComputed)
+    {
+        std::vector<Ref> out;
+        std::set<std::string> seen;
+        std::vector<Ref> stack{r};
+        while (!stack.empty())
+        {
+            Ref x = stack.back();
+            stack.pop_back();
+            if (x.constant() || !seen.insert(x.key()).second)
+                continue;
+            if (mBuffered.contains(x.key()) && !(rootComputed && x.key() == r.key()))
+                continue;
+            out.push_back(x);
+            for (const Ref& in : mNodes[size_t(x.node)].inputs)
+                stack.push_back(in);
+        }
+        return out;
+    }
+
+    /** Buffers, while a pass fuses more than passNodeBudget outputs, the largest fused part that fits the budget. */
+    void splitLongPasses()
+    {
+        const size_t budget = size_t(std::max(mReq.passNodeBudget, 2));
+        for (bool changed = true; changed;)
+        {
+            changed = false;
+            std::vector<Ref> roots;
+            for (auto& [k, r] : mBufferRefs)
+                roots.push_back(r);
+            for (const Root& r : mRoots)
+                roots.push_back(r.ref);
+            for (const Ref& root : roots)
+            {
+                if (root.constant())
+                    continue;
+                const std::vector<Ref> fused = fusedRefs(root, true);
+                if (fused.size() <= budget)
+                    continue;
+                Ref best;
+                size_t bestSize = 0;
+                for (const Ref& r : fused)
+                {
+                    if (r.key() == root.key() || r.type == PortType::Material)
+                        continue;
+                    const size_t n = fusedRefs(r, false).size();
+                    if (n <= budget && n > bestSize)
+                    {
+                        best = r;
+                        bestSize = n;
+                    }
+                }
+                if (best.node < 0)
+                    continue;
+                buffer(best, "pass length");
+                changed = true;
+            }
+        }
     }
 
     /** The paint buffers an output's texels come from. */

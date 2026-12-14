@@ -1104,7 +1104,7 @@ void registerCommands(ext::Context& ctx)
             {
                 const json features = link::Link::get().status().value("features", json::array());
                 if (!features.is_array() || std::ranges::find(features, json("ivyMaterials")) == features.end())
-                    warnings.push_back("the LilaLink plugin in this editor is too old for ivy materials. Rebuild it from Lila's ue/LilaLink, "
+                    warnings.push_back("the LilaLink plugin in this editor is too old for ivy materials. Update it with File > Install LilaLink in Project..., "
                                        "or send with material='none'");
                 else
                 {

@@ -1,3 +1,5 @@
+#include "link/UnrealLink.h"
+#include "ui/FileDialog.h"
 #include "ui/MainWindowDetail.h"
 #include "core/Paths.h"
 #include "ui/ViewportHeaderConfig.h"
@@ -16,6 +18,7 @@
 #include "ui/ReferenceWindow.h"
 #include "ui/IssueReport.h"
 #include "ui/SupportBundle.h"
+#include "ui/UnrealSetup.h"
 #include "ui/Updater.h"
 #include "ui/ViewportToast.h"
 #include "ui/PanelFilter.h"
@@ -146,6 +149,20 @@ void MainWindow::registerActions()
                   "unrealExpressionRig(\"Char\")"});
     actions::add({"unreal.connect", "Connect to Unreal", "Unreal", [this] { run("unrealConnect"); }, nullptr,
                   "Connects to an Unreal Editor running the LilaLink plugin.", "unrealConnect()"});
+    unrealSetup::registerActions(this);
+    actions::add({.id = "unreal.addProject",
+                  .label = "Add Unreal Project...",
+                  .category = "Unreal",
+                  .run =
+                      [this] {
+                          const QString dir = fileDialog::getExistingDirectory(this, "Unreal Project Folder");
+                          if (!dir.isEmpty())
+                              link::addConfiguredProject(dir.toStdString());
+                      },
+                  .doc = "Adds an Unreal project folder to the ones Connect to Unreal looks in, for an editor it doesn't find on its "
+                         "own. The list is in Preferences > Unreal > Projects.",
+                  .python = "lila.prefs.set(\"unreal\", \"/projects\", [\"D:/Game\"])",
+                  .keywords = {"lilalink", "project", "connect", "unreal"}});
     for (const char* view : {"persp", "top", "front", "right", "left", "back", "bottom"})
     {
         std::string label = std::string(1, char(std::toupper(view[0]))) + (view + 1) + " View";

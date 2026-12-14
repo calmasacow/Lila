@@ -174,6 +174,11 @@ struct QuadRemeshOptions
     /** -1 off, 0/1/2 for a mirror plane through the origin across x/y/z: the result is exactly symmetric. */
     int symmetryAxis = -1;
     /**
+     * Pick the mirror plane: the axis the mesh is symmetric across through its origin (x first), or none, when it is
+     * remeshed whole with a note. symmetryAxis is then ignored.
+     */
+    bool autoSymmetry = false;
+    /**
      * With symmetry, how far the faces beside the middle edge loop leave the source to fill a groove along
      * it (a sternum, a spine), which otherwise dents every row that crosses: 0 stays on the source.
      */
@@ -270,6 +275,8 @@ struct QuadRemeshResult
     int defects = 0;
     /** Where the result departs from what was asked and why, such as a face count kept outside countTolerance. */
     std::vector<std::string> notes;
+    /** The axis the result was mirrored across, -1 when it wasn't. */
+    int symmetryAxis = -1;
     std::string error;
     bool ok() const { return error.empty(); }
 };

@@ -1428,8 +1428,8 @@ void registerCommands(ext::Context& ctx)
             {
                 const json features = link::Link::get().status().value("features", json::array());
                 if (!features.is_array() || std::ranges::find(features, json("masonryMaterials")) == features.end())
-                    throw CommandError("masonryShip: the LilaLink plugin in this editor is too old for masonry materials. Rebuild it from "
-                                       "Lila's ue/LilaLink, or send with material='none'");
+                    throw CommandError("masonryShip: the LilaLink plugin in this editor is too old for masonry materials. Update it with "
+                                       "File > Install LilaLink in Project..., or send with material='none'");
                 const std::string texFolder = plan["folder"].get<std::string>() + "/Textures";
                 const json stone = link::materialInputs(g, kStoneSlot), mortar = link::materialInputs(g, kMortarSlot);
                 double height = 0.0;
@@ -1479,7 +1479,7 @@ void registerCommands(ext::Context& ctx)
             lighting.stoneLighting = a.get<bool>("stoneLighting", false);
             if (const json features = link::Link::get().status().value("features", json::array());
                 !features.is_array() || std::ranges::find(features, json("lumenSettings")) == features.end())
-                stats["lumenUnset"] = "this LilaLink sets no Lumen cards or stone lighting. Rebuild the plugin from Lila's ue/LilaLink";
+                stats["lumenUnset"] = "this LilaLink sets no Lumen cards or stone lighting. Update it with File > Install LilaLink in Project...";
             if (a.get<bool>("wait", false))
             {
                 stats["unreal"] = sendPlan(plan, files, stale, materials, baked, materialRequest, nanite, lighting);
@@ -1888,7 +1888,7 @@ void registerCommands(ext::Context& ctx)
             }
             if (const json features = link::Link::get().status().value("features", json::array());
                 !features.is_array() || std::ranges::find(features, json("lumenSettings")) == features.end())
-                out["lumenUnset"] = "this LilaLink sets no Lumen cards. Rebuild the plugin from Lila's ue/LilaLink";
+                out["lumenUnset"] = "this LilaLink sets no Lumen cards. Update it with File > Install LilaLink in Project...";
             json materials = json::array();
             for (const char* slot : {kStoneSlot, kMortarSlot, kPlasterSlot})
                 materials.push_back(link::materialInputs(g, slot));

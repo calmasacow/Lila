@@ -72,7 +72,18 @@ def differences(a, b, at=""):
         for k in {**a, **b}:
             out += [f"{at}/{k}: only in one"] if (k in a) != (k in b) else differences(a[k], b[k], f"{at}/{k}")
         return out
-    return [] if a == b else [f"{at}: {str(a)[:200]} != {str(b)[:200]}"]
+    return [] if same(a, b) else [f"{at}: {str(a)[:200]} != {str(b)[:200]}"]
+
+
+def same(a, b):
+    """Equal, with floats a different but equivalent sum of the same terms may round apart allowed for."""
+    if isinstance(a, float) and isinstance(b, float):
+        return abs(a - b) <= 1e-9 * max(1.0, abs(a), abs(b))
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)) and type(a) is type(b):
+        return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
+    return a == b
 
 
 def compare(code, setup=""):

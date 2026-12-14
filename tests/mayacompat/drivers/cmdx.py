@@ -60,7 +60,8 @@ def own_tests(root):
     sys.modules["nose"], sys.modules["nose.tools"] = nose, tools
     import tests
 
-    kit.functions(tests)
+    # Its tests count frames at Maya's default rate, which a studio's Lila preferences would set.
+    kit.functions(tests, fresh=lambda: cmds.currentUnit(time="film"))
 
 
 STEPS = [imports, dag, connections, own_tests]

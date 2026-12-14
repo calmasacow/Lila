@@ -16,6 +16,7 @@ remark("Maya's windows are addressed by path names and laid out its own way. Reb
     "picture", "canvas", "control", "layout", "windowPref", "lsUI", "objectTypeUI", "setFocus", "renameUI", "menuBarLayout", "textFieldButtonGrp"))
 remark("Maya's menus and shelves are addressed by path names. Lila's are made with lila.ui.add_menu_item and add_shelf", *known(
     "menuItem", "menu", "popupMenu", "shelfButton", "shelfLayout", "saveAllShelves", "shelfTabLayout"))
+remark("Lila's undo and redo raise when nothing is left or a chunk is open, where Maya warns or reverts the chunk", *known("undo", "redo"))
 remark("Lila has no message box of its own. Use PySide6's QMessageBox or QInputDialog", *known("confirmDialog", "promptDialog", "layoutDialog"))
 remark("Lila has no file dialog of its own. Use PySide6's QFileDialog", *known("fileDialog2", "fileDialog"))
 remark("Lila's panels are docks, found through lila.ui", *known("workspaceControl", "dockControl", "getPanel", "modelPanel", "modelEditor", "outlinerPanel", "outlinerEditor",

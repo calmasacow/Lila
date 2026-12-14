@@ -44,6 +44,10 @@ struct AttrInfo
     json def;
     /** The node holding the value when it isn't the object itself (a blendShape weight lives on its target). */
     NodeId holder = kNoNode;
+    /** For a skinCluster's per-influence multis (matrix, bindPreMatrix, lockWeights): the attr on the influence node. */
+    int influenceAttr = -1;
+    /** For a skinCluster's weightList[v].weights: the vertex v. */
+    int outer = -1;
     std::vector<std::string> enumNames;
 };
 
@@ -60,6 +64,12 @@ struct Plug
 
 /** A reference a Link attribute holds: the node, and which of its plugs the script connected. Kind "mayaLink". */
 struct LinkData;
+
+/** Whether an object is a skinCluster, and whether a plug is its weightList[v].weights[i]. */
+bool isSkinCluster(const Obj& o);
+bool isSkinWeights(const Plug& p);
+/** The vertices of a skinCluster's weightList, or the influences with weight at weightList[v].weights. */
+std::vector<int> skinWeightIndices(const Plug& p);
 
 std::vector<AttrInfo> attrsOf(const Obj& o);
 std::optional<AttrInfo> findAttr(const Obj& o, std::string_view name);
@@ -80,6 +90,8 @@ std::string connectPlugs(const Plug& src, const Plug& dst, bool force);
 /** False when they weren't connected. */
 bool disconnectPlugs(const Plug& src, const Plug& dst);
 std::optional<Plug> sourceOf(const Plug& p);
+/** Whether a channel driven from src still takes a set value until the time changes: src is a time-driven animation curve. */
+bool posable(const Obj& src);
 std::vector<Plug> destinationsOf(const Plug& p);
 
 struct Connection

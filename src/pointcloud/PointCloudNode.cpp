@@ -526,7 +526,7 @@ void registerCommands()
                 throw CommandError("not connected to Unreal");
             const json features = link::Link::get().status().value("features", json::array());
             if (std::ranges::find(features, json("pointClouds")) == features.end())
-                throw CommandError("unrealSendPointCloud: the LilaLink plugin predates point clouds. Rebuild it from Lila's ue/LilaLink");
+                throw CommandError("unrealSendPointCloud: the LilaLink plugin predates point clouds. Update it with File > Install LilaLink in Project...");
             json out;
             if (json geo = scene::georef::exportJson(); !geo.is_null())
                 out["georeference"] = client->call("setGeoreference", geo, link::placementTimeoutMs(0)).result;

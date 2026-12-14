@@ -79,6 +79,14 @@ void bindMel(nb::module_& r)
     r.def(
         "mel_eval", [](const std::string& source, const std::string& filename) { return toPython(mel::eval(source, filename)); }, nb::arg("source"),
         nb::arg("filename") = "");
+    r.def(
+        "mel_eval_typed",
+        [](const std::string& source) {
+            std::string type;
+            nb::object value = toPython(mel::evalTyped(source, type));
+            return nb::make_tuple(value, type);
+        },
+        nb::arg("source"), "Runs MEL and gives (value, its MEL type).");
     r.def("mel_source", [](const std::string& path) { return toPython(mel::sourceFile(paths::fromUtf8(path))); }, nb::arg("path"));
     r.def(
         "mel_parse", [](const std::string& source, const std::string& filename) { return toPython(mel::dump(source, filename)); }, nb::arg("source"),

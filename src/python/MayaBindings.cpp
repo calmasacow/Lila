@@ -1,4 +1,5 @@
 #include "mayacompat/MayaCompat.h"
+#include "scene/Graph.h"
 #include "python/Convert.h"
 #include "python/Python.h"
 
@@ -115,6 +116,7 @@ void bindMaya(nb::module_& m)
         return mayaPy(mayacompat::execute(name, toJson(args), toJson(flags)));
     });
     r.def("has", [](const std::string& name) { return mayacompat::find(name) != nullptr; });
+    r.def("edit_version", [] { return lila::scene::Graph::current().editVersion(); });
     r.def("commands", [] {
         nb::dict out;
         for (const mayacompat::Command* c : mayacompat::all())
@@ -131,6 +133,15 @@ void bindMaya(nb::module_& m)
     r.def("clear_logs", [] {
         mayacompat::unsupportedLog().clear();
         mayacompat::callLog().clear();
+    });
+    r.def("record_time_change", [](double from, double to) { mayacompat::recordTimeChange(from, to); });
+    r.def("set_current_namespace", [](const std::string& ns) { mayacompat::setCurrentNamespace(ns); });
+    r.def("begin_call", [] { mayacompat::beginCall(); });
+    r.def("end_call", [] {
+        nb::list out;
+        for (const auto& [from, to] : mayacompat::endCall())
+            out.append(nb::make_tuple(from, to));
+        return out;
     });
     r.def("note_unsupported", [](const std::string& what) { ++mayacompat::unsupportedLog()[what]; });
     r.def(

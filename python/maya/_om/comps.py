@@ -231,13 +231,20 @@ class MFnGeometryFilter(MFnDependencyNode):
     def numOutputConnections(self):
         return len(self._geometry())
 
+    def _shape_at(self, i):
+        shapes = self._geometry()
+        if not 0 <= i < len(shapes):
+            raise IndexError("(kInvalidParameter): Argument is out of range")
+        return shapes[i]
+
     def outputShapeAtIndex(self, i):
-        return make_object(self._ns, self._geometry()[i])
+        return make_object(self._ns, self._shape_at(i))
 
     def inputShapeAtIndex(self, i):
-        return make_object(self._ns, self._geometry()[i])
+        return make_object(self._ns, self._shape_at(i))
 
     def indexForOutputConnection(self, i):
+        self._shape_at(i)
         return i
 
     def indexForOutputShape(self, obj):
@@ -248,7 +255,7 @@ class MFnGeometryFilter(MFnDependencyNode):
         raise RuntimeError("(kInvalidParameter): The deformer does not drive that shape")
 
     def getPathAtIndex(self, i):
-        return dag_path(self._ns, self._geometry()[i].name(True))
+        return dag_path(self._ns, self._shape_at(i).name(True))
 
     @property
     def envelope(self):

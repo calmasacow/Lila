@@ -121,6 +121,19 @@ LILA_UI_API void adopt(scene::NodeId set, const std::string& buffer, const tex::
 
 /** A channel tile as RGBA floats (rows top first), zero where nothing is painted; empty when the buffer has none. */
 LILA_UI_API image::Image readChannel(scene::NodeId set, const std::string& buffer, const std::string& channel, int udim = 1001);
+/** What readChannel would give: nothing (no buffer at that tile), zeros everywhere (the channel isn't painted), or paint. */
+enum class ChannelState
+{
+    Missing,
+    Blank,
+    Painted,
+};
+LILA_UI_API ChannelState channelState(scene::NodeId set, const std::string& buffer, const std::string& channel, int udim = 1001);
+/**
+ * A buffer channel ("paint/<buffer>/<channel>") for texture exports, synced first. Buffers with the same strokes and
+ * baseline (duplicated layers) share one image while it is held; a channel never painted is one texel. Null for other names.
+ */
+LILA_UI_API std::shared_ptr<const image::Image> exportImage(scene::Node& set, const std::string& name, int udim = 1001);
 /** Every allocated page's texels by "channel/udim/page", for bitwise comparisons. */
 LILA_UI_API std::map<std::string, std::vector<uint8_t>> pageBytes(scene::NodeId set, const std::string& buffer);
 /** {width, height, pages, channels: {channel: {udim: pages}}, strokes applied, live}. */

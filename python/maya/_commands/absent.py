@@ -10,8 +10,6 @@ tangentConstraint
 pointOnPolyConstraint
 normalConstraint
 geometryConstraint
-help
-timeControl
 EnterEditModePress
 EnterEditModeRelease
 """.split()

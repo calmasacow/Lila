@@ -10,6 +10,7 @@
 #include "core/PrefStore.h"
 #include "core/TextMatch.h"
 #include "io/FileTypes.h"
+#include "link/UnrealLink.h"
 #include "io/SceneTemplate.h"
 #include "io/UndoRecord.h"
 #include "scene/Anim.h"
@@ -64,6 +65,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
@@ -548,6 +550,47 @@ void text(Page& p, const char* label, const char* key, const std::string& fallba
         PrefStore::get().set(file, k, fallback);
     }, fallback.empty() ? "empty" : QString::fromStdString(fallback), e);
     addRow(p, name, row, k, fallback);
+}
+
+/** The Unreal project folders Connect to Unreal looks in for a running editor's port file, with Add and Remove. */
+void unrealProjects(Page& p)
+{
+    auto* box = new QWidget;
+    auto* v = new QVBoxLayout(box);
+    v->setContentsMargins(0, 0, 0, 0);
+    auto* list = new QListWidget;
+    list->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    list->setMaximumHeight(110);
+    list->setToolTip("Folders of Unreal projects to look for a running editor in. Editors on the default ports are found "
+                     "without being listed.");
+    auto refill = [list] {
+        list->clear();
+        for (const std::filesystem::path& dir : link::configuredProjects())
+            list->addItem(QString::fromStdString(dir.generic_string()));
+    };
+    refill();
+    auto* buttons = new QHBoxLayout;
+    auto* add = new QPushButton("Add...");
+    auto* remove = new QPushButton("Remove");
+    buttons->addWidget(add);
+    buttons->addWidget(remove);
+    buttons->addStretch(1);
+    v->addWidget(list);
+    v->addLayout(buttons);
+    QObject::connect(add, &QPushButton::clicked, list, [list, refill] {
+        const QString dir = ui::fileDialog::getExistingDirectory(list, "Unreal Project Folder");
+        if (!dir.isEmpty() && link::addConfiguredProject(dir.toStdString()))
+            refill();
+    });
+    QObject::connect(remove, &QPushButton::clicked, list, [list, refill] {
+        json kept = json::array();
+        for (int i = 0; i < list->count(); ++i)
+            if (!list->item(i)->isSelected())
+                kept.push_back(list->item(i)->text().toStdString());
+        PrefStore::get().set(link::kUnrealPrefFile, "/projects", kept);
+        refill();
+    });
+    addWideRow(p, "Projects", box, "/projects");
 }
 
 /** Shows the page's last row only while shown() holds (and its section is open), checked whenever the page's prefs change. */
@@ -1248,6 +1291,8 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         sectionHeader(unreal, "Sync");
         toggleField(unreal, "Sync mapped assets on save", "/autoSync", true);
         text(unreal, "Export cache folder", "/cacheDir", "");
+        sectionHeader(unreal, "Projects");
+        unrealProjects(unreal);
         sectionHeader(unreal, "Skeletal Meshes");
         choiceField(unreal, "Character faces", "/facing", {{"+X (as modelled)", "x"}, {"+Y (Epic mannequin)", "y"}}, "x");
     });

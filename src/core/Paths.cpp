@@ -148,6 +148,12 @@ fs::path pythonDir()
     static const fs::path dir = findDataDir("python");
     return dir;
 }
+
+fs::path ueDir()
+{
+    static const fs::path dir = findDataDir("ue");
+    return dir;
+}
 fs::path fromUtf8(std::string_view utf8)
 {
     return fs::path(std::u8string(utf8.begin(), utf8.end()));

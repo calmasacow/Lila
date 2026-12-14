@@ -334,6 +334,8 @@ template <class X> X patched(const X& x, const json& props, const char* cmd)
     }
 }
 
+bool ownPaint(Layer& l, const paint::PaintData& from, paint::PaintData& into);
+
 json applySmart(const Args& a)
 {
     Session s = open(a, "texApplySmartMaterial");
@@ -377,6 +379,10 @@ json applySmart(const Args& a)
             l.name = a.get<std::string>("name");
         else if (l.name.empty())
             l.name = sm.name;
+        const paint::PaintPtr current = paint::readPaint(*s.set);
+        auto data = std::make_shared<paint::PaintData>(*current);
+        if (ownPaint(l, *current, *data))
+            paint::writePaint(scene(), *s.set, data);
         out["layer"] = l.id;
         insertLayer(s, std::move(l), a);
     }
@@ -509,6 +515,64 @@ void renamePaint(Layer& l, const std::map<std::string, std::string>& ids)
         renamePaint(c, ids);
 }
 
+/** The buffer a paint reference ("external:paint/<id>/<channel>" or without the prefix) reads; empty for anything else. */
+std::string paintBufferOf(std::string ref)
+{
+    constexpr std::string_view kPrefix = "external:";
+    if (ref.starts_with(kPrefix))
+        ref = ref.substr(kPrefix.size());
+    std::string buffer, channel;
+    return paint::parseExternalName(ref, &buffer, &channel) ? buffer : std::string();
+}
+
+/**
+ * Gives a new layer (and its children) buffers of its own: a copy in into of each buffer from it reads, under the name a
+ * stroke on the layer paints (its id for a paint layer's channels, sel_<id> for a selection mask), and points the
+ * references there. A layer reading another's buffers would otherwise drop that paint at its first stroke. True when
+ * into changed.
+ */
+bool ownPaint(Layer& l, const paint::PaintData& from, paint::PaintData& into)
+{
+    bool changed = false;
+    std::map<std::string, std::string> ids;
+    auto claim = [&](const std::string& src, std::string wanted) {
+        if (src.empty() || ids.contains(src))
+            return;
+        if (wanted.empty() || std::ranges::any_of(ids, [&](const auto& p) { return p.second == wanted; }))
+            wanted = into.uniqueId();
+        ids[src] = wanted;
+    };
+    if (l.kind == LayerKind::Paint && l.paint.is_object())
+        for (const auto& [k, v] : l.paint.items())
+            if (v.is_string())
+                if (const std::string src = paintBufferOf(v.get<std::string>()); src != l.id)
+                    claim(src, l.id);
+    for (const Mask& m : l.masks)
+        if (const std::string src = paintBufferOf(m.image); src != l.id && src != "sel_" + l.id)
+            claim(src, src.starts_with("sel_") ? "sel_" + l.id : std::string());
+    // What a removed layer left under the name goes: the new layer shows only the paint it was made with.
+    for (const auto& [src, dst] : ids)
+        if (const paint::Buffer* b = from.buffer(src))
+        {
+            paint::Buffer copy = *b;
+            into.buffers[dst] = std::move(copy);
+            changed = true;
+        }
+        else
+            changed = into.buffers.erase(dst) > 0 || changed;
+    if (!ids.empty())
+    {
+        Layer own = l;
+        own.children.clear();
+        renamePaint(own, ids);
+        own.children = std::move(l.children);
+        l = std::move(own);
+    }
+    for (Layer& c : l.children)
+        changed = ownPaint(c, from, into) || changed;
+    return changed;
+}
+
 /** Packed binary arrays as plain number arrays: text can't hold binary, and the readers take either form. */
 void unpackArrays(json& j)
 {
@@ -564,32 +628,25 @@ json pasteLayers(const Args& a)
     }
     if (clip.value("format", std::string()) != "lilaLayers")
         throw CommandError("texPasteLayers: the text isn't copied layers (texCopyLayers makes them)");
-    // Paint buffers come along under fresh ids, so the pasted layers paint independently of their originals.
+    // Paint buffers come along under the pasted layers' own ids, so they paint independently of their originals.
     const scene::DataPtr pd = paint::PaintData::fromJson(clip.value("paint", json::object()));
     const auto* pasted = dynamic_cast<const paint::PaintData*>(pd.get());
     auto data = std::make_shared<paint::PaintData>(*paint::readPaint(*s.set));
-    std::map<std::string, std::string> renamed;
+    bool painted = false;
     if (pasted)
-    {
-        for (const auto& [id, buf] : pasted->buffers)
-        {
-            const std::string fresh = data->uniqueId();
-            data->buffers[fresh] = buf;
-            renamed[id] = fresh;
-        }
         for (const auto& [k, img] : pasted->images)
             data->images[k] = img;
-    }
     json out = json::array();
     const json layers = clip.value("layers", json::array());
     for (const json& lj : layers)
     {
         Layer l = instantiateLayer(lj, s.stack());
-        renamePaint(l, renamed);
+        if (pasted)
+            painted = ownPaint(l, *pasted, *data) || painted;
         out.push_back(l.id);
         insertLayer(s, std::move(l), a);
     }
-    if (!renamed.empty())
+    if (painted)
         paint::writePaint(scene(), *s.set, data);
     json r = {{"layers", out}};
     r["warnings"] = s.commit();

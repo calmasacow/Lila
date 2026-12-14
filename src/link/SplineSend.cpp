@@ -105,7 +105,7 @@ std::shared_ptr<RpcClient> requireClientFor(const char* cmd)
         throw CommandError(std::string(cmd) + ": not connected to Unreal");
     json features = Link::get().status().value("features", json::array());
     if (!features.is_array() || std::ranges::find(features, json(kSplineFeature)) == features.end())
-        throw CommandError(std::string(cmd) + ": the LilaLink plugin in Unreal predates splines. Rebuild it from Lila's ue/LilaLink");
+        throw CommandError(std::string(cmd) + ": the LilaLink plugin in Unreal predates splines. Update it with File > Install LilaLink in Project...");
     return c;
 }
 

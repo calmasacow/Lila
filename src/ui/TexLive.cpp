@@ -165,6 +165,7 @@ int gPaintListener = 0;
 int gPrefListener = 0;
 events::SubscriptionId gShutdownSub = 0;
 events::SubscriptionId gTimeSub = 0;
+std::vector<events::SubscriptionId> gSceneSubs;
 
 // Worker.
 std::mutex gJobMutex;
@@ -1645,7 +1646,7 @@ void install()
         ops::registerCommand({
             .name = "texLiveStatus",
             .doc = "The viewport's live texture sets. Each gives its material, warm-ups compiled ahead, tiles, the last error and evaluation levels "
-                   "(size, idle, plans, passes, compiles, GPU milliseconds). The idle value is whether every set has finished its latest edit. The stroke value is how long the last live paint stroke's "
+                   "(size, idle, plans, passes, compiles, GPU milliseconds, arenaBytes: the GPU buffer holding its passes' images). The idle value is whether every set has finished its latest edit. The stroke value is how long the last live paint stroke's "
                    "dabs took to reach the screen: batches, medianMs, p95Ms, maxMs.",
             .undoable = false,
             .run = [](const Args&) -> nlohmann::json {
@@ -1664,6 +1665,8 @@ void install()
         for (auto& s : sets)
             replan(*s);
     });
+    for (events::Event e : {events::Event::SceneNew, events::Event::SceneOpened})
+        gSceneSubs.push_back(events::subscribe(e, [](const events::EventData&) { render::texgpu::releaseCompiled(); }));
     // A new height copy size rebuilds the copies made at the old one.
     gPrefListener = PrefStore::get().onChanged([](const std::string& file) {
         if (file != "general")
@@ -1802,6 +1805,8 @@ void shutdown()
     PrefStore::get().removeOnChanged(gPrefListener);
     events::unsubscribe(gShutdownSub);
     events::unsubscribe(gTimeSub);
+    for (events::SubscriptionId id : std::exchange(gSceneSubs, {}))
+        events::unsubscribe(id);
     {
         std::scoped_lock lock(gJobMutex);
         gJobQuit = true;
@@ -1912,6 +1917,7 @@ json status()
                                   {"texelsLoaded", st.texelsLoaded},
                                   {"texelsComputed", st.texelsComputed},
                                   {"texelsStored", st.texelsStored},
+                                  {"arenaBytes", st.arenaBytes},
                                   {"pages", {{"made", ps.pages}, {"live", ps.live}, {"stale", ps.stale}, {"msPerPage", ps.msPerPage}, {"msPerLivePage", ps.msPerLivePage}}}});
             }
             for (size_t l = t->paged() ? t->levels.size() : 0; l < t->levels.size(); ++l)
@@ -1934,7 +1940,8 @@ json status()
                                   {"gpuMs", st.gpuMs},
                                   {"texelsLoaded", st.texelsLoaded},
                                   {"texelsComputed", st.texelsComputed},
-                                  {"texelsStored", st.texelsStored}});
+                                  {"texelsStored", st.texelsStored},
+                                  {"arenaBytes", st.arenaBytes}});
             }
             tiles.push_back({{"udim", t->udim}, {"levels", levels}});
         }

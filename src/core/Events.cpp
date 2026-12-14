@@ -62,6 +62,8 @@ constexpr const char* kNames[] = {
     "appIdle",
     "startupComplete",
     "shutdown",
+    "workspaceChanged",
+    "prefChanged",
 };
 static_assert(std::size(kNames) == size_t(Event::Count));
 } // namespace

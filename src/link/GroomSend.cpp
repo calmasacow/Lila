@@ -94,7 +94,7 @@ void registerGroomSendCommands()
                 throw CommandError("unrealSendGroom: not connected to Unreal");
             const json features = Link::get().status().value("features", json::array());
             if (!features.is_array() || std::ranges::find(features, json("groom")) == features.end())
-                throw CommandError("unrealSendGroom: the LilaLink plugin in this editor is too old for importGroom. Rebuild it from Lila's ue/LilaLink");
+                throw CommandError("unrealSendGroom: the LilaLink plugin in this editor is too old for importGroom. Update it with File > Install LilaLink in Project...");
 
             const fs::path dir = fs::temp_directory_path() / "lila_link_grooms";
             fs::create_directories(dir);

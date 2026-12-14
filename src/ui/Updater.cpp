@@ -42,6 +42,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <shellapi.h>
 #include <tlhelp32.h>
 #endif
 
@@ -1077,6 +1078,40 @@ bool confirmQuit(QWidget* window)
     return false;
 }
 
+/** Whether this user can write into Lila's folder; the installer needs UAC when it can't. */
+bool installDirWritable()
+{
+    QFile f(QDir(QString::fromStdWString(paths::executableDir().wstring())).filePath(".lila-write-probe"));
+    if (!f.open(QIODevice::WriteOnly))
+        return false;
+    f.close();
+    f.remove();
+    return true;
+}
+
+#ifdef _WIN32
+/** Starts the installer through UAC. False when it couldn't start, including when the prompt was declined. */
+bool startElevated(const QString& file, const QStringList& args)
+{
+    QStringList quoted;
+    for (const QString& a : args)
+        quoted << (a.contains(' ') ? QString("\"%1\"").arg(a) : a);
+    const std::wstring exe = QDir::toNativeSeparators(file).toStdWString();
+    const std::wstring params = quoted.join(' ').toStdWString();
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOASYNC;
+    info.lpVerb = L"runas";
+    info.lpFile = exe.c_str();
+    info.lpParameters = params.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    if (ShellExecuteExW(&info))
+        return true;
+    log::warn("the update installer wasn't started with admin rights (error {})", GetLastError());
+    return false;
+}
+#endif
+
 void installPendingOnExit()
 {
     gStopChecks = true;
@@ -1106,6 +1141,21 @@ void installPendingOnExit()
                            QString("/WAITPID=%1").arg(QApplication::applicationPid()),
                            QString("/LOG=%1").arg(QDir::toNativeSeparators(installerLogPath()))};
     log::info("running update installer {} {}", file.toStdString(), args.join(' ').toStdString());
+#ifdef _WIN32
+    // A per-user install can sit in Program Files (its setup was run as admin), so /CURRENTUSER alone never asks for UAC.
+    if (!installDirWritable())
+    {
+        if (!startElevated(file, args))
+        {
+            PrefStore::get().remove("general", kAttemptedPref);
+            PrefStore::get().set("general", kInstallProblemPref,
+                                 std::string("The update didn't install because Lila's folder needs admin rights and the "
+                                             "Windows prompt for them was declined. It tries again when Lila closes."));
+            PrefStore::get().flush();
+        }
+        return;
+    }
+#endif
     if (!QProcess::startDetached(file, args))
         log::warn("the update installer couldn't be started: {}", file.toStdString());
 }

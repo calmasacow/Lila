@@ -107,7 +107,7 @@ uint64_t fileStamp(const fs::path& p)
 
 struct External
 {
-    image::Image image;
+    std::shared_ptr<const image::Image> image;
     uint64_t hash = 0;
 };
 
@@ -115,29 +115,34 @@ struct External
 std::map<std::string, External> gatherExternals(scene::Node& set, const SetSettings& s, const Plan& plan, int udim)
 {
     std::map<std::string, External> out;
+    std::map<const image::Image*, uint64_t> hashes;
     for (const BufferDesc& b : plan.buffers)
     {
         if (b.kind != BufferKind::External || out.contains(b.name))
             continue;
         External e;
         if (externalSource())
-            if (image::Image img = externalSource()(set, b.name, udim); img.width > 0)
+            if (std::shared_ptr<const image::Image> img = externalSource()(set, b.name, udim); img && img->width > 0)
             {
-                e.hash = mixBytes(mix(1, b.name), img.rgba.data(), img.rgba.size() * sizeof(float));
+                // Buffers sharing an image share its hash too, computed once.
+                auto known = hashes.find(img.get());
+                if (known == hashes.end())
+                    known = hashes.emplace(img.get(), mixBytes(1, img->rgba.data(), img->rgba.size() * sizeof(float))).first;
+                e.hash = mix(mix(1, b.name), known->second);
                 e.image = std::move(img);
             }
-        if (e.image.width <= 0)
+        if (!e.image)
             if (image::Image img = readLiveMeshMap(s.bakeProject, b.name, udim); img.width > 0)
             {
                 e.hash = mixBytes(mix(3, b.name), img.rgba.data(), img.rgba.size() * sizeof(float));
-                e.image = std::move(img);
+                e.image = std::make_shared<const image::Image>(std::move(img));
             }
-        if (e.image.width <= 0)
+        if (!e.image)
             if (const fs::path file = bakedMapFile(scene::Graph::current(), s.bakeProject, bakeMapName(b.name), udim); !file.empty())
                 if (image::Image img = image::read(file); img.width > 0)
                 {
                     e.hash = mix(mix(2, paths::toUtf8(file)), fileStamp(file));
-                    e.image = std::move(img);
+                    e.image = std::make_shared<const image::Image>(std::move(img));
                 }
         out.emplace(b.name, std::move(e));
     }
@@ -152,7 +157,7 @@ EvalOptions evalOptionsFor(const std::map<std::string, External>& externals, con
     opts.uvOffset[1] = float(v);
     for (const BufferDesc& b : plan.buffers)
         if (b.kind == BufferKind::External)
-            if (auto it = externals.find(b.name); it != externals.end() && it->second.image.width > 0)
+            if (auto it = externals.find(b.name); it != externals.end() && it->second.image)
                 opts.externals[b.name] = it->second.image;
     return opts;
 }

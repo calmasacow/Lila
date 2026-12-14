@@ -51,7 +51,9 @@ class MFnBase(Api):
         return self
 
     def object(self):
-        return null(self._ns) if self._obj is None else make_object(self._ns, self._obj._p)
+        if self._obj is None:
+            return null(self._ns)
+        return make_object(self._ns, (self._obj.node() if isinstance(self._obj, MDagPath) else self._obj)._p)
 
 
 class MFnDependencyNode(MFnBase):

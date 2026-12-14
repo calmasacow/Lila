@@ -1946,7 +1946,7 @@ void registerZoneCommands(ext::Context& ctx)
             std::shared_ptr<link::RpcClient> client = link::Link::get().client();
             const json features = link::Link::get().status().value("features", json::array());
             if (!client || !features.is_array() || std::find(features.begin(), features.end(), json("zones")) == features.end())
-                throw CommandError(std::string(cmd) + ": the LilaLink plugin in Unreal predates zones. Rebuild it from Lila's ue/LilaLink");
+                throw CommandError(std::string(cmd) + ": the LilaLink plugin in Unreal predates zones. Update it with File > Install LilaLink in Project...");
             link::RpcResult res = client->call("setZones", params, int(std::clamp(a.get<double>("timeout", 120.0), 1.0, 3600.0) * 1000.0));
             if (!res.ok)
                 throw CommandError(std::string(cmd) + ": " + res.error);

@@ -69,7 +69,11 @@ void setVec(NodeId id, int attr, const glm::dvec3& v)
         if (now[c] != v[c])
         {
             const PlugRef p{id, attr, c};
-            if (g.isLocked(p) || g.source(p) || g.source({id, attr}))
+            const auto driven = [&](const PlugRef& q) {
+                const std::optional<PlugRef> s = g.source(q);
+                return s && !posable({s->node, false});
+            };
+            if (g.isLocked(p) || driven(p) || driven({id, attr}))
                 throw CommandError(std::format("The attribute '{}' is locked or connected and cannot be modified.", g.plugName(p)));
             g.setValue(p, v[c]);
         }
@@ -256,7 +260,7 @@ void setPositions(const Points& p, const std::vector<glm::dvec3>& to)
     const scene::MeshPtr now = std::get<scene::MeshPtr>(g.value(base));
     if (!now)
         throw CommandError(std::format("{} has no mesh", g.path(p.node)));
-    auto edited = std::make_shared<geo::Mesh>(*now);
+    auto edited = std::make_shared<geo::Mesh>(*now, geo::Mesh::Share{});
     const std::span<glm::dvec3> points = edited->positions();
     for (size_t i = 0; i < p.ids.size(); ++i)
         if (edited->pointValid(geo::Index(p.ids[i])))
@@ -520,14 +524,38 @@ struct Args
 {
     std::vector<double> numbers;
     std::vector<std::string> names;
+    /** Per number: 'l' when it was given with a length unit, 'a' with an angle unit, 0 plain. */
+    std::vector<char> units;
 };
+
+/** "1in" or "10deg" in centimetres or degrees, with 'l' or 'a'; nullopt when the text is no number with a unit. */
+std::optional<std::pair<double, char>> withUnit(const std::string& s)
+{
+    char* end = nullptr;
+    const double d = std::strtod(s.c_str(), &end);
+    const size_t used = size_t(end - s.c_str());
+    if (used == 0 || used == s.size())
+        return std::nullopt;
+    static const std::vector<std::tuple<std::string_view, double, char>> units = {
+        {"mm", 0.1, 'l'},  {"cm", 1.0, 'l'},   {"m", 100.0, 'l'},   {"km", 100000.0, 'l'}, {"in", 2.54, 'l'},
+        {"ft", 30.48, 'l'}, {"yd", 91.44, 'l'}, {"mi", 160934.4, 'l'}, {"deg", 1.0, 'a'},    {"rad", 180.0 / glm::pi<double>(), 'a'},
+        {"min", 1.0 / 60.0, 'a'}, {"sec", 1.0 / 3600.0, 'a'}};
+    const std::string_view suffix = std::string_view(s).substr(used);
+    for (const auto& [name, scale, kind] : units)
+        if (suffix == name)
+            return std::pair{d * scale, kind};
+    return std::nullopt;
+}
 
 Args split(const json& objs)
 {
     Args a;
     const std::function<void(const json&)> take = [&](const json& v) {
         if (v.is_number())
+        {
             a.numbers.push_back(v.get<double>());
+            a.units.push_back(0);
+        }
         else if (v.is_string())
         {
             const std::string s = v.get<std::string>();
@@ -535,9 +563,15 @@ Args split(const json& objs)
             const double d = std::strtod(s.c_str(), &end);
             const size_t used = size_t(end - s.c_str());
             if (used == s.size() && !s.empty())
+            {
                 a.numbers.push_back(d);
-            else if (used > 0 && used < s.size() && s.find_first_not_of("cmdegin", used) == std::string::npos && a.names.empty())
-                a.numbers.push_back(d);
+                a.units.push_back(0);
+            }
+            else if (const std::optional<std::pair<double, char>> u = withUnit(s); u && a.names.empty())
+            {
+                a.numbers.push_back(u->first);
+                a.units.push_back(u->second);
+            }
             else
                 a.names.push_back(s);
         }
@@ -570,6 +604,10 @@ std::array<bool, 3> axesOf(const Call& c, const char* prefix)
 glm::dvec3 amount(const Args& a, const std::array<bool, 3>& axes, double missing, const char* what)
 {
     glm::dvec3 v(missing);
+    const char allowed = std::string_view(what) == "move" ? 'l' : std::string_view(what) == "rotate" ? 'a' : 0;
+    for (const char u : a.units)
+        if (u && u != allowed)
+            throw CommandError(std::format("{}: a value has a unit it can't take", what));
     const int wanted = int(axes[0]) + int(axes[1]) + int(axes[2]);
     if (a.numbers.size() == 3)
     {
@@ -1032,8 +1070,10 @@ json exactWorldBoundingBox(Call& c)
                 grow(v, matrixAt(p->node, Transform::kWorldMatrix));
             continue;
         }
+        // Nodes outside the hierarchy have no box and add nothing to it.
         for (const Obj& o : objects({n}, false))
-            add(transformOf(o));
+            if (o.builtin >= 0 ? builtins()[size_t(o.builtin)].dag : g.node(o.id)->type().dag)
+                add(transformOf(o));
     }
     if (lo.x > hi.x)
         return json::array({1e20, 1e20, 1e20, -1e20, -1e20, -1e20});

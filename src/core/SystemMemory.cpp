@@ -114,23 +114,16 @@ ProcessMemory processMemory()
     return out;
 }
 
-HeapUse heapUse()
-{
-    HeapUse out;
 #ifdef _WIN32
-    std::vector<HANDLE> heaps(64);
-    DWORD n = GetProcessHeaps(DWORD(heaps.size()), heaps.data());
-    if (n > heaps.size())
-    {
-        heaps.resize(n);
-        n = GetProcessHeaps(n, heaps.data());
-    }
-    heaps.resize(std::min<size_t>(n, heaps.size()));
-    for (HANDLE h : heaps)
+namespace
+{
+/** Adds one heap's blocks. False when the heap went away after it was listed (another thread destroyed it). */
+bool walkHeap(HANDLE h, HeapUse& out)
+{
+    __try
     {
         if (!HeapLock(h))
-            continue;
-        ++out.heaps;
+            return false;
         PROCESS_HEAP_ENTRY e{};
         while (HeapWalk(h, &e))
         {
@@ -150,7 +143,31 @@ HeapUse heapUse()
             }
         }
         HeapUnlock(h);
+        return true;
     }
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
+        return false;
+    }
+}
+} // namespace
+#endif
+
+HeapUse heapUse()
+{
+    HeapUse out;
+#ifdef _WIN32
+    std::vector<HANDLE> heaps(64);
+    DWORD n = GetProcessHeaps(DWORD(heaps.size()), heaps.data());
+    if (n > heaps.size())
+    {
+        heaps.resize(n);
+        n = GetProcessHeaps(n, heaps.data());
+    }
+    heaps.resize(std::min<size_t>(n, heaps.size()));
+    for (HANDLE h : heaps)
+        if (walkHeap(h, out))
+            ++out.heaps;
 #endif
     return out;
 }

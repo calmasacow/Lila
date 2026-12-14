@@ -513,8 +513,8 @@ TEST_CASE("tex library: golden images at 64 px")
             // As the bake stores them: n * 0.5 + 0.5.
             np[0] = n.x * 0.5f + 0.5f, np[1] = n.y * 0.5f + 0.5f, np[2] = n.z * 0.5f + 0.5f, np[3] = 1.0f;
         }
-    dome.externals["position"] = pos;
-    dome.externals["worldNormal"] = nrm;
+    dome.externals["position"] = shareImage(pos);
+    dome.externals["worldNormal"] = shareImage(nrm);
     for (const auto& [name, make] : cases)
     {
         CAPTURE(name);
@@ -538,8 +538,8 @@ TEST_CASE("tex library: triplanar picks its axis from the bake's encoded normal 
             pp[0] = p.x, pp[1] = p.y, pp[2] = p.z, pp[3] = 1.0f;
             np[0] = n.x * 0.5f + 0.5f, np[1] = n.y * 0.5f + 0.5f, np[2] = n.z * 0.5f + 0.5f, np[3] = 1.0f;
         }
-    maps.externals["position"] = pos;
-    maps.externals["worldNormal"] = nrm;
+    maps.externals["position"] = shareImage(pos);
+    maps.externals["worldNormal"] = shareImage(nrm);
 
     // A linear gradient reads back the u it is sampled at: y for the X projection (yz), x for the Z projection (xy).
     for (const char* type : {"triplanar", "triplanarTiled"})

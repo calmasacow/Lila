@@ -359,7 +359,10 @@ class MFnNurbsCurve(MFnDagNode):
         return fast_numbers(self._ns.MDoubleArray, self._curve().knots.tolist())
 
     def knot(self, i):
-        return float(self._curve().knots[i])
+        knots = self._curve().knots
+        if not 0 <= i < len(knots):
+            raise IndexError("(kInvalidParameter): Argument is out of range")
+        return float(knots[i])
 
     def cvPositions(self, space=2):
         c = self._curve(space)

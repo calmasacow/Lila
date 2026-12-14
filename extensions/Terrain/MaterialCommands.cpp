@@ -1252,8 +1252,8 @@ json sendSurfaceMaterial(const std::shared_ptr<link::RpcClient>& client, const j
     const json features = link::Link::get().status().value("features", json::array());
     if (!features.is_array() || std::find(features.begin(), features.end(), json("terrainMaterial")) == features.end())
     {
-        log::warn("terrainSendToUnreal: the LilaLink plugin predates terrain materials, so layers went without the generated material. Rebuild it from Lila's ue/LilaLink");
-        return {{"error", "the LilaLink plugin predates terrain materials. Rebuild it from Lila's ue/LilaLink"}};
+        log::warn("terrainSendToUnreal: the LilaLink plugin predates terrain materials, so layers went without the generated material. Update it with File > Install LilaLink in Project...");
+        return {{"error", "the LilaLink plugin predates terrain materials. Update it with File > Install LilaLink in Project..."}};
     }
     link::RpcResult r = client->call("setTerrainMaterial", surface, timeoutMs);
     if (!r.ok)

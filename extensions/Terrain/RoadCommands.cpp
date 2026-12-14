@@ -1478,7 +1478,7 @@ bool registerRoads(ext::Context& ctx)
             if (!client || !features.is_array() || std::find(features.begin(), features.end(), json(feature)) == features.end())
                 throw CommandError(meshTerrain ? "terrainSendRoadsToUnreal: Mesh Terrain roads need the LilaLinkMeshTerrain plugin in Unreal. Build it from "
                                                  "Lila's ue/LilaLinkMeshTerrain"
-                                               : "terrainSendRoadsToUnreal: the LilaLink plugin in Unreal predates terrain roads. Rebuild it from Lila's ue/LilaLink");
+                                               : "terrainSendRoadsToUnreal: the LilaLink plugin in Unreal predates terrain roads. Update it with File > Install LilaLink in Project...");
             std::string landscape = a.get<std::string>("landscape", "");
             if (landscape.empty())
                 landscape = layerName(f.mesh ? f.mesh->name() : std::string("Terrain"));

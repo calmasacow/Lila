@@ -91,7 +91,7 @@ def panel_at(widget):
 
 @core.function(
     "getPanel",
-    Flag("all", "all", modes=C),
+    Flag("allPanels", "all", modes=C),
     Flag("visiblePanels", "vis", modes=C),
     Flag("invisiblePanels", "inv", modes=C),
     Flag("withFocus", "wf", modes=C),

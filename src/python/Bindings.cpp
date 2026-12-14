@@ -216,6 +216,16 @@ NB_MODULE(_lila, m)
         return ws.isOpen() ? nb::object(nb::str(ws.root().generic_string().c_str())) : nb::none();
     });
 
+    m.def("set_workspace", [](std::optional<std::string> path) {
+        if (!path || path->empty())
+            return lila::Workspace::get().close();
+        const std::filesystem::path dir = lila::paths::fromUtf8(*path);
+        std::error_code ec;
+        if (!std::filesystem::is_directory(dir, ec))
+            throw lila::CommandError("not a folder: " + *path);
+        lila::Workspace::get().open(dir);
+    }, nb::arg("path").none());
+
     m.def("run_action", [](const std::string& id) {
         auto& h = lila::python::uiHooks();
         if (!h.runAction)

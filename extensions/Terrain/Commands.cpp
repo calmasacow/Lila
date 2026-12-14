@@ -2611,7 +2611,7 @@ void registerCommands(ext::Context& ctx)
             std::shared_ptr<link::RpcClient> client = link::Link::get().client();
             const json features = link::Link::get().status().value("features", json::array());
             if (!client || !features.is_array() || std::find(features.begin(), features.end(), json("landscape")) == features.end())
-                throw CommandError("terrainSendToUnreal: the LilaLink plugin in Unreal predates landscapes. Rebuild it from Lila's ue/LilaLink");
+                throw CommandError("terrainSendToUnreal: the LilaLink plugin in Unreal predates landscapes. Update it with File > Install LilaLink in Project...");
 
             const std::string name = identifier(f.mesh ? f.mesh->name() : std::string("Terrain"));
             json settings, params, surface;

@@ -311,6 +311,8 @@ QFormLayout* sculptForm(QWidget* w)
     form->setContentsMargins(0, 0, 0, 0);
     form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    // A row too wide for a narrow column puts its field under the label.
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     form->setHorizontalSpacing(8);
     form->setVerticalSpacing(4);
     return form;
@@ -355,7 +357,7 @@ SculptPanel::SculptPanel(QWidget* parent) : QWidget(parent)
     mExit->setToolTip("Exit: leave sculpt mode. The mesh stays at this level and keeps its levels.");
     buttons->addWidget(mEnter, 1);
     buttons->addWidget(mExit, 1);
-    buttons->addWidget(controls::overflow({"sculpt.cancel", "sculpt.remesh", "sculpt.deleteLevels"}, session));
+    buttons->addWidget(controls::overflow({"sculpt.remesh", "sculpt.deleteLevels"}, session));
     sessionCol->addLayout(buttons);
 
     mLevelsBox = new QWidget(session);
@@ -382,7 +384,7 @@ SculptPanel::SculptPanel(QWidget* parent) : QWidget(parent)
         mReconstruct = controls::push("sculpt.reconstruct", mLevelsBox, "Reconstruct");
         mDeleteLower = controls::push("sculpt.deleteLower", mLevelsBox, "Delete Lower");
         mDeleteHigher = controls::push("sculpt.deleteHigher", mLevelsBox, "Delete Higher");
-        levels->addWidget(controls::grid({mReconstruct, mDeleteLower, mDeleteHigher}, 3, mLevelsBox));
+        levels->addWidget(controls::grid({mDeleteLower, mDeleteHigher, mReconstruct}, 2, mLevelsBox));
         mDuplicate = controls::push("sculpt.duplicate", mLevelsBox, "Duplicate");
         mDuplicateHide = controls::push("sculpt.duplicateHide", mLevelsBox, "Duplicate and Hide");
         levels->addSpacing(4);
@@ -1174,16 +1176,6 @@ void registerSculptUi()
                   .enabled = [] { return sculpt::active() != nullptr; },
                   .doc = "Leave sculpt mode. The mesh stays at the level being sculpted and keeps every level for next time.",
                   .python = ops::toPython("sculptExit", json::object())});
-    actions::add({.id = "sculpt.cancel",
-                  .label = "Cancel Sculpt",
-                  .category = "Sculpt",
-                  .run = [] {
-                      if (runActionWithOptions("sculptCancel", json::object()) && sculptToolActive())
-                          viewportTools::set(nullptr);
-                  },
-                  .enabled = [] { return sculpt::active() != nullptr; },
-                  .doc = "Leave sculpt mode without changing the mesh, discarding this session's sculpting.",
-                  .python = ops::toPython("sculptCancel", json::object())});
     for (const BrushInfo& b : kBrushes)
     {
         std::string name(sculpt::brushName(b.brush));

@@ -90,6 +90,7 @@ struct State
     VersionSource version;
     std::vector<std::function<void()>> callbacks;
     std::vector<std::function<void(const fs::path&)>> savedCallbacks;
+    std::vector<std::function<void()>> beforeWriteCallbacks;
 
     struct UiSection
     {
@@ -312,14 +313,14 @@ nlohmann::json serializeNodes(Graph& g, const fs::path& dir, bool packed, std::v
     // A channel a transient node drives is saved as the value it has now.
     const auto driven = [&](const scene::PlugRef& p) {
         const auto src = g.source(p);
-        return src && !g.node(src->node)->transient();
+        return src && !g.unsaved(src->node);
     };
     for (const auto& [dst, src] : g.connections())
-        if (g.node(src.node)->transient() && !g.node(dst.node)->transient())
+        if (g.unsaved(src.node) && !g.unsaved(dst.node))
             g.value({dst.node, dst.attr, -1, dst.element});
 
     // Values first, all at once, so meshes convert in parallel.
-    std::erase_if(order, [&](NodeId id) { return g.node(id)->transient() || g.node(id)->referenceId() != 0; }); // saved as the reference plus its edits
+    std::erase_if(order, [&](NodeId id) { return g.unsaved(id) || g.node(id)->referenceId() != 0; }); // saved as the reference plus its edits
     std::vector<const scene::PlugValue*> values;
     std::vector<std::vector<int>> stored(order.size());
     // Meshes still on disk go out as they lie in the file (encodeBinary copies them), by value index.
@@ -433,7 +434,7 @@ nlohmann::json serializeNodes(Graph& g, const fs::path& dir, bool packed, std::v
 
     json connections = json::array();
     for (auto& [dst, src] : g.connections())
-        if (std::string from = g.fullPlugName(src), to = g.fullPlugName(dst); !g.node(src.node)->transient() && !g.node(dst.node)->transient() && (&g != &Graph::current() || !refs::isBaselineConnection(from, to)))
+        if (std::string from = g.fullPlugName(src), to = g.fullPlugName(dst); !g.unsaved(src.node) && !g.unsaved(dst.node) && (&g != &Graph::current() || !refs::isBaselineConnection(from, to)))
             connections.push_back({from, to});
     return {{"nodes", std::move(nodes)}, {"connections", std::move(connections)}};
 }
@@ -448,7 +449,7 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
 
     json selection = json::array();
     for (NodeId id : g.selection())
-        if (!g.node(id)->transient())
+        if (!g.unsaved(id))
             selection.push_back(g.fullPath(id));
 
     json doc = {
@@ -774,10 +775,17 @@ PassPaged::~PassPaged()
     state().passPaged = was;
 }
 
+static void runBeforeWrite()
+{
+    for (auto& fn : state().beforeWriteCallbacks)
+        fn();
+}
+
 void saveCopy(const fs::path& path)
 {
     LILA_ZONE();
 
+    runBeforeWrite();
     json doc;
     {
         PassPaged pass(path.extension() != ".lilaa");
@@ -791,6 +799,7 @@ void save(const fs::path& path)
     LILA_ZONE();
 
     events::send({.type = events::Event::SceneBeforeSave, .path = path});
+    runBeforeWrite();
     progress::Scope scope(std::format("Saving {}...", path.filename().string()), 3.0);
     // The backup copies the file as it is now, so it runs alongside gathering and encoding the new one.
     const int keep = PrefStore::get().value<int>("general", "/backups/keep", 10);
@@ -938,6 +947,11 @@ void onSaved(std::function<void(const fs::path&)> fn)
     state().savedCallbacks.push_back(std::move(fn));
 }
 
+void onBeforeWrite(std::function<void()> fn)
+{
+    state().beforeWriteCallbacks.push_back(std::move(fn));
+}
+
 void onStateChanged(std::function<void()> fn)
 {
     ensureListener();
@@ -952,6 +966,8 @@ void autosave()
     // A timer can fire while a long load pumps events; the scene is half built then.
     if (!s.autosaveDirty || progress::modal())
         return;
+    // Before clearing the flag: what this writes into the graph sets it again.
+    runBeforeWrite();
     s.autosaveDirty = false;
     // Unmodified means the scene matches its saved file, and an equal state id means undo/redo led back to what the
     // last autosave already holds.

@@ -92,6 +92,11 @@ endif()
 
 add_library(LilaScene SHARED)
 target_link_libraries(LilaScene PRIVATE ${_scene} PUBLIC LilaFoundation)
+if(WIN32)
+    # Loaded on first use, so tex/SlangRt sets Slang's allocator options before its mimalloc reads them.
+    target_link_options(LilaScene PRIVATE /DELAYLOAD:slang-compiler.dll)
+    target_link_libraries(LilaScene PRIVATE delayimp)
+endif()
 # PROJ's database beside the binaries, where scene/Georef looks for it.
 add_custom_command(TARGET LilaScene POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:LilaScene>/share/proj

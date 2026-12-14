@@ -370,7 +370,7 @@ void SkinClusterNode::compute(const EvalContext&)
     if (olderOut && olderOut.use_count() == 1 && outSource.lock() == in)
         out = std::make_shared<geo::Mesh>(std::move(*olderOut));
     else
-        out = std::make_shared<geo::Mesh>(*in);
+        out = std::make_shared<geo::Mesh>(*in, geo::Mesh::Share{});
     if (outSource.lock() != in)
         lastOut.reset();
     olderOut = std::move(lastOut);
@@ -635,6 +635,113 @@ void setWeights(Graph& g, NodeId skin, const WeightTable& t)
 {
     const WeightHost* h = weightHost(g, skin);
     g.setValue({skin, h ? h->weights : int(SkinClusterNode::kWeights), -1}, DataPtr(t.pack()));
+}
+
+namespace
+{
+const SkinWeights* storedWeights(Graph& g, NodeId skin)
+{
+    const WeightHost* h = weightHost(g, skin);
+    return dynamic_cast<const SkinWeights*>(std::get<DataPtr>(g.storedValue({skin, h ? h->weights : int(SkinClusterNode::kWeights), -1})).get());
+}
+} // namespace
+
+WeightTable rows(Graph& g, NodeId skin, std::span<const uint32_t> points)
+{
+    const SkinWeights* w = storedWeights(g, skin);
+    const WeightHost* h = weightHost(g, skin);
+    if (!w && h && h->seed)
+    {
+        // Weights not stored yet: the host's seed is the whole table.
+        WeightTable all = h->seed(g, skin), out;
+        out.points.resize(points.size());
+        for (size_t i = 0; i < points.size(); ++i)
+            if (points[i] < all.points.size())
+            {
+                out.points[i] = all.points[points[i]];
+                for (const WeightTable::Entry& e : out.points[i])
+                    if (all.isAutomatic(points[i], e.first))
+                        out.markAutomatic(i, e.first);
+            }
+        return out;
+    }
+    WeightTable out;
+    out.points.resize(points.size());
+    if (!w)
+        return out;
+    const bool flags = w->automatic.size() == w->weights.size() && !w->automatic.empty();
+    for (size_t i = 0; i < points.size(); ++i)
+        if (const uint32_t p = points[i]; p < w->pointCount())
+            for (uint32_t k = w->offsets[p]; k < w->offsets[p + 1]; ++k)
+            {
+                out.points[i].push_back({w->influences[k], w->weights[k]});
+                if (flags && w->automatic[k])
+                    out.markAutomatic(i, w->influences[k]);
+            }
+    return out;
+}
+
+void setRows(Graph& g, NodeId skin, std::span<const uint32_t> points, const WeightTable& edited)
+{
+    const SkinWeights* w = storedWeights(g, skin);
+    if (!w)
+    {
+        WeightTable t = table(g, skin);
+        for (size_t i = 0; i < points.size(); ++i)
+        {
+            if (points[i] >= t.points.size())
+                t.points.resize(points[i] + 1);
+            t.points[points[i]] = edited.points[i];
+            for (const WeightTable::Entry& e : edited.points[i])
+                edited.isAutomatic(i, e.first) ? t.markAutomatic(points[i], e.first) : t.markAuthored(points[i], e.first);
+        }
+        setWeights(g, skin, t);
+        return;
+    }
+    std::unordered_map<uint32_t, size_t> at;
+    uint32_t count = w->pointCount();
+    for (size_t i = 0; i < points.size(); ++i)
+    {
+        at[points[i]] = i;
+        count = std::max(count, points[i] + 1);
+    }
+    const bool oldFlags = w->automatic.size() == w->weights.size() && !w->automatic.empty();
+    auto out = std::make_shared<SkinWeights>();
+    out->offsets.reserve(size_t(count) + 1);
+    out->influences.reserve(w->influences.size() + points.size() * 4);
+    out->weights.reserve(w->weights.size() + points.size() * 4);
+    std::vector<uint8_t> flags;
+    flags.reserve(out->weights.capacity());
+    bool anyAutomatic = false;
+    for (uint32_t p = 0; p < count; ++p)
+    {
+        if (auto it = at.find(p); it != at.end())
+        {
+            for (const WeightTable::Entry& e : edited.points[it->second])
+                if (e.second > 0.0f)
+                {
+                    out->influences.push_back(e.first);
+                    out->weights.push_back(e.second);
+                    const bool a = edited.isAutomatic(it->second, e.first);
+                    flags.push_back(uint8_t(a));
+                    anyAutomatic |= a;
+                }
+        }
+        else if (p < w->pointCount())
+            for (uint32_t k = w->offsets[p]; k < w->offsets[p + 1]; ++k)
+            {
+                out->influences.push_back(w->influences[k]);
+                out->weights.push_back(w->weights[k]);
+                const bool a = oldFlags && w->automatic[k];
+                flags.push_back(uint8_t(a));
+                anyAutomatic |= a;
+            }
+        out->offsets.push_back(uint32_t(out->influences.size()));
+    }
+    if (anyAutomatic)
+        out->automatic = std::move(flags);
+    const WeightHost* h = weightHost(g, skin);
+    g.setValue({skin, h ? h->weights : int(SkinClusterNode::kWeights), -1}, DataPtr(std::move(out)));
 }
 
 uint32_t addInfluence(Graph& g, NodeId skin, NodeId joint)

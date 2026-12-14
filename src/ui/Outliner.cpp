@@ -148,19 +148,20 @@ public:
     }
 
 private:
-    /** An icon whose state is off shows only under the cursor, except the eye. */
+    /** An icon whose state is off shows only under the cursor, except the eye, unless Always Show Icons is on. */
     static void paintStates(QPainter* painter, const QStyleOptionViewItem& option, uint32_t states, const std::vector<int>& slots)
     {
         using outlinerStates::Id;
         using outlinerStates::Value;
-        const bool selected = option.state & QStyle::State_Selected, hovered = option.state & QStyle::State_MouseOver;
+        const bool selected = option.state & QStyle::State_Selected;
+        const bool showOff = (option.state & QStyle::State_MouseOver) || outlinerStates::showOffIcons();
         for (size_t s = 0; s < slots.size(); ++s)
         {
             if (slots[s] < 0)
                 continue;
             const Id id = Id(slots[s]);
             const Value v = outlinerStates::unpack(states, id);
-            if (v == Value::Off && id != Id::Visibility && !hovered)
+            if (v == Value::Off && id != Id::Visibility && !showOff)
                 continue;
             const outlinerStates::Def& d = outlinerStates::def(id);
             // Hidden reads dimmed, like the row; the other states read brighter on than off.
@@ -326,7 +327,10 @@ bool flagPlaceholderLights()
 void restyleOutliners()
 {
     for (Outliner* o : gOutliners)
+    {
         o->scheduleRestyle();
+        o->viewport()->update();
+    }
 }
 
 void copyToClipboard(bool fullPath)

@@ -9,6 +9,7 @@
 #include "scene/Components.h"
 #include "scene/MeshNodes.h"
 #include "scene/ObjectSets.h"
+#include "scene/Rig.h"
 #include "scene/Transform.h"
 
 #include <algorithm>
@@ -65,6 +66,26 @@ int64_t componentCount(const Obj& o, const std::string& kind)
     return 0;
 }
 
+/** Whether an object has components of a kind the layer can name. Raises unsupported for kinds Lila numbers differently. */
+bool componentKindHandled(const Obj& o, const std::string& kind)
+{
+    // Lila numbers uvs per face corner, not as Maya's shared uv points.
+    if (kind == "map")
+        throw Unsupported("uv components (map[])");
+    if (kind == "vtxFace")
+        throw Unsupported("vertex-face components (vtxFace[])");
+    const Node* n = graph().node(o.id);
+    if (n->type().isA("mesh"))
+        return kind == "vtx" || kind == "pt" || kind == "cp" || kind == "controlPoints" || kind == "e" || kind == "f";
+    if (n->type().isA("curve"))
+    {
+        if (kind == "u")
+            throw Unsupported("curve points by parameter (u[])");
+        return kind == "cv" || kind == "ep" || kind == "pt" || kind == "cp" || kind == "controlPoints";
+    }
+    return true;
+}
+
 /** "[0:3]" and "[*]" as a range of indices, clamped to what exists. */
 std::pair<int64_t, int64_t> indexRange(const std::string& part, int64_t count)
 {
@@ -109,12 +130,21 @@ std::vector<std::string> expandComponent(const std::string& text, bool flatten, 
     const std::optional<Obj> o = componentOwner(node);
     if (!o || kind.empty())
         return {};
+    if (!componentKindHandled(*o, kind))
+        return {};
     const int64_t count = componentCount(*o, kind);
+    const std::string head = componentNode(*o, full) + "." + (kind == "pt" || kind == "cp" || kind == "controlPoints" ? "vtx" : kind);
+    if (const std::optional<std::vector<int64_t>> points = latticePoints(*o, part))
+    {
+        std::vector<std::string> out;
+        for (int64_t i : *points)
+            out.push_back(std::format("{}[{}]", head, i));
+        return out;
+    }
     auto [lo, hi] = indexRange(part, count);
     hi = std::min(hi, count - 1);
     if (lo > hi || lo < 0)
         return {};
-    const std::string head = componentNode(*o, full) + "." + (kind == "pt" || kind == "cp" || kind == "controlPoints" ? "vtx" : kind);
     if (!flatten)
         return {lo == hi ? std::format("{}[{}]", head, lo) : std::format("{}[{}:{}]", head, lo, hi)};
     std::vector<std::string> out;
@@ -170,6 +200,9 @@ bool matchesType(const Obj& o, const std::string& type)
 json ls(Call& c)
 {
     const std::vector<std::string> names = c.names();
+    // An empty list of objects names nothing; leaving them out lists the scene.
+    if (names.empty() && !c.objects.empty() && std::ranges::all_of(c.objects, [](const json& o) { return o.is_array() && o.empty(); }))
+        return json::array();
     const bool longNames = c.on("long");
     const bool wholeScene = names.empty() && !c.on("selection") && !c.on("orderedSelection") && !c.on("hilite");
     std::vector<std::pair<Obj, std::string>> found; // the object, and the component or plug text when it names one
@@ -240,14 +273,20 @@ json ls(Call& c)
     if (c.on("recursive") && !names.empty())
         for (const std::string& n : names)
         {
-            if (n.find(':') != std::string::npos || !globbed(n))
+            // A plain name is looked for in every namespace too, as a pattern is.
+            if (n.find(':') != std::string::npos)
                 continue;
+            const auto [node, part] = splitPlug(n);
             for (const Obj& o : allObjects())
             {
                 const std::string s = shortName(o);
                 const size_t colon = s.rfind(':');
-                if (colon != std::string::npos && globMatch(n, s.substr(colon + 1)))
+                if (colon == std::string::npos || !globMatch(node, s.substr(colon + 1)))
+                    continue;
+                if (part.empty())
                     found.emplace_back(o, "");
+                else
+                    addName(s + "." + part);
             }
         }
     if (c.on("dagObjects"))
@@ -285,7 +324,6 @@ json ls(Call& c)
         {"textures", {"file", "place2dTexture"}},
         {"sets", {"objectSet"}},
     };
-    const std::vector<std::string> only = c.strings("only");
     std::vector<std::string> out;
     std::vector<std::string> shownTypes;
     std::set<std::string> seenNames;
@@ -325,11 +363,13 @@ json ls(Call& c)
             continue;
         if (c.on("leaf") && !(isDag(o) && childrenOf(o).empty()))
             continue;
-        const std::string name = !text.empty() ? text : c.on("uuid") ? uuidOf(o) : nameOf(o, longNames);
+        // objectsOnly gives a component's shape and a plug's node in place of them.
+        const bool whole = text.empty() || c.on("objectsOnly");
+        const std::string name = !whole ? text : c.on("uuid") ? uuidOf(o) : nameOf(o, longNames);
         if (!seenNames.insert(name).second)
             continue;
         out.push_back(name);
-        shownTypes.push_back(!text.empty() && componentKind(splitPlug(text).second).empty() ? "attribute" : typeOf(o));
+        shownTypes.push_back(!whole && componentKind(splitPlug(text).second).empty() ? "attribute" : typeOf(o));
     }
     if (c.has("head"))
         out.resize(std::min(out.size(), size_t(c.get<int>("head"))));
@@ -418,6 +458,8 @@ const std::map<std::string, std::vector<InertAttr>>& inertTypes()
     static const std::map<std::string, std::vector<InertAttr>> types = {
         {"network", {}},
         {"facade", {}},
+        // Made unconnected, as cmdx's tests do, it changes nothing in Maya either; connecting into it finds no input.
+        {"polySplit", {}},
         {"controller", {{"controllerObject", "cto", "link"}, {"parent", "prt", "link"}, {"children", "chn", "link", true}, {"visibilityMode", "vm", "long"}}},
         {"container", {{"publishedNodeInfo", "pni", "link", true}, {"blackBox", "bbx", "bool"}, {"iconName", "icn", "string"}}},
         {"dagContainer", {}},
@@ -492,11 +534,14 @@ std::string cleanName(std::string name)
         name = name.substr(bar + 1);
     if (name.ends_with('#'))
         name = numbered(name.substr(0, name.size() - 1));
-    if (name.starts_with(':'))
+    const bool rooted = name.starts_with(':');
+    if (rooted)
         name = name.substr(1);
     for (char& ch : name)
         if (!(std::isalnum(uint8_t(ch)) || ch == '_' || ch == ':'))
             ch = '_';
+    if (rooted)
+        keepAtRoot(name);
     return name;
 }
 
@@ -524,10 +569,40 @@ std::string pastDefaults(const std::string& name, NodeId parent)
     return taken ? ownName(name + "1") : name;
 }
 
+/** Maya shapes Lila has no equivalent of, made as shapes that draw nothing, with the attributes scripts use on them. */
+const std::map<std::string, std::vector<InertAttr>>& inertShapes()
+{
+    static const std::map<std::string, std::vector<InertAttr>> types = {
+        {"renderSphere", {{"radius", "rad", "double"}}},
+        {"baseLattice", {}},
+    };
+    return types;
+}
+
 Obj createObject(const std::string& type, std::string name, NodeId parent)
 {
     Graph& g = graph();
     name = cleanName(name);
+    if (const auto it = inertShapes().find(type); it != inertShapes().end())
+    {
+        Obj o;
+        if (parent != kNoNode)
+        {
+            o = {makeNode("mayaShape", name.empty() ? defaultShapeName(g.node(parent)->name()) : name, parent), true};
+            setMeta(o.id, "shapeOnly", true);
+        }
+        else
+        {
+            const size_t at = name.find("Shape");
+            o = {makeNode("mayaShape", at != std::string::npos && at > 0 ? name.substr(0, at) + name.substr(at + 5) : numbered(type)), true};
+            if (!name.empty())
+                setMeta(o.id, "shape", name);
+        }
+        setMeta(o.id, "type", type);
+        for (const InertAttr& a : it->second)
+            addInert(o, a);
+        return o;
+    }
     if (const auto it = inertTypes().find(type); it != inertTypes().end())
     {
         const Obj o{makeNode("mayaNode", name.empty() ? numbered(type) : ownName(name))};
@@ -569,13 +644,23 @@ Obj createObject(const std::string& type, std::string name, NodeId parent)
     return o;
 }
 
+/** The node a -parent flag names, for a new node to go under. */
+NodeId newParent(const std::string& name)
+{
+    if (name.empty())
+        return kNoNode;
+    const Obj p = object(name);
+    if (p.builtin >= 0)
+        throw Unsupported(std::format("a child of Maya's default node '{}'", name));
+    return p.id;
+}
+
 json createNode(Call& c)
 {
     const std::vector<std::string> names = c.names();
     if (names.size() != 1)
         throw CommandError("createNode: expected one node type");
-    const std::string parentName = c.get<std::string>("parent");
-    const NodeId parent = parentName.empty() ? kNoNode : object(parentName).id;
+    const NodeId parent = newParent(c.get<std::string>("parent"));
     const std::string name = c.get<std::string>("name");
     if (c.on("shared") && !name.empty())
         if (const std::optional<Obj> have = tryObject(name); have && typeOf(*have) == names[0])
@@ -594,8 +679,7 @@ json shadingNode(Call& c)
     const std::vector<std::string> names = c.names();
     if (names.size() != 1)
         throw CommandError("shadingNode: expected one node type");
-    const std::string parentName = c.get<std::string>("parent");
-    const Obj o = createObject(names[0], c.get<std::string>("name"), parentName.empty() ? kNoNode : object(parentName).id);
+    const Obj o = createObject(names[0], c.get<std::string>("name"), newParent(c.get<std::string>("parent")));
     if (!c.on("skipSelect"))
         selectObjects({o});
     return nameOf(o);
@@ -632,10 +716,15 @@ void deleteObject(const Obj& o)
         for (const Obj& k : childrenOf({d, isShapeOnly(*g.node(d))}))
             if (!g.node(k.id)->type().dag)
                 constraints.push_back(k.id);
+    std::vector<NodeId> curves;
     for (NodeId d : doomed)
         for (const auto& [dst, src] : g.incoming(d))
+        {
             if (isHelper(src.node) && meta(src.node).contains("helper"))
                 constraints.push_back(src.node);
+            else if (isOfType({src.node, false}, "animCurve"))
+                curves.push_back(src.node);
+        }
     // A constraint going leaves what it held where it is, its blend with it.
     if (isOfType(o, "constraint") && !typeOf(o).starts_with("scale") && !typeOf(o).starts_with("poleVector") && g.node(o.id))
     {
@@ -651,6 +740,10 @@ void deleteObject(const Obj& o)
         g.deleteNode(o.id);
     for (NodeId k : constraints)
         if (g.node(k))
+            g.deleteNode(k);
+    // An animation curve left driving nothing goes with what it animated.
+    for (NodeId k : curves)
+        if (g.node(k) && g.outgoing(k).empty())
             g.deleteNode(k);
 }
 
@@ -757,7 +850,21 @@ void reparent(const Obj& child, NodeId parent, bool keepWorld)
     const scene::NodeType& t = g.node(child.id)->type();
     if (!t.dag)
         throw CommandError(std::format("{} is not in the hierarchy", nameOf(child)));
+    const auto* joint = dynamic_cast<const scene::Joint*>(g.node(child.id));
+    const bool free = joint && !g.source({child.id, Transform::kRotate}) && !g.source({child.id, Transform::kRotate, 0}) &&
+                      !g.source({child.id, Transform::kRotate, 1}) && !g.source({child.id, Transform::kRotate, 2});
+    const glm::dvec3 rotate = joint ? joint->as<glm::dvec3>(Transform::kRotate) : glm::dvec3(0.0);
     g.setParent(child.id, parent, keepWorld);
+    // A joint keeps its rotate; what keeping its place takes goes into its joint orient, as in Maya.
+    if (keepWorld && free)
+    {
+        const auto order = scene::RotateOrder(joint->as<int64_t>(Transform::kRotateOrder));
+        const glm::dmat3 now = glm::dmat3(scene::eulerToMatrix(joint->as<glm::dvec3>(Transform::kRotate), order));
+        const glm::dmat3 was = glm::dmat3(scene::eulerToMatrix(rotate, order));
+        const glm::dmat3 orient = glm::dmat3(scene::eulerToMatrix(joint->as<glm::dvec3>(scene::Joint::kJointOrient), scene::RotateOrder::XYZ));
+        g.setValue({child.id, scene::Joint::kJointOrient}, scene::matrixToEuler(orient * now * glm::transpose(was), scene::RotateOrder::XYZ));
+        g.setValue({child.id, Transform::kRotate}, rotate);
+    }
     refreshParentHelpers(child.id);
 }
 
@@ -782,10 +889,12 @@ json parent(Call& c)
             throw CommandError("parent: Not enough objects specified or selected to perform parent.");
         target = objs.back();
         objs.pop_back();
-        if (target.shape || target.builtin >= 0 || !g.node(target.id)->type().dag)
+        if (target.builtin >= 0)
+            throw Unsupported(std::format("a child of Maya's default node '{}'", nameOf(target)));
+        if (target.shape || !g.node(target.id)->type().dag)
             throw CommandError(std::format("parent: {} is not a transform", nameOf(target)));
     }
-    std::vector<std::string> out;
+    std::vector<Obj> moved;
     for (const Obj& o : objs)
     {
         if (o.builtin >= 0)
@@ -812,7 +921,7 @@ json parent(Call& c)
                 g.setParent(o.id, target.id, false);
             }
             refreshParentHelpers(o.id);
-            out.push_back(shortName(o));
+            moved.push_back(o);
             continue;
         }
         const NodeId current = g.parent(o.id);
@@ -823,10 +932,14 @@ json parent(Call& c)
             continue;
         }
         reparent(o, world ? kNoNode : target.id, !relative);
-        out.push_back(shortName(o));
+        moved.push_back(o);
     }
     if (!objs.empty() && !c.on("noConnections"))
         selectObjects(objs);
+    // Named once all have moved, by the shortest path that is still unique.
+    std::vector<std::string> out;
+    for (const Obj& o : moved)
+        out.push_back(nameOf(o));
     return json(out);
 }
 
@@ -936,7 +1049,7 @@ json duplicate(Call& c)
             g.rename(id, cleanName(name));
         }
         made.push_back({id});
-        out.push_back(shortName({id}));
+        out.push_back(nameOf({id}, c.on("fullPath")));
         if (!c.on("returnRootsOnly"))
             for (const Obj& k : childrenOf({id}))
                 walk(k, [&](const Obj& x) { out.push_back(c.on("fullPath") ? nameOf(x, true) : nameOf(x)); });
@@ -979,8 +1092,18 @@ json select(Call& c)
             const std::optional<Obj> o = componentOwner(node);
             if (!o)
                 throw CommandError(std::format("No object matches name: {}", n));
-            auto [lo, hi] = indexRange(part, componentCount(*o, kind));
             comp::Ids& ids = comps[o->id][kind];
+            if (const std::optional<std::vector<int64_t>> points = latticePoints(*o, part))
+            {
+                for (int64_t i : *points)
+                    ids.push_back(uint32_t(i));
+                continue;
+            }
+            auto [lo, hi] = indexRange(part, componentCount(*o, kind));
+            if (!componentKindHandled(*o, kind))
+                throw CommandError(std::format("No object matches name: {}", n));
+            if (lo < 0 || lo >= componentCount(*o, kind))
+                throw CommandError(std::format("No object matches name: {}", n));
             for (int64_t i = lo; i <= std::min(hi, componentCount(*o, kind) - 1); ++i)
                 ids.push_back(uint32_t(i));
             continue;
@@ -1021,6 +1144,16 @@ json select(Call& c)
         if (!add && !remove && !toggle)
             comp::clear();
         std::vector<NodeId> live = add || remove || toggle ? g.selection() : std::vector<NodeId>();
+        // Objects named beside components are selected with them.
+        for (const Obj& o : objs)
+        {
+            if (remove)
+                std::erase(live, o.id);
+            else if (toggle && std::erase(live, o.id) > 0)
+                continue;
+            else if (std::ranges::find(live, o.id) == live.end())
+                live.push_back(o.id);
+        }
         scene::ComponentMode mode = scene::ComponentMode::Vertex;
         for (const auto& [id, kinds] : comps)
         {
@@ -1170,9 +1303,23 @@ json filterExpand(Call& c)
 
 json hideShow(Call& c, bool show)
 {
-    for (const Obj& o : objects(c.names()))
+    // hide -all hides the top-level objects; showHidden -all shows every object.
+    std::vector<Obj> targets = c.on("allObjects") ? (show ? allObjects() : rootObjects()) : objects(c.names());
+    if (show && (c.on("above") || c.on("below")))
+        for (const Obj& o : std::vector<Obj>(targets))
+        {
+            if (c.on("below"))
+                for (const Obj& k : childrenOf(o))
+                    walk(k, [&](const Obj& d) { targets.push_back(d); });
+            if (c.on("above"))
+                for (std::optional<Obj> up = parentOf(o); up; up = parentOf(*up))
+                    targets.push_back(*up);
+        }
+    for (const Obj& o : targets)
         if (o.builtin < 0 && graph().node(o.id)->type().dag)
             graph().setValue({o.id, Transform::kVisibility}, show);
+    if (!show && c.on("clearSelection"))
+        selectObjects({});
     return nullptr;
 }
 
@@ -1242,7 +1389,7 @@ void registerNodeCommands()
                       flag("flatten", "fl"), flag("allPaths", "ap"), flag("uuid", "uid"), flag("orderedSelection", "os"), flag("hilite", "hl"),
                       flag("head", "hd", T::Int), flag("tail", "tl", T::Int), flag("showType", "st"), flag("noIntermediate", "ni"),
                       flag("intermediateObjects", "io"), flag("visible", "v"), flag("invisible", "iv"), flag("referencedNodes", "rn"),
-                      flag("recursive", "r"), flag("leaf", "lf"), flag("dependencyNodes", "dep"), flag("absoluteName", "an"), flag("only", "o", T::Any)},
+                      flag("recursive", "r"), flag("leaf", "lf"), flag("dependencyNodes", "dep"), flag("absoluteName", "an"), flag("objectsOnly", "o")},
                      [](Call& c) {
                          if (c.on("dag"))
                              c.flags["dagObjects"] = true;
@@ -1259,8 +1406,8 @@ void registerNodeCommands()
                      createNode});
     registerCommand({"shadingNode",
                      {flag("name", "n", T::String), flag("parent", "p", T::String), flag("skipSelect", "ss"), flag("shared", "s"),
-                      flag("asShader", "asShader"), flag("asTexture", "asTexture"), flag("asUtility", "asUtility"), flag("asLight", "asLight"),
-                      flag("asRendering", "asRendering"), flag("asPostProcess", "asPostProcess"), flag("isColorManaged", "icm")},
+                      flag("asShader", "asShader"), flag("asTexture", "at"), flag("asUtility", "au"), flag("asLight", "al"),
+                      flag("asRendering", "ar"), flag("asPostProcess", "app"), flag("isColorManaged", "icm")},
                      shadingNode});
     registerCommand({"delete",
                      {flag("constructionHistory", "ch"), flag("constraints", "cn"), flag("all", "all"), flag("channels", "c")},
@@ -1311,8 +1458,8 @@ void registerNodeCommands()
                      {flag("selectionMask", "sm", T::Int, Create, true), flag("expand", "ex"), flag("fullPath", "fp")},
                      filterExpand,
                      false});
-    registerCommand({"hide", {}, [](Call& c) { return hideShow(c, false); }});
-    registerCommand({"showHidden", {}, [](Call& c) { return hideShow(c, true); }});
+    registerCommand({"hide", {flag("allObjects", "all"), flag("clearSelection", "cs")}, [](Call& c) { return hideShow(c, false); }});
+    registerCommand({"showHidden", {flag("allObjects", "all"), flag("above", "a"), flag("below", "b")}, [](Call& c) { return hideShow(c, true); }});
     registerCommand({"lockNode",
                      {flag("lock", "l", T::Bool, CreateQuery), flag("lockUnpublished", "lu", T::Bool, CreateQuery), flag("lockName", "ln"),
                       flag("ignoreComponents", "ic")},

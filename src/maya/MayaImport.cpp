@@ -7,6 +7,7 @@
 #include "core/Progress.h"
 #include "fbx/Fbx.h"
 #include "fbx/FbxAxes.h"
+#include "geo/PrimitiveOrder.h"
 #include "geo/ColorSets.h"
 #include "geo/Mesh.h"
 #include "geo/Normals.h"
@@ -2183,8 +2184,13 @@ private:
         auto i = [&](Names names, double def, int lo = 1) { return std::max(lo, int(num(n, names, def))); };
         Geom g;
         if (t == "polyCube")
-            g.mesh = geo::makeCube({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, d({"d", "depth"}, 1) * L, i({"sw", "subdivisionsWidth"}, 1),
-                                    i({"sh", "subdivisionsHeight"}, 1), i({"sd", "subdivisionsDepth"}, 1), false});
+        {
+            const glm::ivec3 sub(i({"sw", "subdivisionsWidth"}, 1), i({"sh", "subdivisionsHeight"}, 1), i({"sd", "subdivisionsDepth"}, 1));
+            g.mesh = geo::makeCube({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, d({"d", "depth"}, 1) * L, sub.x, sub.y, sub.z, false});
+            // Numbered as Maya numbers a cube's points, so vertex tweaks on its shape land where Maya puts them. Cubes and planes
+            // only: their numbering is backed by tests against Maya's; the other primitives' isn't yet.
+            g.mayaPoints = geo::mayaOrder(g.mesh, geo::PrimitiveKind::Cube, sub);
+        }
         else if (t == "polySphere")
             g.mesh = geo::makeSphere({d({"r", "radius"}, 1) * L, i({"sa", "subdivisionsAxis"}, 20, 3), i({"sh", "subdivisionsHeight"}, 20, 2), false});
         else if (t == "polyCylinder")
@@ -2194,8 +2200,11 @@ private:
             g.mesh = geo::makeCone({d({"r", "radius"}, 1) * L, d({"h", "height"}, 2) * L, i({"sa", "subdivisionsAxis"}, 20, 3),
                                     i({"sh", "subdivisionsHeight"}, 1), i({"sc", "subdivisionsCap"}, 0, 0), false});
         else if (t == "polyPlane")
-            g.mesh = geo::makePlane({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, i({"sw", "subdivisionsWidth"}, 10),
-                                     i({"sh", "subdivisionsHeight"}, 10)});
+        {
+            const int across = i({"sw", "subdivisionsWidth"}, 10), deep = i({"sh", "subdivisionsHeight"}, 10);
+            g.mesh = geo::makePlane({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, across, deep});
+            g.mayaPoints = geo::mayaOrder(g.mesh, geo::PrimitiveKind::Plane, glm::ivec3(across, 0, deep));
+        }
         else if (t == "polyTorus")
             g.mesh = geo::makeTorus({d({"r", "radius"}, 1) * L, d({"sr", "sectionRadius"}, 0.5) * L, i({"sa", "subdivisionsAxis"}, 20, 3),
                                      i({"sh", "subdivisionsHeight"}, 20, 3)});
@@ -3586,6 +3595,23 @@ private:
             NodeId curveId = mG.createNode(*types::find(kCurveType[group]), lilaName(cn.name, mOpts.nameSpace, kCurveType[group]), kNoNode, false)->id();
             anim::setCurve(mG, curveId, *curve);
             mG.connect({curveId, anim::CurveNode::kOutput, -1}, plug);
+            ++mR.curves;
+        }
+        // Curves that drive nothing, such as an animation library's saved curves, come in as curve nodes of their own.
+        for (int i = 0; i < int(mIx.file.nodes.size()); ++i)
+        {
+            const MNode& cn = mIx.node(i);
+            const char kind = cn.type.size() == 11 && cn.type.starts_with("animCurveT") ? cn.type[10] : '?';
+            if ((kind != 'L' && kind != 'A' && kind != 'U') || mHandled.contains(i) || mIx.out.contains(i))
+                continue;
+            mHandled.insert(i);
+            const double unit = kind == 'L' ? mU.lin : kind == 'A' ? mU.ang : 1.0;
+            std::optional<anim::Curve> curve = readCurve(cn, unit, 1.0, kind == 'A' ? 180.0 / math::kPi : 1.0, &approx);
+            if (!curve)
+                continue;
+            const std::string type = cn.type;
+            NodeId curveId = mG.createNode(*types::find(type), lilaName(cn.name, mOpts.nameSpace, type.c_str()), kNoNode, false)->id();
+            anim::setCurve(mG, curveId, *curve);
             ++mR.curves;
         }
         if (approx)

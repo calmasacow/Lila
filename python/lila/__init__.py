@@ -19,7 +19,7 @@ from . import ops, debug_draw, docs, events, math, nodes, prefs, scene_data, tas
 from .nodes import Node, exists, group, locator, node, selected
 from .tasks import run_in_background
 
-__all__ = ["ops", "debug_draw", "docs", "events", "math", "nodes", "prefs", "scene_data", "tasks", "ui", "CommandError", "Progress", "version", "build_id", "workspace", "undo_chunk",
+__all__ = ["ops", "debug_draw", "docs", "events", "math", "nodes", "prefs", "scene_data", "tasks", "ui", "CommandError", "Progress", "version", "build_id", "workspace", "set_workspace", "undo_chunk",
            "Node", "node", "selected", "exists", "locator", "group", "run_in_background", "info", "warning", "error"]
 
 
@@ -63,6 +63,13 @@ def workspace():
     import _lila
 
     return _lila.workspace()
+
+
+def set_workspace(path):
+    """Opens the folder as the workspace, as File > Open Folder does; None closes it. The scene stays open."""
+    import _lila
+
+    _lila.set_workspace(path)
 
 
 @contextmanager

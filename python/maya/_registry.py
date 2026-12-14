@@ -18,6 +18,20 @@ class Flag:
         return (self.name, self.short, self.type, self.modes, self.multi, self.count, self.query_value)
 
 
+class Names(list):
+    """A call's objects. Asking for one past the end is Maya's error for a missing object, not an IndexError."""
+
+    def __init__(self, items, command):
+        super().__init__(items)
+        self.command = command
+
+    def __getitem__(self, i):
+        try:
+            return super().__getitem__(i)
+        except IndexError:
+            raise RuntimeError(f"{self.command}: Not enough objects or values.") from None
+
+
 class Call:
     """One call: mode ("create", "query" or "edit"), positional objects, and flags by long name."""
 
@@ -50,11 +64,19 @@ class Call:
                 out.append(str(v))
 
         take(self.objects)
-        return out
+        return Names(out, self.name)
+
+    def picked(self, long=False):
+        """names(), or the selection as ls gives it when there are none."""
+        return Names(self.names() or cmds.ls(selection=True, long=long), self.name)
 
     def targets(self):
-        """names(), or the selection when there are none."""
-        return self.names() or cmds.ls(selection=True, long=True)
+        """names() with object wildcards expanded, or the selection when there are none."""
+        out = []
+        for n in self.names():
+            found = cmds.ls(n) if ("*" in n or "?" in n) and "[" not in n else None
+            out += found or [n]
+        return Names(out or cmds.ls(selection=True, long=True), self.name)
 
     def unsupported(self, *names):
         """Raises for flags given that the command takes but can't honour."""
@@ -80,6 +102,27 @@ def flags(spec):
         bits = sum(v for k, v in (("c", CREATE), ("q", QUERY), ("e", EDIT)) if k in modes) or ALL
         out.append(Flag(long, short, TYPES[kind[0]], bits, "*" in kind, count, "!" in modes))
     return out
+
+
+def _renamed(value, renames):
+    if isinstance(value, str):
+        head, dot, rest = value.partition(".")
+        return "|".join(renames.get(p, p) for p in head.split("|")) + dot + rest
+    if isinstance(value, (list, tuple)):
+        return type(value)(_renamed(v, renames) for v in value)
+    return value
+
+
+def _named(fn, call):
+    """Runs fn as one call: nodes the outermost call makes go into the current namespace, and its result names them so."""
+    _lila.maya.begin_call()
+    try:
+        result = fn(call)
+    except BaseException:
+        _lila.maya.end_call()
+        raise
+    renames = dict(_lila.maya.end_call())
+    return _renamed(result, renames) if renames else result
 
 
 def command(name, *flags, undo=False):
@@ -113,11 +156,13 @@ def command(name, *flags, undo=False):
                         value = [value]
                 parsed[f.name] = value
             call = Call(name, mode, list(objects), parsed)
-            if not undo or query:
+            if query:
                 return fn(call)
+            if not undo:
+                return _named(fn, call)
             _lila.execute("undoInfo", {"openChunk": True, "chunkName": name})
             try:
-                return fn(call)
+                return _named(fn, call)
             finally:
                 _lila.execute("undoInfo", {"closeChunk": True})
 

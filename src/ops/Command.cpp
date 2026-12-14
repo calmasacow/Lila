@@ -478,7 +478,8 @@ void registerBuiltins()
     });
     registerCommand({
         .name = "undoInfo",
-        .doc = "Query or control the undo queue. openChunk/closeChunk group everything in between into one undo step.",
+        .doc = "Query or control the undo queue. openChunk/closeChunk group everything in between into one undo step. Returns "
+                "undo, redo, state, memory (bytes), limit (steps, 0 infinite) and memoryBudget (MB, 0 unlimited).",
         .flags = {
             {"openChunk", "ock", ArgType::Bool, nullptr, "Start a chunk."},
             {"closeChunk", "cck", ArgType::Bool, nullptr, "End a chunk."},
@@ -501,7 +502,8 @@ void registerBuiltins()
                 u.setLimit(size_t(std::max<int64_t>(0, a.get<int64_t>("limit"))));
             if (a.has("memoryBudget"))
                 u.setByteBudget(size_t(std::max(0.0, a.get<double>("memoryBudget")) * 1024.0 * 1024.0));
-            json out = {{"undo", u.undoLabel()}, {"redo", u.redoLabel()}, {"state", u.enabled()}, {"memory", u.memoryBytes()}};
+            json out = {{"undo", u.undoLabel()}, {"redo", u.redoLabel()}, {"state", u.enabled()}, {"memory", u.memoryBytes()},
+                        {"limit", u.limit()}, {"memoryBudget", double(u.byteBudget()) / (1024.0 * 1024.0)}};
             if (a.get<bool>("history"))
             {
                 json steps = json::array();

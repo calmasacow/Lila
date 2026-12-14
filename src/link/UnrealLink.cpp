@@ -500,6 +500,58 @@ std::vector<fs::path> configuredProjects()
     return out;
 }
 
+namespace
+{
+std::vector<int> versionParts(const std::string& v)
+{
+    std::vector<int> out;
+    int n = -1;
+    for (char ch : v)
+    {
+        if (ch >= '0' && ch <= '9')
+            n = (n < 0 ? 0 : n * 10) + (ch - '0');
+        else if (ch == '.' && n >= 0)
+        {
+            out.push_back(n);
+            n = -1;
+        }
+        else
+            break;
+    }
+    if (n >= 0)
+        out.push_back(n);
+    return out;
+}
+} // namespace
+
+bool pluginOlderThan(const std::string& version, const std::string& needed)
+{
+    const std::vector<int> have = versionParts(version), want = versionParts(needed);
+    if (have.empty())
+        return true;
+    for (size_t i = 0; i < std::max(have.size(), want.size()); ++i)
+    {
+        const int a = i < have.size() ? have[i] : 0, b = i < want.size() ? want[i] : 0;
+        if (a != b)
+            return a < b;
+    }
+    return false;
+}
+
+bool addConfiguredProject(const fs::path& dir)
+{
+    const fs::path normal = dir.lexically_normal();
+    for (const fs::path& p : configuredProjects())
+        if (p == normal)
+            return false;
+    json list = PrefStore::get().value(kUnrealPrefFile, "/projects", json::array());
+    if (!list.is_array())
+        list = json::array();
+    list.push_back(normal.generic_string());
+    PrefStore::get().set(kUnrealPrefFile, "/projects", list);
+    return true;
+}
+
 std::vector<Instance> discover(bool probe, const std::string& host)
 {
     LILA_ZONE();
@@ -779,7 +831,7 @@ void noteMaterialParents(const json& materials)
     if (!names.empty())
         mainq::post([names, version = status.value("pluginVersion", std::string("unknown version"))] {
             log::warn("Unreal: the LilaLink plugin in this editor ({}) predates material instances, so {} arrive as plain materials that "
-                      "don't follow their parent. Rebuild it from Lila's ue/LilaLink",
+                      "don't follow their parent. Update it with File > Install LilaLink in Project...",
                       version, names);
         });
 }
@@ -881,10 +933,6 @@ json Link::connect(const ConnectOptions& opts)
             if (matchesProject(i, opts.project) || i.source == "probe")
                 candidates.push_back(i);
     }
-    if (candidates.empty())
-        throw std::runtime_error("no Unreal editor with LilaLink found (add its project dir to the \"projects\" list in "
-                                 "the unreal prefs, or pass a port)");
-
     std::string lastError = "no Unreal editor answered";
     for (const Instance& i : candidates)
     {
@@ -911,16 +959,19 @@ json Link::connect(const ConnectOptions& opts)
             continue;
         }
 
-        json features = hello.result.value("features", json::array());
-        if (!features.is_array() || std::ranges::find(features, json("progress")) == features.end())
-            log::warn("The LilaLink plugin in {} is out of date ({}); rebuild it from Lila's ue/LilaLink so imports "
-                      "report progress and cannot hang the editor",
-                      named.project, hello.result.value("pluginVersion", std::string("unknown version")));
+        const std::string version = hello.result.value("pluginVersion", std::string());
+        const bool outOfDate = pluginOlderThan(version, kMinPluginVersion);
+        if (outOfDate)
+            log::warn("The LilaLink plugin in {} is {}. This Lila needs {} or newer, so update it with "
+                      "File > Install LilaLink in Project...",
+                      named.project, version.empty() ? std::string("an unknown version") : version, kMinPluginVersion);
 
         uint16_t port = i.port;
         client->onDisconnected([port] { mainq::post([port] { log::warn("Unreal editor on port {} disconnected", port); }); });
         json h = hello.result;
         h["port"] = port;
+        h["pluginVersionNeeded"] = kMinPluginVersion;
+        h["pluginOutOfDate"] = outOfDate;
         {
             std::scoped_lock lock(mMutex);
             mClient = client;
@@ -931,6 +982,10 @@ json Link::connect(const ConnectOptions& opts)
                   h.contains("engine") ? h["engine"].value("string", std::string()) : std::string(), port);
         return h;
     }
+    if (candidates.empty())
+        throw std::runtime_error("no Unreal editor with LilaLink found. Open the project in Unreal with LilaLink installed (File > "
+                                 "Install LilaLink in Project...). If it still isn't found, add the project folder in Preferences > "
+                                 "Unreal > Projects");
     throw std::runtime_error(lastError);
 }
 
@@ -1294,7 +1349,7 @@ int syncMappings(bool force, const std::vector<std::string>& only, bool unrealCh
                 scope.setStatus("Unreal: sending spline " + node);
                 json features = Link::get().status().value("features", json::array());
                 if (!features.is_array() || std::ranges::find(features, json(kSplineFeature)) == features.end())
-                    mainq::post([node] { log::error("Unreal sync: {} not sent: the LilaLink plugin predates splines. Rebuild it from Lila's ue/LilaLink", node); });
+                    mainq::post([node] { log::error("Unreal sync: {} not sent: the LilaLink plugin predates splines. Update it with File > Install LilaLink in Project...", node); });
                 else
                 {
                     RpcResult r = client->call("setSpline", job.spline, importCallOptions());
