@@ -9813,9 +9813,6 @@ def sculptBrush(brush: str | None = None, preset: str | None = None) -> Any:
         preset: A brush preset id, such as user/Skin Pores.
     """
 
-def sculptCancel() -> Any:
-    """Leave sculpt mode without changing the mesh or its stored levels, discarding this session's sculpting."""
-
 def sculptColor(op: str | None = None, color: Sequence[Any] | None = None) -> Any:
     """Fill the sculpt's polypaint with a color (masked points keep theirs) or clear it back to white.
 
@@ -9854,7 +9851,7 @@ def sculptDuplicate(level: int | None = None, hide: bool | None = None, name: st
     """
 
 def sculptEnter(*objects: Any, levels: int | None = None) -> Any:
-    """Enter sculpt mode on a mesh. Strokes sculpt the mesh itself. Levels stored by an earlier sculptExit come back, at the level the mesh is at. Edits made to the mesh since that keep its topology apply to them too. levels adds that many subdivision levels to a mesh without any. Returns {mesh, level, levels, points, faces}.
+    """Enter sculpt mode on a mesh. Strokes sculpt the mesh itself. Levels stored by an earlier sculpt come back, at the level the mesh is at. Edits made to the mesh since that keep its topology apply to them too. levels adds that many subdivision levels to a mesh without any. Returns {mesh, level, levels, points, faces}.
 
     Args:
         objects: mesh.
@@ -9862,7 +9859,7 @@ def sculptEnter(*objects: Any, levels: int | None = None) -> Any:
     """
 
 def sculptExit() -> Any:
-    """Leave sculpt mode. The mesh stays at the level being sculpted, and every level is stored on it for the next sculptEnter (sculptDeleteLevels removes them). Polypaint goes to the mesh's polypaint color set. Returns {mesh, level, levels}."""
+    """Leave sculpt mode. Strokes are in the mesh as they are made, at the level being sculpted, with every level stored on it for the next sculptEnter (sculptDeleteLevels removes them) and polypaint in its polypaint color set. Returns {mesh, level, levels}."""
 
 def sculptLevel(level: int | None = None, step: int | None = None) -> Any:
     """Sculpt another subdivision level: 0 is the cage, the highest the finest. Going down keeps the finer detail, and going back up lays it over whatever changed below. Returns {level, levels, points, faces}.
