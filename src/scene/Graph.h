@@ -389,13 +389,18 @@ private:
     void evaluateWith(const std::vector<NodeId>* only);
     void evaluateDirty(const std::vector<NodeId>* only = nullptr);
     /** ignorePassive leaves out every connection passive() says could be loose, as well as those that are. */
-    bool dependsOn(NodeId node, NodeId upstream, bool ignorePassive = false) const;
+    /** upstreamAttr: the plug of upstream that is read; a mesh's transform plugs depend on none of its shape's inputs. */
+    bool dependsOn(NodeId node, NodeId upstream, bool ignorePassive = false, int upstreamAttr = -1) const;
     /**
      * An unconnected stored input: its value is there without evaluating its node, so a connection out of it can be left
      * out of the evaluation order (be loose) where it would close a loop.
      */
     bool passive(const PlugRef& src) const;
-    bool loops(const PlugRef& src, const PlugRef& dst) const { return src.node == dst.node || dependsOn(src.node, dst.node); }
+    /** A node whose type evaluates its transform ahead of its shape (NodeType::shapeAfterTransform). */
+    bool splitsTransform(NodeId id) const;
+    /** A transform attribute other than the bounding box, which comes from the shape. */
+    static bool transformAttr(int attr);
+    bool loops(const PlugRef& src, const PlugRef& dst) const { return src.node == dst.node || dependsOn(src.node, dst.node, false, dst.attr); }
     /** Makes loose the connections that let src -> dst, just made, close no loop. */
     void loosen(const PlugRef& src, const PlugRef& dst);
     /**

@@ -159,9 +159,13 @@ void Transform::splitLocal(const Node& n, glm::dmat4& before, glm::dmat4& after)
 
 void Transform::compute(const EvalContext&)
 {
-    glm::dmat4 local = localMatrix(*this);
-    setOutput(kMatrix, local);
-    setOutput(kWorldMatrix, as<glm::dmat4>(kParentMatrix) * local);
+    const glm::dmat4 local = localMatrix(*this);
+    const glm::dmat4 world = as<glm::dmat4>(kParentMatrix) * local;
+    // A shape's transform runs again in its full compute while its children may be reading it: equal values aren't rewritten.
+    if (as<glm::dmat4>(kMatrix) != local)
+        setOutput(kMatrix, local);
+    if (as<glm::dmat4>(kWorldMatrix) != world)
+        setOutput(kWorldMatrix, world);
 }
 
 void Transform::setLocalMatrix(Graph& g, NodeId id, const glm::dmat4& m)
