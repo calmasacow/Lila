@@ -1,5 +1,6 @@
 #include "render/DriverGuard.h"
 
+#include "core/CrashHandler.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 
@@ -75,7 +76,21 @@ std::string readLine(const fs::path& p, int index)
     return line;
 }
 
-/** Turns a marker left by a dead process into a block, then reads whether the block matches this GPU and driver. */
+/**
+ * Whether a crash report about pid was written after since. A process that ended without one was closed or killed (a
+ * long shader compile ended from Task Manager, say), which says nothing about the driver.
+ */
+bool crashedSince(unsigned long pid, fs::file_time_type since)
+{
+    std::error_code ec;
+    const std::string suffix = "_" + std::to_string(pid);
+    for (const fs::directory_entry& d : fs::directory_iterator(crash::reportsDir(), ec))
+        if (d.is_directory(ec) && paths::toUtf8(d.path().filename()).ends_with(suffix) && d.last_write_time(ec) >= since)
+            return true;
+    return false;
+}
+
+/** Turns a marker left by a process that crashed into a block, then reads whether the block matches this GPU and driver. */
 bool check(std::string_view what)
 {
     std::error_code ec;
@@ -84,12 +99,21 @@ bool check(std::string_view what)
     if (!gBuilding.contains(what) && fs::exists(building, ec))
     {
         const std::string key = readLine(building, 0);
+        const unsigned long pid = std::stoul("0" + readLine(building, 1));
         // Another instance may be part way through the same work right now.
-        if (!running(std::stoul("0" + readLine(building, 1))))
+        if (!running(pid))
         {
-            fs::rename(building, blockedFile, ec);
-            if (!ec && key == keyFor(what))
-                log::warn("render: the GPU driver crashed building {} last time; it stays off on this GPU until the driver or shader changes", what);
+            if (crashedSince(pid, fs::last_write_time(building, ec)))
+            {
+                fs::rename(building, blockedFile, ec);
+                if (!ec && key == keyFor(what))
+                    log::warn("render: the GPU driver crashed building {} last time; it stays off on this GPU until the driver or shader changes", what);
+            }
+            else
+            {
+                fs::remove(building, ec);
+                log::info("render: Lila last ended without crashing while building {}; it isn't blocked", what);
+            }
         }
     }
     if (!fs::exists(blockedFile, ec))
