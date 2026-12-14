@@ -85,6 +85,39 @@ bool Mesh::hasDeleted() const
         || mNumCorners != cornerCapacity();
 }
 
+Mesh::Mesh(const Mesh& other, Share)
+{
+    mPointPos.share(other.mPointPos);
+    mPointEdge.share(other.mPointEdge);
+    mPointDead.share(other.mPointDead);
+    mEdges.share(other.mEdges);
+    mCorners.share(other.mCorners);
+    mFaces.share(other.mFaces);
+    mNumPoints = other.mNumPoints;
+    mNumEdges = other.mNumEdges;
+    mNumFaces = other.mNumFaces;
+    mNumCorners = other.mNumCorners;
+    mLastSplitEdge = other.mLastSplitEdge;
+    mTopologyId = other.mTopologyId;
+    for (size_t d = 0; d < size_t(Domain::Count); ++d)
+        mAttrs[d].shareFrom(other.mAttrs[d]);
+    mMaterialNames = other.mMaterialNames;
+    mColorSetInfo = other.mColorSetInfo;
+}
+
+void Mesh::forEachArray(const std::function<void(const void*, size_t)>& fn) const
+{
+    fn(mPointPos.storage(), mPointPos.bytes());
+    fn(mPointEdge.storage(), mPointEdge.bytes());
+    fn(mPointDead.storage(), mPointDead.bytes());
+    fn(mEdges.storage(), mEdges.bytes());
+    fn(mCorners.storage(), mCorners.bytes());
+    fn(mFaces.storage(), mFaces.bytes());
+    for (const AttributeSet& set : mAttrs)
+        for (size_t i = 0; i < set.layerCount(); ++i)
+            fn(set.layer(i).storage(), set.layer(i).bytes());
+}
+
 size_t Mesh::memoryBytes() const
 {
     size_t n = sizeof(Mesh) + mPointPos.capacity() * sizeof(glm::dvec3) + mPointEdge.capacity() * sizeof(Index)

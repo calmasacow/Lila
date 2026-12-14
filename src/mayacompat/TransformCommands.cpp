@@ -260,7 +260,7 @@ void setPositions(const Points& p, const std::vector<glm::dvec3>& to)
     const scene::MeshPtr now = std::get<scene::MeshPtr>(g.value(base));
     if (!now)
         throw CommandError(std::format("{} has no mesh", g.path(p.node)));
-    auto edited = std::make_shared<geo::Mesh>(*now);
+    auto edited = std::make_shared<geo::Mesh>(*now, geo::Mesh::Share{});
     const std::span<glm::dvec3> points = edited->positions();
     for (size_t i = 0; i < p.ids.size(); ++i)
         if (edited->pointValid(geo::Index(p.ids[i])))

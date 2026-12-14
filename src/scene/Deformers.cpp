@@ -720,7 +720,7 @@ geo::Mesh DeformerNode::run(const geo::Mesh& in, bool* ranOnGpu) const
         *ranOnGpu = gpu;
     const std::vector<float> weight = deformWeights::effective(*this, in);
     const double envelope = as<double>(kEnvelope);
-    geo::Mesh out = in;
+    geo::Mesh out(in, geo::Mesh::Share{});
     parallelPoints(points.size(), [&](size_t p) {
         if (!in.pointValid(geo::Index(p)))
             return;

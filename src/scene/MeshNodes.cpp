@@ -887,7 +887,7 @@ void registerMeshCommands()
                 throw CommandError("setMeshPoints: " + objs.back() + " has no mesh");
             if (pts.size() != cur->numPoints())
                 throw CommandError(std::format("setMeshPoints: {} has {} points, got {}", objs.back(), cur->numPoints(), pts.size()));
-            auto edited = std::make_shared<geo::Mesh>(*cur);
+            auto edited = std::make_shared<geo::Mesh>(*cur, geo::Mesh::Share{});
             std::span<glm::dvec3> dst = edited->positions();
             if (edited->numPoints() == edited->pointCapacity())
                 tbb::parallel_for(tbb::blocked_range<size_t>(0, pts.size(), 1 << 16), [&](const tbb::blocked_range<size_t>& r) {

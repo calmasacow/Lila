@@ -1666,7 +1666,7 @@ void registerCommands()
                 throw CommandError("extractMorphTarget: the base has no geometry");
             const double w = a.has("inBetween") ? a.get<double>("inBetween") : 1.0;
             std::vector<glm::dvec3> off = guarded([&] { return shapeOffsets(graph, n.id(), w, *base); });
-            auto shape = std::make_shared<geo::Mesh>(*base);
+            auto shape = std::make_shared<geo::Mesh>(*base, geo::Mesh::Share{});
             for (size_t p = 0; p < off.size(); ++p)
                 shape->setPosition(geo::Index(p), shape->position(geo::Index(p)) + off[p]);
             std::string morph = n.as<std::string>(kMorphName);
@@ -2035,7 +2035,7 @@ void registerCommands()
                     return graph.node(editing->node)->name();
                 const double w = a.has("inBetween") ? a.get<double>("inBetween") : 1.0;
                 std::vector<glm::dvec3> off = guarded([&] { return shapeOffsets(graph, t.id(), w, *base); });
-                auto shape = std::make_shared<geo::Mesh>(*base);
+                auto shape = std::make_shared<geo::Mesh>(*base, geo::Mesh::Share{});
                 for (size_t p = 0; p < off.size(); ++p)
                     shape->setPosition(geo::Index(p), shape->position(geo::Index(p)) + off[p]);
                 Node* edit = duplicateShape(graph, baseMesh, shape, t.as<std::string>(kMorphName) + "_edit");

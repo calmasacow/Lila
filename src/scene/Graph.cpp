@@ -112,7 +112,7 @@ void assignScalar(PlugValue& slot, double s)
 void measureValue(const PlugValue& v, UndoShared& shared, size_t& owned)
 {
     if (const MeshPtr* m = std::get_if<MeshPtr>(&v); m && *m)
-        shared.add(m->get(), (*m)->memoryBytes());
+        (*m)->forEachArray([&](const void* storage, size_t bytes) { shared.add(storage, bytes); });
     else if (const DataPtr* d = std::get_if<DataPtr>(&v); d && *d)
         shared.add(d->get(), (*d)->bytes());
     else if (const std::string* s = std::get_if<std::string>(&v))
@@ -169,7 +169,7 @@ struct MeshSetAction final : UndoAction
     {
         for (const auto* h : {before.get(), after.get()})
             if (h && h->mesh)
-                shared.add(h->mesh.get(), h->mesh->memoryBytes());
+                h->mesh->forEachArray([&](const void* storage, size_t bytes) { shared.add(storage, bytes); });
     }
 };
 

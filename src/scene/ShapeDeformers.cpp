@@ -552,7 +552,7 @@ public:
         {
             const ShapeRest& rest = restOf(*this, in->pointCapacity());
             std::vector<float> t = deform::tension(*in, rest.points, in->positions());
-            auto out = std::make_shared<geo::Mesh>(*in);
+            auto out = std::make_shared<geo::Mesh>(*in, geo::Mesh::Share{});
             const double envelope = as<double>(kEnvelope), scale = num("scale");
             const std::vector<float> weight = deformWeights::effective(*this, *in);
             std::vector<glm::vec4> colours(t.size());
