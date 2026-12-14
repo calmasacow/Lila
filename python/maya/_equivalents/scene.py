@@ -102,6 +102,7 @@ def plug(c, at, what):
     ("into") alike on every object it may be."""
     fact = c.fact(at)
     if what == "get" and world_matrix(fact):
+        c.there(fact)
         return "list"
     if what == "get" and any_plug(fact):
         c.there(fact)
