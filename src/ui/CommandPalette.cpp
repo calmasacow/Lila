@@ -6,6 +6,7 @@
 #include "python/Python.h"
 #include "ui/Actions.h"
 #include "ui/CommandHistory.h"
+#include "ui/editor/FlagText.h"
 #include "ui/Hotkeys.h"
 #include "ui/OutlinerFilter.h"
 #include "ui/Theme.h"
@@ -39,6 +40,7 @@ constexpr const char* kPrefs = "commandPalette";
 constexpr int kHistoryCap = 200;
 constexpr int kMaxResults = 8;
 constexpr int kDetailRole = Qt::UserRole + 1;
+constexpr int kTypeRole = Qt::UserRole + 2;
 
 CommandHistory& history()
 {
@@ -104,15 +106,12 @@ struct PaletteResult
     int score = 0;
     bool bound = false; // has a hotkey
     QString insert;     // an argument row: what replaces the argument being typed
+    QString type;       // an argument row: the flag's type, bounds and default
 };
 
-/** A doc string's first sentence. */
 QString firstSentence(const std::string& doc)
 {
-    QString s = QString::fromStdString(doc);
-    if (int end = s.indexOf(". "); end > 0)
-        s.truncate(end + 1);
-    return s;
+    return flagText::firstSentence(QString::fromStdString(doc));
 }
 
 /** Calls, assignments, literals and statements are Python, not a search. */
@@ -307,7 +306,7 @@ std::vector<PaletteResult> flagRows(const CallContext& call, const QString& befo
                 if (!c.startsWith(value, Qt::CaseInsensitive))
                     continue;
                 const QString text = QString::fromStdString(f->name) + "=\"" + c + "\"";
-                out.push_back({{}, {}, text, firstSentence(f->doc), 1, false, text});
+                out.push_back({{}, {}, text, firstSentence(f->doc), 1, false, text, flagText::spec(*f)});
             }
 
     // A quoted value goes to text flags, a number to number flags; the paths flag first, since a path is the usual text.
@@ -326,9 +325,9 @@ std::vector<PaletteResult> flagRows(const CallContext& call, const QString& befo
         if (unnamed && !fits(f))
             continue;
         if (unnamed)
-            out.push_back({{}, {}, name + "=" + typed, firstSentence(f->doc), 0, false, name + "=" + typed});
+            out.push_back({{}, {}, name + "=" + typed, flagText::summary(*f), 0, false, name + "=" + typed, flagText::spec(*f)});
         else if (name.startsWith(typed, Qt::CaseInsensitive) || QString::fromStdString(f->shortName) == typed)
-            out.push_back({{}, {}, name + "=", firstSentence(f->doc), 0, false, name + "="});
+            out.push_back({{}, {}, name + "=", flagText::summary(*f), 0, false, name + "=", flagText::spec(*f)});
     }
     if (out.size() > size_t(kMaxResults))
         out.resize(size_t(kMaxResults));
@@ -339,6 +338,13 @@ class ResultDelegate : public QStyledItemDelegate
 {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
+
+    /** Argument rows draw in columns: name, type, description, sized to these texts. None draws the detail at the right. */
+    void setColumns(QStringList names, QStringList types)
+    {
+        mNames = std::move(names);
+        mTypes = std::move(types);
+    }
 
     void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
@@ -353,16 +359,47 @@ public:
         p->save();
         p->setFont(opt.font);
         const QFontMetrics fm = p->fontMetrics();
+        const int gap = fm.horizontalAdvance("    ");
+        const QString detailText = index.data(kDetailRole).toString();
+        if (!mNames.isEmpty())
+        {
+            // Natural widths, capped so a long name or bound never pushes the description out.
+            int nameW = 0;
+            int typeW = 0;
+            for (const QString& n : mNames)
+                nameW = std::max(nameW, fm.horizontalAdvance(n));
+            for (const QString& t : mTypes)
+                typeW = std::max(typeW, fm.horizontalAdvance(t));
+            // A pixel of slack: elision measures in fractions and would cut the longest text at its exact width.
+            nameW = std::min(nameW + 1, r.width() * 2 / 5);
+            typeW = typeW > 0 ? std::min(typeW + 1, r.width() / 4) : 0;
+            QRect cell = r;
+            cell.setWidth(nameW);
+            p->setPen(themeColor("brightText"));
+            p->drawText(cell, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(title, Qt::ElideRight, cell.width()));
+            cell.moveLeft(cell.left() + nameW + gap);
+            cell.setWidth(typeW);
+            p->setPen(themeColor("dimText"));
+            p->drawText(cell, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(index.data(kTypeRole).toString(), Qt::ElideRight, typeW));
+            cell.moveLeft(cell.left() + (typeW > 0 ? typeW + gap : 0));
+            cell.setRight(r.right());
+            p->drawText(cell, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(detailText, Qt::ElideRight, std::max(0, cell.width())));
+            p->restore();
+            return;
+        }
         const QString name = fm.elidedText(title, Qt::ElideRight, r.width());
         const int nameW = fm.horizontalAdvance(name);
         p->setPen(themeColor("brightText"));
         p->drawText(r, Qt::AlignVCenter | Qt::AlignLeft, name);
-        const int gap = fm.horizontalAdvance("    ");
-        const QString detail = fm.elidedText(index.data(kDetailRole).toString(), Qt::ElideRight, std::max(0, r.width() - nameW - gap));
+        const QString detail = fm.elidedText(detailText, Qt::ElideRight, std::max(0, r.width() - nameW - gap));
         p->setPen(themeColor("dimText"));
         p->drawText(r, Qt::AlignVCenter | Qt::AlignRight, detail);
         p->restore();
     }
+
+private:
+    QStringList mNames;
+    QStringList mTypes;
 };
 
 class PaletteBox : public QFrame
@@ -382,7 +419,8 @@ public:
         mResults->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         mResults->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         mResults->setUniformItemSizes(true);
-        mResults->setItemDelegate(new ResultDelegate(mResults));
+        mDelegate = new ResultDelegate(mResults);
+        mResults->setItemDelegate(mDelegate);
         mResults->hide();
         connect(mResults, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) {
             mResults->setCurrentItem(it);
@@ -526,8 +564,10 @@ private:
         {
             auto* item = new QListWidgetItem(it->title, mResults);
             item->setData(kDetailRole, it->detail);
+            item->setData(kTypeRole, it->type);
             item->setToolTip(it->detail);
         }
+        setColumns(call.has_value());
         mResults->setVisible(!mFound.empty());
         // Flags offered right after `(` or `, ` wait for Up or Down, so Enter there still runs the call.
         // A value typed without a name picks only a flag whose choice it matches.
@@ -535,6 +575,20 @@ private:
                           !(call && unnamedValue(*call) && mFound.front().score == 0);
         mResults->setCurrentRow(pick ? mResults->count() - 1 : -1);
         place();
+    }
+
+    /** Argument rows line up their names, types and descriptions; search results keep the detail at the right. */
+    void setColumns(bool arguments)
+    {
+        QStringList names;
+        QStringList types;
+        if (arguments)
+            for (const PaletteResult& r : mFound)
+            {
+                names << r.title;
+                types << r.type;
+            }
+        mDelegate->setColumns(names, types);
     }
 
     void runCurrent()
@@ -652,6 +706,7 @@ private:
 
     CodeEditor* mEdit = nullptr;
     QListWidget* mResults = nullptr;
+    ResultDelegate* mDelegate = nullptr;
     QLabel* mHint = nullptr;
     std::vector<PaletteResult> mFound;
     int mLine = 0;
