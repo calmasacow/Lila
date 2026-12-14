@@ -6289,7 +6289,7 @@ def mediaInfo(*objects: Any) -> Any:
     """
 
 def memoryReport(heaps: bool | None = None, drain: bool | None = None, types: int | None = None, holders: str | None = None, samples: int | None = None, depth: int | None = None, *, h: bool | None = None, d: bool | None = None, t: int | None = None, ho: str | None = None, sa: int | None = None, de: int | None = None) -> Any:
-    """This process's memory in MB: commitMB (private commit), workingSetMB, releasePending (pieces the background releaser still has to free). Use heaps= to walk the process heaps (seconds on a big scene). It adds busyMB (allocated), freeMB (committed but free), segmentsMB, block counts and busyBySizeMB (allocated MB by block size). Use drain= to wait for the releaser to finish first. Use types=N to list the N most numerous live objects with virtual functions by class (shared objects as std::_Ref_count_obj2<T>), to find what holds memory after a scene is replaced. Use holders=<class text> to follow references back from samples= such objects depth= levels. It names each holder (class, static variable or block size), and it stops the whole process while it scans.
+    """This process's memory in MB: commitMB (private commit), workingSetMB, releasePending (pieces the background releaser still has to free). Use heaps= to walk the process heaps (seconds on a big scene). It adds busyMB (allocated), freeMB (committed but free), segmentsMB, block counts and busyBySizeMB (allocated MB by block size). Use drain= to wait for the releaser to finish first. Use types=N to list the N most numerous live objects with virtual functions by class (shared objects as std::_Ref_count_obj2<T>), to find what holds memory after a scene is replaced. Use holders=<class text> to follow references back from samples= such objects depth= levels. It names each holder (class, static variable or block size), and it stops the whole process while it scans. gpu lists the GPU memory heaps: deviceLocal, allocatedMB (Lila's allocations), blocksMB (the memory blocks holding them) and usageMB and budgetMB (the driver's count for this process, when it reports one). Memory of heaps that aren't device local is in commitMB.
 
     Args:
         heaps: Walk the process heaps. Short form h. Default False.
@@ -8285,7 +8285,7 @@ def quadRemesh(*objects: Any, preset: str | None = None, method: str | None = No
         adaptivity: 0 uniform, 1 much denser where curved. Painted point 'density' multiplies it. Default 0.25.
         useHardEdges: Follow edges marked hard. Default True.
         sharpAngle: Also follow creases sharper than this, degrees. Negative turns it off. Default 40.0.
-        symmetry: off, x, y or z: remesh half and mirror, exactly symmetric. The mesh has to be symmetric across that plane through its origin. One of 'off', 'x', 'y', 'z'. Default 'x'.
+        symmetry: auto mirrors across the axis the mesh is symmetric across through its origin, and remeshes it whole when there is none. x, y or z: remesh half and mirror across that plane, exactly symmetric. off: no mirroring. One of 'auto', 'off', 'x', 'y', 'z'. Default 'auto'.
         middleSmoothing: With symmetry, fills a groove along the middle edge loop (a sternum, a spine) so the rows cross it level: 0 follows the source, 1 smooths six faces either side. Default 0.0.
         guides: Curves, or meshes whose edges trace lines, that the edge flow turns to follow. Draw them on the mesh with Curves > Pencil Curve (S draws on the surface).
         guidePoints: Guide polylines as lists of world [x, y, z].
@@ -11847,7 +11847,7 @@ def texCompileStats(clear: bool | None = None) -> Any:
     """CPU kernel cache counters: compiles, cache hits and failures since start (or the last clear).
 
     Args:
-        clear: Empty the cache and reset the counters. Default False.
+        clear: Empty the cache, free the idle shader compiler sessions and reset the counters. Default False.
     """
 
 def texConnect(*objects: Any) -> Any:
@@ -12202,7 +12202,7 @@ def texLayerStack(*objects: Any) -> Any:
     """
 
 def texLiveStatus() -> Any:
-    """The viewport's live texture sets. Each gives its material, warm-ups compiled ahead, tiles, the last error and evaluation levels (size, idle, plans, passes, compiles, GPU milliseconds). The idle value is whether every set has finished its latest edit. The stroke value is how long the last live paint stroke's dabs took to reach the screen: batches, medianMs, p95Ms, maxMs."""
+    """The viewport's live texture sets. Each gives its material, warm-ups compiled ahead, tiles, the last error and evaluation levels (size, idle, plans, passes, compiles, GPU milliseconds, arenaBytes: the GPU buffer holding its passes' images). The idle value is whether every set has finished its latest edit. The stroke value is how long the last live paint stroke's dabs took to reach the screen: batches, medianMs, p95Ms, maxMs."""
 
 def texMaterialFromMaps(*objects: Any, folder: str | None = None, recursive: bool | None = None, tier: str | None = None, category: str | None = None, path: str | None = None, set: str | None = None) -> Any:
     """Make materials from texture maps. Each file's channel comes from its name (BaseColor, albedo, diff, rough, gloss, metal, nrm or normal with dx or gl, height or disp, ao, emissive, opacity, and packed ORM, ARM, RMA, MRA). Files differing only by that token make one material, and a size in the name (200cm, 2m) sets its scale. Packed maps are split, DirectX normals are flipped and gloss is inverted. Writes a .lilamat per material to the library (tier, category, or path), or with set= adds each as a material layer. Returns one entry per material with its maps and warnings.
@@ -13134,7 +13134,7 @@ def undoHistoryRecord(on: bool | None = None) -> Any:
     """
 
 def undoInfo(openChunk: bool | None = None, closeChunk: bool | None = None, chunkName: str | None = None, state: bool | None = None, limit: int | None = None, memoryBudget: float | None = None, history: bool | None = None, *, ock: bool | None = None, cck: bool | None = None, cn: str | None = None, st: bool | None = None, l: int | None = None, mb: float | None = None, h: bool | None = None) -> Any:
-    """Query or control the undo queue. openChunk/closeChunk group everything in between into one undo step.
+    """Query or control the undo queue. openChunk/closeChunk group everything in between into one undo step. Returns undo, redo, state, memory (bytes), limit (steps, 0 infinite) and memoryBudget (MB, 0 unlimited).
 
     Args:
         openChunk: Start a chunk. Short form ock.
@@ -13302,6 +13302,15 @@ def unrealImport(*objects: Any, contentPath: str | None = None, kind: str | None
         save: Save the imported packages in Unreal afterwards. Short form sv.
         file: File to import. You can also pass it positionally. Short form f.
         wait: Block until Unreal finishes and return its reply. Short form w. Default False.
+    """
+
+def unrealInstallPlugin(*objects: Any, project: str | None = None, build: bool | None = None, p: str | None = None, b: bool | None = None) -> Any:
+    """Build the LilaLink plugin that comes with this Lila for an Unreal project's engine, then put it in the project's Plugins folder, replacing an older copy, and enable it in the .uproject. The project then opens without a rebuild prompt. Builds are kept per engine and LilaLink version. The project's editor must be closed, and building needs the C++ tools unrealToolchain reports. Returns {project, uproject, plugin, version, previousVersion, enabled, built, cached, log}.
+
+    Args:
+        objects: projectDir.
+        project: The project folder or its .uproject. Short form p.
+        build: Build it here. Off, only the source goes in and Unreal offers to compile it. Short form b. Default True.
     """
 
 def unrealListPlacements(*objects: Any) -> Any:
@@ -13560,6 +13569,14 @@ def unrealSync(*objects: Any, unrealCheck: bool | None = None, validate: bool | 
         objects: nodes (default every mapping).
         unrealCheck: Refuse skeletons that fail unrealCheck (sampled over the range). False sends anyway. Short form uc. Default True.
         validate: Run the validators first. An issue blocking unrealSync, "unreal" or "*" on a mapped node stops the sync. Others are logged. Short form va. Default True.
+    """
+
+def unrealToolchain(*objects: Any, project: str | None = None, p: str | None = None) -> Any:
+    """Checks what building LilaLink for a project's engine needs against what this computer has. Returns {engine, engineVersion, runUat, toolsets, toolset, sdks, sdk, missing, ready, installArgs, url}. installArgs are the Visual Studio Build Tools installer's arguments for the components the engine asks for.
+
+    Args:
+        objects: projectDir.
+        project: The project folder or its .uproject. Short form p.
     """
 
 def unrealUnmap(*objects: Any) -> Any:
