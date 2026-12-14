@@ -825,8 +825,7 @@ def _skin_percent(c):
     joints = influences(skin)
     ids = vertices(comps)
     if c.query:
-        weights = _skin_table(ident)
-        rows = weights[ids]
+        rows = _lila.maya.om_skin_rows(ident, np.asarray(ids, dtype=np.uint32))
         mean = rows.mean(axis=0) if len(ids) else np.zeros(len(joints))
         below = c.get("ignoreBelow", -1.0)
         if c.get("transform") and c.get("transform") is not True:
