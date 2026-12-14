@@ -17,6 +17,8 @@ struct Options
     std::vector<std::string> scriptArgs;
     std::string command;
     std::string path;
+    /** --workspace <dir>: the workspace to open, whatever folder the scene is in. */
+    std::string workspace;
     bool batch = false;
     /** --from-setup: started by the installer once its files are in place, while it still holds its mutex. */
     bool fromSetup = false;

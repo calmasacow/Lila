@@ -479,6 +479,17 @@ TEST_CASE("lilabatch passes the arguments after its script to the script")
     CHECK(s.scriptArgs.empty());
 }
 
+TEST_CASE("--workspace takes a folder and keeps the scene argument")
+{
+    const char* argv[] = {"lila", "--workspace", "D:/proj", "D:/elsewhere/a.lila"};
+    host::Options o = host::parse(4, const_cast<char**>(argv));
+    CHECK(o.error.empty());
+    CHECK(o.workspace == "D:/proj");
+    CHECK(o.path == "D:/elsewhere/a.lila");
+    const char* bad[] = {"lila", "--workspace"};
+    CHECK_FALSE(host::parse(2, const_cast<char**>(bad)).error.empty());
+}
+
 TEST_CASE("lilabatch --export, --export-args, --quiet and --help")
 {
     const char* convert[] = {"lilabatch", "-q", "--export", "Ship.lila", "out/Ship.fbx", "--export-args", "profile='unity', units='m'"};
