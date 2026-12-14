@@ -297,7 +297,7 @@ const std::vector<RemeshPreset>& remeshPresets()
     return presets;
 }
 
-/** The flags quadRemesh and retopoPoles share; quadRemesh is symmetric across X unless told otherwise. */
+/** The flags quadRemesh and retopoPoles share; quadRemesh picks its symmetry unless told otherwise. */
 std::vector<FlagDef> remeshFlags(const char* symmetry = "off");
 
 /** The call with its preset's settings in place of the flags it left at their defaults. */
@@ -315,7 +315,9 @@ Args withPreset(const Args& a, const char* cmd)
     else
         throw CommandError(std::string(cmd) + ": unknown preset " + name);
     Args out = a;
-    for (const FlagDef& f : remeshFlags())
+    // Against the command's own defaults: quadRemesh's symmetry default differs from the shared list's.
+    const CommandDef* def = ops::find(cmd);
+    for (const FlagDef& f : def ? def->flags : remeshFlags())
         if (f.name != "preset" && values.contains(f.name) && (!a.flags.contains(f.name) || a.flags[f.name] == f.defaultValue))
             out.flags[f.name] = values[f.name];
     return out;
@@ -338,8 +340,14 @@ std::vector<FlagDef> remeshFlags(const char* symmetry)
             {"adaptivity", "", T::Float, 0.25, "0 uniform, 1 much denser where curved. Painted point 'density' multiplies it.", {}, {}, 0.0, 1.0},
             {"useHardEdges", "", T::Bool, true, "Follow edges marked hard."},
             {"sharpAngle", "", T::Float, 40.0, "Also follow creases sharper than this, degrees. Negative turns it off.", {}, {}, {}, 180.0},
-            {"symmetry", "", T::String, symmetry, "off, x, y or z: remesh half and mirror, exactly symmetric. The mesh has to be symmetric across that plane through its origin.",
-             {"off", "x", "y", "z"}},
+            std::string_view(symmetry) == "auto"
+                ? FlagDef{"symmetry", "", T::String, symmetry,
+                          "auto mirrors across the axis the mesh is symmetric across through its origin, and remeshes it whole when there is "
+                          "none. x, y or z: remesh half and mirror across that plane, exactly symmetric. off: no mirroring.",
+                          {"auto", "off", "x", "y", "z"}}
+                : FlagDef{"symmetry", "", T::String, symmetry,
+                          "off, x, y or z: remesh half and mirror, exactly symmetric. The mesh has to be symmetric across that plane through its origin.",
+                          {"off", "x", "y", "z"}},
             {"middleSmoothing", "", T::Float, 0.0,
              "With symmetry, fills a groove along the middle edge loop (a sternum, a spine) so the rows cross it level: 0 follows "
              "the source, 1 smooths six faces either side.",
@@ -383,9 +391,10 @@ QuadRemeshOptions remeshOptions(const Args& given, const Node& src, const char* 
     o.useHardEdges = a.get<bool>("useHardEdges", true);
     o.sharpAngle = a.get<double>("sharpAngle", 40.0);
     std::string sym = a.get<std::string>("symmetry", "off");
-    if (sym != "off" && (sym.size() != 1 || sym[0] < 'x' || sym[0] > 'z'))
+    o.autoSymmetry = sym == "auto" && std::string_view(cmd) == "quadRemesh";
+    if (!o.autoSymmetry && sym != "off" && (sym.size() != 1 || sym[0] < 'x' || sym[0] > 'z'))
         throw CommandError(std::string(cmd) + ": symmetry must be off, x, y or z");
-    o.symmetryAxis = sym == "off" ? -1 : sym[0] - 'x';
+    o.symmetryAxis = o.autoSymmetry || sym == "off" ? -1 : sym[0] - 'x';
     o.middleSmoothing = std::clamp(a.get<double>("middleSmoothing", 0.0), 0.0, 1.0);
     o.guides = guidesFor(a, src);
     o.featureGuides = guidesFor(a, src, "featureGuides", "featureGuidePoints");
@@ -758,7 +767,7 @@ void registerCommands()
                "an error saying how far it got, changing nothing. Returns {name, metrics, layout, attempts: [{layout, faces, defects, irregular}] for every layout tried, notes: where the result departs from what was asked}. With poles= it also returns where each "
                "pole ended up, {point, position, valence, valenceMatched}, or null where none came out near it.",
         .positionalDoc = "source",
-        .flags = flagsWith(remeshFlags("x"), {{"relaxIterations", "", T::Int, 6, "Tangential relax passes on the surface.", {}, {}, 0.0, 100.0},
+        .flags = flagsWith(remeshFlags("auto"), {{"relaxIterations", "", T::Int, 6, "Tangential relax passes on the surface.", {}, {}, 0.0, 100.0},
                   {"transferUvs", "", T::Bool, false, "Copy UV sets from the source."},
                   {"transferNormals", "", T::Bool, false, "Copy the source's normals as custom normals."},
                   {"keepSource", "", T::Bool, true, "Keep the source mesh. False deletes it."},
@@ -815,8 +824,8 @@ void registerCommands()
             std::string name = a.get<std::string>("name", src.name() + "_remesh");
             Node* out = g.createNode(*scene::types::find("mesh"), name, g.parent(src.id()), true);
             copyTransform(g, src, *out);
-            if (o.symmetryAxis >= 0)
-                g.setValue({out->id(), MeshNode::kSymmetry, -1}, int64_t(o.symmetryAxis + 1));
+            if (r.symmetryAxis >= 0)
+                g.setValue({out->id(), MeshNode::kSymmetry, -1}, int64_t(r.symmetryAxis + 1));
             g.setValue({out->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(std::move(r.mesh))));
 
             bool uvs = a.get<bool>("transferUvs") && srcMesh->cornerAttrs().has(geo::attr::uvName(0));
@@ -840,6 +849,17 @@ void registerCommands()
                 result["poles"] = std::move(poles);
             return result;
         },
+        // 2: symmetry defaults to auto, where it was x. A saved call that left it out, and wasn't steered by a saved
+        // preset, mirrored across x.
+        .version = 2,
+        .upgraders = {[](json call) {
+            const std::string preset = call.is_object() ? call.value("preset", std::string("none")) : std::string("none");
+            const auto& builtIn = remeshPresets();
+            const bool ownPreset = preset != "none" && std::none_of(builtIn.begin(), builtIn.end(), [&](const RemeshPreset& p) { return preset == p.name; });
+            if (call.is_object() && !call.contains("symmetry") && !ownPreset)
+                call["symmetry"] = "x";
+            return call;
+        }},
     });
 
     {

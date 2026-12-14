@@ -398,6 +398,37 @@ std::vector<Index> foldedFaces(const geo::Mesh& m, const geo::Mesh& src, const g
     return out;
 }
 
+/** Per face capacity, the connected part it is in (faces joined across edges); kInvalid for removed faces. */
+std::vector<Index> faceParts(const geo::Mesh& m)
+{
+    std::vector<Index> part(m.faceCapacity(), kInvalid);
+    Index parts = 0;
+    std::vector<Index> stack;
+    for (Index seed = 0; seed < m.faceCapacity(); ++seed)
+    {
+        if (!m.faceValid(seed) || part[seed] != kInvalid)
+            continue;
+        part[seed] = parts;
+        stack.assign(1, seed);
+        while (!stack.empty())
+        {
+            const Index f = stack.back();
+            stack.pop_back();
+            m.forEachFaceCorner(f, [&](Index c) {
+                m.forEachEdgeCorner(m.cornerEdge(c), [&](Index d) {
+                    if (const Index g = m.cornerFace(d); part[g] == kInvalid)
+                    {
+                        part[g] = parts;
+                        stack.push_back(g);
+                    }
+                });
+            });
+        }
+        ++parts;
+    }
+    return part;
+}
+
 bool isClosed(const geo::Mesh& m)
 {
     for (Index e = 0; e < m.edgeCapacity(); ++e)
@@ -4245,6 +4276,29 @@ void turnFlowRoundHandles(const Work& w, const QuadRemeshOptions& opts, std::vec
     });
 }
 
+/** About how many quads the cover was asked for, by the sizes or the count it was given. */
+double askedQuads(const Work& w, const CoverInput& in)
+{
+    if (w.stock || w.stockSizes)
+        return w.stockQuads;
+    double quads = 0.0;
+    for (size_t t = 0; t < w.iso.tris.size(); ++t)
+        quads += w.iso.triArea[t] / std::max(in.faceSize[t] * in.faceSize[t], 1e-24);
+    return quads;
+}
+
+/** The cover's area in quads: one unit of the cover is one quad. */
+double coverQuads(const std::vector<std::vector<AutoRemesher::Vector2>>& uvs)
+{
+    double area = 0.0;
+    for (const auto& uv : uvs)
+        area += 0.5 * std::abs((uv[1].x() - uv[0].x()) * (uv[2].y() - uv[0].y()) - (uv[1].y() - uv[0].y()) * (uv[2].x() - uv[0].x()));
+    return area;
+}
+
+/** Far more quads than asked: the solve broke down, and tracing a cover that size would take hours. */
+constexpr double kBlownCover = 25.0;
+
 /**
  * One connected part's quads as a polygon soup: the cover solved over the working triangles, traced from its integer
  * grid (or the library's extraction where the grid leaves a hole).
@@ -4285,6 +4339,17 @@ bool coverSoup(Work& w, const QuadRemeshOptions& opts, std::vector<glm::dvec3>& 
         }
         std::unique_ptr<std::vector<std::vector<AutoRemesher::Vector2>>> uvs = pz.takeTriangleUvs();
         std::vector<std::vector<AutoRemesher::Vector2>> originalUvs = pz.originalTriangleUvs();
+        {
+            const double asked = askedQuads(w, in), laid = coverQuads(originalUvs);
+            if (std::getenv("LILA_STAGE_LOG"))
+                std::fprintf(stderr, "cover quads: %.0f laid, %.0f asked\n", laid, asked);
+            if (laid > kBlownCover * asked + 1000.0)
+            {
+                error = "the quad layout came out " + std::to_string(int(std::lround(laid / std::max(asked, 1.0)))) +
+                        " times the size asked for";
+                return false;
+            }
+        }
         std::vector<size_t> singular = pz.singularVertexIndices();
         // LILA_UV_DUMP: per working triangle its centre, its area and its area in the cover (signed).
         if (const char* path = std::getenv("LILA_UV_DUMP"))
@@ -4529,6 +4594,8 @@ QuadRemeshResult coverRemesh(Work& w, const QuadRemeshOptions& opts, Stopwatch& 
         std::vector<double> wholeSize = std::move(w.isoSize);
         auto parts = surfaceParts(whole, wholeSize);
         const double wholeArea = whole.totalArea(), wholeQuads = w.stockQuads;
+        int unlaid = 0;
+        std::string unlaidError;
         for (auto& [part, size] : parts)
         {
             w.iso = std::move(part);
@@ -4538,8 +4605,23 @@ QuadRemeshResult coverRemesh(Work& w, const QuadRemeshOptions& opts, Stopwatch& 
                 w.stockQuads = wholeQuads * w.iso.totalArea() / wholeArea;
             std::vector<glm::dvec3> partPoints;
             std::vector<std::vector<Index>> partFaces;
-            if (!coverSoup(w, opts, partPoints, partFaces, out.error, clock))
-                break;
+            std::string partError;
+            if (!coverSoup(w, opts, partPoints, partFaces, partError, clock))
+            {
+                if (parts.size() == 1)
+                {
+                    out.error = partError;
+                    break;
+                }
+                // One small part the layout can't solve (a bolt all creases) shouldn't cost the rest: its working
+                // triangles stand in, and Pure Quads pairs them up with the others' odd faces.
+                partPoints = w.iso.pos;
+                partFaces.clear();
+                for (const auto& t : w.iso.tris)
+                    partFaces.push_back({t[0], t[1], t[2]});
+                ++unlaid;
+                unlaidError = partError;
+            }
             const Index base = Index(points.size());
             points.insert(points.end(), partPoints.begin(), partPoints.end());
             for (auto& f : partFaces)
@@ -4554,6 +4636,9 @@ QuadRemeshResult coverRemesh(Work& w, const QuadRemeshOptions& opts, Stopwatch& 
         w.stockQuads = wholeQuads;
         if (!out.ok())
             return out;
+        if (unlaid > 0)
+            out.notes.push_back(std::to_string(unlaid) + " of " + std::to_string(parts.size()) + " parts couldn't be laid out as flowing quads (" +
+                                unlaidError + "), so they are left as evenly sized triangles" + (opts.pureQuads ? ", paired into quads" : ""));
     }
     const double h0 = w.h0;
     if (const char* path = std::getenv("LILA_RAW_DUMP"))
@@ -4627,11 +4712,21 @@ QuadRemeshResult coverRemesh(Work& w, const QuadRemeshOptions& opts, Stopwatch& 
     const geo::Mesh& src = w.src;
     const geo::MeshBvh& bvh = *w.bvh;
     geo::conformNormals(m);
-    // Conforming only makes the winding consistent; the source's own decides which way round it goes.
-    if (2 * foldedFaces(m, src, bvh).size() > size_t(m.numFaces()))
+    // Conforming only makes the winding consistent; the source's own decides which way round it goes, part by part,
+    // since each part's cover comes out either way round.
+    {
+        const std::vector<Index> part = faceParts(m);
+        const Index parts = part.empty() ? 0 : *std::max_element(part.begin(), part.end()) + 1;
+        std::vector<Index> folded(parts, 0), total(parts, 0);
+        for (Index f : foldedFaces(m, src, bvh))
+            ++folded[part[f]];
         for (Index f = 0; f < m.faceCapacity(); ++f)
             if (m.faceValid(f))
+                ++total[part[f]];
+        for (Index f = 0; f < m.faceCapacity(); ++f)
+            if (m.faceValid(f) && 2 * folded[part[f]] > total[part[f]])
                 m.flipFace(f);
+    }
 
     const int axis = w.symmetric ? opts.symmetryAxis : -1;
     if (w.symmetric)
@@ -4721,6 +4816,28 @@ double asymmetry(const geo::Mesh& m, const geo::MeshBvh& bvh, int axis)
     return double(far) / double(n);
 }
 
+/** Up to this share of a mesh may lack a mirror image for it to count as symmetric: the share the mirrored-half note starts at. */
+constexpr double kSymmetric = 0.05;
+
+/** The axis a mesh is symmetric across through its origin, the most symmetric of x, y and z (x on a tie); -1 for none. */
+int symmetricAxis(const geo::Mesh& source)
+{
+    if (source.numFaces() == 0)
+        return -1;
+    geo::Mesh m = source;
+    m.compact();
+    const geo::MeshBvh bvh(m);
+    int best = -1;
+    double bestOff = kSymmetric;
+    for (int axis = 0; axis < 3; ++axis)
+        if (const double off = asymmetry(m, bvh, axis); off <= bestOff && (best < 0 || off < bestOff))
+        {
+            best = axis;
+            bestOff = off;
+        }
+    return best;
+}
+
 /** keepCaps false lays a body with flat faces out as any creased shape, without the stock stages. */
 QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions& opts, bool keepCaps = true)
 {
@@ -4736,7 +4853,7 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
         return result;
     }
     if (w.symmetric)
-        if (const double off = asymmetry(w.src, *w.bvh, opts.symmetryAxis); off > 0.05)
+        if (const double off = asymmetry(w.src, *w.bvh, opts.symmetryAxis); off > kSymmetric)
             result.notes.push_back("the mesh isn't symmetric across " + std::string(1, char('X' + opts.symmetryAxis)) + " (" +
                                    std::to_string(int(std::lround(100.0 * off))) + "% of it has no mirror image), so this mirrors its +" +
                                    std::string(1, char('X' + opts.symmetryAxis)) + " half. To get an unmirrored result, set Symmetry to Off");
@@ -4757,6 +4874,7 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
         result.error = r.error;
         return result;
     }
+    result.notes.insert(result.notes.end(), r.notes.begin(), r.notes.end());
     // A body with flat faces is laid out both ways and the better result kept: neither way wins at every face count
     // (the stock extraction now and then folds along a kept cap's rim), and pole counts swing by a third from one
     // count to the next. Clearly fewer flaws decide, else fewer poles.
@@ -5274,6 +5392,13 @@ static QuadRemeshResult quadRemeshWithin(const geo::Mesh& source, const QuadReme
         result = {};
         laid.method = RemeshMethod::Flow;
     }
+    std::string unmirrored;
+    if (laid.autoSymmetry)
+    {
+        laid.symmetryAxis = symmetricAxis(source);
+        if (laid.symmetryAxis < 0)
+            unmirrored = "the mesh isn't symmetric across X, Y or Z through its origin, so it was remeshed whole";
+    }
     int asked = laid.targetFaces;
     keepOrMerge(result, cleanest(source, laid, asked), true);
     geo::Mesh denser;
@@ -5281,6 +5406,9 @@ static QuadRemeshResult quadRemeshWithin(const geo::Mesh& source, const QuadReme
     fitCount(laidOn, laid, result, asked);
     if (!gridNote.empty() && result.ok())
         result.notes.insert(result.notes.begin(), gridNote);
+    if (!unmirrored.empty() && result.ok())
+        result.notes.insert(result.notes.begin(), unmirrored);
+    result.symmetryAxis = laid.symmetryAxis;
     matchPoles(laid, result);
     return result;
 }

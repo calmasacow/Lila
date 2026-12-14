@@ -308,3 +308,37 @@ TEST_CASE("quad remesh puts enough edges round thin parts")
     CHECK(around(capped.mesh) > around(plain.mesh));
     CHECK(around(capped.mesh) >= 12);
 }
+
+TEST_CASE("quad remesh auto symmetry mirrors only a symmetric mesh, and a given axis always mirrors")
+{
+    geo::Mesh offset = controlSphere(32);
+    for (Index p = 0; p < offset.pointCapacity(); ++p)
+        if (offset.pointValid(p))
+            offset.setPosition(p, offset.position(p) + glm::dvec3(70.0, 30.0, 20.0));
+    retopo::QuadRemeshOptions o;
+    o.targetFaces = 600;
+    o.autoSymmetry = true;
+    retopo::QuadRemeshResult whole = retopo::quadRemesh(offset, o);
+    REQUIRE(whole.ok());
+    CHECK(whole.symmetryAxis == -1);
+    CHECK(whole.mesh.bounds().min.x > 0.0);
+    CHECK(!whole.notes.empty());
+
+    // Centred in y only, so y is the plane it is symmetric across.
+    for (Index p = 0; p < offset.pointCapacity(); ++p)
+        if (offset.pointValid(p))
+            offset.setPosition(p, offset.position(p) - glm::dvec3(0.0, 30.0, 0.0));
+    retopo::QuadRemeshResult picked = retopo::quadRemesh(offset, o);
+    REQUIRE(picked.ok());
+    CHECK(picked.symmetryAxis == 1);
+
+    retopo::QuadRemeshResult centred = retopo::quadRemesh(controlSphere(32), o);
+    REQUIRE(centred.ok());
+    CHECK(centred.symmetryAxis == 0);
+
+    o.autoSymmetry = false;
+    o.symmetryAxis = 0;
+    retopo::QuadRemeshResult told = retopo::quadRemesh(offset, o);
+    REQUIRE(told.ok());
+    CHECK(told.symmetryAxis == 0);
+}
