@@ -9,6 +9,7 @@
 #include "scene/Node.h"
 #include "scene/SceneCommands.h"
 #include "ui/DisplayLayersPanel.h"
+#include "ui/SetsUi.h"
 #include "ui/MaterialEditor.h"
 #include "ui/SceneDialogs.h"
 
@@ -328,4 +329,46 @@ TEST_CASE("display layers panel marks empty layers")
     const int last = tree->columnCount() - 1;
     CHECK_FALSE(tree->topLevelItem(0)->icon(last).isNull());
     CHECK(tree->topLevelItem(0)->text(1).isEmpty());
+}
+
+TEST_CASE("display layers: the panel narrows past its toolbar, whose labels drop to their icons")
+{
+    registerWelcomeUi();
+    ops::execute("newScene", json::object());
+    ui::DisplayLayersPanel panel;
+    panel.resize(900, 300);
+    panel.show();
+    pump();
+    QToolButton* add = nullptr;
+    for (QToolButton* b : panel.findChildren<QToolButton*>())
+        if (b->text() == "Add")
+            add = b;
+    REQUIRE(add);
+    CHECK(add->toolButtonStyle() == Qt::ToolButtonTextBesideIcon);
+    const int labelled = panel.sizeHint().width();
+    CHECK(panel.minimumSizeHint().width() < labelled - 100);
+    panel.resize(panel.minimumSizeHint().width(), 300);
+    pump();
+    CHECK(add->toolButtonStyle() == Qt::ToolButtonIconOnly);
+}
+
+TEST_CASE("quick select sets: the panel narrows past its toolbar, whose labels drop to their icons")
+{
+    registerWelcomeUi();
+    ops::execute("newScene", json::object());
+    ui::QuickSelectSetsPanel panel;
+    panel.resize(900, 300);
+    panel.show();
+    pump();
+    QToolButton* add = nullptr;
+    for (QToolButton* b : panel.findChildren<QToolButton*>())
+        if (b->text() == "Add")
+            add = b;
+    REQUIRE(add);
+    CHECK(add->toolButtonStyle() == Qt::ToolButtonTextBesideIcon);
+    const int labelled = panel.sizeHint().width();
+    CHECK(panel.minimumSizeHint().width() < labelled - 100);
+    panel.resize(panel.minimumSizeHint().width(), 300);
+    pump();
+    CHECK(add->toolButtonStyle() == Qt::ToolButtonIconOnly);
 }

@@ -11,7 +11,7 @@ namespace lila::ui
 /**
  * Lays widgets in authored rows that never rewrap, so a button keeps its place whatever the panel width. A narrower panel
  * shrinks items instead: labelled tool buttons drop to their icon (rightmost first), spin boxes and combos shrink to their
- * minimum. Hidden items keep their slot.
+ * minimum. Hidden items keep their slot. A stretch takes what a row has left over, as in a QHBoxLayout.
  *
  * With columns set, every item sits in a uniform cell and rows wrap at that count, so buttons line up across rows; the
  * cells share the panel's width. Every cell keeps room for an option box. A
@@ -25,6 +25,10 @@ public:
 
     /** The next item starts a new row. */
     void endRow();
+    /** A fixed gap in the row. */
+    void addSpacing(int width);
+    /** A gap that takes the row's spare width. */
+    void addStretch();
 
     void addItem(QLayoutItem* item) override;
     int count() const override;

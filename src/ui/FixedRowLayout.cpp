@@ -1,5 +1,6 @@
 #include "ui/FixedRowLayout.h"
 
+#include <QSpacerItem>
 #include <QToolButton>
 #include <QWidget>
 
@@ -113,6 +114,16 @@ FixedRowLayout::~FixedRowLayout()
 void FixedRowLayout::endRow()
 {
     mBreak = true;
+}
+
+void FixedRowLayout::addSpacing(int width)
+{
+    addItem(new QSpacerItem(width, 0, QSizePolicy::Fixed, QSizePolicy::Minimum));
+}
+
+void FixedRowLayout::addStretch()
+{
+    addItem(new QSpacerItem(0, 0, QSizePolicy::Expanding, QSizePolicy::Minimum));
 }
 
 void FixedRowLayout::addItem(QLayoutItem* item)
@@ -317,6 +328,17 @@ void FixedRowLayout::arrangeRow(int row, int y, const QRect& area)
         for (size_t i = 0; i < n; ++i)
             if (!limits[i].button)
                 width[i] -= int(std::ceil((width[i] - limits[i].least) * share));
+    }
+
+    std::vector<size_t> stretches;
+    for (size_t i = 0; i < n; ++i)
+        if (!entries[i]->item->widget() && (entries[i]->item->expandingDirections() & Qt::Horizontal))
+            stretches.push_back(i);
+    if (!stretches.empty() && total < avail)
+    {
+        const int spare = avail - total, count = int(stretches.size());
+        for (int k = 0; k < count; ++k)
+            width[stretches[size_t(k)]] += spare / count + (k < spare % count ? 1 : 0);
     }
 
     const int h = rowHeight(row);
