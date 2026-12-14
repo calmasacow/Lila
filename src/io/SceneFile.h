@@ -167,6 +167,11 @@ LILA_SCENE_API void markClean();
 LILA_SCENE_API void onStateChanged(std::function<void()> fn);
 /** Called after every successful save (not autosaves). */
 LILA_SCENE_API void onSaved(std::function<void(const std::filesystem::path&)> fn);
+/**
+ * Called on the main thread before the scene is gathered for a save, save copy or autosave, so state kept outside the
+ * graph (the levels of an open sculpt) can write itself in first.
+ */
+LILA_SCENE_API void onBeforeWrite(std::function<void()> fn);
 
 /** Commands: saveScene, openScene, sceneInfo, plus autosave scheduling. */
 LILA_SCENE_API void registerCommands();

@@ -534,7 +534,6 @@ public:
     std::vector<Entry> entries;
     std::vector<uint32_t> prevOf;
     std::unordered_map<uint64_t, uint32_t> stateOf;
-    std::vector<std::function<std::vector<LiveValue>()>> live;
     uint32_t current = 0;
     uint64_t lastSid = 0;
     size_t lastUndo = 0;
@@ -597,7 +596,6 @@ public:
     uint32_t capture()
     {
         LILA_ZONE();
-        Graph& g = Graph::current();
         std::vector<DeferredMesh> deferred;
         Job job;
         job.doc = serializeForHistory(deferred);
@@ -611,22 +609,6 @@ public:
                 for (auto& [attr, v] : nodes[i]["attrs"].items())
                     if (v.is_object() && v.contains("$paged"))
                         job.meshes.push_back({i, attr, nullptr, scene::paging::take(v["$paged"].get<uint64_t>())});
-        for (const auto& provider : live)
-            for (LiveValue& lv : provider())
-            {
-                scene::Node* n = g.node(lv.plug.node);
-                if (!n || lv.plug.attr < 0 || size_t(lv.plug.attr) >= n->type().attrs.size())
-                    continue;
-                const std::string key = graphKey(g, n->id());
-                const std::string& attr = n->type().attrs[size_t(lv.plug.attr)].name;
-                for (size_t i = 0; i < nodes.size(); ++i)
-                    if (nodeKey(nodes[i]) == key)
-                    {
-                        std::erase_if(job.meshes, [&](const MeshJob& m) { return m.node == i && m.attr == attr; });
-                        job.meshes.push_back({i, attr, std::move(lv.mesh), nullptr});
-                        break;
-                    }
-            }
         uint32_t s;
         {
             std::scoped_lock lock(mStatesMutex);
@@ -1809,7 +1791,6 @@ uint64_t storeBytes() { return rec().on ? rec().store.bytes() : 0; }
 
 void flush() { rec().flush(); }
 
-void addLiveValues(std::function<std::vector<LiveValue>()> provider) { rec().live.push_back(std::move(provider)); }
 
 bool isStageType(const std::string& type)
 {

@@ -411,7 +411,6 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"sculpt.reconstruct", "stack-plus"},
     {"sculpt.remesh", "grid-pattern"},
     {"sculpt.deleteLevels", "stack-x"},
-    {"sculpt.cancel", "x"},
     {"window.sculpt", "brush"},
     {"mesh.relaxKeepForm", "wave-sine"},
     {"mesh.reproject", "arrow-down-to-arc"},

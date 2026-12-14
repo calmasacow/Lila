@@ -355,7 +355,7 @@ SculptPanel::SculptPanel(QWidget* parent) : QWidget(parent)
     mExit->setToolTip("Exit: leave sculpt mode. The mesh stays at this level and keeps its levels.");
     buttons->addWidget(mEnter, 1);
     buttons->addWidget(mExit, 1);
-    buttons->addWidget(controls::overflow({"sculpt.cancel", "sculpt.remesh", "sculpt.deleteLevels"}, session));
+    buttons->addWidget(controls::overflow({"sculpt.remesh", "sculpt.deleteLevels"}, session));
     sessionCol->addLayout(buttons);
 
     mLevelsBox = new QWidget(session);
@@ -1174,16 +1174,6 @@ void registerSculptUi()
                   .enabled = [] { return sculpt::active() != nullptr; },
                   .doc = "Leave sculpt mode. The mesh stays at the level being sculpted and keeps every level for next time.",
                   .python = ops::toPython("sculptExit", json::object())});
-    actions::add({.id = "sculpt.cancel",
-                  .label = "Cancel Sculpt",
-                  .category = "Sculpt",
-                  .run = [] {
-                      if (runActionWithOptions("sculptCancel", json::object()) && sculptToolActive())
-                          viewportTools::set(nullptr);
-                  },
-                  .enabled = [] { return sculpt::active() != nullptr; },
-                  .doc = "Leave sculpt mode without changing the mesh, discarding this session's sculpting.",
-                  .python = ops::toPython("sculptCancel", json::object())});
     for (const BrushInfo& b : kBrushes)
     {
         std::string name(sculpt::brushName(b.brush));

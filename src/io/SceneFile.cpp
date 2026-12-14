@@ -90,6 +90,7 @@ struct State
     VersionSource version;
     std::vector<std::function<void()>> callbacks;
     std::vector<std::function<void(const fs::path&)>> savedCallbacks;
+    std::vector<std::function<void()>> beforeWriteCallbacks;
 
     struct UiSection
     {
@@ -774,10 +775,17 @@ PassPaged::~PassPaged()
     state().passPaged = was;
 }
 
+static void runBeforeWrite()
+{
+    for (auto& fn : state().beforeWriteCallbacks)
+        fn();
+}
+
 void saveCopy(const fs::path& path)
 {
     LILA_ZONE();
 
+    runBeforeWrite();
     json doc;
     {
         PassPaged pass(path.extension() != ".lilaa");
@@ -791,6 +799,7 @@ void save(const fs::path& path)
     LILA_ZONE();
 
     events::send({.type = events::Event::SceneBeforeSave, .path = path});
+    runBeforeWrite();
     progress::Scope scope(std::format("Saving {}...", path.filename().string()), 3.0);
     // The backup copies the file as it is now, so it runs alongside gathering and encoding the new one.
     const int keep = PrefStore::get().value<int>("general", "/backups/keep", 10);
@@ -938,6 +947,11 @@ void onSaved(std::function<void(const fs::path&)> fn)
     state().savedCallbacks.push_back(std::move(fn));
 }
 
+void onBeforeWrite(std::function<void()> fn)
+{
+    state().beforeWriteCallbacks.push_back(std::move(fn));
+}
+
 void onStateChanged(std::function<void()> fn)
 {
     ensureListener();
@@ -952,6 +966,8 @@ void autosave()
     // A timer can fire while a long load pumps events; the scene is half built then.
     if (!s.autosaveDirty || progress::modal())
         return;
+    // Before clearing the flag: what this writes into the graph sets it again.
+    runBeforeWrite();
     s.autosaveDirty = false;
     // Unmodified means the scene matches its saved file, and an equal state id means undo/redo led back to what the
     // last autosave already holds.

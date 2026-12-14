@@ -80,14 +80,6 @@ LILA_SCENE_API uint64_t storeBytes();
 /** Blocks until every state recorded so far is written. */
 LILA_SCENE_API void flush();
 
-/** A mesh value an edit holds outside the graph, such as a sculpt session's live mesh, recorded in its place. */
-struct LiveValue
-{
-    scene::PlugRef plug;
-    scene::MeshPtr mesh;
-};
-LILA_SCENE_API void addLiveValues(std::function<std::vector<LiveValue>()> provider);
-
 /** Nodes a replay always leaves as they are now, since it renders through them: cameras and turntables. */
 LILA_SCENE_API bool isStageType(const std::string& type);
 /** Nodes a replay also leaves as they are now with keepLook: lights and post processes, besides the stage ones. */
