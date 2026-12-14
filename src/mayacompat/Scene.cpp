@@ -5,6 +5,7 @@
 #include "scene/Light.h"
 #include "scene/ObjectSets.h"
 #include "scene/Transform.h"
+#include "ops/Command.h"
 
 #include <algorithm>
 #include <format>
@@ -342,6 +343,103 @@ const std::vector<Builtin>& builtins()
         {"sideShape", "camera", true},
     };
     return list;
+}
+
+namespace
+{
+/** persp's pose where there is no viewport (lilabatch): Maya's own default view, looking at the origin. */
+json& batchPersp()
+{
+    static json pose = {{"target", {0.0, 0.0, 0.0}}, {"distance", std::sqrt(28.0 * 28.0 * 2.0 + 21.0 * 21.0)}, {"yaw", 45.0},
+                        {"pitch", glm::degrees(std::asin(-21.0 / std::sqrt(28.0 * 28.0 * 2.0 + 21.0 * 21.0)))}, {"focalLength", 35.0}};
+    return pose;
+}
+
+json perspPose()
+{
+    if (ops::find("viewCamera"))
+    {
+        try
+        {
+            const json state = ops::execute("viewCamera", json::object());
+            if (state.contains("persp") && state["persp"].contains("target"))
+                return state["persp"];
+        }
+        catch (const std::exception&)
+        {
+        }
+    }
+    return batchPersp();
+}
+
+/** Where a camera at yaw and pitch (degrees) looks: yaw turns about +Y from -Z, pitch tilts towards +Y. */
+glm::dvec3 lookDirection(double yaw, double pitch)
+{
+    const double y = glm::radians(yaw), p = glm::radians(pitch);
+    return {-std::sin(y) * std::cos(p), std::sin(p), -std::cos(y) * std::cos(p)};
+}
+} // namespace
+
+glm::dmat4 DefaultCamera::matrix() const
+{
+    glm::dmat4 m = scene::eulerToMatrix(rotate, scene::RotateOrder::XYZ);
+    m[3] = glm::dvec4(translate, 1.0);
+    return m;
+}
+
+std::optional<DefaultCamera> defaultCamera(std::string_view name)
+{
+    if (name.ends_with("Shape"))
+        name.remove_suffix(5);
+    DefaultCamera c;
+    if (name == "persp")
+    {
+        const json pose = perspPose();
+        const glm::dvec3 target(pose["target"][0].get<double>(), pose["target"][1].get<double>(), pose["target"][2].get<double>());
+        const double yaw = pose.value("yaw", 0.0), pitch = pose.value("pitch", 0.0);
+        c.centerOfInterest = pose.value("distance", 1.0);
+        c.translate = target - lookDirection(yaw, pitch) * c.centerOfInterest;
+        c.rotate = {pitch, yaw, 0.0};
+        c.focalLength = pose.value("focalLength", 35.0);
+        return c;
+    }
+    // Maya's orthographic cameras stand 1000.1 units out along their axis.
+    c.orthographic = true;
+    c.centerOfInterest = 1000.1;
+    if (name == "top")
+        c.translate = {0.0, 1000.1, 0.0}, c.rotate = {-90.0, 0.0, 0.0};
+    else if (name == "front")
+        c.translate = {0.0, 0.0, 1000.1};
+    else if (name == "side")
+        c.translate = {1000.1, 0.0, 0.0}, c.rotate = {0.0, 90.0, 0.0};
+    else
+        return std::nullopt;
+    return c;
+}
+
+void placePersp(const glm::dvec3& translate, const glm::dvec3& rotate, double centerOfInterest)
+{
+    if (std::abs(rotate.z) > 1e-9)
+        throw Unsupported("rolling persp: Lila's perspective view keeps its horizon level");
+    if (centerOfInterest <= 1e-6)
+        throw CommandError("persp: centerOfInterest must be above 0");
+    const glm::dvec3 target = translate + lookDirection(rotate.y, rotate.x) * centerOfInterest;
+    if (ops::find("viewCamera"))
+    {
+        try
+        {
+            ops::execute("viewCamera", {{"eye", {translate.x, translate.y, translate.z}}, {"lookAt", {target.x, target.y, target.z}}});
+            return;
+        }
+        catch (const CommandError&)
+        {
+        }
+    }
+    json& pose = batchPersp();
+    pose["target"] = {target.x, target.y, target.z};
+    pose["distance"] = centerOfInterest;
+    pose["yaw"] = rotate.y;
+    pose["pitch"] = rotate.x;
 }
 
 const json& meta(NodeId id)

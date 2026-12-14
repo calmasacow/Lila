@@ -870,6 +870,43 @@ const Table& tableOf(const Obj& o)
             add("endFrame", "ef", "time");
             add("currentRenderer", "ren", "string");
         }
+        else if (defaultCamera(b))
+        {
+            if (b.ends_with("Shape"))
+            {
+                add("focalLength", "fl", "double");
+                add("centerOfInterest", "coi", "doubleLinear");
+                out.back().writable = true;
+                add("orthographic", "o", "bool");
+            }
+            else
+                for (const auto& [name, shortName, part] : {std::tuple{"translate", "t", "doubleLinear"}, std::tuple{"rotate", "r", "doubleAngle"},
+                                                            std::tuple{"scale", "s", "double"}})
+                {
+                    AttrInfo whole;
+                    whole.name = name;
+                    whole.shortName = shortName;
+                    whole.type = "double3";
+                    whole.kind = AttrKind::Derived;
+                    whole.writable = std::string_view(name) != "scale";
+                    for (int c = 0; c < 3; ++c)
+                    {
+                        AttrInfo k = whole;
+                        k.children.clear();
+                        k.name = std::string(name) + "XYZ"[c];
+                        k.shortName = std::string(shortName) + "xyz"[c];
+                        k.type = part;
+                        k.parent = name;
+                        k.comp = c;
+                        whole.children.push_back(k.name);
+                        out.push_back(std::move(k));
+                    }
+                    out.push_back(std::move(whole));
+                }
+            add("worldMatrix", "wm", "matrix");
+            out.back().multi = true;
+            add("matrix", "m", "matrix");
+        }
     }
     // Four scalars <base>X, Y, Z and W (a quaternion, a matrix row) are one compound, as Maya has them.
     for (size_t i = 0, count = out.size(); i < count; ++i)
@@ -1162,6 +1199,26 @@ json derived(const Plug& p)
             return graph().time() * ops::execute("playbackOptions", {{"query", true}}).value("fps", 24.0);
         if (b == "defaultResolution")
             return name == "width" ? json(1920) : name == "height" ? json(1080) : name == "pixelAspect" ? json(1.0) : json(1920.0 / 1080.0);
+        if (const std::optional<DefaultCamera> cam = defaultCamera(b))
+        {
+            const bool shape = b.ends_with("Shape");
+            if (name == "translate")
+                return vec(cam->translate);
+            if (name == "rotate")
+                return vec(cam->rotate);
+            if (name == "scale")
+                return vec(glm::dvec3(1.0));
+            if (name == "worldMatrix")
+                return matrixJson(cam->matrix());
+            if (name == "matrix")
+                return matrixJson(shape ? glm::dmat4(1.0) : cam->matrix());
+            if (name == "focalLength")
+                return cam->focalLength;
+            if (name == "centerOfInterest")
+                return cam->centerOfInterest;
+            if (name == "orthographic")
+                return cam->orthographic;
+        }
         throw Unsupported(std::format("attribute '{}.{}'", b, name));
     }
     const NodeId id = p.obj.id;
@@ -2048,6 +2105,32 @@ void setValue(const Plug& p, const json& value)
         return;
     }
     case AttrKind::Derived:
+        if (p.obj.builtin >= 0)
+        {
+            const std::string b = builtins()[size_t(p.obj.builtin)].name;
+            std::optional<DefaultCamera> cam = defaultCamera(b);
+            if (!cam || !p.info.writable)
+                throw CommandError(std::format("setAttr: The attribute {} cannot be modified", quoteError(p)));
+            if (!b.starts_with("persp"))
+                throw Unsupported(std::format("moving Maya's default camera '{}': Lila's orthographic views stand still", b));
+            json v = value;
+            while (v.is_array() && v.size() == 1)
+                v = json(v[0]);
+            if (v.is_object() && v.contains("__tuple__"))
+                v = json(v["__tuple__"]);
+            const std::string& name = p.info.comp < 0 ? p.info.name : p.info.parent;
+            glm::dvec3& vector = name == "translate" ? cam->translate : cam->rotate;
+            if (name == "centerOfInterest" && v.is_number())
+                cam->centerOfInterest = v.get<double>();
+            else if (p.info.comp >= 0 && v.is_number())
+                vector[p.info.comp] = v.get<double>();
+            else if (p.info.comp < 0 && v.is_array() && v.size() == 3 && std::ranges::all_of(v, [](const json& x) { return x.is_number(); }))
+                vector = glm::dvec3(v[0].get<double>(), v[1].get<double>(), v[2].get<double>());
+            else
+                throw CommandError(std::format("setAttr: wrong value for {}", quoteError(p)));
+            placePersp(cam->translate, cam->rotate, cam->centerOfInterest);
+            return;
+        }
         if (p.info.name == "visibility")
         {
             // Hiding only the shape needs it apart from its transform.

@@ -329,6 +329,20 @@ json worldBox(NodeId id, bool worldSpace)
     return json::array({mn[0], mn[1], mn[2], mx[0], mx[1], mx[2]});
 }
 
+/** A default camera has no parent, so world and local are the same. */
+json queryDefaultCamera(Call& c, const DefaultCamera& cam)
+{
+    if (c.on("matrix"))
+        return matrixList(cam.matrix());
+    if (c.on("translation"))
+        return list(cam.translate);
+    if (c.on("rotation") || c.on("euler"))
+        return list(cam.rotate);
+    if (c.on("scale"))
+        return list(glm::dvec3(1.0));
+    throw Unsupported("cmds.xform: on Maya's default cameras, queries other than translation, rotation, scale and matrix");
+}
+
 json queryXform(Call& c, NodeId id)
 {
     const bool world = c.on("worldSpace");
@@ -386,6 +400,9 @@ json xform(Call& c)
         const std::vector<Obj> objs = objects(names);
         if (objs.empty())
             throw CommandError("xform: No object specified or selected.");
+        if (objs.front().builtin >= 0)
+            if (const std::optional<DefaultCamera> cam = defaultCamera(nameOf(objs.front())))
+                return queryDefaultCamera(c, *cam);
         return queryXform(c, transformOf(objs.front()));
     }
     const bool world = c.on("worldSpace"), relative = c.on("relative");

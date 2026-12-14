@@ -996,7 +996,7 @@ class ObjectsOnly(Case):
 class DefaultNodePlugs(Case):
     def test_default_cameras_say_why(self):
         self.assertEqual(cmds.getAttr("time1.outTime"), cmds.currentTime(query=True))
-        for plug in ("persp.translateX", "perspShape.focalLength", "lambert1.color"):
+        for plug in ("persp.nearClipPlane", "topShape.orthographicWidth", "lambert1.color"):
             with self.assertRaises(maya.LilaUnsupportedError):
                 cmds.getAttr(plug)
         with self.assertRaises(RuntimeError):
@@ -2104,6 +2104,21 @@ class Follicles(Case):
         before = set(cmds.ls())
         cmds.delete(fol)
         self.assertEqual(before - set(cmds.ls()), {fol, shape})
+
+
+class DefaultCameras(Case):
+    def test_persp_is_the_perspective_view_and_the_others_stand_still(self):
+        self.near(cmds.getAttr("persp.rotate"), [-27.938, 45, 0], 2)
+        cmds.setAttr("persp.translate", 0, 10, 50)
+        cmds.setAttr("persp.rotateX", -10)
+        self.near(cmds.xform("persp", query=True, worldSpace=True, translation=True), [0, 10, 50])
+        self.near(cmds.getAttr("persp.rotate"), [-10, 45, 0])
+        self.near(cmds.getAttr("persp.worldMatrix[0]")[12:], [0, 10, 50, 1])
+        self.near(cmds.getAttr("top.translate"), [0, 1000.1, 0])
+        self.assertTrue(cmds.getAttr("sideShape.orthographic"))
+        for unsupported in (lambda: cmds.setAttr("top.translateX", 1), lambda: cmds.setAttr("persp.rotateZ", 5)):
+            with self.assertRaises(maya.LilaUnsupportedError):
+                unsupported()
 
 
 if __name__ == "__main__":
