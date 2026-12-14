@@ -311,6 +311,8 @@ QFormLayout* sculptForm(QWidget* w)
     form->setContentsMargins(0, 0, 0, 0);
     form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    // A row too wide for a narrow column puts its field under the label.
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     form->setHorizontalSpacing(8);
     form->setVerticalSpacing(4);
     return form;
@@ -382,7 +384,7 @@ SculptPanel::SculptPanel(QWidget* parent) : QWidget(parent)
         mReconstruct = controls::push("sculpt.reconstruct", mLevelsBox, "Reconstruct");
         mDeleteLower = controls::push("sculpt.deleteLower", mLevelsBox, "Delete Lower");
         mDeleteHigher = controls::push("sculpt.deleteHigher", mLevelsBox, "Delete Higher");
-        levels->addWidget(controls::grid({mReconstruct, mDeleteLower, mDeleteHigher}, 3, mLevelsBox));
+        levels->addWidget(controls::grid({mDeleteLower, mDeleteHigher, mReconstruct}, 2, mLevelsBox));
         mDuplicate = controls::push("sculpt.duplicate", mLevelsBox, "Duplicate");
         mDuplicateHide = controls::push("sculpt.duplicateHide", mLevelsBox, "Duplicate and Hide");
         levels->addSpacing(4);
