@@ -50,8 +50,20 @@ LILA_SCENE_API json toJson(const Instance& i);
 /** <projectDir>/Saved/LilaLink/port.json for each dir (a .uproject path works too). Missing files are skipped. */
 LILA_SCENE_API std::vector<Instance> readPortFiles(const std::vector<fs::path>& projectDirs);
 
-/** Project dirs listed under "projects" in the "unreal" pref file. */
+/**
+ * The oldest LilaLink this Lila works fully with. Older plugins still connect; raise this only when Lila starts relying on
+ * something a newer LilaLink adds, so users aren't told to update for nothing.
+ */
+inline constexpr const char* kMinPluginVersion = "0.7.0";
+
+/** Whether a LilaLink VersionName ("0.6.2") is older than needed. Unparsable versions count as older. */
+LILA_SCENE_API bool pluginOlderThan(const std::string& version, const std::string& needed);
+
+/** Project dirs listed under "projects" in the "unreal" pref file (Preferences > Unreal > Projects). */
 LILA_SCENE_API std::vector<fs::path> configuredProjects();
+
+/** Adds a project dir to that list; false when it is already there. */
+LILA_SCENE_API bool addConfiguredProject(const fs::path& dir);
 
 /** Port files of configured projects, then any default port that accepts a connection and wasn't already found. */
 LILA_SCENE_API std::vector<Instance> discover(bool probe = true, const std::string& host = "127.0.0.1");

@@ -1186,7 +1186,7 @@ json runSendCliffs(const Args& a)
         if (!features.is_array() || std::find(features.begin(), features.end(), json("cliffMaterial")) == features.end())
         {
             material = false;
-            out["warnings"].push_back("the LilaLink plugin in Unreal predates cliff materials, so the tiles keep their imported material. Rebuild LilaLink from Lila's ue/LilaLink");
+            out["warnings"].push_back("the LilaLink plugin in Unreal predates cliff materials, so the tiles keep their imported material. Update it with File > Install LilaLink in Project...");
         }
     }
     for (size_t i = 0; i < planned.size(); ++i)

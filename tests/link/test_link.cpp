@@ -267,6 +267,9 @@ TEST_CASE("Link says hello and reports status")
     CHECK(h["project"] == "TestGame");
     CHECK(h["axisProfile"] == "ue5");
     CHECK(h["port"] == server.port());
+    // The fake editor reports 0.1.0, older than this Lila needs.
+    CHECK(h["pluginOutOfDate"] == true);
+    CHECK(h["pluginVersionNeeded"] == kMinPluginVersion);
 
     json s = Link::get().status();
     CHECK(s["connected"] == true);

@@ -1453,7 +1453,7 @@ void registerPlacementCommands()
             if (withoutNanite)
                 plan["naniteOff"] = withoutNanite;
             if (!plan["slotTable"].empty() && !hasFeature("slots"))
-                log::warn("unrealPlaceInstances: the LilaLink plugin predates slots. Rebuild it from Lila's ue/LilaLink for slot classes, tags and the slot table");
+                log::warn("unrealPlaceInstances: the LilaLink plugin predates slots. Update it with File > Install LilaLink in Project... for slot classes, tags and the slot table");
             try
             {
                 Link::get().ensureConnected();
@@ -1464,7 +1464,7 @@ void registerPlacementCommands()
             }
             if (!plan["lights"].empty() && !hasFeature("lights"))
             {
-                log::warn("unrealPlaceInstances: the LilaLink plugin predates lights. Rebuild it from Lila's ue/LilaLink to send them");
+                log::warn("unrealPlaceInstances: the LilaLink plugin predates lights. Update it with File > Install LilaLink in Project... to send them");
                 plan["lights"] = json::array();
             }
 
@@ -1474,13 +1474,13 @@ void registerPlacementCommands()
                 if (hasFeature("georeference"))
                     plan["georeference"] = std::move(geo);
                 else
-                    log::warn("unrealPlaceInstances: the LilaLink plugin predates georeferencing. Rebuild it from Lila's ue/LilaLink so the level is placed at the scene's location");
+                    log::warn("unrealPlaceInstances: the LilaLink plugin predates georeferencing. Update it with File > Install LilaLink in Project... so the level is placed at the scene's location");
             }
 
             const std::string hlod = a.get<std::string>("hlodLayer", "");
             const std::string linkedHlod = a.get<std::string>("linkedHlodLayer", "");
             if (o.mode == "customHlod" && !hasFeature("customHlod"))
-                throw CommandError("unrealPlaceInstances: the LilaLink plugin predates Custom HLOD actors. Rebuild it from Lila's ue/LilaLink");
+                throw CommandError("unrealPlaceInstances: the LilaLink plugin predates Custom HLOD actors. Update it with File > Install LilaLink in Project...");
             const std::string slotTablePath = a.get<std::string>("slotTable", "/Game/Lila/Slots/DA_LilaSlotTable");
             if (!plan["slotTable"].empty())
             {
@@ -1773,7 +1773,7 @@ void registerPlacementCommands()
                 throw CommandError(std::string("not connected to Unreal: ") + e.what());
             }
             if (!hasFeature("georeference"))
-                throw CommandError("unrealSetGeoreference: the LilaLink plugin predates georeferencing. Rebuild it from Lila's ue/LilaLink");
+                throw CommandError("unrealSetGeoreference: the LilaLink plugin predates georeferencing. Update it with File > Install LilaLink in Project...");
             std::shared_ptr<RpcClient> client = Link::get().client();
             if (!client)
                 throw CommandError("not connected to Unreal");

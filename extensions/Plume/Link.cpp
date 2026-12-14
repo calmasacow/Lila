@@ -38,7 +38,7 @@ std::shared_ptr<link::RpcClient> connectedClient(const std::string& command)
     }
     const json features = link::Link::get().status().value("features", json::array());
     if (std::find(features.begin(), features.end(), json("plume")) == features.end())
-        throw CommandError(command + ": the LilaLink plugin predates Plume. Rebuild it from Lila's ue/LilaLink");
+        throw CommandError(command + ": the LilaLink plugin predates Plume. Update it with File > Install LilaLink in Project...");
     std::shared_ptr<link::RpcClient> client = link::Link::get().client();
     if (!client)
         throw CommandError(command + ": Unreal is not connected");
@@ -67,7 +67,7 @@ bool sendsBox(const std::string& command, const std::string& type)
     if (type == "box")
     {
         if (!canBox)
-            throw CommandError(command + ": the LilaLink plugin predates boxes. Rebuild it from Lila's ue/LilaLink");
+            throw CommandError(command + ": the LilaLink plugin predates boxes. Update it with File > Install LilaLink in Project...");
         return true;
     }
     if (!canBox)

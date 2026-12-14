@@ -180,7 +180,7 @@ void registerParticleCommands()
                 throw CommandError("not connected to Unreal");
             const json features = link::Link::get().status().value("features", json::array());
             if (std::ranges::find(features, json("particleCache")) == features.end())
-                throw CommandError("unrealSendParticles: the LilaLink plugin predates particle caches. Rebuild it from Lila's ue/LilaLink");
+                throw CommandError("unrealSendParticles: the LilaLink plugin predates particle caches. Update it with File > Install LilaLink in Project...");
             json params = bakeJson(bake);
             params["folder"] = a.get<std::string>("folder");
             params["name"] = name;

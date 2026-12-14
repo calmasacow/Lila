@@ -192,7 +192,7 @@ void sendStates(RpcClient& client, const Prepared& p)
     if (!features.is_array() || std::ranges::find(features, json("textureStates")) == features.end())
     {
         mainq::post([set = p.set] {
-            log::warn("Unreal: {}: the LilaLink plugin in this editor predates texture states. Rebuild it from Lila's ue/LilaLink", set);
+            log::warn("Unreal: {}: the LilaLink plugin in this editor predates texture states. Update it with File > Install LilaLink in Project...", set);
         });
         return;
     }
@@ -253,12 +253,12 @@ std::string unsupported(const json& params)
     const json features = Link::get().status().value("features", json::array());
     auto has = [&](const char* f) { return features.is_array() && std::ranges::find(features, json(f)) != features.end(); };
     if (!has("textures"))
-        return "the LilaLink plugin in this editor is too old for importTextures. Rebuild it from Lila's ue/LilaLink";
+        return "the LilaLink plugin in this editor is too old for importTextures. Update it with File > Install LilaLink in Project...";
     if (!has(kMaterialParentsFeature) &&
         std::ranges::any_of(params.value("materials", json::array()), [](const json& m) { return m.contains("material"); }))
-        return "the LilaLink plugin in this editor predates material instances. Rebuild it from Lila's ue/LilaLink";
+        return "the LilaLink plugin in this editor predates material instances. Update it with File > Install LilaLink in Project...";
     if (params.value("materialParent", std::string()).starts_with("lila:") && !has("stylisedInstances"))
-        return "the LilaLink plugin in this editor can't make Painterly or Toon instances yet. Rebuild it from Lila's ue/LilaLink";
+        return "the LilaLink plugin in this editor can't make Painterly or Toon instances yet. Update it with File > Install LilaLink in Project...";
     return {};
 }
 } // namespace

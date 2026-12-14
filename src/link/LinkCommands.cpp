@@ -4,6 +4,8 @@
 #include "core/Workspace.h"
 #include "link/Exporters.h"
 #include "link/GroomSend.h"
+#include "link/BuildTools.h"
+#include "link/PluginInstall.h"
 #include "link/SplatSend.h"
 #include "link/SplineSend.h"
 #include "link/TextureSend.h"
@@ -165,6 +167,8 @@ void registerCommands()
     registerPlacementCommands();
     registerSkySendCommands();
     registerExpressionRigCommands();
+    registerPluginInstallCommands();
+    registerBuildToolsCommands();
     static const events::SubscriptionId adopt =
         events::subscribe(events::Event::SceneOpened, [](const events::EventData&) { adoptWorkspaceMappings(); });
     (void)adopt;
@@ -435,7 +439,7 @@ void registerCommands()
             std::shared_ptr<RpcClient> client = requireClient();
             json features = Link::get().status().value("features", json::array());
             if (!features.is_array() || std::ranges::find(features, json("imposters")) == features.end())
-                throw CommandError("gnSendImposter: the LilaLink plugin predates imposters. Rebuild it from Lila's ue/LilaLink");
+                throw CommandError("gnSendImposter: the LilaLink plugin predates imposters. Update it with File > Install LilaLink in Project...");
             json call = {{"args", a.positional}};
             for (const char* f : {"folder", "name", "modifier"})
                 if (a.has(f))

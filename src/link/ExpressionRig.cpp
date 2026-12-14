@@ -348,7 +348,7 @@ std::shared_ptr<RpcClient> unrealClient(const std::string& cmd, const char* feat
     if (!client)
         throw CommandError(cmd + ": not connected to Unreal");
     if (const json features = Link::get().status().value("features", json::array()); std::ranges::find(features, json(feature)) == features.end())
-        throw CommandError(cmd + ": the LilaLink plugin in Unreal predates " + what + "; rebuild it from Lila's ue/LilaLink");
+        throw CommandError(cmd + ": the LilaLink plugin in Unreal predates " + what + "; update it with File > Install LilaLink in Project...");
     return client;
 }
 

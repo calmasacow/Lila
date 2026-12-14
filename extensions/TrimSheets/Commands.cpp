@@ -2354,7 +2354,7 @@ void registerCommands(ext::Context& ctx)
             }
             const json features = link::Link::get().status().value("features", json::array());
             if (!features.is_array() || std::ranges::find(features, json("trimMaterials")) == features.end())
-                throw CommandError("trimSheetSend: the LilaLink plugin in this editor is too old for trim sheets. Rebuild it from Lila's ue/LilaLink");
+                throw CommandError("trimSheetSend: the LilaLink plugin in this editor is too old for trim sheets. Update it with File > Install LilaLink in Project...");
             if (meshMode == "send")
             {
                 for (const json& m : toMap)
@@ -2722,11 +2722,11 @@ void registerCommands(ext::Context& ctx)
             }
             const json features = link::Link::get().status().value("features", json::array());
             if (!features.is_array() || std::ranges::find(features, json("trimDecals")) == features.end())
-                throw CommandError("trimDecalSend: the LilaLink plugin in this editor is too old for decals. Rebuild it from Lila's ue/LilaLink");
+                throw CommandError("trimDecalSend: the LilaLink plugin in this editor is too old for decals. Update it with File > Install LilaLink in Project...");
             if (!meshDecals.empty())
             {
                 if (std::ranges::find(features, json("meshDecals")) == features.end())
-                    throw CommandError("trimDecalSend: the LilaLink plugin in this editor is too old for mesh decals. Rebuild it from Lila's ue/LilaLink");
+                    throw CommandError("trimDecalSend: the LilaLink plugin in this editor is too old for mesh decals. Update it with File > Install LilaLink in Project...");
                 for (const json& m : toMap)
                     ops::execute("unrealMap", {{"args", {m["node"]}}, {"contentPath", m["contentPath"]}, {"kind", "static"}});
                 // Queued on the link's worker ahead of the decal job, so the meshes exist when their slots are set.

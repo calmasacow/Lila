@@ -27,6 +27,8 @@ LILA_FOUNDATION_API fs::path executableDir();
 /** Read-only app data: resources/ and python/. Source tree in dev builds, next to the exe when installed. */
 LILA_FOUNDATION_API fs::path resourcesDir();
 LILA_FOUNDATION_API fs::path pythonDir();
+/** The Unreal plugins' source (LilaLink and its companions), installed beside the exe as ue/. */
+LILA_FOUNDATION_API fs::path ueDir();
 
 LILA_FOUNDATION_API fs::path fromUtf8(std::string_view utf8);
 /** Generic (forward slash) UTF-8 form. */

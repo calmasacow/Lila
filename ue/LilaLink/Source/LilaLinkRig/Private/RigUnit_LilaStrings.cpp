@@ -9,6 +9,7 @@
 #include "EngineUtils.h"
 #include "Dom/JsonObject.h"
 #include "Engine/SkeletalMesh.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Misc/ScopeLock.h"
 #include "MovieScene.h"
 #include "Sections/MovieSceneParameterSection.h"
@@ -1316,7 +1317,12 @@ bool ULilaStringsLibrary::SetModeEnum(URigHierarchy* Hierarchy, const FRigElemen
 	{
 		return false;
 	}
+	// Settings is editor-only data from 5.9, so it can't be read in a game target.
+#if UE_VERSION_OLDER_THAN(5, 9, 0)
 	FRigControlSettings Settings = Control->Settings;
+#else
+	FRigControlSettings Settings = Hierarchy->GetControlSettings(Channel);
+#endif
 	Settings.ControlType = ERigControlType::Integer;
 	Settings.ControlEnum = StaticEnum<ELilaStringsMode>();
 	Hierarchy->SetControlSettings(Channel, Settings, false, true);

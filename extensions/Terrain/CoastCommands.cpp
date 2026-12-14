@@ -2116,7 +2116,7 @@ json sendTerrainCoast(const std::string& terrain, double timeoutSeconds)
     const json features = link::Link::get().status().value("features", json::array());
     auto has = [&](const char* f) { return features.is_array() && std::find(features.begin(), features.end(), json(f)) != features.end(); };
     if (!client || !has("terrainWater"))
-        throw std::runtime_error("the LilaLink plugin in Unreal predates terrain water. Rebuild it from Lila's ue/LilaLink");
+        throw std::runtime_error("the LilaLink plugin in Unreal predates terrain water. Update it with File > Install LilaLink in Project...");
     // The terrain's linkId keys its water; the coast goes under the same key with a suffix so neither send replaces the other.
     std::string key;
     if (t.mesh)
@@ -2139,7 +2139,7 @@ json sendTerrainCoast(const std::string& terrain, double timeoutSeconds)
     if (c.hasCoast)
     {
         if (!has("waterRoutes"))
-            throw std::runtime_error("the LilaLink plugin in Unreal predates water routes. Rebuild it from Lila's ue/LilaLink");
+            throw std::runtime_error("the LilaLink plugin in Unreal predates water routes. Update it with File > Install LilaLink in Project...");
         const json routes = routesJson(c.coast, w);
         json lanes = json::array();
         for (const json& l : routes["lanes"])

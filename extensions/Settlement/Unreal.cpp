@@ -106,7 +106,7 @@ std::shared_ptr<link::RpcClient> client(const char* cmd, std::initializer_list<c
             if (std::string_view(f) == "settlement")
                 throw CommandError(std::string(cmd) + ": enable the LilaLinkSettlement plugin in the Unreal project (copy Lila's "
                                                       "ue/LilaLinkSettlement next to LilaLink). It enables PCG and ZoneGraph");
-            throw CommandError(std::string(cmd) + ": the LilaLink plugin in Unreal predates '" + f + "'; rebuild it from Lila's ue/LilaLink");
+            throw CommandError(std::string(cmd) + ": the LilaLink plugin in Unreal predates '" + f + "'. Update it with File > Install LilaLink in Project...");
         }
     return c;
 }
