@@ -5,6 +5,7 @@
 #include "scene/Modifiers.h"
 
 #include <functional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -223,6 +224,13 @@ LILA_SCENE_API MeshPtr inputMesh(Graph& g, NodeId skin);
 LILA_SCENE_API WeightTable table(Graph& g, NodeId skin);
 /** Undoable. */
 LILA_SCENE_API void setWeights(Graph& g, NodeId skin, const WeightTable& t);
+/**
+ * Some points' rows only, row i for points[i], for edits that touch a few points of a large skin: table() and
+ * setWeights() rebuild every point. Empty rows for points past the stored weights.
+ */
+LILA_SCENE_API WeightTable rows(Graph& g, NodeId skin, std::span<const uint32_t> points);
+/** Writes rows back for those points, as rows() gave them and then edited; every other point keeps its weights. */
+LILA_SCENE_API void setRows(Graph& g, NodeId skin, std::span<const uint32_t> points, const WeightTable& rows);
 
 /** Adds a joint as an influence with zero weights; returns its id (existing id if it already is one). Undoable. */
 LILA_SCENE_API uint32_t addInfluence(Graph& g, NodeId skin, NodeId joint);

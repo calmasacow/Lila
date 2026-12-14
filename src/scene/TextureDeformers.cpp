@@ -447,7 +447,7 @@ void registerTextureCommands()
             const std::string set = a.get<std::string>("colorSet");
             if (!set.empty())
             {
-                auto m = std::make_shared<geo::Mesh>(*base);
+                auto m = std::make_shared<geo::Mesh>(*base, geo::Mesh::Share{});
                 geo::colors::add(*m, set, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
                 geo::colors::setFromPoints(*m, set, mask);
                 guarded([&] {

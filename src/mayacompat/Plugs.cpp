@@ -994,37 +994,39 @@ bool skinWeightsPlug(const Plug& p)
     return p.info.kind == AttrKind::Derived && p.info.name == "weights" && p.info.parent == "weightList" && skinObject(p.obj);
 }
 
-/** A skinCluster's weights at the current edit, read once for the many per-vertex plugs a loop reads. */
-const scene::WeightTable& skinTable(NodeId id)
+/** How many points a skinCluster weights: its input mesh's. */
+size_t skinPoints(NodeId id)
 {
-    static NodeId cachedId = kNoNode;
-    static uint64_t cachedVersion = 0;
-    static scene::WeightTable cached;
-    Graph& g = graph();
-    if (id != cachedId || g.editVersion() != cachedVersion)
-    {
-        cached = scene::skin::table(g, id);
-        cachedId = id;
-        cachedVersion = g.editVersion();
-    }
-    return cached;
+    const scene::MeshPtr in = scene::skin::inputMesh(graph(), id);
+    return in ? in->pointCapacity() : 0;
+}
+
+/** One point's weights by influence index, read alone: loops over vertices stay cheap on large meshes. */
+std::map<int, double> skinRow(const Plug& p)
+{
+    if (size_t(p.info.outer) >= skinPoints(p.obj.id))
+        throw CommandError(std::format("No object matches name: {}", plugName(p)));
+    const uint32_t point = uint32_t(p.info.outer);
+    const scene::WeightTable t = scene::skin::rows(graph(), p.obj.id, std::span(&point, 1));
+    std::map<int, double> row;
+    for (const auto& [inf, w] : t.points[0])
+        if (w != 0.0f)
+            row[int(inf)] = double(w);
+    return row;
 }
 
 std::vector<int> skinIndices(const Plug& p)
 {
     std::vector<int> out;
-    const scene::WeightTable& t = skinTable(p.obj.id);
     if (p.info.outer < 0)
     {
-        for (size_t v = 0; v < t.points.size(); ++v)
+        for (size_t v = 0; v < skinPoints(p.obj.id); ++v)
             out.push_back(int(v));
         return out;
     }
-    if (size_t(p.info.outer) < t.points.size())
-        for (const auto& [inf, w] : t.points[size_t(p.info.outer)])
-            if (w != 0.0f)
-                out.push_back(int(inf));
-    std::ranges::sort(out);
+    if (size_t(p.info.outer) < skinPoints(p.obj.id))
+        for (const auto& [inf, w] : skinRow(p))
+            out.push_back(inf);
     return out;
 }
 
@@ -1032,15 +1034,9 @@ json skinWeights(const Plug& p)
 {
     if (p.info.outer < 0)
         throw Unsupported(std::format("'{}' as a whole: name weightList[vertex].weights", plugName(p)));
-    const scene::WeightTable& t = skinTable(p.obj.id);
-    if (size_t(p.info.outer) >= t.points.size())
-        throw CommandError(std::format("No object matches name: {}", plugName(p)));
-    std::map<int, double> row;
-    for (const auto& [inf, w] : t.points[size_t(p.info.outer)])
-        if (w != 0.0f)
-            row[int(inf)] = double(w);
+    const std::map<int, double> row = skinRow(p);
     if (p.element >= 0)
-        return row.contains(p.element) ? row[p.element] : 0.0;
+        return row.contains(p.element) ? row.at(p.element) : 0.0;
     json values = json::array();
     for (const auto& [inf, w] : row)
         values.push_back(w);
@@ -1057,11 +1053,12 @@ void setSkinWeight(const Plug& p, const json& value)
     const std::vector<scene::skin::Influence> infs = scene::skin::influences(graph(), p.obj.id);
     if (std::ranges::none_of(infs, [&](const scene::skin::Influence& i) { return int(i.index) == p.element; }))
         throw CommandError(std::format("setAttr: {} has no influence {}", nameOf(p.obj), p.element));
-    scene::WeightTable t = scene::skin::table(graph(), p.obj.id);
-    if (size_t(p.info.outer) >= t.points.size())
+    if (size_t(p.info.outer) >= skinPoints(p.obj.id))
         throw CommandError(std::format("No object matches name: {}", plugName(p)));
-    t.set(uint32_t(p.info.outer), uint32_t(p.element), float(v.get<double>()));
-    scene::skin::setWeights(graph(), p.obj.id, t);
+    const uint32_t point = uint32_t(p.info.outer);
+    scene::WeightTable t = scene::skin::rows(graph(), p.obj.id, std::span(&point, 1));
+    t.set(0, uint32_t(p.element), float(v.get<double>()));
+    scene::skin::setRows(graph(), p.obj.id, std::span(&point, 1), t);
 }
 
 /** A deformer's weight map at the current edit, read once for the many single-point plugs a range reads. */

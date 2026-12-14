@@ -129,7 +129,7 @@ void meshSetUvs(int64_t id, const std::string& set, const nb::ndarray<const floa
     const scene::MeshPtr now = std::get<scene::MeshPtr>(graph().value(base));
     if (!now || uvs.size() != size_t(now->numCorners()) * 2)
         throw CommandError("mesh uvs: expected one uv per face vertex");
-    auto edited = std::make_shared<geo::Mesh>(*now);
+    auto edited = std::make_shared<geo::Mesh>(*now, geo::Mesh::Share{});
     std::span<glm::vec2> dst = edited->cornerAttrs().getOrAdd<glm::vec2>(set.empty() ? "uv0" : set);
     size_t at = 0;
     for (geo::Index f = 0; f < edited->faceCapacity(); ++f)
@@ -251,19 +251,40 @@ nb::object skinGet(int64_t id)
     return array(std::move(out), {t.points.size(), infs.size()});
 }
 
+/** Like skinGet, for the given vertices only. */
+nb::object skinRows(int64_t id, const Uints& vertices)
+{
+    const NodeId skin = skinOf(id);
+    const std::vector<scene::skin::Influence> infs = influencesOf(skin);
+    const std::vector<uint32_t> points(vertices.data(), vertices.data() + vertices.size());
+    const scene::WeightTable t = scene::skin::rows(graph(), skin, points);
+    std::vector<double> out(points.size() * infs.size(), 0.0);
+    std::map<uint32_t, size_t> column;
+    for (size_t i = 0; i < infs.size(); ++i)
+        column[infs[i].index] = i;
+    for (size_t p = 0; p < points.size(); ++p)
+        for (const auto& [inf, w] : t.points[p])
+            if (auto it = column.find(inf); it != column.end())
+                out[p * infs.size() + it->second] = double(w);
+    return array(std::move(out), {points.size(), infs.size()});
+}
+
 void skinSet(int64_t id, const Uints& vertices, const Uints& influences, const Doubles& weights, bool normalize)
 {
     UndoChunk chunk("skin weights");
     const NodeId skin = skinOf(id);
     const std::vector<scene::skin::Influence> infs = influencesOf(skin);
-    scene::WeightTable t = scene::skin::table(graph(), skin);
     if (weights.size() != vertices.size() * influences.size())
         throw CommandError("skin weights: expected one weight per vertex and influence");
+    const scene::MeshPtr in = scene::skin::inputMesh(graph(), skin);
+    const std::vector<uint32_t> points(vertices.data(), vertices.data() + vertices.size());
+    // Only the vertices given are read and written: a script setting one vertex at a time stays cheap on a large mesh.
+    scene::WeightTable t = scene::skin::rows(graph(), skin, points);
     for (size_t v = 0; v < vertices.size(); ++v)
     {
-        const uint32_t p = vertices.data()[v];
-        if (p >= t.points.size())
-            throw CommandError(std::format("skin weights: no vertex {}", p));
+        const uint32_t p = uint32_t(v);
+        if (!in || points[v] >= in->pointCapacity())
+            throw CommandError(std::format("skin weights: no vertex {}", points[v]));
         std::vector<char> given = scene::skin::lockMask(infs);
         for (size_t k = 0; k < influences.size(); ++k)
         {
@@ -278,7 +299,7 @@ void skinSet(int64_t id, const Uints& vertices, const Uints& influences, const D
         if (normalize)
             t.normalize(p, influences.size() < infs.size() ? given : scene::skin::lockMask(infs));
     }
-    scene::skin::setWeights(graph(), skin, t);
+    scene::skin::setRows(graph(), skin, points, t);
 }
 
 std::vector<std::pair<int64_t, bool>> deformedShapes(int64_t id)
@@ -701,6 +722,7 @@ void bindOm(nb::module_& r)
     r.def("om_curve_get", &curveGet);
     r.def("om_curve_set", &curveSet);
     r.def("om_skin_get", &skinGet);
+    r.def("om_skin_rows", &skinRows);
     r.def("om_skin_set", &skinSet);
     r.def("om_skin_blend_get", [](int64_t id) {
         const size_t count = scene::skin::table(graph(), skinOf(id)).points.size();

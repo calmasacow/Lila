@@ -410,7 +410,7 @@ MeshPtr stackInput(const ModifierNode& mod, const MeshPtr& in)
 {
     if (!in || isSubdivision(mod) || geo::hasFitSpacing(*in) || !feedsSubdivision(mod))
         return in;
-    auto m = std::make_shared<geo::Mesh>(*in);
+    auto m = std::make_shared<geo::Mesh>(*in, geo::Mesh::Share{});
     geo::addFitSpacing(*m);
     return m;
 }
