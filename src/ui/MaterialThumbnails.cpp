@@ -355,7 +355,7 @@ struct BallMaps
 {
     std::mutex mutex;
     bool baked = false;
-    std::map<std::string, image::Image> externals;
+    std::map<std::string, std::shared_ptr<const image::Image>> externals;
 };
 
 BallMaps& ballMaps()
@@ -393,7 +393,7 @@ bake::BakeInputs ballBakeInputs()
 }
 
 /** Worker: bakes the ball's mesh maps the first time; empty when baking failed (graphs then read their defaults). */
-const std::map<std::string, image::Image>& ballExternals()
+const std::map<std::string, std::shared_ptr<const image::Image>>& ballExternals()
 {
     BallMaps& b = ballMaps();
     std::scoped_lock lock(b.mutex);
@@ -431,7 +431,7 @@ const std::map<std::string, image::Image>& ballExternals()
         if (!backend)
             backend = bake::createBackend("cpu");
         backend->prepare(in);
-        std::map<std::string, image::Image> byMap;
+        std::map<std::string, std::shared_ptr<const image::Image>> byMap;
         std::mutex texMutex;
         bake::BakeOptions opt;
         opt.folder = std::filesystem::temp_directory_path() / "lila_preview_ball";
@@ -441,7 +441,7 @@ const std::map<std::string, image::Image>& ballExternals()
             image::Image img{t.width, t.height, std::vector<float>(t.value.size() * 4)};
             std::memcpy(img.rgba.data(), t.value.data(), t.value.size() * sizeof(glm::vec4));
             std::scoped_lock l(texMutex);
-            byMap[t.def->id] = std::move(img);
+            byMap[t.def->id] = std::make_shared<const image::Image>(std::move(img));
         };
         progress::Scope scope("Preview ball maps", 1.0, progress::Silent);
         bake::runBake(in, ps, opt, *backend);

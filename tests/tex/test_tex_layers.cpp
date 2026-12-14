@@ -59,7 +59,7 @@ std::map<std::string, image::Image> evalGraph(const Graph& g, const SetSettings&
     Plan p = buildPlan(g, r);
     REQUIRE_MESSAGE(p.error.empty(), p.error);
     EvalOptions o;
-    o.externals = externals;
+    o.externals = shareImages(externals);
     return evaluateCpu(p, o).outputs;
 }
 

@@ -66,6 +66,7 @@ add_executable(lila_tex_gpu_tests
     test_tex_retarget.cpp
     test_tex_image_editor.cpp
     test_tex_multi_stroke.cpp
+    test_tex_duplicate_paint.cpp
     test_tex_brush_limits.cpp
     test_tex_uv_mirror.cpp
     test_tex_tileable.cpp

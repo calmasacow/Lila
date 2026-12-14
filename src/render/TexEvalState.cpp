@@ -121,7 +121,12 @@ std::vector<VkDeviceSize> packPage(const Prepared& p, VkDeviceSize& texels)
 
 bool sameBits(const float* a, const float* b) { return std::memcmp(a, b, sizeof(float) * 4) == 0; }
 
-bool sameImage(const image::Image& a, const image::Image& b) { return a.width == b.width && a.height == b.height && a.rgba == b.rgba; }
+bool sameImage(const std::shared_ptr<const image::Image>& a, const std::shared_ptr<const image::Image>& b)
+{
+    if (a == b)
+        return true;
+    return a && b && a->width == b->width && a->height == b->height && a->rgba == b->rgba;
+}
 
 bool sameStores(const std::vector<StoreTarget>& a, const std::vector<StoreTarget>& b)
 {

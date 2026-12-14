@@ -3,6 +3,7 @@
 #include "render/TexEvalInternal.h"
 
 #include "core/Progress.h"
+#include "tex/SlangRt.h"
 #include "tex/TextRaster.h"
 
 #include <optional>
@@ -228,6 +229,16 @@ void installStopHook()
     std::call_once(once, [] { Renderer::get().addStopHook([](VulkanContext& vk) { releaseShared(vk); }); });
 }
 } // namespace
+
+void releaseCompiled()
+{
+    {
+        Shared& s = shared();
+        std::scoped_lock lock(s.mutex);
+        s.spirv.clear();
+    }
+    tex::slangrt::releaseIdleSessions();
+}
 
 // Leaked on purpose: evaluators may be dropped during static destruction.
 Shared& shared()
@@ -623,8 +634,8 @@ std::string Evaluator::setPlan(Plan plan, Inputs inputs, std::vector<StoreTarget
                 if (g->second->width() < plan.width || g->second->height() < plan.height)
                     size = {g->second->width(), g->second->height()};
             }
-            else if (auto c = inputs.cpuExternals.find(b.name); c != inputs.cpuExternals.end() && c->second.width > 0)
-                size = {c->second.width, c->second.height};
+            else if (auto c = inputs.cpuExternals.find(b.name); c != inputs.cpuExternals.end() && c->second && c->second->width > 0)
+                size = {c->second->width, c->second->height};
         }
         if (size.first < 1 || size.second < 1)
             size = {plan.width, plan.height};
@@ -1224,8 +1235,8 @@ void evaluatePaged(const Plan& part, const tex::EvalOptions& options, uint64_t m
         const std::string& name = r.name;
         const image::Image* img = nullptr;
         std::string channel;
-        if (auto it = options.externals.find(name); it != options.externals.end() && it->second.width > 0)
-            img = &it->second;
+        if (auto it = options.externals.find(name); it != options.externals.end() && it->second && it->second->width > 0)
+            img = it->second.get();
         else if (tex::paint::parseExternalName(name, nullptr, &channel))
             img = channel == tex::paint::kMaskChannel ? &kOne : &kZero;
         recordCpuRegion(vk, cmd, img, options.uvOffset, r.levelWidth, r.levelHeight, r.rect, r.dst, r.stride, *temps);

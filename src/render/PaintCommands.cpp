@@ -23,6 +23,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <map>
+#include <mutex>
 #include <set>
 #include <cmath>
 
@@ -120,6 +122,79 @@ std::string targetLayer(Node& set, const std::string& requested, bool create)
         log::warn("texPaintStroke: no paint layer could be added to {}'s stack ({}); painting a loose buffer", set.name(), e.what());
     }
     return data->uniqueId();
+}
+
+namespace
+{
+/** A buffer's content by identity: strokes and baselines are immutable and shared, so equal pointers mean equal paint. */
+struct ExportKey
+{
+    scene::NodeId set = 0;
+    std::vector<const Stroke*> strokes;
+    const Baseline* baseline = nullptr;
+    int width = 0, height = 0;
+    uint64_t clears = 0;
+    std::string channel;
+    int udim = 1001;
+
+    auto operator<=>(const ExportKey&) const = default;
+};
+
+/** An image exported from one buffer, for others with the same content while it is in use; holds that content so no other can take its addresses. */
+struct ExportEntry
+{
+    std::vector<StrokePtr> strokes;
+    std::shared_ptr<const Baseline> baseline;
+    std::weak_ptr<const image::Image> image;
+};
+
+std::mutex gExportMutex;
+std::map<ExportKey, ExportEntry> gExported;
+} // namespace
+
+std::shared_ptr<const image::Image> exportImage(Node& set, const std::string& name, int udim)
+{
+    std::string buffer, channel;
+    if (!parseExternalName(name, &buffer, &channel))
+        return nullptr;
+    const PaintPtr data = readPaint(set);
+    const Buffer* content = data->buffer(buffer);
+    ExportKey key;
+    if (content)
+    {
+        key = {set.id(), {}, content->baseline.get(), content->width, content->height, content->clears, channel, udim};
+        for (const StrokePtr& s : content->strokes)
+            key.strokes.push_back(s.get());
+        std::scoped_lock lock(gExportMutex);
+        std::erase_if(gExported, [](const auto& e) { return e.second.image.expired(); });
+        if (auto it = gExported.find(key); it != gExported.end())
+            if (std::shared_ptr<const image::Image> shared = it->second.image.lock())
+                return shared;
+    }
+    syncBuffer(graph(), set, buffer);
+    std::shared_ptr<const image::Image> img;
+    switch (channelState(set.id(), buffer, channel, udim))
+    {
+    case ChannelState::Painted:
+        img = std::make_shared<const image::Image>(readChannel(set.id(), buffer, channel, udim));
+        break;
+    case ChannelState::Blank:
+        img = std::make_shared<const image::Image>(image::Image{1, 1, {0.0f, 0.0f, 0.0f, 0.0f}});
+        break;
+    case ChannelState::Missing:
+    {
+        // A channel never painted covers nothing; a mask never painted masks nothing.
+        const float v = channel == kMaskChannel ? 1.0f : 0.0f;
+        img = std::make_shared<const image::Image>(image::Image{1, 1, {v, v, v, v}});
+        break;
+    }
+    }
+    if (content)
+    {
+        std::scoped_lock lock(gExportMutex);
+        gExported[key] = {content->strokes, content->baseline, img};
+    }
+    return img;
 }
 
 void wireLayer(Node& set, const std::string& layer, const std::vector<std::string>& channels)
@@ -1220,17 +1295,7 @@ void registerCommands()
     registerTransferCommands();
     installSync();
     // Texture exports and texEvaluate read paint layers from the pages, brought up to date first.
-    tex::setExternalSource([](Node& set, const std::string& name, int udim) -> image::Image {
-        std::string buffer, channel;
-        if (!parseExternalName(name, &buffer, &channel))
-            return {};
-        syncBuffer(graph(), set, buffer);
-        image::Image img = readChannel(set.id(), buffer, channel, udim);
-        // A channel never painted covers nothing; a mask never painted masks nothing.
-        if (img.width <= 0)
-            img = channel == kMaskChannel ? image::Image{1, 1, {1.0f, 1.0f, 1.0f, 1.0f}} : image::Image{1, 1, {0.0f, 0.0f, 0.0f, 0.0f}};
-        return img;
-    });
+    tex::setExternalSource(exportImage);
 
     ops::registerCommand({
         .name = "texPaintStroke",

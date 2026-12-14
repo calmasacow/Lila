@@ -1608,11 +1608,14 @@ void registerCommands()
     ops::registerCommand({
         .name = "texCompileStats",
         .doc = "CPU kernel cache counters: compiles, cache hits and failures since start (or the last clear).",
-        .flags = {{"clear", "", T::Bool, false, "Empty the cache and reset the counters."}},
+        .flags = {{"clear", "", T::Bool, false, "Empty the cache, free the idle shader compiler sessions and reset the counters."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             if (a.get<bool>("clear", false))
+            {
                 slangrt::clearCache();
+                slangrt::releaseIdleSessions();
+            }
             slangrt::CacheStats s = slangrt::cacheStats();
             return {{"compiles", s.compiles}, {"hits", s.hits}, {"failures", s.failures}};
         },

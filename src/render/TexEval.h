@@ -74,6 +74,8 @@ LILA_UI_API void setMeshMapSource(MeshMapSource fn);
 LILA_UI_API GpuImageRef meshMap(const std::string& bakeProject, const std::string& map, int udim);
 /** Call when a project's mesh maps were rebaked: live texture sets reading them re-evaluate. Any thread. */
 LILA_UI_API void meshMapsChanged(const std::string& bakeProject);
+/** Drops the compiled passes no plan holds and the idle Slang sessions; the disk caches keep them for later. */
+LILA_UI_API void releaseCompiled();
 /** Hears meshMapsChanged (texture set views). Returns an id for removeMeshMapListener. */
 LILA_UI_API int addMeshMapListener(std::function<void(const std::string& bakeProject)> fn);
 LILA_UI_API void removeMeshMapListener(int id);
@@ -83,7 +85,7 @@ struct Inputs
     /** External buffers by map name, read from the GPU (their current contents each time the plan is set). */
     std::map<std::string, GpuImageRef> gpuExternals;
     /** Or given as CPU texels. Externals in neither read as (u, v, 0, 1) at the plan's size. */
-    std::map<std::string, image::Image> cpuExternals;
+    std::map<std::string, std::shared_ptr<const image::Image>> cpuExternals;
     /** Relative image parameter paths resolve against this (as tex::EvalOptions::imageRoot). */
     std::filesystem::path imageRoot;
     /** The texture's place in uv: a UDIM tile's origin. */
