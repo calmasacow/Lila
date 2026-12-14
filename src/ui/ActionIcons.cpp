@@ -210,6 +210,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"mesh.selectIssues", "alert-triangle"},
     {"window.nodeEditor", "node-editor"},
     {"nodeEditor.showHistory", "node-editor"},
+    {"nodeEditor.exportImage", "photo-down"},
     {"foliageBlades.extrudeBlades", "leaf"},
     {"foliageBlades.randomizeExtrude", "dice"},
     {"foliageBlades.resetExtrude", "restore"},

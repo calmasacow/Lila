@@ -715,11 +715,10 @@ void NodeEditor::buildToolbar()
                         importGroups(files);
                 })
                 ->setToolTip("Import node groups from a ." + suffix + " file. You can also drop the file on the canvas");
+        menu->addSeparator();
+        menus::addActionRow(menu, "nodeEditor.exportImage");
         if (b.id() == kGeometryNodesBackend)
-        {
-            menu->addSeparator();
             menus::addActionRow(menu, "nodeEditor.toggleNodeTool");
-        }
         more->setMenu(menu);
         bar->addWidget(more);
     }
@@ -2101,6 +2100,8 @@ void NodeEditor::showCanvasMenu(QPoint global)
     item(&menu, "nodeEditor.find");
     item(&menu, "nodeEditor.portalSource");
     item(&menu, "nodeEditor.portalReaders");
+    menu.addSeparator();
+    item(&menu, "nodeEditor.exportImage");
     menu.exec(global);
 }
 
@@ -2361,6 +2362,8 @@ void registerEditActions()
         "Keep the selected Group node's group, or the group on show, in your library as a node for every scene.");
     add("nodeEditor.exportGroup","Export Node Group...", &NodeEditor::exportGroup,
         "Write the group and the groups nested in it to a .lilanodes file to share.");
+    add("nodeEditor.exportImage", "Export Graph Image...", &NodeEditor::exportImage,
+        "Save or copy a PNG of the whole graph, the selected nodes or the view, at up to 4x scale, for posts and tutorials.");
     struct AlignAction
     {
         const char* id;

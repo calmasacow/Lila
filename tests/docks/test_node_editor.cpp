@@ -14,6 +14,7 @@
 #include "ui/Animation.h"
 #include "ui/GraphEditor.h"
 #include "ui/Hotkeys.h"
+#include "ui/NodeCanvas.h"
 #include "ui/NodeEditor.h"
 #include "ui/ThemeModel.h"
 #include "core/PrefStore.h"
@@ -1477,4 +1478,42 @@ TEST_CASE("geometry node groups rename with their users and delete only when unu
     run("gnCreateGroup", {{"args", {"Spare"}}});
     run("gnDeleteGroup", {{"args", {"Spare"}}});
     CHECK_FALSE(gn::findGroupNode(scene::Graph::current(), "Spare"));
+}
+
+TEST_CASE("a graph image covers the graph at the picked scale and leaves the selection alone")
+{
+    run("newScene");
+    run("gnCreateGroup", {{"args", {"G"}}});
+    run("gnMoveNodes", {{"args", {"G"}}, {"positions", {{"GroupOutput", {400, 0}}, {"GroupInput", {-300, 0}}}}});
+    QMainWindow win;
+    ui::NodeEditor* editor = openOn(win, "G");
+    auto* canvas = dynamic_cast<ui::NodeCanvas*>(editor->findChild<QGraphicsView*>());
+    REQUIRE(canvas);
+    using Area = ui::NodeCanvas::ImageArea;
+    CHECK(canvas->imageRect(Area::Selection).isEmpty());
+    const QRectF all = canvas->imageRect(Area::Graph);
+    REQUIRE(all.width() > 700.0);
+
+    QGraphicsItem* picked = nullptr;
+    for (QGraphicsItem* i : canvas->scene()->items())
+        if (!picked && (i->flags() & QGraphicsItem::ItemIsSelectable))
+            picked = i;
+    REQUIRE(picked);
+    picked->setSelected(true);
+    const QRectF part = canvas->imageRect(Area::Selection);
+    CHECK(!part.isEmpty());
+    CHECK(part.width() < all.width());
+
+    const QImage canvasImage = canvas->renderImage(all, 2.0, false);
+    CHECK(canvasImage.width() == int(std::ceil(all.width() * 2.0)));
+    CHECK(canvasImage.height() == int(std::ceil(all.height() * 2.0)));
+    CHECK(qAlpha(canvasImage.pixel(1, 1)) == 255);
+    const QImage clear = canvas->renderImage(all, 1.0, true);
+    CHECK(qAlpha(clear.pixel(1, 1)) == 0);
+    int drawn = 0;
+    for (int y = 0; y < clear.height(); y += 4)
+        for (int x = 0; x < clear.width(); x += 4)
+            drawn += qAlpha(clear.pixel(x, y)) > 0;
+    CHECK(drawn > 100);
+    CHECK(picked->isSelected());
 }
