@@ -641,6 +641,11 @@ Obj createObject(const std::string& type, std::string name, NodeId parent)
     }
     if (lila == "light")
         g.setValue({o.id, t->attrIndex("lightType")}, lightKind(type));
+    if (type == "follicle")
+    {
+        setMeta(o.id, "type", type);
+        makeFolliclePin(o);
+    }
     return o;
 }
 
@@ -725,6 +730,9 @@ void deleteObject(const Obj& o)
             else if (isOfType({src.node, false}, "animCurve"))
                 curves.push_back(src.node);
         }
+    for (NodeId d : doomed)
+        if (const NodeId pin = folliclePin(d); pin != kNoNode)
+            constraints.push_back(pin);
     // A constraint going leaves what it held where it is, its blend with it.
     if (isOfType(o, "constraint") && !typeOf(o).starts_with("scale") && !typeOf(o).starts_with("poleVector") && g.node(o.id))
     {

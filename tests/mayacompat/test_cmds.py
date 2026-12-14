@@ -2072,6 +2072,40 @@ class QuatAndMathNodes(Case):
         self.near(cmds.getAttr(col + ".output")[0], [0, 0, 0, 1])
 
 
+class Follicles(Case):
+    def follicle(self):
+        cmds.polyPlane(name="skin", width=10, height=10, subdivisionsX=4, subdivisionsY=4)
+        cmds.setAttr("skin.translateY", 2)
+        shape = cmds.createNode("follicle", name="a_FOLShape")
+        fol = cmds.listRelatives(shape, parent=True)[0]
+        cmds.connectAttr(shape + ".outTranslate", fol + ".translate")
+        cmds.connectAttr(shape + ".outRotate", fol + ".rotate")
+        cmds.connectAttr("skinShape.outMesh", shape + ".inputMesh")
+        cmds.connectAttr("skinShape.worldMatrix[0]", shape + ".inputWorldMatrix")
+        cmds.setAttr(shape + ".parameterU", 0.25)
+        cmds.setAttr(shape + ".parameterV", 0.75)
+        return shape, fol
+
+    def test_a_follicle_follows_its_mesh_at_a_uv(self):
+        shape, fol = self.follicle()
+        self.assertEqual((fol, cmds.nodeType(shape)), ("a_FOL", "follicle"))
+        self.assertEqual(cmds.ls(type="follicle"), [shape])
+        self.near(cmds.xform(fol, query=True, worldSpace=True, translation=True), [-2.5, 2, -2.5])
+        cmds.setAttr("skin.translateX", 3)
+        self.near(cmds.xform(fol, query=True, worldSpace=True, translation=True), [0.5, 2, -2.5])
+        self.assertEqual(cmds.listConnections(shape, source=False, destination=True, plugs=True),
+                         [fol + ".translate", fol + ".rotate"])
+        self.assertEqual(cmds.listConnections(shape + ".inputMesh", plugs=True), ["skinShape.outMesh"])
+
+    def test_hair_plugs_are_unsupported_and_delete_takes_the_pin(self):
+        shape, fol = self.follicle()
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.getAttr(shape + ".outHair")
+        before = set(cmds.ls())
+        cmds.delete(fol)
+        self.assertEqual(before - set(cmds.ls()), {fol, shape})
+
+
 if __name__ == "__main__":
     only = sys.argv[1:]
     loader = unittest.defaultTestLoader

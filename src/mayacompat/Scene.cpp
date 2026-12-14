@@ -153,6 +153,7 @@ const std::vector<TypeRow>& typeRows()
         {"locator", "locator", "geometryShape"},
         {"camera", "camera", "shape"},
         {"imagePlane", "imagePlane", "geometryShape"},
+        {"follicle", "locator", "shape"},
         {"light", "", "shape"},
         {"renderLight", "", "light"},
         {"nonAmbientLightShapeNode", "", "renderLight"},
