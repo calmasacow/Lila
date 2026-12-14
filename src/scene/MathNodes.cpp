@@ -626,6 +626,157 @@ void poleVectorConstraint(MathNode& n)
     n.out("constraintTranslate", glm::dvec3(n.m("spaceMatrix") * glm::dvec4(sum / total - pivot, 0.0)) + n.v("offset"));
 }
 
+// ------------------------------------------------------------------------------------------------ Maya's quaternion and math nodes
+
+/** A quaternion held as four scalars, <name>X, Y, Z and W, as Maya's quatNodes have them. */
+std::vector<AttrDef> quat(const std::string& name, const std::string& shortName, const std::string& doc, bool isOutput = false)
+{
+    std::vector<AttrDef> out;
+    for (const char* c : {"X", "Y", "Z", "W"})
+    {
+        AttrDef d = scalar(name + c, shortName + char(std::tolower(c[0])), c[0] == 'W' ? 1.0 : 0.0, doc + " " + char(std::tolower(c[0])) + ".");
+        out.push_back(isOutput ? output(std::move(d)) : std::move(d));
+    }
+    return out;
+}
+
+glm::dquat quatIn(const MathNode& n, const std::string& name)
+{
+    return glm::dquat(n.f(name + "W"), n.f(name + "X"), n.f(name + "Y"), n.f(name + "Z"));
+}
+
+void quatOut(MathNode& n, const glm::dquat& q, const std::string& name = "outputQuat")
+{
+    n.out(name + "X", q.x);
+    n.out(name + "Y", q.y);
+    n.out(name + "Z", q.z);
+    n.out(name + "W", q.w);
+}
+
+/** Maya composes the three axis rotations in rotate order, so w can come out negative where a matrix's quaternion wouldn't. */
+glm::dquat eulerQuat(const glm::dvec3& degrees, int64_t order)
+{
+    static const std::array<std::array<int, 3>, 6> axes = {{{0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {1, 0, 2}, {2, 1, 0}}};
+    glm::dquat q(1.0, 0.0, 0.0, 0.0);
+    for (int axis : axes[size_t(std::clamp<int64_t>(order, 0, 5))])
+    {
+        glm::dvec3 unit(0.0);
+        unit[axis] = 1.0;
+        q = glm::angleAxis(glm::radians(degrees[axis]), unit) * q;
+    }
+    return q;
+}
+
+void eulerToQuat(MathNode& n) { quatOut(n, eulerQuat(n.v("inputRotate"), n.i("inputRotateOrder"))); }
+
+void quatToEuler(MathNode& n)
+{
+    const glm::dquat q = quatIn(n, "inputQuat");
+    const double len = glm::length(q);
+    n.out("outputRotate", len > 1e-12 ? orderAngles(glm::mat3_cast(q / len), n.i("inputRotateOrder")) : glm::dvec3(0.0));
+}
+
+/** Maya's product rotates by input1Quat, then input2Quat. */
+void quatProd(MathNode& n) { quatOut(n, quatIn(n, "input2Quat") * quatIn(n, "input1Quat")); }
+void quatAdd(MathNode& n) { quatOut(n, quatIn(n, "input1Quat") + quatIn(n, "input2Quat")); }
+void quatSub(MathNode& n) { quatOut(n, quatIn(n, "input1Quat") - quatIn(n, "input2Quat")); }
+void quatNegate(MathNode& n) { quatOut(n, -quatIn(n, "inputQuat")); }
+void quatConjugate(MathNode& n) { quatOut(n, glm::conjugate(quatIn(n, "inputQuat"))); }
+
+void quatInvert(MathNode& n)
+{
+    const glm::dquat q = quatIn(n, "inputQuat");
+    const double len2 = glm::dot(q, q);
+    quatOut(n, len2 > 1e-24 ? glm::conjugate(q) / len2 : q);
+}
+
+void quatNormalize(MathNode& n)
+{
+    const glm::dquat q = quatIn(n, "inputQuat");
+    const double len = glm::length(q);
+    quatOut(n, len > 1e-12 ? q / len : q);
+}
+
+/** The shortest arc from input1Quat to input2Quat. */
+void mayaQuatSlerp(MathNode& n)
+{
+    const glm::dquat a = quatIn(n, "input1Quat");
+    glm::dquat b = quatIn(n, "input2Quat");
+    if (glm::dot(a, b) < 0.0)
+        b = -b;
+    quatOut(n, glm::slerp(a, b, n.f("inputT")));
+}
+
+void floatMath(MathNode& n)
+{
+    const double a = n.f("floatA"), b = n.f("floatB");
+    double o = 0.0;
+    switch (n.i("operation"))
+    {
+    case 0: o = a + b; break;
+    case 1: o = a - b; break;
+    case 2: o = a * b; break;
+    case 3: o = b == 0.0 ? 0.0 : a / b; break;
+    case 4: o = std::min(a, b); break;
+    case 5: o = std::max(a, b); break;
+    case 6: o = std::pow(a, b); break;
+    default: break;
+    }
+    n.out("outFloat", o);
+}
+
+void floatConstant(MathNode& n) { n.out("outFloat", n.f("inFloat")); }
+
+void multiplyNode(MathNode& n)
+{
+    const auto in = scalars(n, "input");
+    double o = in.empty() ? 0.0 : 1.0;
+    for (const auto& [k, v] : in)
+        o *= v;
+    n.out("output", o);
+}
+
+void sumNode(MathNode& n)
+{
+    double o = 0.0;
+    for (const auto& [k, v] : scalars(n, "input"))
+        o += v;
+    n.out("output", o);
+}
+
+void subtractNode(MathNode& n) { n.out("output", n.f("input1") - n.f("input2")); }
+void divideNode(MathNode& n) { n.out("output", n.f("input2") == 0.0 ? 0.0 : n.f("input1") / n.f("input2")); }
+void absoluteNode(MathNode& n) { n.out("output", std::abs(n.f("input"))); }
+
+void normalizeNode(MathNode& n)
+{
+    const glm::dvec3 v = n.v("input");
+    n.out("output", glm::length(v) > 1e-12 ? glm::normalize(v) : v);
+}
+
+void crossProductNode(MathNode& n) { n.out("output", glm::cross(n.v("input1"), n.v("input2"))); }
+
+/** One column of a matrix as Maya prints it (a row of Lila's column-major matrix: x axis, y axis, z axis, translation). */
+void columnFromMatrix(MathNode& n)
+{
+    const glm::dmat4 m = n.m("matrix");
+    const int k = int(std::clamp<int64_t>(n.i("input"), 0, 3));
+    n.out("outputX", m[0][k]);
+    n.out("outputY", m[1][k]);
+    n.out("outputZ", m[2][k]);
+    n.out("outputW", m[3][k]);
+}
+
+void rowFromMatrix(MathNode& n)
+{
+    const glm::dmat4 m = n.m("matrix");
+    const glm::dvec4 r = m[int(std::clamp<int64_t>(n.i("input"), 0, 3))];
+    n.out("outputX", r.x);
+    n.out("outputY", r.y);
+    n.out("outputZ", r.z);
+    n.out("outputW", r.w);
+}
+
 // ------------------------------------------------------------------------------------------------ registration
 
 struct Spec
@@ -910,5 +1061,71 @@ void registerTypes()
                    vec3("restTranslate", "rt", glm::dvec3(0.0), "The pole vector while every weight is 0.", kInHidden),
                    output(vec3("constraintTranslate", "ct", glm::dvec3(0.0), "Drives the handle's poleVector."))},
                   poleVectorConstraint});
+    const auto join = [](std::initializer_list<std::vector<AttrDef>> parts) {
+        std::vector<AttrDef> out;
+        for (const auto& p : parts)
+            out.insert(out.end(), p.begin(), p.end());
+        return out;
+    };
+    const auto one = [](AttrDef d) { return std::vector<AttrDef>{std::move(d)}; };
+    registerSpec({"eulerToQuat", "rotate-3d", "Maya's eulerToQuat: a rotation in degrees, in its rotate order, as a quaternion.",
+                  join({one(vec3("inputRotate", "irt", glm::dvec3(0.0), "The rotation, degrees.")),
+                        one(enumAttr("inputRotateOrder", "iro", 0, orders, "The order the axes turn in.")), quat("outputQuat", "oq", "The quaternion", true)}),
+                  eulerToQuat});
+    registerSpec({"quatToEuler", "rotate-3d", "Maya's quatToEuler: a quaternion as a rotation in degrees, in its rotate order.",
+                  join({quat("inputQuat", "iq", "The quaternion"), one(enumAttr("inputRotateOrder", "iro", 0, orders, "The order the axes turn in.")),
+                        one(output(vec3("outputRotate", "ort", glm::dvec3(0.0), "The rotation, degrees.")))}),
+                  quatToEuler});
+    const auto twoIn = [&](const char* name, const char* doc, ComputeFn fn) {
+        registerSpec({name, "rotate-3d", doc,
+                      join({quat("input1Quat", "i1q", "First quaternion"), quat("input2Quat", "i2q", "Second quaternion"), quat("outputQuat", "oq", "The result", true)}),
+                      fn});
+    };
+    twoIn("quatProd", "Maya's quatProd: rotates by input1Quat, then by input2Quat.", quatProd);
+    twoIn("quatAdd", "Maya's quatAdd: the two quaternions added component by component.", quatAdd);
+    twoIn("quatSub", "Maya's quatSub: input2Quat taken from input1Quat, component by component.", quatSub);
+    const auto oneIn = [&](const char* name, const char* doc, ComputeFn fn) {
+        registerSpec({name, "rotate-3d", doc, join({quat("inputQuat", "iq", "The quaternion"), quat("outputQuat", "oq", "The result", true)}), fn});
+    };
+    oneIn("quatInvert", "Maya's quatInvert: the rotation that undoes inputQuat.", quatInvert);
+    oneIn("quatNormalize", "Maya's quatNormalize: inputQuat scaled to unit length.", quatNormalize);
+    oneIn("quatNegate", "Maya's quatNegate: every component negated, the same rotation.", quatNegate);
+    oneIn("quatConjugate", "Maya's quatConjugate: x, y and z negated.", quatConjugate);
+    registerSpec({"mayaQuatSlerp", "rotate-3d", "Maya's quatSlerp: input1Quat to input2Quat by inputT along the shortest arc.",
+                  join({quat("input1Quat", "i1q", "Start"), quat("input2Quat", "i2q", "End"), one(scalar("inputT", "it", 0.0, "How far, 0 to 1.")),
+                        quat("outputQuat", "oq", "The result", true)}),
+                  mayaQuatSlerp});
+    registerSpec({"floatMath", "math-function", "Maya's floatMath: adds, subtracts, multiplies, divides, takes the min or max of, or raises floatA by floatB.",
+                  {enumAttr("operation", "op", 0, {"add", "subtract", "multiply", "divide", "min", "max", "power"}, "What to do with the two values."),
+                   scalar("floatA", "fa", 1.0, "First value."), scalar("floatB", "fb", 1.0, "Second value."), output(scalar("outFloat", "of", 0.0, "The result."))},
+                  floatMath});
+    registerSpec({"floatConstant", "math-function", "Maya's floatConstant: holds one value for others to read.",
+                  {scalar("inFloat", "if", 0.0, "The value."), output(scalar("outFloat", "of", 0.0, "The value."))}, floatConstant});
+    registerSpec({"multiply", "math-x-plus-y", "Maya's multiply: the product of its inputs.",
+                  {array(scalar("input", "i", 0.0, "Factors.")), output(scalar("output", "o", 0.0, "The product."))}, multiplyNode});
+    registerSpec({"sum", "math-x-plus-y", "Maya's sum: its inputs added.",
+                  {array(scalar("input", "i", 0.0, "Terms.")), output(scalar("output", "o", 0.0, "The sum."))}, sumNode});
+    registerSpec({"subtract", "math-x-minus-y", "Maya's subtract: input2 taken from input1.",
+                  {scalar("input1", "i1", 0.0, "The value."), scalar("input2", "i2", 0.0, "Taken from it."), output(scalar("output", "o", 0.0, "The difference."))},
+                  subtractNode});
+    registerSpec({"divide", "math-x-divide-y", "Maya's divide: input1 over input2; 0 when input2 is 0.",
+                  {scalar("input1", "i1", 0.0, "The dividend."), scalar("input2", "i2", 1.0, "The divisor."), output(scalar("output", "o", 0.0, "The quotient."))},
+                  divideNode});
+    registerSpec({"absolute", "math-function", "Maya's absolute: input without its sign.",
+                  {scalar("input", "i", 0.0, "The value."), output(scalar("output", "o", 0.0, "Its absolute value."))}, absoluteNode});
+    registerSpec({"normalize", "arrow-up-right", "Maya's normalize: input scaled to unit length.",
+                  {vec3("input", "i", glm::dvec3(0.0), "The vector."), output(vec3("output", "o", glm::dvec3(0.0), "Unit length."))}, normalizeNode});
+    registerSpec({"crossProduct", "arrow-up-right", "Maya's crossProduct: input1 cross input2.",
+                  {vec3("input1", "i1", glm::dvec3(0.0), "First vector."), vec3("input2", "i2", glm::dvec3(0.0), "Second vector."),
+                   output(vec3("output", "o", glm::dvec3(0.0), "The cross product."))},
+                  crossProductNode});
+    const auto fromMatrix = [&](const char* name, const char* doc, ComputeFn fn) {
+        std::vector<AttrDef> attrs{matrix("matrix", "m", "The matrix.", kIn), integer("input", "i", 0, "Which one, 0 to 3.")};
+        for (const char* c : {"X", "Y", "Z", "W"})
+            attrs.push_back(output(scalar(std::string("output") + c, std::string("o") + char(std::tolower(c[0])), 0.0, "One of its four values.")));
+        registerSpec({name, "table", doc, std::move(attrs), fn});
+    };
+    fromMatrix("columnFromMatrix", "Maya's columnFromMatrix: one column of matrix as Maya prints it.", columnFromMatrix);
+    fromMatrix("rowFromMatrix", "Maya's rowFromMatrix: one row of matrix as Maya prints it (row 3 is the translation).", rowFromMatrix);
 }
 } // namespace lila::scene::mathnodes

@@ -1,6 +1,7 @@
 """maya.cmds in lilabatch: expectations from Maya's public documentation and how corpus tools use each call."""
 
 import json
+import math
 import os
 import sys
 import tempfile
@@ -2000,6 +2001,75 @@ class CurveFiles(Case):
         cmds.select(cmds.listConnections("c", type="animCurve"))
         with self.assertRaises(maya.LilaUnsupportedError):
             cmds.file(os.path.join(tempfile.mkdtemp(), "a.ma"), force=True, type="mayaAscii", exportSelected=True)
+
+
+class QuatAndMathNodes(Case):
+    def quat(self, node, attr="outputQuat"):
+        return [cmds.getAttr(f"{node}.{attr}{c}") for c in "XYZW"]
+
+    def test_euler_to_quat_composes_axes_like_maya(self):
+        e = cmds.createNode("eulerToQuat")
+        cmds.setAttr(e + ".inputRotate", 270, 0, 0)
+        self.near(self.quat(e), [math.sqrt(0.5), 0, 0, -math.sqrt(0.5)])
+        cmds.setAttr(e + ".inputRotate", 10, 20, 30)
+        cmds.setAttr(e + ".inputRotateOrder", 2)
+        back = cmds.createNode("quatToEuler")
+        cmds.connectAttr(e + ".outputQuat", back + ".inputQuat")
+        cmds.setAttr(back + ".inputRotateOrder", 2)
+        self.near(cmds.getAttr(back + ".outputRotate")[0], [10, 20, 30])
+
+    def test_product_rotates_by_the_first_then_the_second(self):
+        a = cmds.createNode("eulerToQuat")
+        cmds.setAttr(a + ".inputRotateX", 90)
+        b = cmds.createNode("eulerToQuat")
+        cmds.setAttr(b + ".inputRotateY", 90)
+        p = cmds.createNode("quatProd")
+        cmds.connectAttr(a + ".outputQuat", p + ".input1Quat")
+        cmds.connectAttr(b + ".outputQuat", p + ".input2Quat")
+        both = cmds.createNode("eulerToQuat")
+        cmds.setAttr(both + ".inputRotate", 90, 90, 0)
+        self.near(self.quat(p), self.quat(both))
+        inv = cmds.createNode("quatInvert")
+        cmds.connectAttr(p + ".outputQuat.outputQuatW", inv + ".inputQuat.inputQuatW")
+        self.assertEqual(cmds.listConnections(inv + ".inputQuatW", plugs=True), [p + ".outputQuatW"])
+
+    def test_quat_slerp_has_mayas_plugs(self):
+        s = cmds.createNode("quatSlerp")
+        self.assertEqual(cmds.nodeType(s), "quatSlerp")
+        a = cmds.createNode("eulerToQuat")
+        cmds.setAttr(a + ".inputRotateX", 90)
+        cmds.connectAttr(a + ".outputQuat", s + ".input2Quat")
+        cmds.setAttr(s + ".inputT", 0.5)
+        self.near(self.quat(s), [math.sin(math.radians(22.5)), 0, 0, math.cos(math.radians(22.5))])
+
+    def test_math_nodes(self):
+        f = cmds.createNode("floatMath")
+        cmds.setAttr(f + ".floatB", 0.25)
+        cmds.setAttr(f + ".operation", 1)
+        self.assertAlmostEqual(cmds.getAttr(f + ".outFloat"), 0.75)
+        k = cmds.createNode("floatConstant")
+        cmds.setAttr(k + ".inFloat", 3)
+        m = cmds.createNode("multiply")
+        cmds.connectAttr(k + ".outFloat", m + ".input[0]")
+        cmds.setAttr(m + ".input[1]", 4)
+        total = cmds.createNode("sum")
+        cmds.connectAttr(m + ".output", total + ".input[0]")
+        cmds.setAttr(total + ".input[1]", 2)
+        self.assertAlmostEqual(cmds.getAttr(total + ".output"), 14)
+        d = cmds.createNode("divide")
+        cmds.setAttr(d + ".input1", 3)
+        cmds.setAttr(d + ".input2", 4)
+        self.assertAlmostEqual(cmds.getAttr(d + ".output"), 0.75)
+        cmds.createNode("transform", name="t")
+        cmds.setAttr("t.translate", 1, 2, 3)
+        row = cmds.createNode("rowFromMatrix")
+        cmds.connectAttr("t.worldMatrix[0]", row + ".matrix")
+        cmds.setAttr(row + ".input", 3)
+        self.near(cmds.getAttr(row + ".output")[0], [1, 2, 3, 1])
+        col = cmds.createNode("columnFromMatrix")
+        cmds.connectAttr("t.worldMatrix[0]", col + ".matrix")
+        cmds.setAttr(col + ".input", 3)
+        self.near(cmds.getAttr(col + ".output")[0], [0, 0, 0, 1])
 
 
 if __name__ == "__main__":

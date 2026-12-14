@@ -828,6 +828,33 @@ const Table& tableOf(const Obj& o)
             add("currentRenderer", "ren", "string");
         }
     }
+    // Four scalars <base>X, Y, Z and W (a quaternion, a matrix row) are one compound, as Maya has them.
+    for (size_t i = 0, count = out.size(); i < count; ++i)
+    {
+        const std::string& name = out[i].name;
+        if (name.size() < 2 || !name.ends_with('W') || out[i].kind != AttrKind::Lila || out[i].comp >= 0 || !out[i].parent.empty() || out[i].multi)
+            continue;
+        const std::string base = name.substr(0, name.size() - 1);
+        std::vector<size_t> parts;
+        for (const char* c : {"X", "Y", "Z", "W"})
+            for (size_t k = 0; k < count; ++k)
+                if (out[k].name == base + c && out[k].kind == AttrKind::Lila && out[k].comp < 0 && out[k].parent.empty() && !out[k].multi)
+                    parts.push_back(k);
+        if (parts.size() != 4 || std::ranges::any_of(out, [&](const AttrInfo& a) { return a.name == base; }))
+            continue;
+        AttrInfo c;
+        c.name = base;
+        c.shortName = out[parts[0]].shortName.substr(0, out[parts[0]].shortName.size() - 1);
+        c.type = "TdataCompound";
+        c.kind = AttrKind::Compound;
+        c.writable = out[parts[0]].writable;
+        for (size_t k : parts)
+        {
+            c.children.push_back(out[k].name);
+            out[k].parent = base;
+        }
+        out.push_back(std::move(c));
+    }
     // A multi compound's children answer to their own names too.
     for (size_t i = out.size(); i-- > 0;)
         if (const size_t dot = out[i].name.find('.'); dot != std::string::npos)

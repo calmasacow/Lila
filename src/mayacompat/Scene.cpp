@@ -212,6 +212,8 @@ const std::vector<TypeRow>& typeRows()
         {"polyPlane", "polyPlane", "polyPrimitive"},
         {"polyCone", "polyCone", "polyPrimitive"},
         {"polyTorus", "polyTorus", "polyPrimitive"},
+        // Lila's own quatSlerp is a function node with other plugs.
+        {"quatSlerp", "mayaQuatSlerp", ""},
     };
     return rows;
 }
@@ -230,7 +232,7 @@ std::string mayaTypeOfLila(const Node& n)
     static const std::unordered_map<std::string, std::string> names = {
         {"morph", "blendShape"},         {"curve", "nurbsCurve"},   
         {"animCurveRQ", "animCurveTA"},  {"surfacePin", "uvPin"},   {"animBlend", "animBlendNodeAdditiveDL"},
-        {"material", "lambert"},
+        {"material", "lambert"},        {"mayaQuatSlerp", "quatSlerp"},
     };
     const std::string& t = n.type().registered().name;
     for (const char* kind : {"bendDeformer", "twistDeformer", "taperDeformer", "flareDeformer", "squashDeformer", "sineDeformer", "waveDeformer"})
