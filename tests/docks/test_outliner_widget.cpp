@@ -201,6 +201,34 @@ TEST_CASE("outliner state icons: a click flips one state, on the whole selection
     CHECK(style(outlinerRow(o, "c")) == "crosshair");
 }
 
+TEST_CASE("outliner state icons: Always Show Icons draws off icons on rows the cursor isn't over")
+{
+    run("newScene");
+    run("spaceLocator", {{"name", "a"}});
+    run("select", {{"clear", true}});
+    ui::Outliner o;
+    o.resize(300, 200);
+    o.show();
+    QApplication::processEvents();
+
+    const auto lockIcon = [&] {
+        const QPoint at = iconAt(o, "a", 1);
+        const QImage img = o.viewport()->grab(QRect(at - QPoint(8, 8), QSize(16, 16))).toImage();
+        int lit = 0;
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x)
+                lit += std::abs(qGray(img.pixel(x, y)) - qGray(img.pixel(0, 0))) > 40;
+        return lit;
+    };
+    CHECK_FALSE(states::showOffIcons());
+    CHECK(lockIcon() == 0);
+    ui::actions::find("outliner.showOffIcons")->run();
+    QApplication::processEvents();
+    CHECK(states::showOffIcons());
+    CHECK(lockIcon() > 0);
+    PrefStore::get().set("general", "/outliner/showOffIcons", false);
+}
+
 TEST_CASE("outliner state icons: a drag gives every row it crosses the same value in one undo step")
 {
     run("newScene");

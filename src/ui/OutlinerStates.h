@@ -57,6 +57,8 @@ LILA_UI_API const Def& def(Id id);
 LILA_UI_API std::string prefKey(Id id);
 /** Whether the state has a column of its own on every row. */
 LILA_UI_API bool shownAsIcon(Id id);
+/** Whether a column's icon shows while its state is off, not only under the cursor. The eye always shows. */
+LILA_UI_API bool showOffIcons();
 
 LILA_UI_API Value valueOf(scene::Graph& g, scene::NodeId id, Id state);
 /** Every state's value, two bits each, as a row stores them. */
@@ -75,7 +77,7 @@ LILA_UI_API QString tooltip(scene::Graph& g, scene::NodeId id, Id state);
 /** The states as checkable items for the right-click menu. */
 LILA_UI_API void fillMenu(QMenu* menu, const std::vector<scene::NodeId>& targets);
 
-/** The "outliner.icon.<key>" toggles, in state order. */
+/** The "outliner.icon.<key>" toggles in state order, then the Always Show Icons toggle. */
 LILA_UI_API std::vector<std::string> iconActions();
 LILA_UI_API void registerActions();
 } // namespace lila::ui::outlinerStates
