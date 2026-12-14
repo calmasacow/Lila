@@ -34,6 +34,7 @@ lila_module(lila_tex Scene
     PatchFill.cpp
     Ptex.cpp
     PaintSurface.h
+    OpticalFlow.cpp
     Plan.cpp
     Ports.cpp
     Sequence.cpp
