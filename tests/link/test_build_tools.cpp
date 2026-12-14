@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 
 namespace
 {
-std::string read(const fs::path& p)
+std::string readText(const fs::path& p)
 {
     std::ifstream in(p, std::ios::binary);
     std::stringstream s;
@@ -149,10 +149,10 @@ TEST_CASE("installPlugin builds before touching the project, and a kept build fo
     CHECK(r["built"] == true);
     CHECK(r["cached"] == true);
     const fs::path plugin = project / "Plugins" / "LilaLink";
-    CHECK(read(plugin / "Binaries" / "Win64" / "UnrealEditor-LilaLink.dll") == "built");
+    CHECK(readText(plugin / "Binaries" / "Win64" / "UnrealEditor-LilaLink.dll") == "built");
     CHECK(binariesBuildId(plugin / "Binaries") == "55116800");
     CHECK(fs::exists(plugin / "Source" / "LilaLink" / "LilaLink.Build.cs"));
-    CHECK(read(project / "Game.uproject").find("LilaLink") != std::string::npos);
+    CHECK(readText(project / "Game.uproject").find("LilaLink") != std::string::npos);
 }
 
 TEST_CASE("installPlugin refuses while the project's log is held open by an editor")

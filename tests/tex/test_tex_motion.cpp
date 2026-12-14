@@ -15,10 +15,10 @@ namespace
 {
 namespace fs = std::filesystem;
 
-constexpr int kSize = 128;
+constexpr int kMotionSize = 128;
 
 /** A smooth, busy, non-repeating pattern in [0, 1] over pixel coordinates, with detail at several scales. */
-float pattern(double x, double y)
+float motionPattern(double x, double y)
 {
     double v = 0.5 + 0.18 * std::sin(x * 0.11 + y * 0.05) + 0.14 * std::sin(x * 0.037 - y * 0.13 + 1.3) + 0.1 * std::cos((x + 2.0 * y) * 0.21);
     for (const auto& [cx, cy, r, s] : {std::tuple{40.0, 50.0, 9.0, 0.35}, {90.0, 30.0, 6.0, -0.3}, {70.0, 95.0, 12.0, 0.25}, {20.0, 110.0, 7.0, -0.25}})
@@ -27,35 +27,35 @@ float pattern(double x, double y)
 }
 
 /** The occluder's own pattern: the ground's, inverted and offset, so it can't be mistaken for the ground or for itself a period along. */
-float occluder(double x, double y) { return 1.0f - pattern(x * 1.3 + 70.0, y * 1.3 + 15.0); }
+float occluder(double x, double y) { return 1.0f - motionPattern(x * 1.3 + 70.0, y * 1.3 + 15.0); }
 
 /** A frame at sequence time t: the texel at pixel (x, y), y down. */
 using Scene = std::function<float(double x, double y, double t)>;
 
-image::Image frame(const Scene& scene, double t)
+image::Image motionFrame(const Scene& scene, double t)
 {
-    image::Image img{kSize, kSize, std::vector<float>(size_t(kSize) * kSize * 4)};
-    for (int y = 0; y < kSize; ++y)
-        for (int x = 0; x < kSize; ++x)
+    image::Image img{kMotionSize, kMotionSize, std::vector<float>(size_t(kMotionSize) * kMotionSize * 4)};
+    for (int y = 0; y < kMotionSize; ++y)
+        for (int x = 0; x < kMotionSize; ++x)
         {
             const float v = scene(x + 0.5, y + 0.5, t);
-            float* c = &img.rgba[(size_t(y) * kSize + size_t(x)) * 4];
+            float* c = &img.rgba[(size_t(y) * kMotionSize + size_t(x)) * 4];
             c[0] = c[1] = c[2] = v;
             c[3] = 1.0f;
         }
     return img;
 }
 
-const double kC = kSize * 0.5;
+const double kC = kMotionSize * 0.5;
 
-Scene translating() { return [](double x, double y, double t) { return pattern(x - 6.0 * t, y + 3.0 * t); }; }
+Scene translating() { return [](double x, double y, double t) { return motionPattern(x - 6.0 * t, y + 3.0 * t); }; }
 
 Scene rotating()
 {
     return [](double x, double y, double t) {
         const double a = -t * 6.0 * 3.14159265358979 / 180.0;
         const double dx = x - kC, dy = y - kC;
-        return pattern(kC + dx * std::cos(a) - dy * std::sin(a), kC + dx * std::sin(a) + dy * std::cos(a));
+        return motionPattern(kC + dx * std::cos(a) - dy * std::sin(a), kC + dx * std::sin(a) + dy * std::cos(a));
     };
 }
 
@@ -63,7 +63,7 @@ Scene scaling()
 {
     return [](double x, double y, double t) {
         const double s = std::pow(1.07, t);
-        return pattern(kC + (x - kC) / s, kC + (y - kC) / s);
+        return motionPattern(kC + (x - kC) / s, kC + (y - kC) / s);
     };
 }
 
@@ -74,7 +74,7 @@ Scene occluding()
         const double left = 24.0 + 8.0 * t, top = 44.0;
         if (x >= left && x < left + 40.0 && y >= top && y < top + 40.0)
             return occluder(x - left, y - top);
-        return pattern(x, y);
+        return motionPattern(x, y);
     };
 }
 
@@ -84,7 +84,7 @@ fs::path writeSequence(const std::string& name, const Scene& scene, int frames =
     std::error_code ec;
     fs::remove_all(flow::cacheFolder(paths::toUtf8(dir / "f_0000.exr")), ec);
     for (int i = 0; i < frames; ++i)
-        image::write(dir / std::format("f_{:04}.exr", i), frame(scene, double(i)), 32);
+        image::write(dir / std::format("f_{:04}.exr", i), motionFrame(scene, double(i)), 32);
     return dir;
 }
 
@@ -102,10 +102,10 @@ double interiorError(const image::Image& a, const image::Image& b, int border = 
     return sum / std::max(1, n);
 }
 
-void buildSet(const fs::path& dir)
+void buildMotionSet(const fs::path& dir)
 {
     run("newScene");
-    run("texCreateSet", {{"args", {"Fx"}}, {"resolution", kSize}});
+    run("texCreateSet", {{"args", {"Fx"}}, {"resolution", kMotionSize}});
     run("texAddNode", {{"args", {"Fx", "imageSequence"}}, {"name", "Seq"}});
     run("texSetValue", {{"args", {"Fx", "Seq.file", paths::toUtf8(dir / "f_0000.exr")}}});
     run("texSetValue", {{"args", {"Fx", "Seq.speed", 0.25}}});
@@ -131,14 +131,14 @@ struct Errors
 Errors measure(const std::string& name, const Scene& scene)
 {
     const fs::path dir = writeSequence(name, scene);
-    buildSet(dir);
+    buildMotionSet(dir);
     Errors e{};
     for (const char* mode : {"hold", "blend", "motion"})
     {
         run("texSetValue", {{"args", {"Fx", "Seq.interpolation", mode}}});
         double sum = 0.0;
         for (const double position : {1.25, 1.5, 1.75})
-            sum += interiorError(shownAt(dir, 1.0 + position * 4.0), frame(scene, position));
+            sum += interiorError(shownAt(dir, 1.0 + position * 4.0), motionFrame(scene, position));
         (std::string(mode) == "hold" ? e.hold : std::string(mode) == "blend" ? e.blend : e.motion) = sum / 3.0;
     }
     MESSAGE(name << ": mean abs error hold " << e.hold << ", blend " << e.blend << ", motion " << e.motion);
@@ -152,13 +152,13 @@ TEST_CASE("tex motion: the flow between two frames follows a known translation")
     for (const flow::Quality q : {flow::Quality::Fast, flow::Quality::Accurate})
     {
         const auto started = std::chrono::steady_clock::now();
-        const image::Image f = flow::compute(frame(scene, 0.0), frame(scene, 1.0), q);
+        const image::Image f = flow::compute(motionFrame(scene, 0.0), motionFrame(scene, 1.0), q);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-        REQUIRE(f.width == kSize);
+        REQUIRE(f.width == kMotionSize);
         double sx = 0, sy = 0, bx = 0, by = 0;
         int n = 0;
-        for (int y = 16; y < kSize - 16; ++y)
-            for (int x = 16; x < kSize - 16; ++x)
+        for (int y = 16; y < kMotionSize - 16; ++y)
+            for (int x = 16; x < kMotionSize - 16; ++x)
             {
                 const float* m = texel(f, x, y);
                 sx += m[0], sy += m[1], bx += m[2], by += m[3];
@@ -166,11 +166,11 @@ TEST_CASE("tex motion: the flow between two frames follows a known translation")
             }
         // 6 px right and 3 px up per frame, in uv (v up).
         const std::string label = q == flow::Quality::Fast ? "fast" : "accurate";
-        MESSAGE(label << ": " << ms << " ms for both directions at " << kSize << " px, forward " << sx / n * kSize << ", " << sy / n * kSize << " px");
-        CHECK(sx / n * kSize == doctest::Approx(6.0).epsilon(0.05));
-        CHECK(sy / n * kSize == doctest::Approx(3.0).epsilon(0.05));
-        CHECK(bx / n * kSize == doctest::Approx(-6.0).epsilon(0.05));
-        CHECK(by / n * kSize == doctest::Approx(-3.0).epsilon(0.05));
+        MESSAGE(label << ": " << ms << " ms for both directions at " << kMotionSize << " px, forward " << sx / n * kMotionSize << ", " << sy / n * kMotionSize << " px");
+        CHECK(sx / n * kMotionSize == doctest::Approx(6.0).epsilon(0.05));
+        CHECK(sy / n * kMotionSize == doctest::Approx(3.0).epsilon(0.05));
+        CHECK(bx / n * kMotionSize == doctest::Approx(-6.0).epsilon(0.05));
+        CHECK(by / n * kMotionSize == doctest::Approx(-3.0).epsilon(0.05));
     }
 }
 
@@ -197,7 +197,7 @@ TEST_CASE("tex motion: flow is cached beside the frames, once per pair")
     const auto stamp = fs::last_write_time(paths::fromUtf8(first));
     CHECK(flow::cached(a, b, flow::Quality::Fast) == first);
     CHECK(fs::last_write_time(paths::fromUtf8(first)) == stamp);
-    MESSAGE("cached flow: " << fs::file_size(paths::fromUtf8(first)) << " bytes for a " << kSize << " px pair");
+    MESSAGE("cached flow: " << fs::file_size(paths::fromUtf8(first)) << " bytes for a " << kMotionSize << " px pair");
     // Another quality is another file.
     CHECK(flow::cached(a, b, flow::Quality::Accurate) != first);
 
@@ -209,21 +209,21 @@ TEST_CASE("tex motion: flow is cached beside the frames, once per pair")
 TEST_CASE("tex motion: Show Motion draws the flow, and blend reads no flow")
 {
     const fs::path dir = writeSequence("show", translating());
-    buildSet(dir);
+    buildMotionSet(dir);
     run("texSetValue", {{"args", {"Fx", "Seq.interpolation", "motion"}}});
     run("texSetValue", {{"args", {"Fx", "Seq.showMotion", true}}});
     const image::Image shown = shownAt(dir, 7.0);
-    const float* c = texel(shown, kSize / 2, kSize / 2);
+    const float* c = texel(shown, kMotionSize / 2, kMotionSize / 2);
     // Right and up: red and green above mid grey.
     CHECK(c[0] > 0.6f);
     CHECK(c[1] > 0.55f);
     run("texSetValue", {{"args", {"Fx", "Seq.interpolation", "blend"}}});
-    CHECK(texel(shownAt(dir, 7.0), kSize / 2, kSize / 2)[0] == doctest::Approx(0.5f));
+    CHECK(texel(shownAt(dir, 7.0), kMotionSize / 2, kMotionSize / 2)[0] == doctest::Approx(0.5f));
     run("texSetValue", {{"args", {"Fx", "Seq.showMotion", false}}});
     const image::Image blended = shownAt(dir, 7.0);
     // Blend reads both frames where they are: their plain average, with no flow left over from Motion.
-    image::Image average = frame(translating(), 1.0);
-    const image::Image second = frame(translating(), 2.0);
+    image::Image average = motionFrame(translating(), 1.0);
+    const image::Image second = motionFrame(translating(), 2.0);
     for (size_t i = 0; i < average.rgba.size(); ++i)
         average.rgba[i] = 0.5f * (average.rgba[i] + second.rgba[i]);
     CHECK(interiorError(blended, average, 0) < 1e-3);
