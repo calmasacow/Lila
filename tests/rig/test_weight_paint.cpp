@@ -1,5 +1,6 @@
 #include "TestUtil.h"
 
+#include "core/PrefStore.h"
 #include "scene/Diagnostics.h"
 #include "scene/Skin.h"
 
@@ -349,4 +350,30 @@ TEST_CASE("repacking a dab's points gives what packing the whole table does")
     auto unflagged = t.repack(*t.pack(), {3});
     CHECK(unflagged->automatic.empty());
     same(*t.repack(*packed, all), *t.pack());
+}
+
+TEST_CASE("Ctrl with Replace paints 0, or 1 when the value is 0")
+{
+    for (auto [value, want] : {std::pair{1.0f, 0.0f}, {0.0f, 1.0f}, {0.3f, 0.0f}, {0.75f, 0.0f}})
+    {
+        WeightTable t;
+        t.points = {{{0u, 0.5f}, {1u, 0.5f}}};
+        const skin::PaintOptions o{.influence = 0, .receiver = 1, .strict = true, .maxInfluences = 4};
+        CHECK(skin::paintPoint(t, 0, skin::PaintMode::Replace, true, value, 1.0f, {0, 0}, o) == skin::PaintOutcome::Painted);
+        CHECK(t.get(0, 0) == doctest::Approx(want));
+        CHECK(t.get(0, 0) + t.get(0, 1) == doctest::Approx(1.0f));
+    }
+}
+
+TEST_CASE("the Ctrl pref picks between 0 and Maya's 1 - value")
+{
+    auto& prefs = lila::PrefStore::get();
+    prefs.set("general", skin::kCtrlPaintPref, "oneMinus");
+    CHECK(skin::ctrlPaintTarget(1.0f) == 0.0f);
+    CHECK(skin::ctrlPaintTarget(0.0f) == 1.0f);
+    CHECK(skin::ctrlPaintTarget(0.3f) == doctest::Approx(0.7f));
+    prefs.set("general", skin::kCtrlPaintPref, "zero");
+    CHECK(skin::ctrlPaintTarget(1.0f) == 0.0f);
+    CHECK(skin::ctrlPaintTarget(0.0f) == 1.0f);
+    CHECK(skin::ctrlPaintTarget(0.3f) == 0.0f);
 }

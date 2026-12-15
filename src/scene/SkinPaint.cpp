@@ -700,7 +700,7 @@ void registerCommands()
             {"mode", "m", T::String, "replace", "add | replace | scale", kModes},
             {"value", "val", T::Float, 1.0, "The weight Replace paints toward, Add adds, Scale multiplies by.", {}, {}, 0.0, 1.0},
             {"strength", "st", T::Float, 1.0, "How far toward the value each vertex goes.", {}, {}, 0.0, 1.0},
-            {"invert", "inv", T::Bool, false, "Add subtracts instead."},
+            {"invert", "inv", T::Bool, false, "Add subtracts instead, and Replace paints 0 (1 when value is 0)."},
             {"strict", "sc", T::Bool, nullptr, "Refuse vertices whose weight would be split. Uses the Strict preference when left out."},
             {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."},
         },

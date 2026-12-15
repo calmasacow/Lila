@@ -806,7 +806,9 @@ public:
             viewportTools::requestRedraw();
             return true;
         }
-        mErase = mode == Mode::Erase || (e->modifiers() & Qt::ControlModifier);
+        const bool ctrl = (e->modifiers() & Qt::ControlModifier) != 0;
+        mCtrlValue = ctrl && mode == Mode::Paint ? ctrlDensityValue(*layer) : std::nullopt;
+        mErase = mode == Mode::Erase || (ctrl && !mCtrlValue);
         if (mErase && ui().zone.empty())
         {
             log::warn("Zones: pick a zone to erase from");
@@ -947,7 +949,8 @@ public:
                     if (auto s = view.project(draped(ground, c + Vec2(std::cos(t), std::sin(t)) * st.radius)))
                         ring.push_back(*s);
                 }
-                const bool erase = st.mode == Mode::Erase || (QGuiApplication::keyboardModifiers() & Qt::ControlModifier);
+                const bool erase = st.mode == Mode::Erase ||
+                                   ((QGuiApplication::keyboardModifiers() & Qt::ControlModifier) && !(layer && ctrlDensityValue(*layer)));
                 p.setShadow(true);
                 p.polyline(ring, 1.5f, erase ? kWarn : glm::vec4(1.0f));
                 if (st.softness > 0.0)
@@ -972,7 +975,7 @@ private:
         switch (settings().mode)
         {
         case Mode::Paint:
-            return {{"Drag", "Paint"}, {"Ctrl+drag", "Erase"}, {"[  ]", "Smaller, larger"}, {"Esc", "Exit"}};
+            return {{"Drag", "Paint"}, {"Ctrl+drag", ctrlPaintsDensity() ? "Paint opposite" : "Erase"}, {"[  ]", "Smaller, larger"}, {"Esc", "Exit"}};
         case Mode::Erase:
             return {{"Drag", "Erase"}, {"[  ]", "Smaller, larger"}, {"Esc", "Exit"}};
         case Mode::Draw:
@@ -1036,7 +1039,7 @@ private:
         const double len = glm::length(to - from);
         const int n = std::max(1, int(std::ceil(len / std::max(st.radius * 0.25, z->mask.cell * 0.5))));
         for (int k = len > 0.0 ? 1 : 0; k <= n; ++k)
-            paint(z->mask, {.center = from + (to - from) * (double(k) / n), .radius = st.radius, .value = l->density ? st.value : 1.0,
+            paint(z->mask, {.center = from + (to - from) * (double(k) / n), .radius = st.radius, .value = l->density ? mCtrlValue.value_or(st.value) : 1.0,
                             .strength = l->density ? st.strength : 1.0, .softness = st.softness, .erase = mErase});
         ++gPreview.revision;
         viewportTools::requestRedraw();
@@ -1058,7 +1061,7 @@ private:
         nlohmann::json call = {{"args", {set->path()}}, {"layer", l->id}, {"points", pts}, {"radius", st.radius}, {"softness", st.softness}, {"erase", mErase}};
         if (l->density)
         {
-            call["value"] = st.value;
+            call["value"] = mCtrlValue.value_or(st.value);
             call["strength"] = st.strength;
         }
         if (!ui().zone.empty())
@@ -1142,6 +1145,30 @@ private:
 
     bool mStroke = false;
     bool mErase = false;
+    /** What Ctrl paints on a density layer this stroke; empty when Ctrl erases. */
+    std::optional<double> mCtrlValue;
+
+    /**
+     * What Ctrl paints on a density layer, by the painting pref (Preferences > Tools > Painting): 1 - Weight as in Maya,
+     * or 1 when Weight is 0. Empty where Ctrl erases instead: a region, or the default at any other Weight.
+     */
+    static std::optional<double> ctrlDensityValue(const Layer& layer)
+    {
+        if (!layer.density)
+            return std::nullopt;
+        const double value = settings().value;
+        if (PrefStore::get().value<std::string>("general", "/paint/ctrlTarget", "zero") == "oneMinus")
+            return 1.0 - value;
+        return value <= 0.0 ? std::optional<double>(1.0) : std::nullopt;
+    }
+
+    static bool ctrlPaintsDensity()
+    {
+        Node* set = currentSet();
+        std::shared_ptr<const ZoneSpec> spec = set ? specOf(*set) : nullptr;
+        const Layer* l = spec ? currentLayer(*spec) : nullptr;
+        return l && ctrlDensityValue(*l);
+    }
     uint64_t mSet = 0;
     std::vector<Vec2> mPoints;
     std::vector<Vec2> mOutline;

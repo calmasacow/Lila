@@ -341,7 +341,7 @@ void paint(float& w, skin::PaintMode mode, bool invert, float value, float a)
     switch (mode)
     {
     case skin::PaintMode::Add: w = invert ? w - value * a : w + value * a; break;
-    case skin::PaintMode::Replace: w += ((invert ? 1.0f - value : value) - w) * a; break;
+    case skin::PaintMode::Replace: w += ((invert ? skin::invertedTarget(value) : value) - w) * a; break;
     case skin::PaintMode::Scale: w *= 1.0f - a * (1.0f - value); break;
     case skin::PaintMode::Smooth: break;
     }

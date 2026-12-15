@@ -7,6 +7,7 @@
 #include "groom/GroomBrush.h"
 #include "groom/GroomNodes.h"
 #include "scene/Graph.h"
+#include "scene/Skin.h"
 #include "ui/Actions.h"
 #include "ui/ViewInfo.h"
 #include "ui/ViewportTool.h"
@@ -224,6 +225,7 @@ public:
             viewportTools::requestRedraw();
             return true;
         }
+        state().settings.ctrlOneMinus = scene::skin::ctrlPaintsOneMinus();
         mBrush.setSettings(state().settings);
         unsigned mods = 0;
         if (e->modifiers() & Qt::ControlModifier)

@@ -248,6 +248,19 @@ enum class PaintMode
     Scale,
 };
 
+/** What Replace paints with Ctrl held: 0, or 1 when the value is 0, so Ctrl takes away whatever the value. */
+inline float invertedTarget(float value) { return value > 0.0f ? 0.0f : 1.0f; }
+
+/** The "general" pref: what Ctrl paints with a value, "zero" (invertedTarget, the default) or "oneMinus" (1 - value, as in Maya). */
+inline constexpr const char* kCtrlPaintPref = "/paint/ctrlTarget";
+/** Whether kCtrlPaintPref asks for Maya's 1 - value. */
+LILA_SCENE_API bool ctrlPaintsOneMinus();
+/**
+ * What a painting tool paints with Ctrl held and this value, by kCtrlPaintPref. Tools pass the result to commands as a
+ * plain value, so scripts and recordings replay the same whatever the pref.
+ */
+LILA_SCENE_API float ctrlPaintTarget(float value);
+
 /** Which influence a brush sample paints and where the weight it moves comes from or goes to. */
 struct PaintOptions
 {

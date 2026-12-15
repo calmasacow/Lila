@@ -274,7 +274,7 @@ public:
         brushCol->setSpacing(4);
         mBrush = new controls::Segmented(brushBox);
         mBrush->add("Add", {}, "Add: raise the joint's weight by Value (Ctrl lowers it)", int(Brush::Add));
-        mBrush->add("Replace", {}, "Replace: move the joint's weight toward Value", int(Brush::Replace));
+        mBrush->add("Replace", {}, "Replace: move the joint's weight toward Value (Ctrl paints the opposite, as Preferences > Tools > Painting sets)", int(Brush::Replace));
         mBrush->add("Scale", {}, "Scale: multiply the joint's weight by Value", int(Brush::Scale));
         mBrush->add("Relax", {}, "Relax: ease weights toward their neighbours over the surface  (Shift)", int(Brush::Relax));
         mBrush->add("Settle", {}, "Settle: fit the weights so the posed mesh loses its pinches and collapses", int(Brush::Settle));
@@ -1422,7 +1422,8 @@ private:
             mHoverTable = WeightTable::from(w, mBvhMesh ? mBvhMesh->pointCapacity() : 0);
             mHoverFor = std::get<scene::DataPtr>(scene::Graph::current().storedValue({mSkin, skinAttr(mSkin, &scene::skin::WeightHost::weights), -1}));
         }
-        const auto report = skinpaint::paintPoints(mHoverTable, pts, paintMode(b), mods & Qt::ControlModifier, weightPaintSettings().value,
+        const auto [value, invert] = brushValue(b, mods & Qt::ControlModifier);
+        const auto report = skinpaint::paintPoints(mHoverTable, pts, paintMode(b), invert, value,
                                                    float(weightPaintSettings().stroke.strength), scene::skin::lockMask(mInfluences), paintOptions(), true);
         mHoverRefusal = report.mainRefusal();
     }
@@ -1515,9 +1516,18 @@ private:
         return it != mPartner.end() ? int64_t(it->second) : inf;
     }
 
-    void apply(const std::vector<std::pair<uint32_t, float>>& pts, Brush b, bool invert, int64_t inf, int64_t receiver, float amount)
+    /** The value and invert flag a brush paints with: Ctrl with Replace is a plain Replace toward the Ctrl pref's target. */
+    static std::pair<float, bool> brushValue(Brush b, bool ctrl)
     {
-        const WeightPaintSettings& s = weightPaintSettings();
+        const float value = weightPaintSettings().value;
+        if (ctrl && b == Brush::Replace)
+            return {scene::skin::ctrlPaintTarget(value), false};
+        return {value, ctrl};
+    }
+
+    void apply(const std::vector<std::pair<uint32_t, float>>& pts, Brush b, bool ctrl, int64_t inf, int64_t receiver, float amount)
+    {
+        const auto [value, invert] = brushValue(b, ctrl);
         std::vector<std::pair<uint32_t, float>> scaled;
         scaled.reserve(pts.size());
         for (auto [p, f] : pts)
@@ -1535,7 +1545,7 @@ private:
             }
             for (auto [p, f] : scaled)
                 if (p < mMapWork.size())
-                    scene::deformWeights::paint(mMapWork[p], paintMode(b), invert, s.value, f);
+                    scene::deformWeights::paint(mMapWork[p], paintMode(b), invert, value, f);
             if (maskMode())
                 for (auto [p, f] : scaled)
                     mOverlayDirty.push_back(p);
@@ -1550,7 +1560,7 @@ private:
             break;
         default:
         {
-            const auto report = skinpaint::paintPoints(t, pts, paintMode(b), invert, s.value, amount, mEdit->locked(), paintOptions(inf, receiver));
+            const auto report = skinpaint::paintPoints(t, pts, paintMode(b), invert, value, amount, mEdit->locked(), paintOptions(inf, receiver));
             if (report.refusedCount())
                 mDabRefusal = report.mainRefusal();
             mStrokeReport.merge(report);

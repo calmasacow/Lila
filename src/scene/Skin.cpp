@@ -539,6 +539,10 @@ void SkinClusterNode::compute(const EvalContext&)
 
 namespace skin
 {
+bool ctrlPaintsOneMinus() { return PrefStore::get().value<std::string>("general", kCtrlPaintPref, "zero") == "oneMinus"; }
+
+float ctrlPaintTarget(float value) { return ctrlPaintsOneMinus() ? 1.0f - std::clamp(value, 0.0f, 1.0f) : invertedTarget(value); }
+
 namespace
 {
 std::map<std::string, WeightHost, std::less<>>& hosts()
@@ -879,7 +883,7 @@ PaintOutcome paintPoint(WeightTable& t, size_t p, PaintMode mode, bool invert, f
     switch (mode)
     {
     case PaintMode::Add: want = invert ? old - value * a : old + value * a; break;
-    case PaintMode::Replace: want = old + (value - old) * a; break;
+    case PaintMode::Replace: want = old + ((invert ? invertedTarget(value) : value) - old) * a; break;
     case PaintMode::Scale: want = old * (1.0f - a * (1.0f - value)); break;
     case PaintMode::Smooth: break;
     }

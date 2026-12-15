@@ -156,7 +156,7 @@ BrushSettings BrushTool::pressed() const {
         // value is 0 (grayCtrlTarget; a color map's inverse color is MapDab's); Cut grows instead.
         // Comb, Slide, Smooth, Straighten and Erase have no opposite: Ctrl leaves them as they are.
         switch (b.mode) {
-            case BrushMode::Attribute: b.value = grayCtrlTarget(b.value); break;
+            case BrushMode::Attribute: b.value = settings.ctrlOneMinus ? 1.0f - std::clamp(b.value, 0.0f, 1.0f) : grayCtrlTarget(b.value); break;
             case BrushMode::Cut: b.mode = BrushMode::Length; break;
             case BrushMode::Lift:
             case BrushMode::Length:
