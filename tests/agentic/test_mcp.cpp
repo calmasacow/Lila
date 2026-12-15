@@ -288,3 +288,55 @@ TEST_CASE("mcp: the lila-mcp stdio bridge forwards requests with the token from 
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
+
+TEST_CASE("mcp: lila-mcp --headless runs its own windowless Lila and stops it on exit")
+{
+    namespace fs = std::filesystem;
+    server();
+    const std::string before = [] {
+        std::ifstream in(paths::userConfigDir() / "mcp.json", std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    }();
+    fs::path dir = fs::temp_directory_path() / "lila_agentic_headless";
+    fs::create_directories(dir);
+    {
+        std::ofstream in(dir / "in.jsonl", std::ios::binary);
+        in << json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                   {"params", {{"name", "execute_python"}, {"arguments", {{"code", "print(ops.polyCube(name='Headless')[0], len(ops.ls()))"}}}}}}.dump() << "\n";
+        in << json{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}}.dump() << "\n";
+    }
+#ifdef _WIN32
+    fs::path exe = paths::executableDir() / "lila-mcp.exe";
+    std::string cmd = "\"\"" + exe.string() + "\" --headless --extensions none < \"" + (dir / "in.jsonl").string() + "\" > \"" + (dir / "out.jsonl").string() + "\"\"";
+#else
+    fs::path exe = paths::executableDir() / "lila-mcp";
+    std::string cmd = "'" + exe.string() + "' --headless --extensions none < '" + (dir / "in.jsonl").string() + "' > '" + (dir / "out.jsonl").string() + "'";
+#endif
+    auto run = std::async(std::launch::async, [cmd] { return std::system(cmd.c_str()); });
+    while (run.wait_for(std::chrono::milliseconds(5)) != std::future_status::ready)
+        mainq::drain();
+    CHECK(run.get() == 0);
+    std::map<int, json> replies;
+    std::ifstream out(dir / "out.jsonl", std::ios::binary);
+    for (std::string line; std::getline(out, line);)
+        if (json msg = json::parse(line, nullptr, false); msg.is_object() && msg.contains("id"))
+            replies[msg["id"].get<int>()] = msg;
+    REQUIRE(replies.contains(1));
+    json reply = replies[1];
+    REQUIRE(reply.contains("result"));
+    // The image tools come with it, so a headless agent can look at its work.
+    REQUIRE(replies.contains(2));
+    std::set<std::string> tools;
+    for (const json& t : replies[2]["result"]["tools"])
+        tools.insert(t["name"].get<std::string>());
+    CHECK(tools.contains("viewport_capture"));
+    CHECK(tools.contains("capture_turntable"));
+    // A scene of its own: this process's scene has no Headless.
+    CHECK(reply["result"]["content"][0]["text"].get<std::string>().starts_with("Headless"));
+    CHECK_FALSE(ops::execute("objExists", {{"args", {"Headless"}}}).get<bool>());
+    std::ifstream after(paths::userConfigDir() / "mcp.json", std::ios::binary);
+    CHECK(std::string(std::istreambuf_iterator<char>(after), {}) == before);
+    out.close();
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}

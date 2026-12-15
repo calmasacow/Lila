@@ -77,7 +77,8 @@ public:
     /** Sent to clients on initialize; agents read it as standing instructions for the server. */
     void setInstructions(std::string text);
 
-    bool start(int port, const std::string& token);
+    /** Port 0 takes any free port. writeInfo records url and token in mcp.json, where agents and lila-mcp look for this Lila. */
+    bool start(int port, const std::string& token, bool writeInfo = true);
     void stop();
     bool running() const;
     int port() const;

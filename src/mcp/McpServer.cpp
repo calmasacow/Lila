@@ -452,7 +452,7 @@ json Server::handle(const json& request)
     return m->handle(request);
 }
 
-bool Server::start(int port, const std::string& token)
+bool Server::start(int port, const std::string& token, bool writeInfo)
 {
     if (running())
         return true;
@@ -467,20 +467,25 @@ bool Server::start(int port, const std::string& token)
         setsockopt(sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&on), sizeof(on));
     });
 #endif
-    if (!m->http->bind_to_port("127.0.0.1", port))
+    // Port 0 takes any free port, for headless workers started side by side.
+    const int bound = port == 0 ? m->http->bind_to_any_port("127.0.0.1") : (m->http->bind_to_port("127.0.0.1", port) ? port : -1);
+    if (bound <= 0)
     {
         log::error("mcp: port {} is in use", port);
         m->http.reset();
         return false;
     }
-    m->port = port;
+    m->port = bound;
     m->thread = std::thread([this] {
         LILA_THREAD_NAME("MCP");
         m->http->listen_after_bind();
     });
 
-    json info = {{"url", url()}, {"token", token}};
-    std::ofstream(paths::userConfigDir() / "mcp.json") << info.dump(2);
+    if (writeInfo)
+    {
+        json info = {{"url", url()}, {"token", token}};
+        std::ofstream(paths::userConfigDir() / "mcp.json") << info.dump(2);
+    }
     log::info("mcp: listening on {}", url());
     return true;
 }

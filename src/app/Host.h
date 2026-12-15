@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <string>
+#include <optional>
 #include <vector>
 
 /** What lila.exe and lilabatch.exe share: startup and shutdown of everything below the UI. */
@@ -46,6 +47,10 @@ struct Options
     std::string exportArgs;
     /** -q/--quiet: only warnings and errors on the console. */
     bool quiet = false;
+    /** --extensions <names|none>: load only these at startup, in place of the ones set to load. */
+    std::optional<std::vector<std::string>> extensions;
+    /** --mcp [port]: serve MCP headless until stopped; 0 takes any free port. -1 when not given. */
+    int mcpPort = -1;
     /** A malformed command line: what is wrong with it. */
     std::string error;
 };

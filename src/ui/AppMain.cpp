@@ -256,6 +256,8 @@ void registerBatchCommands()
     // fail to load in lilabatch while PNG works.
     QCoreApplication::addLibraryPath(QString::fromStdString(paths::toUtf8(paths::executableDir())));
     capture::registerCommands();
+    // lilabatch --mcp serves the image tools too, so a headless agent can look at its work.
+    capture::registerMcpTools();
     heightfieldDisplay::registerCommands();
     renderOutput::registerCommands();
     materialThumbs::registerCommands();
