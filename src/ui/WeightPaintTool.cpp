@@ -854,11 +854,11 @@ public:
         {
             mMods = e->modifiers();
             mStroke.move(mControls.input(e));
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
             return true;
         }
         previewHover(view, e->modifiers());
-        viewportTools::requestRedraw();
+        viewportTools::requestFrame();
         return false;
     }
 
@@ -953,7 +953,7 @@ public:
             co.color = warningSrgb();
         brush::ui::drawCursor(p, view, ws.stroke, at, surface, co);
         if (!mFlash.empty() && mFlashClock.isValid() && mFlashClock.elapsed() < kFlashMs)
-            QTimer::singleShot(50, [] { viewportTools::requestRedraw(); });
+            QTimer::singleShot(50, [] { viewportTools::requestFrame(); });
     }
 
     // Read by the palette.
@@ -1572,7 +1572,7 @@ private:
         else
             g.setValue({mSkin, skinAttr(mSkin, &scene::skin::WeightHost::weights), -1}, scene::DataPtr(mLive.pack()));
         u.setEnabled(was);
-        viewportTools::requestRedraw();
+        viewportTools::requestFrame();
     }
 
     void endStroke()

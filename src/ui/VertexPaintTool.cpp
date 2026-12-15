@@ -737,16 +737,16 @@ public:
             Hit hit;
             if (surfaceHit(e->position(), view, hit))
                 mGradientTo = hit.world;
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
             return true;
         }
         if (mStroking)
         {
             mStroke.move(mControls.input(e));
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
             return true;
         }
-        viewportTools::requestRedraw();
+        viewportTools::requestFrame();
         return false;
     }
 
@@ -1018,7 +1018,7 @@ private:
                     vert.color = colors[c];
                     dv.write(v, vert);
                 }
-        viewportTools::requestRedraw();
+        viewportTools::requestFrame();
     }
 
     /** Draws the live copy in place of the mesh's own render copy, its colors shown even when the display pref hides them. */
@@ -1120,7 +1120,7 @@ private:
             mKnown = vcolor::preview(mMesh, mPaint->set(), mPaint->colors());
             if (mKnown)
                 mPaint->rebase(mKnown);
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
         }
     }
 
