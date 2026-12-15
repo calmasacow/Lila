@@ -23,6 +23,7 @@
 #include <tbb/parallel_for.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <format>
 #include <mutex>
@@ -734,10 +735,20 @@ std::string uniqueMorphName(Graph& graph, NodeId morph, const std::string& wante
             return s;
 }
 
+/** A node name for a morph's target. Morph names come from files and may hold any character, e.g. FBX's "blendShape1.smile". */
+std::string targetNodeName(const std::string& morphName)
+{
+    std::string s = morphName + "Target";
+    for (char& c : s)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_')
+            c = '_';
+    return std::isdigit(static_cast<unsigned char>(s[0])) ? "_" + s : s;
+}
+
 NodeId newTarget(Graph& graph, NodeId morph, const std::string& morphName)
 {
     std::string name = uniqueMorphName(graph, morph, morphName);
-    Node* t = guarded([&] { return graph.createNode(*types::find("morphTarget"), name + "Target", kNoNode, true); });
+    Node* t = guarded([&] { return graph.createNode(*types::find("morphTarget"), targetNodeName(name), kNoNode, true); });
     graph.setValue({t->id(), kMorphName, -1}, name);
     appendTarget(graph, morph, t->id());
     return t->id();
