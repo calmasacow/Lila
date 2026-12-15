@@ -48,6 +48,21 @@ struct Builtin
 };
 const std::vector<Builtin>& builtins();
 
+/** One of Maya's default cameras: persp is the viewport's perspective camera, top, front and side stand still. */
+struct DefaultCamera
+{
+    glm::dvec3 translate{0.0};
+    glm::dvec3 rotate{0.0};
+    double centerOfInterest = 0.0;
+    double focalLength = 35.0;
+    bool orthographic = false;
+    glm::dmat4 matrix() const;
+};
+/** name: persp, top, front or side, or one of their shapes. */
+std::optional<DefaultCamera> defaultCamera(std::string_view name);
+/** Moves the viewport's perspective camera, which persp stands for. */
+void placePersp(const glm::dvec3& translate, const glm::dvec3& rotate, double centerOfInterest);
+
 // Compat data kept on nodes as JSON in a hidden user attr: shape names, Maya types, the Maya side of added attributes.
 const json& meta(NodeId id);
 void setMeta(NodeId id, const std::string& key, json value);

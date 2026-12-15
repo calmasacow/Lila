@@ -417,6 +417,7 @@ NodeType MeshNode::makeType(const NodeType& base)
     t.icon = "cube";
     t.base = &base;
     t.dag = true;
+    t.shapeAfterTransform = true;
     t.ownAttrs = {
         {.name = "inMesh", .shortName = "i", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "Base mesh, or the output of a generator."},

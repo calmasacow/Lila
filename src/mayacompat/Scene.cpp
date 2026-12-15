@@ -5,6 +5,7 @@
 #include "scene/Light.h"
 #include "scene/ObjectSets.h"
 #include "scene/Transform.h"
+#include "ops/Command.h"
 
 #include <algorithm>
 #include <format>
@@ -153,6 +154,7 @@ const std::vector<TypeRow>& typeRows()
         {"locator", "locator", "geometryShape"},
         {"camera", "camera", "shape"},
         {"imagePlane", "imagePlane", "geometryShape"},
+        {"follicle", "locator", "shape"},
         {"light", "", "shape"},
         {"renderLight", "", "light"},
         {"nonAmbientLightShapeNode", "", "renderLight"},
@@ -212,6 +214,9 @@ const std::vector<TypeRow>& typeRows()
         {"polyPlane", "polyPlane", "polyPrimitive"},
         {"polyCone", "polyCone", "polyPrimitive"},
         {"polyTorus", "polyTorus", "polyPrimitive"},
+        // Lila's own quatSlerp is a function node with other plugs.
+        {"quatSlerp", "mayaQuatSlerp", ""},
+        {"lerp", "mayaLerp", ""},
     };
     return rows;
 }
@@ -230,7 +235,7 @@ std::string mayaTypeOfLila(const Node& n)
     static const std::unordered_map<std::string, std::string> names = {
         {"morph", "blendShape"},         {"curve", "nurbsCurve"},   
         {"animCurveRQ", "animCurveTA"},  {"surfacePin", "uvPin"},   {"animBlend", "animBlendNodeAdditiveDL"},
-        {"material", "lambert"},
+        {"material", "lambert"},        {"mayaQuatSlerp", "quatSlerp"}, {"mayaLerp", "lerp"},
     };
     const std::string& t = n.type().registered().name;
     for (const char* kind : {"bendDeformer", "twistDeformer", "taperDeformer", "flareDeformer", "squashDeformer", "sineDeformer", "waveDeformer"})
@@ -339,6 +344,115 @@ const std::vector<Builtin>& builtins()
         {"sideShape", "camera", true},
     };
     return list;
+}
+
+namespace
+{
+/** persp's pose where there is no viewport (lilabatch): Maya's own default view, looking at the origin. */
+json& batchPersp()
+{
+    static const json initial = {{"target", {0.0, 0.0, 0.0}}, {"distance", std::sqrt(28.0 * 28.0 * 2.0 + 21.0 * 21.0)}, {"yaw", 45.0},
+                                 {"pitch", glm::degrees(std::asin(-21.0 / std::sqrt(28.0 * 28.0 * 2.0 + 21.0 * 21.0)))}, {"focalLength", 35.0}};
+    static json pose = initial;
+    static const Graph* listening = nullptr;
+    // A new scene starts from Maya's default view again.
+    if (listening != &graph())
+    {
+        listening = &graph();
+        pose = initial;
+        graph().addListener([](scene::Change c, NodeId) {
+            if (c == scene::Change::Cleared)
+                pose = initial;
+        });
+    }
+    return pose;
+}
+
+json perspPose()
+{
+    if (ops::find("viewCamera"))
+    {
+        try
+        {
+            const json state = ops::execute("viewCamera", json::object());
+            if (state.contains("persp") && state["persp"].contains("target"))
+                return state["persp"];
+        }
+        catch (const std::exception&)
+        {
+        }
+    }
+    return batchPersp();
+}
+
+/** Where a camera at yaw and pitch (degrees) looks: yaw turns about +Y from -Z, pitch tilts towards +Y. */
+glm::dvec3 lookDirection(double yaw, double pitch)
+{
+    const double y = glm::radians(yaw), p = glm::radians(pitch);
+    return {-std::sin(y) * std::cos(p), std::sin(p), -std::cos(y) * std::cos(p)};
+}
+} // namespace
+
+glm::dmat4 DefaultCamera::matrix() const
+{
+    glm::dmat4 m = scene::eulerToMatrix(rotate, scene::RotateOrder::XYZ);
+    m[3] = glm::dvec4(translate, 1.0);
+    return m;
+}
+
+std::optional<DefaultCamera> defaultCamera(std::string_view name)
+{
+    if (name.ends_with("Shape"))
+        name.remove_suffix(5);
+    DefaultCamera c;
+    if (name == "persp")
+    {
+        const json pose = perspPose();
+        const glm::dvec3 target(pose["target"][0].get<double>(), pose["target"][1].get<double>(), pose["target"][2].get<double>());
+        const double yaw = pose.value("yaw", 0.0), pitch = pose.value("pitch", 0.0);
+        c.centerOfInterest = pose.value("distance", 1.0);
+        c.translate = target - lookDirection(yaw, pitch) * c.centerOfInterest;
+        c.rotate = {pitch, yaw, 0.0};
+        c.focalLength = pose.value("focalLength", 35.0);
+        return c;
+    }
+    // Maya's orthographic cameras stand 1000.1 units out along their axis.
+    c.orthographic = true;
+    c.centerOfInterest = 1000.1;
+    if (name == "top")
+        c.translate = {0.0, 1000.1, 0.0}, c.rotate = {-90.0, 0.0, 0.0};
+    else if (name == "front")
+        c.translate = {0.0, 0.0, 1000.1};
+    else if (name == "side")
+        c.translate = {1000.1, 0.0, 0.0}, c.rotate = {0.0, 90.0, 0.0};
+    else
+        return std::nullopt;
+    return c;
+}
+
+void placePersp(const glm::dvec3& translate, const glm::dvec3& rotate, double centerOfInterest)
+{
+    if (std::abs(rotate.z) > 1e-9)
+        throw Unsupported("rolling persp: Lila's perspective view keeps its horizon level");
+    if (centerOfInterest <= 1e-6)
+        throw CommandError("persp: centerOfInterest must be above 0");
+    const glm::dvec3 target = translate + lookDirection(rotate.y, rotate.x) * centerOfInterest;
+    if (ops::find("viewCamera"))
+    {
+        try
+        {
+            ops::execute("viewCamera", {{"eye", {translate.x, translate.y, translate.z}}, {"lookAt", {target.x, target.y, target.z}}});
+            return;
+        }
+        catch (const CommandError&)
+        {
+        }
+    }
+    json& pose = batchPersp();
+    pose["target"] = {target.x, target.y, target.z};
+    pose["distance"] = centerOfInterest;
+    pose["yaw"] = rotate.y;
+    pose["pitch"] = rotate.x;
 }
 
 const json& meta(NodeId id)
@@ -632,10 +746,19 @@ bool isOfType(const Obj& o, const std::string& mayaType)
     return mayaType == "dependNode" || mayaType == "node" || std::ranges::find(chain, mayaType) != chain.end();
 }
 
+/** Maya types whose names Lila's own nodes have, with other plugs and meanings: a script asking for Maya's gets none. */
+bool lilaOwnName(std::string_view mayaType)
+{
+    static const std::set<std::string_view> names = {"sin", "cos", "tan", "asin", "acos", "atan", "atan2", "log", "rotateVector", "morph", "field"};
+    return names.contains(mayaType);
+}
+
 std::string lilaTypeFor(const std::string& mayaType)
 {
     if (const TypeRow* r = typeRow(mayaType))
         return r->lila;
+    if (lilaOwnName(mayaType))
+        return {};
     const scene::NodeType* t = scene::types::find(mayaType);
     return t && t->create ? mayaType : std::string();
 }
@@ -647,7 +770,8 @@ std::vector<std::string> creatableTypes()
         if (*r.lila && scene::types::find(r.lila))
             out.insert(r.maya);
     for (const scene::NodeType* t : scene::types::all())
-        if (t->create)
+        if (t->create && !lilaOwnName(t->name) &&
+            (typeRow(t->name) || std::ranges::none_of(typeRows(), [&](const TypeRow& r) { return t->name == r.lila; })))
             out.insert(t->name);
     return {out.begin(), out.end()};
 }
@@ -677,6 +801,9 @@ std::optional<Obj> parentOf(const Obj& o)
 std::vector<Obj> shapesOf(const Obj& o)
 {
     std::vector<Obj> out;
+    if (o.builtin >= 0 && builtins()[size_t(o.builtin)].dag && !std::string_view(builtins()[size_t(o.builtin)].name).ends_with("Shape"))
+        if (std::optional<Obj> s = tryObject(std::string(builtins()[size_t(o.builtin)].name) + "Shape"))
+            out.push_back(*s);
     if (o.builtin >= 0 || o.shape)
         return out;
     const Node* n = graph().node(o.id);

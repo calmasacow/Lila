@@ -271,6 +271,10 @@ def _camera(c):
                 if c.get(f):
                     v = cmds.getAttr(f"{shape}.{a}")
                     return v / 25.4 if f in inches else v
+            if c.get("position"):
+                return cmds.xform(n, query=True, worldSpace=True, translation=True)
+            if c.get("rotation"):
+                return cmds.xform(n, query=True, worldSpace=True, rotation=True)
             h, v = (cmds.getAttr(f"{shape}.{a}") for a in inches)
             f = cmds.getAttr(shape + ".focalLength")
             if c.get("aspectRatio"):
@@ -285,10 +289,6 @@ def _camera(c):
                 return 1.0
             if c.get("lockTransform"):
                 return cmds.getAttr(shape + ".locked")
-            if c.get("position"):
-                return cmds.xform(n, query=True, worldSpace=True, translation=True)
-            if c.get("rotation"):
-                return cmds.xform(n, query=True, worldSpace=True, rotation=True)
             c.unsupported(*c.flags)
             return None
     else:

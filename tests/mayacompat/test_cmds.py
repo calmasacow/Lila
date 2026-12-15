@@ -1,6 +1,7 @@
 """maya.cmds in lilabatch: expectations from Maya's public documentation and how corpus tools use each call."""
 
 import json
+import math
 import os
 import sys
 import tempfile
@@ -995,7 +996,7 @@ class ObjectsOnly(Case):
 class DefaultNodePlugs(Case):
     def test_default_cameras_say_why(self):
         self.assertEqual(cmds.getAttr("time1.outTime"), cmds.currentTime(query=True))
-        for plug in ("persp.translateX", "perspShape.focalLength", "lambert1.color"):
+        for plug in ("persp.nearClipPlane", "topShape.orthographicWidth", "lambert1.color"):
             with self.assertRaises(maya.LilaUnsupportedError):
                 cmds.getAttr(plug)
         with self.assertRaises(RuntimeError):
@@ -2000,6 +2001,191 @@ class CurveFiles(Case):
         cmds.select(cmds.listConnections("c", type="animCurve"))
         with self.assertRaises(maya.LilaUnsupportedError):
             cmds.file(os.path.join(tempfile.mkdtemp(), "a.ma"), force=True, type="mayaAscii", exportSelected=True)
+
+
+class QuatAndMathNodes(Case):
+    def quat(self, node, attr="outputQuat"):
+        return [cmds.getAttr(f"{node}.{attr}{c}") for c in "XYZW"]
+
+    def test_euler_to_quat_composes_axes_like_maya(self):
+        e = cmds.createNode("eulerToQuat")
+        cmds.setAttr(e + ".inputRotate", 270, 0, 0)
+        self.near(self.quat(e), [math.sqrt(0.5), 0, 0, -math.sqrt(0.5)])
+        cmds.setAttr(e + ".inputRotate", 10, 20, 30)
+        cmds.setAttr(e + ".inputRotateOrder", 2)
+        back = cmds.createNode("quatToEuler")
+        cmds.connectAttr(e + ".outputQuat", back + ".inputQuat")
+        cmds.setAttr(back + ".inputRotateOrder", 2)
+        self.near(cmds.getAttr(back + ".outputRotate")[0], [10, 20, 30])
+
+    def test_product_rotates_by_the_first_then_the_second(self):
+        a = cmds.createNode("eulerToQuat")
+        cmds.setAttr(a + ".inputRotateX", 90)
+        b = cmds.createNode("eulerToQuat")
+        cmds.setAttr(b + ".inputRotateY", 90)
+        p = cmds.createNode("quatProd")
+        cmds.connectAttr(a + ".outputQuat", p + ".input1Quat")
+        cmds.connectAttr(b + ".outputQuat", p + ".input2Quat")
+        both = cmds.createNode("eulerToQuat")
+        cmds.setAttr(both + ".inputRotate", 90, 90, 0)
+        self.near(self.quat(p), self.quat(both))
+        inv = cmds.createNode("quatInvert")
+        cmds.connectAttr(p + ".outputQuat.outputQuatW", inv + ".inputQuat.inputQuatW")
+        self.assertEqual(cmds.listConnections(inv + ".inputQuatW", plugs=True), [p + ".outputQuatW"])
+
+    def test_quat_slerp_has_mayas_plugs(self):
+        s = cmds.createNode("quatSlerp")
+        self.assertEqual(cmds.nodeType(s), "quatSlerp")
+        a = cmds.createNode("eulerToQuat")
+        cmds.setAttr(a + ".inputRotateX", 90)
+        cmds.connectAttr(a + ".outputQuat", s + ".input2Quat")
+        cmds.setAttr(s + ".inputT", 0.5)
+        self.near(self.quat(s), [math.sin(math.radians(22.5)), 0, 0, math.cos(math.radians(22.5))])
+
+    def test_math_nodes(self):
+        f = cmds.createNode("floatMath")
+        cmds.setAttr(f + ".floatB", 0.25)
+        cmds.setAttr(f + ".operation", 1)
+        self.assertAlmostEqual(cmds.getAttr(f + ".outFloat"), 0.75)
+        k = cmds.createNode("floatConstant")
+        cmds.setAttr(k + ".inFloat", 3)
+        m = cmds.createNode("multiply")
+        cmds.connectAttr(k + ".outFloat", m + ".input[0]")
+        cmds.setAttr(m + ".input[1]", 4)
+        total = cmds.createNode("sum")
+        cmds.connectAttr(m + ".output", total + ".input[0]")
+        cmds.setAttr(total + ".input[1]", 2)
+        self.assertAlmostEqual(cmds.getAttr(total + ".output"), 14)
+        d = cmds.createNode("divide")
+        cmds.setAttr(d + ".input1", 3)
+        cmds.setAttr(d + ".input2", 4)
+        self.assertAlmostEqual(cmds.getAttr(d + ".output"), 0.75)
+        cmds.createNode("transform", name="t")
+        cmds.setAttr("t.translate", 1, 2, 3)
+        row = cmds.createNode("rowFromMatrix")
+        cmds.connectAttr("t.worldMatrix[0]", row + ".matrix")
+        cmds.setAttr(row + ".input", 3)
+        self.near(cmds.getAttr(row + ".output")[0], [1, 2, 3, 1])
+        col = cmds.createNode("columnFromMatrix")
+        cmds.connectAttr("t.worldMatrix[0]", col + ".matrix")
+        cmds.setAttr(col + ".input", 3)
+        self.near(cmds.getAttr(col + ".output")[0], [0, 0, 0, 1])
+
+
+class Follicles(Case):
+    def follicle(self):
+        cmds.polyPlane(name="skin", width=10, height=10, subdivisionsX=4, subdivisionsY=4)
+        cmds.setAttr("skin.translateY", 2)
+        shape = cmds.createNode("follicle", name="a_FOLShape")
+        fol = cmds.listRelatives(shape, parent=True)[0]
+        cmds.connectAttr(shape + ".outTranslate", fol + ".translate")
+        cmds.connectAttr(shape + ".outRotate", fol + ".rotate")
+        cmds.connectAttr("skinShape.outMesh", shape + ".inputMesh")
+        cmds.connectAttr("skinShape.worldMatrix[0]", shape + ".inputWorldMatrix")
+        cmds.setAttr(shape + ".parameterU", 0.25)
+        cmds.setAttr(shape + ".parameterV", 0.75)
+        return shape, fol
+
+    def test_a_follicle_follows_its_mesh_at_a_uv(self):
+        shape, fol = self.follicle()
+        self.assertEqual((fol, cmds.nodeType(shape)), ("a_FOL", "follicle"))
+        self.assertEqual(cmds.ls(type="follicle"), [shape])
+        self.near(cmds.xform(fol, query=True, worldSpace=True, translation=True), [-2.5, 2, -2.5])
+        cmds.setAttr("skin.translateX", 3)
+        self.near(cmds.xform(fol, query=True, worldSpace=True, translation=True), [0.5, 2, -2.5])
+        self.assertEqual(cmds.listConnections(shape, source=False, destination=True, plugs=True),
+                         [fol + ".translate", fol + ".rotate"])
+        self.assertEqual(cmds.listConnections(shape + ".inputMesh", plugs=True), ["skinShape.outMesh"])
+
+    def test_hair_plugs_are_unsupported_and_delete_takes_the_pin(self):
+        shape, fol = self.follicle()
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.getAttr(shape + ".outHair")
+        before = set(cmds.ls())
+        cmds.delete(fol)
+        self.assertEqual(before - set(cmds.ls()), {fol, shape})
+
+
+class DefaultCameras(Case):
+    def test_persp_is_the_perspective_view_and_the_others_stand_still(self):
+        self.near(cmds.getAttr("persp.rotate"), [-27.938, 45, 0], 2)
+        cmds.setAttr("persp.translate", 0, 10, 50)
+        cmds.setAttr("persp.rotateX", -10)
+        self.near(cmds.xform("persp", query=True, worldSpace=True, translation=True), [0, 10, 50])
+        self.near(cmds.getAttr("persp.rotate"), [-10, 45, 0])
+        self.near(cmds.getAttr("persp.worldMatrix[0]")[12:], [0, 10, 50, 1])
+        self.near(cmds.getAttr("top.translate"), [0, 1000.1, 0])
+        self.assertTrue(cmds.getAttr("sideShape.orthographic"))
+        for unsupported in (lambda: cmds.setAttr("top.translateX", 1), lambda: cmds.setAttr("persp.rotateZ", 5)):
+            with self.assertRaises(maya.LilaUnsupportedError):
+                unsupported()
+
+    def test_listing_moving_and_a_new_scene(self):
+        self.assertEqual(cmds.ls(type="camera"), ["perspShape", "topShape", "frontShape", "sideShape"])
+        self.assertNotIn("persp", cmds.ls())
+        self.assertEqual(cmds.listRelatives("persp", shapes=True), ["perspShape"])
+        cmds.xform("persp", worldSpace=True, translation=(1, 2, 3), rotation=(-20, 30, 0))
+        cmds.xform("persp", relative=True, translation=(1, 0, 0))
+        self.near(cmds.camera("persp", query=True, position=True), [2, 2, 3])
+        cmds.camera("persp", edit=True, position=(0, 5, 20))
+        self.near(cmds.getAttr("persp.translate"), [0, 5, 20])
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.setAttr("perspShape.focalLength", 50)
+        cmds.file(new=True, force=True)
+        self.near(cmds.getAttr("persp.translate"), [28, 21, 28])
+
+
+class MoreMathNodes(Case):
+    def value(self, kind, out="output", **values):
+        n = cmds.createNode(kind)
+        for k, v in values.items():
+            cmds.setAttr(f"{n}.{k}", *v) if isinstance(v, tuple) else cmds.setAttr(f"{n}.{k}", v)
+        return cmds.getAttr(f"{n}.{out}")
+
+    def test_scalar_nodes(self):
+        self.assertEqual(self.value("negate", input=3), -3)
+        self.assertEqual(self.value("power", input=2, exponent=3), 8)
+        self.assertEqual((self.value("floor", input=-1.5), self.value("ceil", input=-1.5)), (-2, -1))
+        self.assertEqual((self.value("round", input=2.5), self.value("truncate", input=-2.7)), (3, -2))
+        self.assertEqual(self.value("modulo", input=-7, modulus=3), 2)
+        self.assertEqual(self.value("clampRange", input=5, minimum=0, maximum=1), 1)
+        l = cmds.createNode("lerp")
+        self.assertEqual(cmds.nodeType(l), "lerp")
+        cmds.setAttr(l + ".input2", 10)
+        cmds.setAttr(l + ".weight", 0.25)
+        self.assertEqual(cmds.getAttr(l + ".output"), 2.5)
+        for kind, want in (("min", -2), ("max", 8), ("average", 3)):
+            n = cmds.createNode(kind)
+            for i, v in enumerate((3, -2, 8)):
+                cmds.setAttr(f"{n}.input[{i}]", v)
+            self.assertEqual(cmds.getAttr(n + ".output"), want)
+        self.assertTrue(self.value("lessThan", input1=1, input2=2))
+        self.assertFalse(self.value("and", input1=True, input2=False))
+        self.assertTrue(self.value("not"))
+        self.assertEqual(self.value("length", input=(3, 4, 0)), 5)
+
+    def test_matrix_nodes(self):
+        cmds.createNode("transform", name="t")
+        cmds.setAttr("t.translate", 5, 6, 7)
+        cmds.setAttr("t.scaleY", 2)
+        out = {}
+        for kind in ("multiplyPointByMatrix", "multiplyVectorByMatrix", "translationFromMatrix", "determinant"):
+            n = cmds.createNode(kind)
+            cmds.connectAttr("t.worldMatrix[0]", n + (".input" if kind in ("translationFromMatrix", "determinant") else ".matrix"))
+            if kind.startswith("multiply"):
+                cmds.setAttr(n + ".input", 1, 1, 1)
+            out[kind] = cmds.getAttr(n + ".output")
+        self.near(out["multiplyPointByMatrix"], [6, 8, 8])
+        self.near(out["multiplyVectorByMatrix"], [1, 2, 1])
+        self.near(out["translationFromMatrix"], [5, 6, 7])
+        self.assertAlmostEqual(out["determinant"], 2)
+
+    def test_names_lila_uses_for_its_own_nodes_are_unsupported(self):
+        for kind in ("sin", "atan2", "rotateVector", "morph"):
+            with self.assertRaises(maya.LilaUnsupportedError):
+                cmds.createNode(kind)
+        self.assertNotIn("sin", cmds.allNodeTypes())
+        self.assertNotIn("mayaLerp", cmds.allNodeTypes())
 
 
 if __name__ == "__main__":

@@ -114,5 +114,10 @@ void setShown(const Plug& p, std::optional<bool> keyable, std::optional<bool> ch
 /** A spline's knots as Maya stores them: no repeated end knots, a periodic curve's continued past its period. */
 std::vector<double> mayaKnots(const curve::Spline& s);
 
+/** A follicle on a mesh is a locator whose shape's plugs a surfacePin helper holds. Makes that helper for a new follicle. */
+NodeId makeFolliclePin(const Obj& follicle);
+/** The surfacePin behind a follicle, or kNoNode. */
+NodeId folliclePin(NodeId follicle);
+
 void registerPlugKinds();
 } // namespace lila::mayacompat

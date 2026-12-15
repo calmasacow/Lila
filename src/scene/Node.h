@@ -41,6 +41,12 @@ struct LILA_SCENE_API NodeType
      * interpreter lock while it waits for the workers.
      */
     bool evaluatingThread = false;
+    /**
+     * Its compute starts with Transform::compute and changes no transform attribute after it (meshes, curves). Its transform
+     * evaluates ahead of the rest, so children and readers of its matrices wait only for that: joints parented under a
+     * mesh can deform it.
+     */
+    bool shapeAfterTransform = false;
     std::string owner; // extension that registered it; empty = built in
     /** What the node does and when to use it, one or two sentences. Tooltips, menus and the API reference show it. */
     std::string doc;

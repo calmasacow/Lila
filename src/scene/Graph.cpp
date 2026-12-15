@@ -961,14 +961,14 @@ std::vector<PlugRef> Graph::loosenLoopsThrough(NodeId moved)
     const std::set<PlugRef> before = mLoose;
     std::vector<std::pair<PlugRef, PlugRef>> closing;
     for (const auto& [d, s] : mInputs)
-        if (!mLoose.contains(d) && under(s.node) && dependsOn(s.node, d.node))
+        if (!mLoose.contains(d) && under(s.node) && dependsOn(s.node, d.node, false, d.attr))
             closing.emplace_back(d, s);
     for (const auto& [d, s] : closing)
     {
-        if (mLoose.contains(d) || !dependsOn(s.node, d.node))
+        if (mLoose.contains(d) || !dependsOn(s.node, d.node, false, d.attr))
             continue;
         loosen(s, d);
-        if (!mLoose.contains(d) && dependsOn(s.node, d.node))
+        if (!mLoose.contains(d) && dependsOn(s.node, d.node, false, d.attr))
         {
             mLoose = before;
             return {PlugRef{kNoNode, -1}};
@@ -1394,7 +1394,7 @@ void Graph::loosen(const PlugRef& src, const PlugRef& dst)
     }
     std::vector<PlugRef> candidates;
     for (const auto& [d, s] : mInputs)
-        if (passive(s) && (s.node == d.node || dependsOn(s.node, d.node)))
+        if (passive(s) && (s.node == d.node || dependsOn(s.node, d.node, false, d.attr)))
             candidates.push_back(d);
     mLoose.insert(candidates.begin(), candidates.end());
 }
@@ -1417,32 +1417,41 @@ void Graph::firm(const PlugRef& plug, NodeId driver)
     for (const PlugRef& d : out)
         mLoose.erase(d);
     for (const PlugRef& d : out)
-        if (d.node == plug.node || d.node == driver || dependsOn(plug.node, d.node) || dependsOn(driver, d.node))
+        if (d.node == plug.node || d.node == driver || dependsOn(plug.node, d.node, false, d.attr) || dependsOn(driver, d.node, false, d.attr))
         {
             mLoose.insert(out.begin(), out.end());
             throw std::invalid_argument("connection would create a cycle");
         }
 }
 
-bool Graph::dependsOn(NodeId n, NodeId upstream, bool ignorePassive) const
+bool Graph::dependsOn(NodeId n, NodeId upstream, bool ignorePassive, int upstreamAttr) const
 {
-    std::vector<NodeId> stack{n};
-    std::unordered_set<NodeId> seen;
+    // Each entry is a node and whether only its transform is needed.
+    std::vector<std::pair<NodeId, bool>> stack{{n, false}};
+    std::unordered_set<NodeId> seen, seenTransform;
     while (!stack.empty())
     {
-        NodeId cur = stack.back();
+        const auto [cur, transformOnly] = stack.back();
         stack.pop_back();
-        if (cur == upstream)
+        if (cur == upstream && (!transformOnly || upstreamAttr < 0 || transformAttr(upstreamAttr)))
             return true;
-        if (!seen.insert(cur).second)
+        if (seen.contains(cur) || !(transformOnly ? seenTransform : seen).insert(cur).second)
             continue;
         for (auto it = mInputs.lower_bound({cur, 0, -1}); it != mInputs.end() && it->first.node == cur; ++it)
-            if (!mLoose.contains(it->first) && !(ignorePassive && passive(it->second)))
-                stack.push_back(it->second.node);
+            if (!(transformOnly && !transformAttr(it->first.attr)) && !mLoose.contains(it->first) && !(ignorePassive && passive(it->second)))
+                stack.emplace_back(it->second.node, splitsTransform(it->second.node) && transformAttr(it->second.attr));
         if (NodeId p = parent(cur); p != kNoNode)
-            stack.push_back(p);
+            stack.emplace_back(p, splitsTransform(p));
     }
     return false;
+}
+
+bool Graph::transformAttr(int attr) { return attr >= 0 && attr < Transform::kCount && attr != Transform::kBoundingBox; }
+
+bool Graph::splitsTransform(NodeId id) const
+{
+    const Node* n = node(id);
+    return n && n->type().shapeAfterTransform;
 }
 
 std::vector<std::pair<PlugRef, PlugRef>> Graph::incoming(NodeId node) const
@@ -1535,7 +1544,7 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
     const bool loop = loops(src, dst);
     if (loop && mAllowLoops == 0 && !batching())
         throw std::invalid_argument("connection would create a cycle");
-    if (loop && !passive(src) && (src.node == dst.node || dependsOn(src.node, dst.node, true)))
+    if (loop && !passive(src) && (src.node == dst.node || dependsOn(src.node, dst.node, true, dst.attr)))
         throw std::invalid_argument("connection would create a cycle");
     firm(dst, src.node);
 
@@ -1587,7 +1596,7 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
     if (loop)
     {
         loosen(src, dst);
-        if (!mLoose.contains(dst) && dependsOn(src.node, dst.node))
+        if (!mLoose.contains(dst) && dependsOn(src.node, dst.node, false, dst.attr))
         {
             disconnectRaw(dst);
             throw std::invalid_argument("connection would create a cycle");
@@ -2285,11 +2294,18 @@ void Graph::evaluateDirty(const std::vector<NodeId>* only)
                 dirty.push_back(n.get());
         }
 
-    std::unordered_map<NodeId, int> pending;
-    std::unordered_map<NodeId, std::vector<NodeId>> downstream;
+    // A task is a node's whole compute, or for shapeAfterTransform types also its transform alone, which runs first.
+    const auto key = [](NodeId id, bool transform) { return (uint64_t(id) << 1) | uint64_t(transform); };
+    std::unordered_map<uint64_t, int> pending;
+    std::unordered_map<uint64_t, std::vector<uint64_t>> downstream;
     for (Node* n : dirty)
-        pending[n->id()] = 0;
-    auto addEdge = [&](NodeId up, NodeId down) {
+    {
+        pending[key(n->id(), false)] = 0;
+        if (n->type().shapeAfterTransform)
+            pending[key(n->id(), true)] = 0;
+    }
+    const auto task = [&](NodeId id, bool transform) { return key(id, transform && pending.contains(key(id, true))); };
+    auto addEdge = [&](uint64_t up, uint64_t down) {
         if (up == down || !pending.contains(up))
             return;
         downstream[up].push_back(down);
@@ -2297,31 +2313,28 @@ void Graph::evaluateDirty(const std::vector<NodeId>* only)
     };
     for (Node* n : dirty)
     {
+        if (n->type().shapeAfterTransform)
+            addEdge(key(n->id(), true), key(n->id(), false));
         if (NodeId p = parent(n->id()); p != kNoNode)
-            addEdge(p, n->id());
+            addEdge(task(p, true), task(n->id(), true));
     }
     for (auto& [dst, src] : mInputs)
-        if (pending.contains(dst.node) && !mLoose.contains(dst))
-            addEdge(src.node, dst.node);
+        if (pending.contains(key(dst.node, false)) && !mLoose.contains(dst))
+            addEdge(task(src.node, transformAttr(src.attr)), task(dst.node, transformAttr(dst.attr)));
 
-    std::vector<Node*> level;
+    std::vector<uint64_t> level;
     for (Node* n : dirty)
-        if (pending[n->id()] == 0)
-            level.push_back(n);
+        for (bool transform : {true, false})
+            if (auto it = pending.find(key(n->id(), transform)); it != pending.end() && it->second == 0)
+                level.push_back(it->first);
 
     while (!level.empty())
     {
-        auto pull = [&](Node* n) {
-            const bool cacheNode = cache && !mTurned.contains(n->id());
-            const uint8_t upstream = cacheNode ? upstreamPlayback(*n, pass) : 0;
-            if (cacheNode && upstream == 0 && restoreCached(*n))
-            {
-                n->mPlayback = 0;
-                n->mDirty = false;
-                n->mEvaluatedPass = pass;
-                return;
-            }
-            if (n->type().dag)
+        // Pulls n's inputs and sets its parent matrix: all of it, its transform's part, or the rest when the transform ran ahead.
+        enum class Part { Whole, Transform, Shape };
+        auto prepare = [&](Node* n, Part part) {
+            const bool dag = n->type().dag && part != Part::Shape;
+            if (dag)
             {
                 glm::dmat4 pw(1.0);
                 if (NodeId p = parent(n->id()); p != kNoNode)
@@ -2330,6 +2343,8 @@ void Graph::evaluateDirty(const std::vector<NodeId>* only)
             }
             for (auto it = mInputs.lower_bound({n->id(), 0, -1}); it != mInputs.end() && it->first.node == n->id(); ++it)
             {
+                if (part != Part::Whole && (part == Part::Transform) != transformAttr(it->first.attr))
+                    continue;
                 const PlugRef& sp = it->second;
                 const PlugRef& dp = it->first;
                 if (!mHeld.empty() && mHeld.contains(dp))
@@ -2371,7 +2386,7 @@ void Graph::evaluateDirty(const std::vector<NodeId>* only)
                     dv);
                 clampToLimits(da, dv);
             }
-            if (n->type().dag)
+            if (dag)
             {
                 if (const glm::dmat4* frame = spaces::activeFrame(*n))
                     n->mValues[Transform::kParentMatrix] = *frame;
@@ -2379,9 +2394,21 @@ void Graph::evaluateDirty(const std::vector<NodeId>* only)
                          opm && *opm != glm::dmat4(1.0))
                     n->mValues[Transform::kParentMatrix] = std::get<glm::dmat4>(n->mValues[Transform::kParentMatrix]) * *opm;
             }
-            if (!mDisplayTurns.empty() && n->type().dag)
+            if (!mDisplayTurns.empty() && dag)
                 if (auto turn = mDisplayTurns.find(n->id()); turn != mDisplayTurns.end())
                     n->mValues[Transform::kParentMatrix] = turn->second * n->as<glm::dmat4>(Transform::kParentMatrix);
+        };
+        auto pull = [&](Node* n) {
+            const bool cacheNode = cache && !mTurned.contains(n->id());
+            const uint8_t upstream = cacheNode ? upstreamPlayback(*n, pass) : 0;
+            if (cacheNode && upstream == 0 && restoreCached(*n))
+            {
+                n->mPlayback = 0;
+                n->mDirty = false;
+                n->mEvaluatedPass = pass;
+                return;
+            }
+            prepare(n, n->type().shapeAfterTransform && pending.contains(key(n->id(), true)) ? Part::Shape : Part::Whole);
             const auto computeStart = std::chrono::steady_clock::now();
             n->compute(mCtx);
             n->mComputeUs = uint32_t(std::min<int64_t>(
@@ -2392,25 +2419,38 @@ void Graph::evaluateDirty(const std::vector<NodeId>* only)
             n->mDirty = false;
             n->mEvaluatedPass = pass;
         };
-
-        if (level.size() < 16 && !worthSpreading(level))
-            for (Node* n : level)
+        auto run = [&](uint64_t k) {
+            Node* n = node(NodeId(k >> 1));
+            if (k & 1)
+            {
+                prepare(n, Part::Transform);
+                static_cast<Transform*>(n)->Transform::compute(mCtx);
+            }
+            else
                 pull(n);
+        };
+
+        std::vector<Node*> nodes;
+        for (uint64_t k : level)
+            nodes.push_back(node(NodeId(k >> 1)));
+        if (level.size() < 16 && !worthSpreading(nodes))
+            for (uint64_t k : level)
+                run(k);
         else
         {
-            std::vector<Node*> spread, here;
-            for (Node* n : level)
-                (n->type().evaluatingThread ? here : spread).push_back(n);
-            tbb::parallel_for(size_t(0), spread.size(), [&](size_t i) { pull(spread[i]); }, tbb::simple_partitioner());
-            for (Node* n : here)
-                pull(n);
+            std::vector<uint64_t> spread, here;
+            for (uint64_t k : level)
+                (node(NodeId(k >> 1))->type().evaluatingThread ? here : spread).push_back(k);
+            tbb::parallel_for(size_t(0), spread.size(), [&](size_t i) { run(spread[i]); }, tbb::simple_partitioner());
+            for (uint64_t k : here)
+                run(k);
         }
 
-        std::vector<Node*> next;
-        for (Node* n : level)
-            for (NodeId d : downstream[n->id()])
+        std::vector<uint64_t> next;
+        for (uint64_t k : level)
+            for (uint64_t d : downstream[k])
                 if (--pending[d] == 0)
-                    next.push_back(node(d));
+                    next.push_back(d);
         level.swap(next);
     }
 }

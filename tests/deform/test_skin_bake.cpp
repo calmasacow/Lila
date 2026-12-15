@@ -334,3 +334,24 @@ TEST_CASE("skin rows read and write a few points and leave the rest as they were
     run("undo");
     CHECK(skin::table(graph(), skin).points == before.points);
 }
+
+TEST_CASE("a mesh skins to joints parented under it, in either order, and a real loop through its transform is still refused")
+{
+    for (const bool parentFirst : {true, false})
+    {
+        run("newScene");
+        const std::string mesh = run("polyCylinder", {{"name", "Arm"}, {"radius", 5}, {"height", 100}, {"subdivisionsHeight", 12}})[0];
+        run("select", {{"args", json::array()}});
+        run("joint", {{"position", v3(0, -50, 0)}, {"name", "bone_a"}});
+        run("joint", {{"position", v3(0, 50, 0)}, {"name", "bone_b"}});
+        if (parentFirst)
+            run("parent", {{"args", {"bone_a", mesh}}});
+        run("skinCluster", {{"args", {"bone_a", mesh}}});
+        if (!parentFirst)
+            run("parent", {{"args", {"bone_a", mesh}}});
+        const glm::dvec3 rest = outMesh(mesh)->position(0);
+        run("setAttr", {{"args", {"bone_a.rotateZ", 40}}});
+        CHECK(glm::distance(outMesh(mesh)->position(0), rest) > 1.0);
+        CHECK_THROWS(run("connectAttr", {{"args", {"bone_a.translateX", mesh + ".translateX"}}}));
+    }
+}
