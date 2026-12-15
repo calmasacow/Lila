@@ -2,6 +2,9 @@ lila_module(lila_mcp Scene
     AgentIntegration.cpp AgentIntegration.h
     AgentResources.cpp
     BuiltinTools.cpp
+    SceneDelta.cpp SceneDelta.h
+    DocSearch.cpp DocSearch.h
+    AgentHelpers.cpp AgentHelpers.h
     McpServer.cpp
     TextureTools.cpp)
 

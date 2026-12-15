@@ -102,6 +102,12 @@ private:
     std::unique_ptr<Impl> m;
 };
 
+/**
+ * From a tool's run, on the main thread: the call's MCP structuredContent, a JSON object a client can keep in place of
+ * the text when it trims old results.
+ */
+LILA_SCENE_API void setStructuredResult(json value);
+
 /** Registers the built-in tools and starts the server if prefs say so (general.json /mcp/enabled). */
 LILA_SCENE_API void startFromPrefs();
 

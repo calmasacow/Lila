@@ -4,6 +4,7 @@
 #include "core/ExtensionContext.h"
 #include "core/MainQueue.h"
 #include "mcp/McpServer.h"
+#include "python/Python.h"
 #include "render/Renderer.h"
 
 #include "core/Paths.h"
@@ -212,6 +213,82 @@ TEST_CASE("mcp: scene_summary and mesh_info describe meshes")
     CHECK(bad["result"]["isError"] == true);
 }
 
+TEST_CASE("mcp: execute_python reports scene changes and rolls back a failed script")
+{
+    REQUIRE(python::init({"lila_agentic_tests"}));
+    ops::execute("newScene", json::object());
+    auto py = [](const std::string& code, json extra) {
+        extra["code"] = code;
+        return call("tools/call", {{"name", "execute_python"}, {"arguments", extra}})["result"];
+    };
+    json made = py("ops.polyCube(name='Box')", {});
+    CHECK(made["isError"] == false);
+    std::string text = made["content"][0]["text"];
+    CHECK(text.find("added Box: 6 faces, 12 tris, 1 shell | box") != std::string::npos);
+
+    text = py("ops.selectComponentsWhere('Box', kind='face', extreme='+y')\nops.deleteComponents()", {})["content"][0]["text"];
+    CHECK(text.find("edited Box: 5 faces (was 6)") != std::string::npos);
+    CHECK(text.find("OPEN 4 border edges (was 0)") != std::string::npos);
+    CHECK(py("ops.selectMode('object')\nops.move('Box', by=(0, 5, 0))", {})["content"][0]["text"].get<std::string>().find("moved Box | box") != std::string::npos);
+    CHECK(py("x = 1", {})["content"][0]["text"] == "(ok, no output, scene unchanged)");
+
+    json failed = py("ops.polyCube(name='Half')\nops.polySphere(name='Ball')\nraise RuntimeError('boom')", {});
+    CHECK(failed["isError"] == true);
+    CHECK(failed["content"][0]["text"].get<std::string>().find("rolled back") != std::string::npos);
+    CHECK(ops::execute("objExists", {{"args", {"Half"}}}) == false);
+    CHECK(ops::execute("objExists", {{"args", {"Ball"}}}) == false);
+    CHECK(ops::execute("objExists", {{"args", {"Box"}}}) == true);
+
+    json kept = py("ops.polyCube(name='Kept')\nraise RuntimeError('boom')", {{"rollback", false}});
+    CHECK(kept["isError"] == true);
+    CHECK(kept["content"][0]["text"].get<std::string>().find("added Kept") != std::string::npos);
+    CHECK(ops::execute("objExists", {{"args", {"Kept"}}}) == true);
+
+    json cmd = call("tools/call", {{"name", "run_command"}, {"arguments", {{"name", "polyCube"}, {"args", {{"name", "Third"}}}}}})["result"];
+    CHECK(cmd["content"][0]["text"].get<std::string>().find("added Third") != std::string::npos);
+    CHECK(cmd["structuredContent"]["changes"][0]["name"] == "Third");
+
+    // scope: anything changed outside it undoes the whole call.
+    json scoped = py("ops.polyCube(name='Inside')\nops.polyCube(name='Stray')", {{"scope", {"Inside*"}}});
+    CHECK(scoped["isError"] == true);
+    CHECK(scoped["content"][0]["text"].get<std::string>().find("Changed outside scope: Stray") != std::string::npos);
+    CHECK(scoped["structuredContent"]["rolledBack"] == true);
+    CHECK_FALSE(ops::execute("objExists", {{"args", {"Inside"}}}).get<bool>());
+    CHECK(py("ops.polyCube(name='Inside')", {{"scope", {"Inside*"}}})["isError"] == false);
+
+    // Targets ride along on every call until they are met.
+    py("ops.expect('Inside', bottom=100)", {});
+    json t = py("x = 2", {});
+    CHECK(t["content"][0]["text"].get<std::string>().find("targets: 0 of 1 met") != std::string::npos);
+    CHECK(t["structuredContent"]["targets"][0]["ok"] == false);
+    py("ops.clearTargets()", {});
+
+    auto tool = [](const char* name, json a) { return call("tools/call", {{"name", name}, {"arguments", a}})["result"]; };
+    std::string found = tool("search_docs", {{"query", "bevel the edges"}})["content"][0]["text"];
+    CHECK(found.find("command polyBevel") != std::string::npos);
+
+    json saved = tool("save_helper", {{"name", "addone"}, {"doc", "add_one(x) returns x + 1"}, {"code", "def add_one(x):\n    return x + 1"}});
+    CHECK(saved["isError"] == false);
+    CHECK(py("import agent_helpers.addone as h\nprint(h.add_one(41))", {})["content"][0]["text"].get<std::string>().starts_with("42"));
+    CHECK(tool("read_guide", {{"topic", "helpers"}})["content"][0]["text"].get<std::string>().find("agent_helpers.addone: add_one(x) returns x + 1") !=
+          std::string::npos);
+    json broken = tool("save_helper", {{"name", "broken"}, {"doc", "x"}, {"code", "def f(:\n"}});
+    CHECK(broken["isError"] == true);
+    CHECK_FALSE(std::filesystem::exists(paths::userConfigDir() / "agent_helpers" / "broken.py"));
+
+    std::string many = tool("list_commands", {{"filter", "poly"}})["content"][0]["text"];
+    CHECK(many.find("A narrower filter or detail='full' shows flags.") != std::string::npos);
+    std::string one = tool("list_commands", {{"filter", "polyBevel"}})["content"][0]["text"];
+    CHECK(one.find("    ") != std::string::npos);
+    std::string filtered = tool("scene_summary", {{"filter", "Insi"}})["content"][0]["text"];
+    CHECK(filtered.starts_with("Inside (mesh)"));
+    json fields = json::parse(tool("mesh_info", {{"mesh", "Inside"}, {"fields", {"faces", "closed"}}})["content"][0]["text"].get<std::string>());
+    CHECK(fields.size() == 2);
+    CHECK(fields["faces"] == 6);
+
+    python::shutdown();
+}
+
 TEST_CASE("mcp: viewport_capture returns a PNG image block from the offscreen renderer")
 {
     if (!render::Renderer::get().running() && !render::Renderer::get().start())
@@ -243,6 +320,12 @@ TEST_CASE("mcp: viewport_capture returns a PNG image block from the offscreen re
     CHECK(be32s(20) == 32);
     std::string caption = sheet["result"]["content"][1]["text"];
     CHECK(caption.find("yaw 90") != std::string::npos);
+
+    json corners = call("tools/call", {{"name", "capture_turntable"}, {"arguments", {{"corners", true}, {"width", 32}, {"height", 32}}}});
+    REQUIRE(corners["result"]["isError"] == false);
+    CHECK(corners["result"]["content"][1]["text"].get<std::string>().find("yaw 45") != std::string::npos);
+    json only = call("tools/call", {{"name", "viewport_capture"}, {"arguments", {{"objects", {"Nope"}}, {"width", 32}, {"height", 32}}}});
+    CHECK(only["result"]["isError"] == true);
 }
 
 TEST_CASE("mcp: the lila-mcp stdio bridge forwards requests with the token from mcp.json")
@@ -339,4 +422,34 @@ TEST_CASE("mcp: lila-mcp --headless runs its own windowless Lila and stops it on
     out.close();
     std::error_code ec;
     fs::remove_all(dir, ec);
+}
+
+TEST_CASE("mcp: LILA_MCP_LOG records each tool call")
+{
+    namespace fs = std::filesystem;
+    const fs::path log = fs::temp_directory_path() / "lila_agentic_calls.jsonl";
+    std::error_code ec;
+    fs::remove(log, ec);
+#ifdef _WIN32
+    _putenv_s("LILA_MCP_LOG", log.string().c_str());
+#else
+    setenv("LILA_MCP_LOG", log.string().c_str(), 1);
+#endif
+    call("tools/call", {{"name", "scene_summary"}, {"arguments", json::object()}});
+    call("tools/call", {{"name", "mesh_info"}, {"arguments", {{"mesh", "Nope"}}}});
+#ifdef _WIN32
+    _putenv_s("LILA_MCP_LOG", "");
+#else
+    unsetenv("LILA_MCP_LOG");
+#endif
+    std::ifstream in(log);
+    std::vector<json> rows;
+    for (std::string line; std::getline(in, line);)
+        rows.push_back(json::parse(line));
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0]["tool"] == "scene_summary");
+    CHECK(rows[0]["replyChars"].get<int>() > 0);
+    CHECK(rows[1]["isError"] == true);
+    in.close();
+    fs::remove(log, ec);
 }
