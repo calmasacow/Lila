@@ -64,7 +64,7 @@ LILA_SCENE_API fs::path scenePath(const Sample& s);
 LILA_SCENE_API bool installed(const Sample& s);
 /** Registers an importer's version, so samples it converted with an older version are set up again. */
 LILA_SCENE_API void setConverterVersion(const std::string& converter, const std::string& version);
-/** Records that the scene was just set up with the current converter. */
+/** Records that the scene was just set up with the current converter and setup.py; a later change to either sets it up again. */
 LILA_SCENE_API void stamp(const Sample& s);
 
 /** "1.2 GB" */
