@@ -145,3 +145,23 @@ TEST_CASE("select clear and an empty replace drop component selections too")
         CHECK(Graph::current().selection().empty());
     }
 }
+
+TEST_CASE("findComponents outline= gives the rim of a face pick, sharp= the hard edges")
+{
+    std::string m = cube();
+    json rim = run("findComponents", {{"args", {m}}, {"kind", "edge"}, {"normal", {0, 1, 0}}, {"outline", true}});
+    // Two top faces side by side: their outline is 6 edges, the shared middle edge is not on it.
+    CHECK(rim.size() == 6);
+    for (const json& e : run("componentInfo", {{"args", {m}}, {"kind", "edge"}, {"ids", rim}}))
+        CHECK(e["center"][1].get<double>() == doctest::Approx(10.0));
+    json rimAlongZ = run("findComponents", {{"args", {m}}, {"kind", "edge"}, {"normal", {0, 1, 0}}, {"outline", true}, {"direction", {0, 0, 1}}});
+    CHECK(rimAlongZ.size() == 2);
+
+    // The box's corners are 16 edges (the 4 along x are split in two); the 4 edges splitting its flat sides are not hard.
+    json hard = run("findComponents", {{"args", {m}}, {"kind", "edge"}, {"sharp", 30}});
+    CHECK(hard.size() == 16);
+    json flat = run("findComponents", {{"args", {m}}, {"kind", "edge"}, {"sharp", 0.5}});
+    CHECK(flat == hard);
+    CHECK_THROWS_AS(run("findComponents", {{"args", {m}}, {"kind", "face"}, {"sharp", 30}}), CommandError);
+    CHECK_THROWS_AS(run("findComponents", {{"args", {m}}, {"kind", "face"}, {"outline", true}}), CommandError);
+}

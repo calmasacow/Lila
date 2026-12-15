@@ -258,10 +258,80 @@ std::vector<FlagDef> queryFlags()
          "'+y', '-z', ...: keep the count components furthest along that world direction (the top face is extreme='+y')."},
         {"count", "c", T::Int, 1, "How many to keep for extreme= or near= without radius.", {}, {}, 1.0},
         {"border", "", T::Bool, nullptr, "True keeps only components on an open border, False only interior ones."},
+        {"outline", "", T::Bool, false,
+         "Edges only: the other flags pick faces, and the result is the edges around them, so normal=(0, 1, 0), outline=True is "
+         "the rim of the top. direction= and sharp= then filter those edges."},
+        {"sharp", "", T::Float, nullptr,
+         "Edges only: keep edges whose two faces meet at more than this many degrees (hard edges; 30 finds a box's corners, not "
+         "a smooth cylinder's sides).",
+         {}, {}, 0.0, 180.0},
         {"shell", "", T::Int, nullptr, "Keep components of one connected shell: 0 is the largest, numbered as meshCheck lists them.", {}, {}, 0.0},
         {"fromSelection", "fs", T::Bool, false, "Only consider the currently selected components of that kind."},
         {"tolerance", "t", T::Float, nullptr, "Distance counted as on a plane for side=, cm (default scales with the mesh).", {}, {}, 0.0},
     };
+}
+
+/** Whether the faces on either side of an edge meet at more than the angle whose cosine is cosMax. Open edges never do. */
+bool sharpEdge(const geo::Mesh& m, Index e, double cosMax)
+{
+    glm::dvec3 first(0.0);
+    bool sharp = false, any = false;
+    m.forEachEdgeCorner(e, [&](Index c) {
+        glm::dvec3 nf = m.faceNormal(m.cornerFace(c));
+        if (!any)
+            first = nf;
+        else
+            sharp |= glm::dot(first, nf) < cosMax - 1e-9;
+        any = true;
+    });
+    return sharp;
+}
+
+Ids query(Node& n, const Args& a, const char* cmd);
+
+/** Edges around the faces the other predicates pick: on one picked face and not on another. */
+Ids outlineQuery(Node& n, const geo::Mesh& m, const Args& a, const char* cmd)
+{
+    Args faces = a;
+    for (const char* edgeOnly : {"outline", "sharp", "direction"})
+        faces.flags.erase(edgeOnly);
+    faces.flags["kind"] = "face";
+    // Selected edges have no meaning for a face pick; the selected faces do.
+    Ids picked = query(n, faces, cmd);
+    std::vector<uint8_t> in(m.faceCapacity(), 0);
+    for (Index f : picked)
+        in[f] = 1;
+    Ids edges;
+    for (Index e = 0; e < m.edgeCapacity(); ++e)
+    {
+        if (!m.edgeValid(e))
+            continue;
+        int inside = 0, outside = 0;
+        m.forEachEdgeCorner(e, [&](Index c) { (in[m.cornerFace(c)] ? inside : outside)++; });
+        if (inside == 1 && (outside > 0 || m.edgeFaceCount(e) == 1))
+            edges.push_back(e);
+    }
+    if (!a.has("direction") && !a.has("sharp"))
+        return edges;
+    Ids out;
+    const glm::dmat4 world = n.as<glm::dmat4>(Transform::kWorldMatrix);
+    for (Index e : edges)
+    {
+        if (a.has("sharp") && !sharpEdge(m, e, std::cos(glm::radians(std::clamp(a.get<double>("sharp"), 0.0, 180.0)))))
+            continue;
+        if (a.has("direction"))
+        {
+            glm::dvec3 want = vec(a.flags["direction"]);
+            if (glm::length(want) < 1e-12)
+                throw CommandError(std::string(cmd) + ": direction= must not be zero");
+            glm::dvec3 d = glm::dvec3(world * glm::dvec4(m.position(m.edgePoint(e, 1)) - m.position(m.edgePoint(e, 0)), 0.0));
+            double cosMax = std::cos(glm::radians(std::clamp(a.get<double>("angle", 30.0), 0.0, 90.0)));
+            if (glm::length(d) < 1e-12 || std::abs(glm::dot(glm::normalize(d), glm::normalize(want))) < cosMax - 1e-9)
+                continue;
+        }
+        out.push_back(e);
+    }
+    return out;
 }
 
 /** Ids of one mesh's components passing every predicate given. */
@@ -270,12 +340,16 @@ Ids query(Node& n, const Args& a, const char* cmd)
     LILA_ZONE();
 
     ComponentMode kind = kindArg(a, cmd);
+    if ((a.get<bool>("outline") || a.has("sharp")) && kind != ComponentMode::Edge)
+        throw CommandError(std::string(cmd) + ": outline= and sharp= are for kind='edge'");
     Graph& g = Graph::current();
     g.evaluate();
     MeshPtr mesh = modifiers::cage(g, n.id());
     if (!mesh)
         return {};
     const geo::Mesh& m = *mesh;
+    if (a.get<bool>("outline"))
+        return outlineQuery(n, m, a, cmd);
     glm::dmat4 world = n.as<glm::dmat4>(Transform::kWorldMatrix);
     glm::dmat3 normalWorld = glm::inverseTranspose(glm::dmat3(world));
     auto toWorld = [&](const glm::dvec3& p) { return glm::dvec3(world * glm::dvec4(p, 1.0)); };
@@ -323,6 +397,11 @@ Ids query(Node& n, const Args& a, const char* cmd)
             double len = glm::length(d);
             return len < 1e-12 || std::abs(glm::dot(d / len, want)) < cosMax - 1e-9;
         });
+    }
+    if (a.has("sharp"))
+    {
+        double cosMax = std::cos(glm::radians(std::clamp(a.get<double>("sharp"), 0.0, 180.0)));
+        std::erase_if(all, [&](const Sample& s) { return !sharpEdge(m, s.id, cosMax); });
     }
     if (a.has("box"))
     {
