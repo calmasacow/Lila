@@ -1197,7 +1197,7 @@ AttributeEditor::AttributeEditor(QWidget* parent) : QWidget(parent)
     mIssueListener = dx::addListener([this] {
         if (mHadIssues || !dx::issuesOf(mNode).empty())
         {
-            mRebuild = true;
+            mIssuesChanged = true;
             scheduleRefresh();
         }
     });
@@ -1235,6 +1235,35 @@ bool AttributeEditor::reveal(uint64_t issue)
         if (to)
             mScroll->ensureWidgetVisible(to, 0, 40);
     });
+    return true;
+}
+
+std::string AttributeEditor::issueShape() const
+{
+    std::string shape;
+    for (const dx::Issue* i : dx::issuesOf(mNode))
+    {
+        shape += std::to_string(int(i->severity)) + (i->blocking() ? "b" : "") + "\n";
+        if (i->attr.empty() && i->component.empty())
+            continue;
+        shape += i->attr + "\n" + i->component + "\n" + i->message + "\n" + i->fix + "\n";
+        for (const std::string& b : i->blocks)
+            shape += b + "\n";
+    }
+    return shape;
+}
+
+bool AttributeEditor::refreshIssueList()
+{
+    if (!mIssueList || mRebuild || shownNode() != mNode || issueShape() != mIssueShape)
+        return false;
+    QWidget* parent = mIssueList->parentWidget();
+    QWidget* fresh = parent && parent->layout() ? issueList() : nullptr;
+    if (!fresh)
+        return false;
+    delete parent->layout()->replaceWidget(mIssueList, fresh);
+    mIssueList->deleteLater();
+    mIssueList = fresh;
     return true;
 }
 
@@ -1307,6 +1336,10 @@ void AttributeEditor::scheduleRefresh()
     // While a drag edits the scene every frame, the fields catch up ten times a second instead of every frame.
     QTimer::singleShot(QGuiApplication::mouseButtons() != Qt::NoButton ? 100 : 0, this, [this] {
         mQueued = false;
+        // Issues are cleared and reported again in steps, so they are compared once they have settled.
+        if (mIssuesChanged && !refreshIssueList())
+            mRebuild = true;
+        mIssuesChanged = false;
         if (mRebuild || shownNode() != mNode || Graph::current().selection() != mLastSelection)
             rebuild();
         else
@@ -1597,6 +1630,8 @@ void AttributeEditor::rebuild()
     mAdd->setEnabled(n != nullptr);
     const std::vector<const dx::Issue*> nodeIssues = dx::issuesOf(mNode);
     mHadIssues = !nodeIssues.empty();
+    mIssueList = nullptr;
+    mIssueShape = issueShape();
     if (!n)
     {
         mBodyLayout->addStretch(1);
@@ -1605,7 +1640,10 @@ void AttributeEditor::rebuild()
         return;
     }
     if (QWidget* list = issueList())
+    {
+        mIssueList = list;
         mBodyLayout->addWidget(aeSection("Issues", list).box);
+    }
     if (n->type().isA("light"))
         mBodyLayout->addWidget(sceneLights::attributeNote(mBody));
     /** The issues on a component as a whole: a type, a category or a section by its title. */
