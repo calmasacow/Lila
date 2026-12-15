@@ -257,3 +257,29 @@ TEST_CASE("moveToContact sets an object down on another, drops it, or pushes it 
     CHECK_THROWS_AS(run("moveToContact", {{"args", {"Cup"}}, {"against", "Wall"}}), CommandError);
     CHECK_THROWS_AS(run("moveToContact", {{"args", {"Cup"}}, {"against", "Wall"}, {"direction", {0, 1, 0}}}), CommandError);
 }
+
+TEST_CASE("expect states targets and checkTargets reports what is off")
+{
+    run("newScene");
+    run("polyCube", {{"name", "Floor"}, {"width", 200}, {"height", 10}, {"depth", 200}, {"position", {0, -5, 0}}});
+    run("polyCube", {{"name", "Crate"}, {"width", 60}, {"height", 64}, {"depth", 60}, {"position", {0, 40, 0}}});
+    json t = run("expect", {{"args", {"Crate"}}, {"size", {60, 60, 60}}, {"bottom", 0}, {"closed", true}, {"shells", 1}, {"on", {"Floor"}}});
+    CHECK_FALSE(t["ok"].get<bool>());
+    const std::string failures = t["failures"].dump();
+    CHECK(failures.find("size y 64") != std::string::npos);
+    CHECK(failures.find("bottom 8") != std::string::npos);
+    CHECK(failures.find("not resting on Floor: gap") == std::string::npos); // 8 cm off is apart, not a near gap
+    CHECK(failures.find("not resting on Floor") != std::string::npos);
+    CHECK(failures.find("shells") == std::string::npos);
+
+    run("setAttr", {{"args", {"Crate.scale", 1, 60.0 / 64.0, 1}}});
+    run("moveToContact", {{"args", {"Crate"}}, {"on", "Floor"}});
+    json all = run("checkTargets");
+    REQUIRE(all.size() == 1);
+    CHECK(all[0]["ok"].get<bool>());
+    run("expect", {{"args", {"Ghost"}}, {"bottom", 0}});
+    CHECK(run("checkTargets")[1]["failures"][0] == "missing");
+    CHECK(run("clearTargets", {{"args", {"Ghost"}}}) == 1);
+    run("newScene");
+    CHECK(run("checkTargets").empty());
+}

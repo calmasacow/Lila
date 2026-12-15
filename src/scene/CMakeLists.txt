@@ -19,6 +19,7 @@ lila_module(lila_scene Scene
     ComponentPick.cpp
     ComponentQuery.cpp
     ContactCheck.cpp ContactCheck.h
+    Targets.cpp Targets.h
     ConformCommands.cpp
     Components.cpp
     SelectPaths.cpp

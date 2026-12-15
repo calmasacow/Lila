@@ -17,6 +17,7 @@
 #include "scene/LightingChannels.h"
 #include "scene/Components.h"
 #include "scene/ContactCheck.h"
+#include "scene/Targets.h"
 #include "scene/ComponentValues.h"
 #include "scene/Deformers.h"
 #include "scene/Diagnostics.h"
@@ -261,6 +262,7 @@ void registerCommands()
     registerConformCommands();
     registerComponentQueryCommands();
     contacts::registerCommands();
+    targets::registerCommands();
     registerTransferCommands();
     registerProxyNormalsCommands();
     registerBooleanCommands();
