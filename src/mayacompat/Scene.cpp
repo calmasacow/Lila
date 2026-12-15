@@ -216,6 +216,7 @@ const std::vector<TypeRow>& typeRows()
         {"polyTorus", "polyTorus", "polyPrimitive"},
         // Lila's own quatSlerp is a function node with other plugs.
         {"quatSlerp", "mayaQuatSlerp", ""},
+        {"lerp", "mayaLerp", ""},
     };
     return rows;
 }
@@ -234,7 +235,7 @@ std::string mayaTypeOfLila(const Node& n)
     static const std::unordered_map<std::string, std::string> names = {
         {"morph", "blendShape"},         {"curve", "nurbsCurve"},   
         {"animCurveRQ", "animCurveTA"},  {"surfacePin", "uvPin"},   {"animBlend", "animBlendNodeAdditiveDL"},
-        {"material", "lambert"},        {"mayaQuatSlerp", "quatSlerp"},
+        {"material", "lambert"},        {"mayaQuatSlerp", "quatSlerp"}, {"mayaLerp", "lerp"},
     };
     const std::string& t = n.type().registered().name;
     for (const char* kind : {"bendDeformer", "twistDeformer", "taperDeformer", "flareDeformer", "squashDeformer", "sineDeformer", "waveDeformer"})
@@ -733,10 +734,19 @@ bool isOfType(const Obj& o, const std::string& mayaType)
     return mayaType == "dependNode" || mayaType == "node" || std::ranges::find(chain, mayaType) != chain.end();
 }
 
+/** Maya types whose names Lila's own nodes have, with other plugs and meanings: a script asking for Maya's gets none. */
+bool lilaOwnName(std::string_view mayaType)
+{
+    static const std::set<std::string_view> names = {"sin", "cos", "tan", "asin", "acos", "atan", "atan2", "log", "rotateVector", "morph", "field"};
+    return names.contains(mayaType);
+}
+
 std::string lilaTypeFor(const std::string& mayaType)
 {
     if (const TypeRow* r = typeRow(mayaType))
         return r->lila;
+    if (lilaOwnName(mayaType))
+        return {};
     const scene::NodeType* t = scene::types::find(mayaType);
     return t && t->create ? mayaType : std::string();
 }
@@ -748,7 +758,8 @@ std::vector<std::string> creatableTypes()
         if (*r.lila && scene::types::find(r.lila))
             out.insert(r.maya);
     for (const scene::NodeType* t : scene::types::all())
-        if (t->create)
+        if (t->create && !lilaOwnName(t->name) &&
+            (typeRow(t->name) || std::ranges::none_of(typeRows(), [&](const TypeRow& r) { return t->name == r.lila; })))
             out.insert(t->name);
     return {out.begin(), out.end()};
 }

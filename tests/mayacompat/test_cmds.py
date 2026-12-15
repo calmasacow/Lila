@@ -2121,6 +2121,59 @@ class DefaultCameras(Case):
                 unsupported()
 
 
+class MoreMathNodes(Case):
+    def value(self, kind, out="output", **values):
+        n = cmds.createNode(kind)
+        for k, v in values.items():
+            cmds.setAttr(f"{n}.{k}", *v) if isinstance(v, tuple) else cmds.setAttr(f"{n}.{k}", v)
+        return cmds.getAttr(f"{n}.{out}")
+
+    def test_scalar_nodes(self):
+        self.assertEqual(self.value("negate", input=3), -3)
+        self.assertEqual(self.value("power", input=2, exponent=3), 8)
+        self.assertEqual((self.value("floor", input=-1.5), self.value("ceil", input=-1.5)), (-2, -1))
+        self.assertEqual((self.value("round", input=2.5), self.value("truncate", input=-2.7)), (3, -2))
+        self.assertEqual(self.value("modulo", input=-7, modulus=3), 2)
+        self.assertEqual(self.value("clampRange", input=5, minimum=0, maximum=1), 1)
+        l = cmds.createNode("lerp")
+        self.assertEqual(cmds.nodeType(l), "lerp")
+        cmds.setAttr(l + ".input2", 10)
+        cmds.setAttr(l + ".weight", 0.25)
+        self.assertEqual(cmds.getAttr(l + ".output"), 2.5)
+        for kind, want in (("min", -2), ("max", 8), ("average", 3)):
+            n = cmds.createNode(kind)
+            for i, v in enumerate((3, -2, 8)):
+                cmds.setAttr(f"{n}.input[{i}]", v)
+            self.assertEqual(cmds.getAttr(n + ".output"), want)
+        self.assertTrue(self.value("lessThan", input1=1, input2=2))
+        self.assertFalse(self.value("and", input1=True, input2=False))
+        self.assertTrue(self.value("not"))
+        self.assertEqual(self.value("length", input=(3, 4, 0)), 5)
+
+    def test_matrix_nodes(self):
+        cmds.createNode("transform", name="t")
+        cmds.setAttr("t.translate", 5, 6, 7)
+        cmds.setAttr("t.scaleY", 2)
+        out = {}
+        for kind in ("multiplyPointByMatrix", "multiplyVectorByMatrix", "translationFromMatrix", "determinant"):
+            n = cmds.createNode(kind)
+            cmds.connectAttr("t.worldMatrix[0]", n + (".input" if kind in ("translationFromMatrix", "determinant") else ".matrix"))
+            if kind.startswith("multiply"):
+                cmds.setAttr(n + ".input", 1, 1, 1)
+            out[kind] = cmds.getAttr(n + ".output")
+        self.near(out["multiplyPointByMatrix"], [6, 8, 8])
+        self.near(out["multiplyVectorByMatrix"], [1, 2, 1])
+        self.near(out["translationFromMatrix"], [5, 6, 7])
+        self.assertAlmostEqual(out["determinant"], 2)
+
+    def test_names_lila_uses_for_its_own_nodes_are_unsupported(self):
+        for kind in ("sin", "atan2", "rotateVector", "morph"):
+            with self.assertRaises(maya.LilaUnsupportedError):
+                cmds.createNode(kind)
+        self.assertNotIn("sin", cmds.allNodeTypes())
+        self.assertNotIn("mayaLerp", cmds.allNodeTypes())
+
+
 if __name__ == "__main__":
     only = sys.argv[1:]
     loader = unittest.defaultTestLoader

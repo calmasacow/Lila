@@ -1838,7 +1838,10 @@ void registerBuiltins()
                           "vectorProduct", "closestPointOnMesh", "expression", "scaleConstraint", "poleVectorConstraint", "eulerToQuat",
                           "quatToEuler", "quatProd", "quatAdd", "quatSub", "quatInvert", "quatNormalize", "quatNegate", "quatConjugate",
                           "mayaQuatSlerp", "floatMath", "floatConstant", "multiply", "sum", "subtract", "divide", "absolute", "normalize",
-                          "crossProduct", "columnFromMatrix", "rowFromMatrix"})
+                          "crossProduct", "columnFromMatrix", "rowFromMatrix", "negate",
+                          "floor", "ceil", "round", "truncate", "min", "max", "average", "power", "modulo", "clampRange", "mayaLerp", "length",
+                          "lessThan", "greaterThan", "and", "or", "not", "translationFromMatrix", "determinant", "multiplyPointByMatrix",
+                          "multiplyVectorByMatrix"})
         registerNeutral(t);
 
     // Linked only: nothing stored in world space, but what they link must move together.

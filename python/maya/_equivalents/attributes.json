@@ -442,6 +442,55 @@
    "sm": 64
   }
  },
+ "and": {
+  "get": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input2",
+   "i2"
+  ],
+  "whole": {}
+ },
  "angleBetween": {
   "get": {},
   "into": {},
@@ -509,6 +558,29 @@
   "template": "scalar",
   "tmp": "scalar",
   "visibility": "scalar"
+ },
+ "average": {
+  "get": {
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "input[]": "scalar"
+  },
+  "part": {
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input[]"
+  ],
+  "whole": {}
  },
  "blendColors": {
   "get": {
@@ -823,6 +895,41 @@
   ],
   "whole": {}
  },
+ "ceil": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
  "choice": {
   "get": {
    "o": "scalar",
@@ -1129,6 +1236,69 @@
    "ipg",
    "inputB",
    "ipb"
+  ],
+  "whole": {}
+ },
+ "clampRange": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "max": "scalar",
+   "maximum": "scalar",
+   "min": "scalar",
+   "minimum": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar",
+   "max": "scalar",
+   "maximum": "scalar",
+   "min": "scalar",
+   "minimum": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "max": [
+    "maximum",
+    null
+   ],
+   "maximum": [
+    "maximum",
+    null
+   ],
+   "min": [
+    "minimum",
+    null
+   ],
+   "minimum": [
+    "minimum",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "minimum",
+   "min",
+   "maximum",
+   "max"
   ],
   "whole": {}
  },
@@ -2353,6 +2523,38 @@
    "ro": 64
   }
  },
+ "determinant": {
+  "get": {
+   "i": "list",
+   "input": "list",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "list",
+   "input": "list"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [],
+  "whole": {}
+ },
  "distanceBetween": {
   "get": {
    "d": "scalar",
@@ -2780,6 +2982,41 @@
    "operation": 64
   }
  },
+ "floor": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
  "fourByFourMatrix": {
   "get": {
    "i00": "scalar",
@@ -3022,6 +3259,55 @@
    "i32",
    "in33",
    "i33"
+  ],
+  "whole": {}
+ },
+ "greaterThan": {
+  "get": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input2",
+   "i2"
   ],
   "whole": {}
  },
@@ -4211,22 +4497,152 @@
    "type": 64
   }
  },
+ "length": {
+  "get": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "inputX": [
+    "input",
+    0
+   ],
+   "inputY": [
+    "input",
+    1
+   ],
+   "inputZ": [
+    "input",
+    2
+   ],
+   "ix": [
+    "input",
+    0
+   ],
+   "iy": [
+    "input",
+    1
+   ],
+   "iz": [
+    "input",
+    2
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "inputX",
+   "ix",
+   "inputY",
+   "iy",
+   "inputZ",
+   "iz"
+  ],
+  "whole": {}
+ },
+ "lessThan": {
+  "get": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input2",
+   "i2"
+  ],
+  "whole": {}
+ },
  "ls": [
   "absolute",
   "addDoubleLinear",
   "addMatrix",
   "aimConstraint",
   "aimMatrix",
+  "and",
   "angleBetween",
   "animCurveTL",
   "animCurveTU",
   "animCurveUU",
+  "average",
   "blendColors",
   "blendMatrix",
   "blendTwoAttr",
   "blendWeighted",
+  "ceil",
   "choice",
   "clamp",
+  "clampRange",
   "closestPointOnMesh",
   "columnFromMatrix",
   "composeMatrix",
@@ -4235,25 +4651,38 @@
   "curveInfo",
   "decomposeMatrix",
   "deltaMush",
+  "determinant",
   "displayLayer",
   "distanceBetween",
   "divide",
   "eulerToQuat",
   "floatConstant",
   "floatMath",
+  "floor",
   "fourByFourMatrix",
+  "greaterThan",
   "holdMatrix",
   "ikHandle",
   "inverseMatrix",
   "joint",
+  "length",
+  "lessThan",
+  "max",
+  "min",
+  "modulo",
   "motionPath",
   "multDoubleLinear",
   "multMatrix",
   "multiply",
   "multiplyDivide",
+  "multiplyPointByMatrix",
+  "multiplyVectorByMatrix",
   "nearestPointOnCurve",
+  "negate",
   "normalize",
+  "not",
   "objectSet",
+  "or",
   "orientConstraint",
   "pairBlend",
   "parentConstraint",
@@ -4261,6 +4690,7 @@
   "plusMinusAverage",
   "pointOnCurveInfo",
   "poleVectorConstraint",
+  "power",
   "quatAdd",
   "quatConjugate",
   "quatInvert",
@@ -4271,17 +4701,115 @@
   "quatToEuler",
   "remapValue",
   "reverse",
+  "round",
   "rowFromMatrix",
   "scaleConstraint",
   "setRange",
   "skinCluster",
   "subtract",
   "sum",
+  "translationFromMatrix",
   "transposeMatrix",
+  "truncate",
   "unitConversion",
   "vectorProduct",
   "wtAddMatrix"
  ],
+ "max": {
+  "get": {
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "input[]": "scalar"
+  },
+  "part": {
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input[]"
+  ],
+  "whole": {}
+ },
+ "min": {
+  "get": {
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "input[]": "scalar"
+  },
+  "part": {
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input[]"
+  ],
+  "whole": {}
+ },
+ "modulo": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "m": "scalar",
+   "modulus": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar",
+   "m": "scalar",
+   "modulus": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "m": [
+    "modulus",
+    null
+   ],
+   "modulus": [
+    "modulus",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "modulus",
+   "m"
+  ],
+  "whole": {}
+ },
  "motionPath": {
   "get": {
    "ac": "vector",
@@ -4891,6 +5419,244 @@
    "operation": 64
   }
  },
+ "multiplyPointByMatrix": {
+  "get": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar",
+   "m": "list",
+   "matrix": "list",
+   "o": "vector",
+   "output": "vector",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar",
+   "m": "list",
+   "matrix": "list"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "inputX": [
+    "input",
+    0
+   ],
+   "inputY": [
+    "input",
+    1
+   ],
+   "inputZ": [
+    "input",
+    2
+   ],
+   "ix": [
+    "input",
+    0
+   ],
+   "iy": [
+    "input",
+    1
+   ],
+   "iz": [
+    "input",
+    2
+   ],
+   "m": [
+    "matrix",
+    null
+   ],
+   "matrix": [
+    "matrix",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "inputX",
+   "ix",
+   "inputY",
+   "iy",
+   "inputZ",
+   "iz"
+  ],
+  "whole": {}
+ },
+ "multiplyVectorByMatrix": {
+  "get": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar",
+   "m": "list",
+   "matrix": "list",
+   "o": "vector",
+   "output": "vector",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar",
+   "m": "list",
+   "matrix": "list"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "inputX": [
+    "input",
+    0
+   ],
+   "inputY": [
+    "input",
+    1
+   ],
+   "inputZ": [
+    "input",
+    2
+   ],
+   "ix": [
+    "input",
+    0
+   ],
+   "iy": [
+    "input",
+    1
+   ],
+   "iz": [
+    "input",
+    2
+   ],
+   "m": [
+    "matrix",
+    null
+   ],
+   "matrix": [
+    "matrix",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "inputX",
+   "ix",
+   "inputY",
+   "iy",
+   "inputZ",
+   "iz"
+  ],
+  "whole": {}
+ },
  "nearestPointOnCurve": {
   "get": {
    "inPosition": "vector",
@@ -5008,6 +5774,41 @@
   ],
   "whole": {}
  },
+ "negate": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
  "network": {
   "get": {},
   "into": {},
@@ -5119,6 +5920,90 @@
    "iy",
    "inputZ",
    "iz"
+  ],
+  "whole": {}
+ },
+ "not": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
+ "or": {
+  "get": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input2",
+   "i2"
   ],
   "whole": {}
  },
@@ -5993,6 +6878,55 @@
    "pr",
    "turnOnPercentage",
    "top"
+  ],
+  "whole": {}
+ },
+ "power": {
+  "get": {
+   "exp": "scalar",
+   "exponent": "scalar",
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "exp": "scalar",
+   "exponent": "scalar",
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "exp": [
+    "exponent",
+    null
+   ],
+   "exponent": [
+    "exponent",
+    null
+   ],
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "exponent",
+   "exp"
   ],
   "whole": {}
  },
@@ -7282,6 +8216,41 @@
    "iy",
    "inputZ",
    "iz"
+  ],
+  "whole": {}
+ },
+ "round": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
   ],
   "whole": {}
  },
@@ -9037,6 +10006,68 @@
    "slk": 64
   }
  },
+ "translationFromMatrix": {
+  "get": {
+   "i": "list",
+   "input": "list",
+   "o": "vector",
+   "output": "vector",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i": "list",
+   "input": "list"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [],
+  "whole": {}
+ },
  "transposeMatrix": {
   "get": {
    "imat": "list",
@@ -9067,6 +10098,41 @@
    ]
   },
   "set": [],
+  "whole": {}
+ },
+ "truncate": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
   "whole": {}
  },
  "unitConversion": {

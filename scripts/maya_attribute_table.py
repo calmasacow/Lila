@@ -24,7 +24,7 @@ from lila import ops
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(cmds.__file__))), "maya", "_equivalents", "attributes.json")
 SHAPED = {"mesh": lambda: cmds.polyCube(name="thing")[0], "curve": lambda: cmds.circle(name="thing", constructionHistory=False)[0],
           "locator": lambda: cmds.spaceLocator(name="thing")[0], "camera": lambda: cmds.camera()[0]}
-# Left out: quatSlerp, which is mayaQuatSlerp in Lila, so the two name its type differently.
+# Left out: quatSlerp and lerp, which are mayaQuatSlerp and mayaLerp in Lila, so the two name their types differently.
 # Lila's parentMatrix takes the node's own offset parent matrix in, Maya's leaves it out.
 DIFFERENT = {"parentMatrix", "pm", "parentInverseMatrix", "pim"}
 TYPES = ("transform", "joint", "addDoubleLinear", "angleBetween", "blendColors", "blendMatrix", "blendTwoAttr", "blendWeighted", "clamp", "composeMatrix", "condition",
@@ -32,7 +32,9 @@ TYPES = ("transform", "joint", "addDoubleLinear", "angleBetween", "blendColors",
          "multDoubleLinear", "multMatrix", "multiplyDivide", "pairBlend", "pickMatrix", "plusMinusAverage", "pointMatrixMult", "quatToEuler", "remapValue",
          "reverse", "setRange", "transposeMatrix", "unitConversion", "vectorProduct", "wtAddMatrix", "aimMatrix", "addMatrix", "passMatrix", "quatInvert", "closestPointOnMesh", "motionPath", "nearestPointOnCurve", "pointOnCurveInfo", "choice",
          "quatProd", "quatNormalize", "quatAdd", "quatSub", "quatNegate", "quatConjugate", "multiply", "sum", "subtract", "divide", "absolute",
-         "normalize", "crossProduct", "columnFromMatrix", "rowFromMatrix", "network")
+         "normalize", "crossProduct", "columnFromMatrix", "rowFromMatrix", "negate", "floor", "ceil", "round",
+         "truncate", "min", "max", "average", "power", "modulo", "clampRange", "length", "lessThan", "greaterThan", "and", "or", "not",
+         "translationFromMatrix", "determinant", "multiplyPointByMatrix", "multiplyVectorByMatrix", "network")
 
 
 def new(maker):

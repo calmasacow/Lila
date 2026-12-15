@@ -777,6 +777,50 @@ void rowFromMatrix(MathNode& n)
     n.out("outputW", r.w);
 }
 
+void negateNode(MathNode& n) { n.out("output", -n.f("input")); }
+void powerNode(MathNode& n) { n.out("output", std::pow(n.f("input"), n.f("exponent"))); }
+void floorNode(MathNode& n) { n.out("output", std::floor(n.f("input"))); }
+void ceilNode(MathNode& n) { n.out("output", std::ceil(n.f("input"))); }
+void roundNode(MathNode& n) { n.out("output", std::round(n.f("input"))); }
+void truncateNode(MathNode& n) { n.out("output", std::trunc(n.f("input"))); }
+void clampRangeNode(MathNode& n) { n.out("output", std::clamp(n.f("input"), std::min(n.f("minimum"), n.f("maximum")), std::max(n.f("minimum"), n.f("maximum")))); }
+void mayaLerp(MathNode& n) { n.out("output", n.f("input1") + (n.f("input2") - n.f("input1")) * n.f("weight")); }
+void lengthNode(MathNode& n) { n.out("output", glm::length(n.v("input"))); }
+void lessThanNode(MathNode& n) { n.out("output", n.f("input1") < n.f("input2")); }
+void greaterThanNode(MathNode& n) { n.out("output", n.f("input1") > n.f("input2")); }
+void andNode(MathNode& n) { n.out("output", n.b("input1") && n.b("input2")); }
+void orNode(MathNode& n) { n.out("output", n.b("input1") || n.b("input2")); }
+void notNode(MathNode& n) { n.out("output", !n.b("input")); }
+void translationFromMatrix(MathNode& n) { n.out("output", glm::dvec3(n.m("input")[3])); }
+void determinantNode(MathNode& n) { n.out("output", glm::determinant(n.m("input"))); }
+void multiplyPointByMatrix(MathNode& n) { n.out("output", glm::dvec3(n.m("matrix") * glm::dvec4(n.v("input"), 1.0))); }
+void multiplyVectorByMatrix(MathNode& n) { n.out("output", glm::dvec3(n.m("matrix") * glm::dvec4(n.v("input"), 0.0))); }
+
+/** Maya's modulo: the remainder with the sign of the modulus, 0 for a modulus of 0. */
+void moduloNode(MathNode& n)
+{
+    const double m = n.f("modulus");
+    n.out("output", m == 0.0 ? 0.0 : n.f("input") - m * std::floor(n.f("input") / m));
+}
+
+/** min, max and average of the input array; 0 with none. */
+template <int Kind> void foldNode(MathNode& n)
+{
+    const auto in = scalars(n, "input");
+    double o = in.empty() ? 0.0 : in.front().second;
+    if constexpr (Kind == 2)
+    {
+        o = 0.0;
+        for (const auto& [k, v] : in)
+            o += v;
+        o = in.empty() ? 0.0 : o / double(in.size());
+    }
+    else
+        for (const auto& [k, v] : in)
+            o = Kind == 0 ? std::min(o, v) : std::max(o, v);
+    n.out("output", o);
+}
+
 // ------------------------------------------------------------------------------------------------ registration
 
 struct Spec
@@ -1127,5 +1171,61 @@ void registerTypes()
     };
     fromMatrix("columnFromMatrix", "Maya's columnFromMatrix: one column of matrix as Maya prints it.", columnFromMatrix);
     fromMatrix("rowFromMatrix", "Maya's rowFromMatrix: one row of matrix as Maya prints it (row 3 is the translation).", rowFromMatrix);
+    const auto unary = [&](const char* name, const char* doc, ComputeFn fn) {
+        registerSpec({name, "math-function", doc, {scalar("input", "i", 0.0, "The value."), output(scalar("output", "o", 0.0, "The result."))}, fn});
+    };
+    unary("negate", "Maya's negate: input with its sign flipped.", negateNode);
+    unary("floor", "Maya's floor: input rounded down.", floorNode);
+    unary("ceil", "Maya's ceil: input rounded up.", ceilNode);
+    unary("round", "Maya's round: input rounded to the nearest whole number, halves away from 0.", roundNode);
+    unary("truncate", "Maya's truncate: input with its fraction dropped.", truncateNode);
+    const auto fold = [&](const char* name, const char* doc, ComputeFn fn) {
+        registerSpec({name, "math-function", doc, {array(scalar("input", "i", 0.0, "Values.")), output(scalar("output", "o", 0.0, "The result."))}, fn});
+    };
+    fold("min", "Maya's min: the smallest input; 0 with none.", foldNode<0>);
+    fold("max", "Maya's max: the largest input; 0 with none.", foldNode<1>);
+    fold("average", "Maya's average: the mean of the inputs; 0 with none.", foldNode<2>);
+    registerSpec({"power", "math-function", "Maya's power: input raised to exponent.",
+                  {scalar("input", "i", 0.0, "The base."), scalar("exponent", "exp", 1.0, "The exponent."), output(scalar("output", "o", 0.0, "The result."))},
+                  powerNode});
+    registerSpec({"modulo", "math-function", "Maya's modulo: the remainder of input over modulus, with the modulus's sign.",
+                  {scalar("input", "i", 0.0, "The value."), scalar("modulus", "m", 1.0, "The modulus."), output(scalar("output", "o", 0.0, "The remainder."))},
+                  moduloNode});
+    registerSpec({"clampRange", "arrows-minimize", "Maya's clampRange: input kept between minimum and maximum.",
+                  {scalar("input", "i", 0.0, "The value."), scalar("minimum", "min", 0.0, "Lower limit."), scalar("maximum", "max", 1.0, "Upper limit."),
+                   output(scalar("output", "o", 0.0, "The clamped value."))},
+                  clampRangeNode});
+    registerSpec({"mayaLerp", "math-function", "Maya's lerp: input1 to input2 by weight.",
+                  {scalar("input1", "i1", 0.0, "Start."), scalar("input2", "i2", 1.0, "End."), scalar("weight", "w", 0.5, "How far, 0 to 1."),
+                   output(scalar("output", "o", 0.0, "The blend."))},
+                  mayaLerp});
+    registerSpec({"length", "arrow-up-right", "Maya's length: how long the input vector is.",
+                  {vec3("input", "i", glm::dvec3(0.0), "The vector."), output(scalar("output", "o", 0.0, "Its length."))}, lengthNode});
+    const auto compare = [&](const char* name, const char* doc, ComputeFn fn) {
+        registerSpec({name, "arrows-split", doc,
+                      {scalar("input1", "i1", 0.0, "Left side."), scalar("input2", "i2", 0.0, "Right side."), output(boolean("output", "o", false, "The answer."))}, fn});
+    };
+    compare("lessThan", "Maya's lessThan: whether input1 is below input2.", lessThanNode);
+    compare("greaterThan", "Maya's greaterThan: whether input1 is above input2.", greaterThanNode);
+    const auto logic = [&](const char* name, const char* doc, ComputeFn fn) {
+        registerSpec({name, "arrows-split", doc,
+                      {boolean("input1", "i1", false, "First."), boolean("input2", "i2", false, "Second."), output(boolean("output", "o", false, "The answer."))}, fn});
+    };
+    logic("and", "Maya's and: whether both inputs are on.", andNode);
+    logic("or", "Maya's or: whether either input is on.", orNode);
+    registerSpec({"not", "arrows-split", "Maya's not: the input turned around.",
+                  {boolean("input", "i", false, "The value."), output(boolean("output", "o", true, "Its opposite."))}, notNode});
+    registerSpec({"translationFromMatrix", "table", "Maya's translationFromMatrix: the translation a matrix holds.",
+                  {matrix("input", "i", "The matrix.", kIn), output(vec3("output", "o", glm::dvec3(0.0), "Its translation."))}, translationFromMatrix});
+    registerSpec({"determinant", "table", "Maya's determinant: the determinant of a matrix.",
+                  {matrix("input", "i", "The matrix.", kIn), output(scalar("output", "o", 1.0, "Its determinant."))}, determinantNode});
+    const auto byMatrix = [&](const char* name, const char* doc, ComputeFn fn) {
+        registerSpec({name, "table", doc,
+                      {vec3("input", "i", glm::dvec3(0.0), "The point or vector."), matrix("matrix", "m", "The matrix.", kIn),
+                       output(vec3("output", "o", glm::dvec3(0.0), "The result."))},
+                      fn});
+    };
+    byMatrix("multiplyPointByMatrix", "Maya's multiplyPointByMatrix: a point moved by a matrix, translation included.", multiplyPointByMatrix);
+    byMatrix("multiplyVectorByMatrix", "Maya's multiplyVectorByMatrix: a direction turned by a matrix, translation left out.", multiplyVectorByMatrix);
 }
 } // namespace lila::scene::mathnodes
