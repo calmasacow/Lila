@@ -40,6 +40,7 @@
 #include "ui/CommandPreview.h"
 #include "ui/HeightfieldDisplay.h"
 #include "ui/AgentCapture.h"
+#include "ui/AgentVariants.h"
 #include "ui/RenderOutput.h"
 #include "ui/ArrayHandles.h"
 #include "ui/DocsUi.h"
@@ -258,6 +259,7 @@ void registerBatchCommands()
     capture::registerCommands();
     // lilabatch --mcp serves the image tools too, so a headless agent can look at its work.
     capture::registerMcpTools();
+    variants::registerMcpTools();
     heightfieldDisplay::registerCommands();
     renderOutput::registerCommands();
     materialThumbs::registerCommands();
@@ -314,6 +316,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     render::setLiveMapsAsync(true);
     registerUiTools();
     capture::registerMcpTools();
+    variants::registerMcpTools();
     registerBakerMcpTools();
     registerTexturePipelineMcpTools();
     agentSetup::registerActions();

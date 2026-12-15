@@ -286,6 +286,20 @@ TEST_CASE("mcp: execute_python reports scene changes and rolls back a failed scr
     CHECK(fields.size() == 2);
     CHECK(fields["faces"] == 6);
 
+    // Variants run in windowless copies; the scene here stays as it was until one is applied.
+    json tried = tool("try_variants", {{"code", "ops.setAttr('Inside.scale', params['s'], 1, 1)"},
+                                       {"params", {{{"s", 2}}, {{"s", 3}}}},
+                                       {"measure", "ops.getAttr('Inside.scale')[0]"},
+                                       {"size", 64}});
+    REQUIRE(tried["isError"] == false);
+    CHECK(tried["content"][0]["type"] == "image");
+    const std::string lines = tried["content"][1]["text"];
+    CHECK(lines.find("0: params {\"s\":2}: ran, measure 2.0") != std::string::npos);
+    CHECK(lines.find("1: params {\"s\":3}: ran, measure 3.0") != std::string::npos);
+    CHECK(tried["structuredContent"]["variants"].size() == 2);
+    CHECK(ops::execute("getAttr", {{"args", {"Inside.scaleX"}}}).get<double>() == doctest::Approx(1.0));
+    py("apply_variant(1)", {});
+    CHECK(ops::execute("getAttr", {{"args", {"Inside.scaleX"}}}).get<double>() == doctest::Approx(3.0));
     python::shutdown();
 }
 
