@@ -1898,6 +1898,7 @@ void registerBuiltins()
     registerWorldAttrs("distanceMeasure", {.matrices = {"startMatrix", "endMatrix"}});
     registerWorldAttrs("angleMeasure", {.matrices = {"point1Matrix", "vertexMatrix", "point2Matrix"}});
     registerWorldAttrs("radiusMeasure", {.matrices = {"meshMatrix"}, .pointLists = {"points"}});
+    registerWorldAttrs("annotation", {.matrices = {"targetMatrix"}});
 }
 
 glm::dvec3 displayOrigin()
