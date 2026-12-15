@@ -269,10 +269,8 @@ Counts countsOf(const scene::MeshPtr& m)
     Counts c;
     if (!m)
         return c;
-    for (geo::Index p = 0; p < m->pointCapacity(); ++p)
-        c.points += m->pointValid(p);
-    for (geo::Index f = 0; f < m->faceCapacity(); ++f)
-        c.faces += m->faceValid(f);
+    c.points = int(m->numPoints());
+    c.faces = int(m->numFaces());
     return c;
 }
 
