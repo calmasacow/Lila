@@ -476,7 +476,7 @@ bool hdrShiftClick(QToolButton* b, const std::string& action)
     }
     if (action == "view.drone")
     {
-        // Speed and smoothing, set before or between flights; while flying, R and right drag + wheel change the speed.
+        // Speed and keys, set before or between flights; while flying, R and right drag + wheel change the speed.
         auto* menu = new QMenu(b);
         menu->setAttribute(Qt::WA_DeleteOnClose);
         auto* tabs = new DroneTabRing(menu);
@@ -518,6 +518,17 @@ bool hdrShiftClick(QToolButton* b, const std::string& action)
                   {"1 m/s: walking through a room", "10 m/s: across a building or street", "100 m/s: across a town or terrain",
                    "1000 m/s: across a region"},
                   "Flying speed. R and right drag + wheel change it while flying.", [](double v) { drone::setSpeed(v * 100.0); });
+        {
+            QWidget* holder = nullptr;
+            QHBoxLayout* row = hdrRow(menu, "Keys", &holder);
+            auto* strip = new controls::Segmented(holder);
+            strip->add("Edit", QString(), "As in Unreal: click selects, W/E/R pick the transform tools, right drag + WASD flies", 1);
+            strip->add("Fly", QString(), "WASD flies without a mouse button. Nothing in the scene can be edited.", 0);
+            strip->setCurrent(drone::editKeys() ? 1 : 0);
+            QObject::connect(strip, &controls::Segmented::picked, strip, [](int id) { drone::setEditKeys(id == 1); });
+            row->addWidget(strip);
+            row->addStretch();
+        }
         // Camera smoothing is off for now (see cameraSmoothing in ViewportWidget.cpp).
         // namespace vd = viewportDisplay;
         // const std::vector<std::pair<QString, double>> amounts = {{"Off", 0.0}, {"Light", 0.4}, {"Medium", 0.7}, {"Strong", 1.0}};
