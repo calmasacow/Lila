@@ -807,7 +807,7 @@ void registerCommands()
                "them: paint the key areas, then relax the rest into place. Locked joints keep their weights.",
         .positionalDoc = "mesh",
         .flags = {
-            {"iterations", "i", T::Int, 30, "Passes. More spreads further.", {}, {}, 1.0, 1000.0},
+            {"iterations", "i", T::Int, 1, "Passes. More spreads further.", {}, {}, 1.0, 1000.0},
             {"strength", "st", T::Float, 1.0, "How far each pass moves toward the neighbours.", {}, {}, 0.0, 1.0},
             {"keepAuthored", "ka", T::Bool, true, "Hold vertices with no automatic weights still."},
             {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."},
@@ -835,7 +835,7 @@ void registerCommands()
                     fixed[p] = !t.pointAutomatic(p);
             }
             const WeightTable before = t;
-            skin::relaxPoints(*rest, t, pts, edit.locked(), edit.maxInfluences(), a.get<int>("iterations", 30), fixed.empty() ? nullptr : &fixed);
+            skin::relaxPoints(*rest, t, pts, edit.locked(), edit.maxInfluences(), a.get<int>("iterations", 1), fixed.empty() ? nullptr : &fixed);
             const size_t changed = t.changedPoints(before);
             edit.commit();
             skin::reportAutomatic(g);

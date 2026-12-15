@@ -29,12 +29,14 @@
 #include "ui/Icons.h"
 #include "ui/Panels.h"
 #include "ui/SkinToolkit.h"
+#include "ui/SpinScrub.h"
 #include "ui/Theme.h"
 #include "ui/Tools.h"
 #include "ui/UiCommon.h"
 #include "ui/ViewportDisplay.h"
 #include "ui/ViewportHooks.h"
 #include "ui/ViewportTool.h"
+#include "ui/ViewportToast.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -89,6 +91,9 @@ const char* kBrushNames[] = {"Add", "Replace", "Scale", "Relax", "Settle"};
 
 constexpr const char* kWeightPaintPrefix = "/weightPaint";
 constexpr const char* kShowAutomaticPref = "/rig/weightPaintShowAutomatic";
+constexpr const char* kWirePref = "/rig/weightPaintWire";
+constexpr const char* kWireOpacityPref = "/rig/weightPaintWireOpacity";
+constexpr double kDefaultWireOpacity = 0.15;
 
 struct WeightPaintSettings
 {
@@ -131,6 +136,10 @@ bool strict() { return skinpaint::strictDefault(); }
 void setStrict(bool on) { PrefStore::get().set("general", skinpaint::kStrictPref, on); }
 bool showAutomatic() { return PrefStore::get().value<bool>("general", kShowAutomaticPref, true); }
 void setShowAutomatic(bool on) { PrefStore::get().set("general", kShowAutomaticPref, on); }
+bool wireShown() { return PrefStore::get().value<bool>("general", kWirePref, true); }
+void setWireShown(bool on) { PrefStore::get().set("general", kWirePref, on); }
+double wireOpacity() { return PrefStore::get().value<double>("general", kWireOpacityPref, kDefaultWireOpacity); }
+void setWireOpacity(double a) { PrefStore::get().set("general", kWireOpacityPref, a); }
 
 scene::skin::PaintMode paintMode(Brush b)
 {
@@ -271,6 +280,7 @@ public:
             weightPaintSettings().value = float(x);
             changed();
         });
+        setSpinDefault(mValue, 1.0);
         form->addRow("Value", mValue);
         mStrength = new controls::SliderField(brushBox);
         mStrength->setRange(0.0, 1.0);
@@ -281,6 +291,7 @@ public:
             weightPaintSettings().stroke.strength = x;
             changed();
         });
+        setSpinDefault(mStrength, 1.0);
         form->addRow("Strength", mStrength);
         mRadius = controls::valueField(2, 2000, 0, "px", brushBox);
         mRadius->setToolTip("Radius: brush size on screen  (B drag, [ ])");
@@ -288,6 +299,7 @@ public:
             weightPaintSettings().stroke.radius = x;
             changed();
         });
+        setSpinDefault(mRadius, 40.0);
         form->addRow("Radius", mRadius);
         brushCol->addLayout(form);
         mStrokeOptions = new brush::ui::StrokeOptions(brushBox, []() -> brush::BrushSettings& { return weightPaintSettings().stroke; }, [] { changed(); });
@@ -336,6 +348,30 @@ public:
             viewportTools::requestRedraw();
         });
         opt->addWidget(mShowAutomatic);
+        auto* wireRow = new QHBoxLayout;
+        mWire = new QCheckBox("Wireframe", optBox);
+        mWire->setToolTip("Wireframe: draw the mesh wire over the weights  (tap Shift+F)");
+        setCheckDefault(mWire, true);
+        connect(mWire, &QCheckBox::toggled, this, [this](bool on) {
+            mWireOpacity->setEnabled(on);
+            if (on == wireShown())
+                return;
+            setWireShown(on);
+            viewportTools::requestFrame();
+        });
+        wireRow->addWidget(mWire);
+        mWireOpacity = new controls::SliderField(optBox);
+        mWireOpacity->setRange(0.0, 1.0);
+        mWireOpacity->setSingleStep(0.05);
+        mWireOpacity->setDecimals(2);
+        mWireOpacity->setToolTip("Wireframe opacity");
+        setSpinDefault(mWireOpacity, kDefaultWireOpacity);
+        connect(mWireOpacity, &QDoubleSpinBox::valueChanged, this, [](double x) {
+            setWireOpacity(x);
+            viewportTools::requestFrame();
+        });
+        wireRow->addWidget(mWireOpacity, 1);
+        opt->addLayout(wireRow);
         auto* actionsRow = new QHBoxLayout;
         auto* flood = controls::push("rig.floodWeights", optBox, "Flood");
         actionsRow->addWidget(flood);
@@ -424,7 +460,7 @@ public:
         const PaletteState st = paletteState();
         mTarget->setText(st.target);
         {
-            QSignalBlocker b1(mValue), b2(mStrength), b3(mRadius), b4(mMirror), b5(mStrict), b6(mShowAutomatic);
+            QSignalBlocker b1(mValue), b2(mStrength), b3(mRadius), b4(mMirror), b5(mStrict), b6(mShowAutomatic), b7(mWire), b8(mWireOpacity);
             mBrush->setCurrent(int(s.brush));
             mValue->setValue(s.value);
             mStrength->setValue(s.stroke.strength);
@@ -434,6 +470,9 @@ public:
             mAxis->setEnabled(s.stroke.mirror);
             mStrict->setChecked(strict());
             mShowAutomatic->setChecked(showAutomatic());
+            mWire->setChecked(wireShown());
+            mWireOpacity->setValue(wireOpacity());
+            mWireOpacity->setEnabled(wireShown());
             mPaintOn->setCurrent(s.paintMask ? 1 : 0);
             mPaintOn->setEnabled(st.layers && st.layers->active > 0);
             if (mStrokeOptions)
@@ -702,9 +741,9 @@ private:
     QToolButton* mUnderBrush = nullptr;
     QTreeWidget* mTree = nullptr;
     controls::Segmented *mBrush = nullptr, *mAxis = nullptr, *mPaintOn = nullptr;
-    controls::SliderField *mValue = nullptr, *mStrength = nullptr, *mOpacity = nullptr;
+    controls::SliderField *mValue = nullptr, *mStrength = nullptr, *mOpacity = nullptr, *mWireOpacity = nullptr;
     QDoubleSpinBox* mRadius = nullptr;
-    QCheckBox *mStrict = nullptr, *mMirror = nullptr, *mShowAutomatic = nullptr;
+    QCheckBox *mStrict = nullptr, *mMirror = nullptr, *mShowAutomatic = nullptr, *mWire = nullptr;
     QListWidget* mLayers = nullptr;
     QWidget* mProxyRow = nullptr;
     QLabel* mProxyLabel = nullptr;
@@ -747,6 +786,11 @@ public:
     {
         gWeightTool = this;
         mAlive = std::make_shared<bool>(true);
+        // A tapped Shift+F toggles the wire, as in Sculpt and Texture Paint.
+        mControls.setStrengthTap([] {
+            actions::run(nlohmann::json("rig.weightPaintWire"));
+            viewportToast::showActive(wireShown() ? "Wireframe on" : "Wireframe off", 1000);
+        });
         mControls.activate();
         showWeightPalette();
         std::weak_ptr<bool> alive = mAlive;
@@ -852,6 +896,7 @@ public:
         }
         ensureBvh();
         addWeightTriangles(s);
+        applyWire(s);
         addPointDots(s);
 
         const WeightPaintSettings& ws = weightPaintSettings();
@@ -1582,6 +1627,27 @@ private:
     }
 
     /** The painted influence over the skinned surface through the weight colour ramp, maps and masks in gray. */
+    /** The painted mesh's wire: the Wireframe option and its opacity in place of the selection wire. A wireframe view keeps its own. */
+    void applyWire(render::FrameState& s) const
+    {
+        constexpr uint32_t kWireFlags = render::DrawWire | render::DrawSelected | render::DrawSelectedOther | render::DrawPreselect | render::DrawUnderSelected;
+        // The wire blends in linear light: the slider is opacity as seen, so it goes through the display gamma.
+        const float opacity = wireShown() ? std::pow(float(wireOpacity()), 2.2f) : 0.0f;
+        for (size_t i = 0; i < s.meshes.size(); ++i)
+        {
+            const render::MeshDraw& d = s.meshes[i];
+            if (d.node != uint64_t(mMesh) || !(d.flags & render::DrawShaded))
+                continue;
+            render::MeshDraw& e = s.meshes.edit()[i];
+            e.flags &= ~kWireFlags;
+            if (opacity > 0.0f)
+            {
+                e.flags |= render::DrawWire;
+                e.wireColor = glm::vec4(glm::vec3(s.wireSelected), opacity);
+            }
+        }
+    }
+
     void addWeightTriangles(render::FrameState& s)
     {
         LILA_ZONE();
@@ -1815,6 +1881,19 @@ void registerWeightPaint()
     auto add = [](const char* id, const char* label, std::function<void()> fn, const char* python, const char* doc) {
         actions::add({.id = id, .label = label, .category = "Rig", .run = std::move(fn), .doc = doc, .python = python});
     };
+    actions::add({.id = "rig.weightPaintWire",
+                  .label = "Weight Paint Wireframe",
+                  .category = "Rig",
+                  .run =
+                      [] {
+                          setWireShown(!wireShown());
+                          syncPalette();
+                          viewportTools::requestFrame();
+                      },
+                  .doc = "Draws the mesh wire over the weights while painting, at the opacity set in the Skin toolkit. Tap Shift+F while painting.",
+                  .checked = [] { return wireShown(); },
+                  .icon = "grid-pattern",
+                  .keywords = {"wireframe", "edges", "weights"}});
     add("rig.floodWeights", "Flood Weights", [] {
         if (gWeightTool)
             gWeightTool->flood();
