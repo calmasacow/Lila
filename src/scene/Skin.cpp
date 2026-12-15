@@ -72,18 +72,27 @@ DataPtr SkinWeights::fromJson(const json& j)
 
 WeightTable WeightTable::from(const SkinWeights* w, size_t pointCount)
 {
+    LILA_ZONE();
+
     WeightTable t;
     t.points.resize(pointCount);
     if (!w)
         return t;
     const bool flags = w->automatic.size() == w->weights.size() && !w->automatic.empty();
-    for (size_t p = 0; p < std::min<size_t>(pointCount, w->pointCount()); ++p)
-        for (uint32_t k = w->offsets[p]; k < w->offsets[p + 1]; ++k)
+    if (flags)
+        t.automatic.resize(pointCount);
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, std::min<size_t>(pointCount, w->pointCount()), 1024), [&](const tbb::blocked_range<size_t>& r) {
+        for (size_t p = r.begin(); p != r.end(); ++p)
         {
-            t.points[p].push_back({w->influences[k], w->weights[k]});
-            if (flags && w->automatic[k])
-                t.markAutomatic(p, w->influences[k]);
+            t.points[p].reserve(w->offsets[p + 1] - w->offsets[p]);
+            for (uint32_t k = w->offsets[p]; k < w->offsets[p + 1]; ++k)
+            {
+                t.points[p].push_back({w->influences[k], w->weights[k]});
+                if (flags && w->automatic[k] && !t.isAutomatic(p, w->influences[k]))
+                    t.automatic[p].push_back(w->influences[k]);
+            }
         }
+    });
     return t;
 }
 
@@ -107,6 +116,60 @@ std::shared_ptr<const SkinWeights> WeightTable::pack() const
         w->offsets.push_back(uint32_t(w->influences.size()));
     }
     if (anyAutomatic)
+        w->automatic = std::move(flags);
+    return w;
+}
+
+std::shared_ptr<const SkinWeights> WeightTable::repack(const SkinWeights& prev, std::vector<uint32_t> dirty) const
+{
+    LILA_ZONE();
+
+    if (prev.pointCount() != points.size() || prev.influences.size() != prev.weights.size() ||
+        (!prev.automatic.empty() && prev.automatic.size() != prev.weights.size()))
+        return pack();
+    std::sort(dirty.begin(), dirty.end());
+    dirty.erase(std::unique(dirty.begin(), dirty.end()), dirty.end());
+    while (!dirty.empty() && dirty.back() >= points.size())
+        dirty.pop_back();
+
+    auto w = std::make_shared<SkinWeights>();
+    const size_t extra = dirty.size() * 8;
+    w->offsets.resize(points.size() + 1);
+    w->influences.reserve(prev.influences.size() + extra);
+    w->weights.reserve(prev.weights.size() + extra);
+    std::vector<uint8_t> flags;
+    flags.reserve(prev.weights.size() + extra);
+    w->offsets[0] = 0;
+    auto copyRun = [&](uint32_t from, uint32_t to) {
+        if (from >= to)
+            return;
+        const uint32_t a = prev.offsets[from], b = prev.offsets[to];
+        const int64_t shift = int64_t(w->influences.size()) - int64_t(a);
+        w->influences.insert(w->influences.end(), prev.influences.begin() + a, prev.influences.begin() + b);
+        w->weights.insert(w->weights.end(), prev.weights.begin() + a, prev.weights.begin() + b);
+        if (prev.automatic.empty())
+            flags.resize(flags.size() + (b - a), 0);
+        else
+            flags.insert(flags.end(), prev.automatic.begin() + a, prev.automatic.begin() + b);
+        for (uint32_t p = from; p < to; ++p)
+            w->offsets[p + 1] = uint32_t(int64_t(prev.offsets[p + 1]) + shift);
+    };
+    uint32_t next = 0;
+    for (uint32_t d : dirty)
+    {
+        copyRun(next, d);
+        for (const Entry& e : points[d])
+            if (e.second > 0.0f)
+            {
+                w->influences.push_back(e.first);
+                w->weights.push_back(e.second);
+                flags.push_back(uint8_t(isAutomatic(d, e.first)));
+            }
+        w->offsets[d + 1] = uint32_t(w->influences.size());
+        next = d + 1;
+    }
+    copyRun(next, uint32_t(points.size()));
+    if (std::find(flags.begin(), flags.end(), uint8_t(1)) != flags.end())
         w->automatic = std::move(flags);
     return w;
 }

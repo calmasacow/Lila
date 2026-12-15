@@ -10,6 +10,7 @@
 #include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "geo/Bvh.h"
+#include "geo/RenderMesh.h"
 #include "geo/Symmetry.h"
 #include "ops/Command.h"
 #include "ops/Undo.h"
@@ -27,6 +28,7 @@
 #include "ui/Actions.h"
 #include "ui/Controls.h"
 #include "ui/Icons.h"
+#include "ui/MeshCache.h"
 #include "ui/Panels.h"
 #include "ui/SkinToolkit.h"
 #include "ui/SpinScrub.h"
@@ -133,6 +135,20 @@ WeightPaintSettings& weightPaintSettings()
 void saveWeightPaintSettings() { weightPaintSettings().stroke.savePrefs(kWeightPaintPrefix); }
 
 bool strict() { return skinpaint::strictDefault(); }
+
+/** The points of a that are not where b has them, give or take rounding (a hundredth of a micron). Same capacity. */
+std::vector<geo::Index> skinPointsMoved(const geo::Mesh& a, const geo::Mesh& b)
+{
+    std::vector<uint8_t> moved(a.pointCapacity(), 0);
+    tbb::parallel_for(geo::Index(0), a.pointCapacity(),
+                      [&](geo::Index p) { moved[p] = glm::any(glm::greaterThan(glm::abs(a.position(p) - b.position(p)), glm::dvec3(1e-6))); });
+    std::vector<geo::Index> out;
+    for (geo::Index p = 0; p < a.pointCapacity(); ++p)
+        if (moved[p])
+            out.push_back(p);
+    return out;
+}
+
 void setStrict(bool on) { PrefStore::get().set("general", skinpaint::kStrictPref, on); }
 bool showAutomatic() { return PrefStore::get().value<bool>("general", kShowAutomaticPref, true); }
 void setShowAutomatic(bool on) { PrefStore::get().set("general", kShowAutomaticPref, on); }
@@ -895,7 +911,8 @@ public:
             return;
         }
         ensureBvh();
-        addWeightTriangles(s);
+        if (!drawWeightMesh(s))
+            addWeightTriangles(s);
         applyWire(s);
         addPointDots(s);
 
@@ -1232,7 +1249,24 @@ private:
         mAutomaticCount = 0;
         if (mSkin == kNoNode || !scene::Graph::current().node(mSkin))
             return;
-        mAutomaticCount = scene::skin::table(scene::Graph::current(), mSkin).automaticPoints().size();
+        scene::Graph& g = scene::Graph::current();
+        const auto* w = dynamic_cast<const scene::SkinWeights*>(std::get<scene::DataPtr>(g.storedValue({mSkin, skinAttr(mSkin, &scene::skin::WeightHost::weights), -1})).get());
+        if (!w)
+        {
+            mAutomaticCount = scene::skin::table(g, mSkin).automaticPoints().size();
+            return;
+        }
+        if (w->automatic.size() != w->weights.size())
+            return;
+        const scene::MeshPtr rest = scene::skin::inputMesh(g, mSkin);
+        const uint32_t n = rest ? std::min<uint32_t>(w->pointCount(), rest->pointCapacity()) : w->pointCount();
+        for (uint32_t p = 0; p < n; ++p)
+            for (uint32_t k = w->offsets[p]; k < w->offsets[p + 1]; ++k)
+                if (w->automatic[k] && w->weights[k] > 0.0f)
+                {
+                    ++mAutomaticCount;
+                    break;
+                }
     }
 
     void ensureBvh()
@@ -1240,6 +1274,17 @@ private:
         scene::MeshPtr m = deformed();
         if (!m || m == mBvhMesh || mStroking)
             return;
+        // A new evaluation of the same surface (a committed stroke) keeps the tree: same points, or moved ones refit.
+        if (mBvhMesh && !mBvh.empty() && m->topologyId() == mBvhMesh->topologyId() && m->pointCapacity() == mBvhMesh->pointCapacity())
+        {
+            const std::vector<geo::Index> moved = skinPointsMoved(*m, *mBvhMesh);
+            if (moved.size() > size_t(m->pointCapacity()) / 4)
+                mBvh.refit(*m);
+            else if (!moved.empty())
+                mBvh.refitPoints(*m, moved);
+            mBvhMesh = m;
+            return;
+        }
         mBvhMesh = m;
         mBvh.build(*m);
     }
@@ -1427,6 +1472,9 @@ private:
             mEdit = std::make_unique<scene::skin::WeightEdit>(g, mSkin);
             mLive = scene::skin::table(g, mSkin);
             mLive.automatic.resize(mLive.points.size());
+            mPacked = std::dynamic_pointer_cast<const scene::SkinWeights>(mStart);
+            mDirty.clear();
+            mOverlayDirty.clear();
         }
         if (weightPaintSettings().stroke.mirror)
             buildSymmetry();
@@ -1480,11 +1528,17 @@ private:
             if (b == Brush::Relax || b == Brush::Settle)
             {
                 scene::deformWeights::smooth(surface, mMapWork, scaled);
+                if (maskMode())
+                    for (auto [p, f] : scaled)
+                        mOverlayDirty.push_back(p);
                 return;
             }
             for (auto [p, f] : scaled)
                 if (p < mMapWork.size())
                     scene::deformWeights::paint(mMapWork[p], paintMode(b), invert, s.value, f);
+            if (maskMode())
+                for (auto [p, f] : scaled)
+                    mOverlayDirty.push_back(p);
             return;
         }
         WeightTable& t = mEdit->table();
@@ -1503,7 +1557,11 @@ private:
         }
         }
         for (auto [p, f] : pts)
+        {
             mEdit->compositeInto(p, mLive);
+            mDirty.push_back(p);
+            mOverlayDirty.push_back(p);
+        }
     }
 
     /** The shared stroke's view of the skinned surface under a pixel, in the mesh's object space. */
@@ -1570,7 +1628,11 @@ private:
         else if (maskMode())
             skinpaint::setLayerMask(g, mSkin, mMaskLayer, mMapWork);
         else
-            g.setValue({mSkin, skinAttr(mSkin, &scene::skin::WeightHost::weights), -1}, scene::DataPtr(mLive.pack()));
+        {
+            mPacked = mPacked ? mLive.repack(*mPacked, std::move(mDirty)) : mLive.pack();
+            mDirty.clear();
+            g.setValue({mSkin, skinAttr(mSkin, &scene::skin::WeightHost::weights), -1}, scene::DataPtr(mPacked));
+        }
         u.setEnabled(was);
         viewportTools::requestFrame();
     }
@@ -1615,6 +1677,9 @@ private:
         mEdit.reset();
         mStart.reset();
         mLayersStart.reset();
+        mPacked.reset();
+        mDirty.clear();
+        mOverlayDirty.clear();
         if (mStrokeReport.refusedCount())
         {
             mFlash = mStrokeReport.refused;
@@ -1627,6 +1692,259 @@ private:
     }
 
     /** The painted influence over the skinned surface through the weight colour ramp, maps and masks in gray. */
+    void addWeightTriangles(render::FrameState& s)
+    {
+        LILA_ZONE();
+
+        scene::Graph& g = scene::Graph::current();
+        scene::MeshPtr m = deformed();
+        scene::DataPtr w = mapMode() ? mapKey() : std::get<scene::DataPtr>(g.storedValue({mSkin, skinAttr(mSkin, &scene::skin::WeightHost::weights), -1}));
+        scene::DataPtr layers = mapMode() ? nullptr : mapKey();
+        glm::dmat4 world = meshWorld();
+        const bool mask = maskMode();
+        const bool view = layers == mDrawnLayers && weightPaintSettings().influence == mDrawnInfluence && mask == mDrawnMask &&
+                          world == mDrawnWorld && glm::dvec3(s.eye) == mDrawnEye;
+        const bool same = view && m == mDrawnMesh && w == mDrawnWeights;
+        if (!same && m && mBvhMesh && m->pointCapacity() == mBvhMesh->pointCapacity())
+        {
+            const bool partial = view && mStroking && !mapMode() && !mask && mDrawnMesh && updateWeightTriangles(*m, w.get(), world, s.eye);
+            mDrawnMesh = m;
+            mDrawnWeights = w;
+            mDrawnLayers = layers;
+            mDrawnMask = mask;
+            mDrawnInfluence = weightPaintSettings().influence;
+            mDrawnWorld = world;
+            mDrawnEye = s.eye;
+            mOverlayDirty.clear();
+            if (!partial)
+            {
+                const auto* sw = dynamic_cast<const scene::SkinWeights*>(w.get());
+                const bool gray = mapMode() || mask || viewportDisplay::grayscaleWeights();
+                std::vector<glm::vec4> ramp(m->pointCapacity(), viewportDisplay::weightColor(0.0f, gray));
+                if (mapMode() || mask)
+                {
+                    std::vector<float> values;
+                    if (mStroking)
+                        values = mMapWork;
+                    else if (mapMode())
+                        values = scene::deformWeights::read(g, mMap);
+                    else if (auto l = scene::skin::layers(g, mSkin))
+                        values = l->layers[size_t(l->active)].mask;
+                    for (size_t p = 0; p < std::min(values.size(), ramp.size()); ++p)
+                        ramp[p] = viewportDisplay::weightColor(values[p], true);
+                }
+                else if (sw)
+                    tbb::parallel_for(uint32_t(0), std::min<uint32_t>(sw->pointCount(), uint32_t(ramp.size())),
+                                      [&](uint32_t p) { ramp[p] = skinRampColor(*sw, p, gray); });
+                const size_t count = mBvh.triangles().faces.size();
+                mTris.resize(count * 3);
+                const glm::dmat3 nrm = glm::transpose(glm::inverse(glm::dmat3(world)));
+                tbb::parallel_for(size_t(0), count, [&](size_t t) { writeWeightTriangle(t, *m, world, nrm, s.eye, [&](geo::Index p) { return ramp[p]; }); });
+            }
+            mAutomaticCloud.reset();
+        }
+        s.tris3d.insert(s.tris3d.end(), mTris.begin(), mTris.end());
+    }
+
+    /**
+     * Draws the weights as the mesh's own draw with the ramp in its vertex colours, lit by a little headlight: a copy of
+     * its vertices on the GPU where a dab rewrites only the vertices it changed. False when the mesh draws some other
+     * way (smooth preview, a deformer's map), for the triangle overlay to show them instead.
+     */
+    bool drawWeightMesh(render::FrameState& s)
+    {
+        LILA_ZONE();
+
+        if (mapMode())
+            return false;
+        scene::Graph& g = scene::Graph::current();
+        scene::Node* node = g.node(mMesh);
+        const scene::MeshPtr m = deformed();
+        const scene::MeshPtr shown = node ? node->as<scene::MeshPtr>(scene::MeshNode::kOutMesh) : nullptr;
+        if (!m || !shown || shown->pointCapacity() != m->pointCapacity())
+            return false;
+        // The vertex-to-point map is the layout's, the same for every evaluation of one topology.
+        if (!mWeightPick || mWeightTopology != m->topologyId())
+            mWeightPick = pickDataFor(shown);
+        const std::shared_ptr<const geo::RenderMesh> pick = mWeightPick;
+        if (!pick)
+            return false;
+        const size_t n = pick->vertexPoint.size();
+        auto vertexCount = [](const render::RenderMesh& r) { return r.dynamic ? r.dynamic->vertices.size() : r.vertices.size(); };
+        std::vector<size_t> draws;
+        for (size_t i = 0; i < s.meshes.size(); ++i)
+        {
+            const render::MeshDraw& d = s.meshes[i];
+            if (d.node == uint64_t(mMesh) && (d.flags & render::DrawShaded) && d.mesh && !d.mesh->shareVertices && !d.instances &&
+                (d.mesh == mWeightMesh || vertexCount(*d.mesh) == n))
+                draws.push_back(i);
+        }
+        if (draws.empty())
+            return false;
+        // This frame's draw can already be the weight mesh, when the viewport handed the last frame's draws over.
+        std::shared_ptr<const render::RenderMesh> source = s.meshes[draws.front()].mesh;
+        if (source == mWeightMesh)
+            source = mWeightSource;
+        if (!source || vertexCount(*source) != n)
+            return false;
+
+        const bool rebuilt = !mWeightMesh || mWeightTopology != m->topologyId() || mWeightMesh->dynamic->vertices.size() != n ||
+                             mWeightMesh->indices.size() != source->indices.size() ||
+                             glm::any(glm::lessThan(source->boundsMin, mWeightMesh->boundsMin)) ||
+                             glm::any(glm::greaterThan(source->boundsMax, mWeightMesh->boundsMax));
+        if (rebuilt)
+        {
+            auto mesh = std::make_shared<render::RenderMesh>();
+            mesh->dynamic = std::make_shared<render::DynamicVertices>();
+            mesh->indices = source->indices;
+            mesh->sections = source->sections;
+            mesh->edgePoints = source->edgePoints;
+            mesh->edgeIndices = source->edgeIndices;
+            mesh->edgeMask = source->edgeMask;
+            // Padded, so a dab moving points in a pose stays inside them.
+            const glm::vec3 pad = (source->boundsMax - source->boundsMin) * 0.05f;
+            mesh->boundsMin = source->boundsMin - pad;
+            mesh->boundsMax = source->boundsMax + pad;
+            mWeightMesh = std::move(mesh);
+            mWeightTopology = m->topologyId();
+            mWeightPointVertexOffsets.assign(size_t(m->pointCapacity()) + 1, 0);
+            for (geo::Index p : pick->vertexPoint)
+                if (p < m->pointCapacity())
+                    ++mWeightPointVertexOffsets[p + 1];
+            for (size_t p = 1; p < mWeightPointVertexOffsets.size(); ++p)
+                mWeightPointVertexOffsets[p] += mWeightPointVertexOffsets[p - 1];
+            mWeightPointVertices.resize(mWeightPointVertexOffsets.back());
+            std::vector<uint32_t> fill(mWeightPointVertexOffsets.begin(), mWeightPointVertexOffsets.end() - 1);
+            for (size_t v = 0; v < n; ++v)
+                if (const geo::Index p = pick->vertexPoint[v]; p < m->pointCapacity())
+                    mWeightPointVertices[fill[p]++] = uint32_t(v);
+        }
+
+        // The ramp per point: all of it when what it shows changed, else the points painted since the last frame.
+        const scene::DataPtr w = std::get<scene::DataPtr>(g.storedValue({mSkin, skinAttr(mSkin, &scene::skin::WeightHost::weights), -1}));
+        const scene::DataPtr layers = mapKey();
+        const bool mask = maskMode();
+        const bool gray = mask || viewportDisplay::grayscaleWeights();
+        const int64_t influence = weightPaintSettings().influence;
+        const bool rampAll = rebuilt || mRamp.size() != m->pointCapacity() || influence != mRampInfluence || gray != mRampGray ||
+                             mask != mRampMask || layers != mRampLayers || (!mStroking && w != mRampWeights);
+        const auto* sw = dynamic_cast<const scene::SkinWeights*>(w.get());
+        std::vector<float> stored;
+        if (mask && !mStroking)
+            if (auto l = scene::skin::layers(g, mSkin))
+                stored = l->layers[size_t(l->active)].mask;
+        const std::vector<float>& values = mStroking ? mMapWork : stored;
+        auto rampAt = [&](uint32_t p) {
+            if (mask)
+                return viewportDisplay::weightColor(p < values.size() ? values[p] : 0.0f, true);
+            return sw && p < sw->pointCount() ? skinRampColor(*sw, p, gray) : viewportDisplay::weightColor(0.0f, gray);
+        };
+        std::vector<uint32_t> recoloured;
+        if (rampAll)
+        {
+            mRamp.resize(m->pointCapacity());
+            tbb::parallel_for(uint32_t(0), uint32_t(mRamp.size()), [&](uint32_t p) { mRamp[p] = rampAt(p); });
+        }
+        else if (w != mRampWeights || mask)
+            for (uint32_t p : mOverlayDirty)
+                if (p < mRamp.size())
+                {
+                    mRamp[p] = rampAt(p);
+                    recoloured.push_back(p);
+                }
+        mRampWeights = w;
+        mRampLayers = layers;
+        mRampInfluence = influence;
+        mRampGray = gray;
+        mRampMask = mask;
+        mOverlayDirty.clear();
+
+        const glm::dmat4 world = s.meshes[draws.front()].world;
+        const glm::dmat3 nrm = glm::transpose(glm::inverse(glm::dmat3(world)));
+        const glm::dvec3 eye = s.eye;
+        auto colorAt = [&](size_t v, const render::MeshVertex& vert) {
+            const glm::dvec3 wp = glm::dvec3(world * glm::dvec4(glm::dvec3(vert.pos), 1.0));
+            const glm::dvec3 wn = nrm * glm::dvec3(vert.normal);
+            const glm::dvec3 toEye = eye - wp;
+            const double facing = glm::length(wn) > 1e-18 && glm::length(toEye) > 1e-18 ? std::abs(glm::dot(glm::normalize(wn), glm::normalize(toEye))) : 1.0;
+            // A little headlight shading so the form still reads through the ramp.
+            const glm::vec4 c = mRamp[pick->vertexPoint[v] < mRamp.size() ? pick->vertexPoint[v] : 0];
+            return render::HalfColor(glm::vec4(glm::vec3(c) * float(0.7 + 0.3 * facing), 1.0f));
+        };
+        const bool all = rebuilt || rampAll || world != mWeightWorld || eye != mWeightEye;
+        {
+            std::unique_lock<std::mutex> sourceLock;
+            if (source->dynamic)
+                sourceLock = std::unique_lock(source->dynamic->mutex);
+            const std::span<const render::MeshVertex> from = source->dynamic ? std::span<const render::MeshVertex>(source->dynamic->vertices)
+                                                                             : std::span<const render::MeshVertex>(source->vertices);
+            render::DynamicVertices& dv = *mWeightMesh->dynamic;
+            std::scoped_lock lock(dv.mutex);
+            if (all)
+            {
+                dv.vertices.resize(n);
+                tbb::parallel_for(size_t(0), n, [&](size_t v) {
+                    render::MeshVertex vert = from[v];
+                    vert.color = colorAt(v, vert);
+                    dv.vertices[v] = vert;
+                });
+                dv.markAllDirty();
+            }
+            else
+            {
+                if (++mWeightStamp == 0)
+                {
+                    std::fill(mWeightVertexStamp.begin(), mWeightVertexStamp.end(), 0);
+                    mWeightStamp = 1;
+                }
+                mWeightVertexStamp.resize(n, 0);
+                std::vector<uint32_t> redo;
+                auto add = [&](uint32_t v) {
+                    if (mWeightVertexStamp[v] != mWeightStamp)
+                    {
+                        mWeightVertexStamp[v] = mWeightStamp;
+                        redo.push_back(v);
+                    }
+                };
+                for (uint32_t p : recoloured)
+                    for (uint32_t k = mWeightPointVertexOffsets[p]; k < mWeightPointVertexOffsets[p + 1]; ++k)
+                        add(mWeightPointVertices[k]);
+                if (source != mWeightSource)
+                {
+                    // A new evaluation: the vertices it moved (a dab in a pose) take their new place and normal.
+                    std::vector<uint8_t> moved(n, 0);
+                    tbb::parallel_for(size_t(0), n, [&](size_t v) {
+                        moved[v] = from[v].pos != dv.vertices[v].pos || from[v].normal != dv.vertices[v].normal;
+                    });
+                    for (size_t v = 0; v < n; ++v)
+                        if (moved[v])
+                            add(uint32_t(v));
+                }
+                for (uint32_t v : redo)
+                {
+                    render::MeshVertex vert = from[v];
+                    vert.color = colorAt(v, vert);
+                    dv.write(v, vert);
+                }
+            }
+        }
+        mWeightSource = source;
+        mWeightWorld = world;
+        mWeightEye = eye;
+        mDrawnMesh = m;
+        mDrawnWeights.reset();
+        mTris.clear();
+        mTris.shrink_to_fit();
+        for (size_t i : draws)
+        {
+            render::MeshDraw& d = s.meshes.edit()[i];
+            d.mesh = mWeightMesh;
+            d.vertexColors = render::VertexColorMode::Unlit;
+            d.colorChannel = render::ColorChannel::Rgb;
+        }
+        return true;
+    }
+
     /** The painted mesh's wire: the Wireframe option and its opacity in place of the selection wire. A wireframe view keeps its own. */
     void applyWire(render::FrameState& s) const
     {
@@ -1648,72 +1966,93 @@ private:
         }
     }
 
-    void addWeightTriangles(render::FrameState& s)
+    glm::vec4 skinRampColor(const scene::SkinWeights& sw, uint32_t p, bool gray) const
+    {
+        for (uint32_t k = sw.offsets[p]; k < sw.offsets[p + 1]; ++k)
+            if (int64_t(sw.influences[k]) == weightPaintSettings().influence)
+                return viewportDisplay::weightColor(sw.weights[k], gray);
+        return viewportDisplay::weightColor(0.0f, gray);
+    }
+
+    /** One overlay triangle of mBvh's: its corners in world space, the ramp colour lit by a little headlight. */
+    template <class ColorOf>
+    void writeWeightTriangle(size_t t, const geo::Mesh& m, const glm::dmat4& world, const glm::dmat3& nrm, glm::dvec3 eye, ColorOf&& colorOf)
+    {
+        const auto& tris = mBvh.triangles();
+        glm::dvec3 pw[3];
+        geo::Index pid[3];
+        for (int k = 0; k < 3; ++k)
+        {
+            pid[k] = m.cornerPoint(tris.corners[t * 3 + k]);
+            pw[k] = glm::dvec3(world * glm::dvec4(m.position(pid[k]), 1.0));
+        }
+        glm::dvec3 n = nrm * glm::cross(pw[1] - pw[0], pw[2] - pw[0]);
+        glm::dvec3 toEye = eye - pw[0];
+        double facing = glm::length(n) > 1e-18 && glm::length(toEye) > 1e-18 ? std::abs(glm::dot(glm::normalize(n), glm::normalize(toEye))) : 1.0;
+        // A little headlight shading so the form still reads through the ramp.
+        float shade = float(0.7 + 0.3 * facing);
+        for (int k = 0; k < 3; ++k)
+            mTris[t * 3 + k] = {glm::vec3(pw[k]), glm::vec4(glm::vec3(colorOf(pid[k])) * shade, 1.0f)};
+    }
+
+    /**
+     * Rewrites only the triangles around the points painted or moved since the last draw. False when that is not
+     * worth it (or not possible), and the caller rebuilds them all.
+     */
+    bool updateWeightTriangles(const geo::Mesh& m, const scene::Data* w, const glm::dmat4& world, glm::dvec3 eye)
     {
         LILA_ZONE();
 
-        scene::Graph& g = scene::Graph::current();
-        scene::MeshPtr m = deformed();
-        scene::DataPtr w = mapMode() ? mapKey() : std::get<scene::DataPtr>(g.storedValue({mSkin, skinAttr(mSkin, &scene::skin::WeightHost::weights), -1}));
-        scene::DataPtr layers = mapMode() ? nullptr : mapKey();
-        glm::dmat4 world = meshWorld();
-        const bool mask = maskMode();
-        bool same = m == mDrawnMesh && w == mDrawnWeights && layers == mDrawnLayers && weightPaintSettings().influence == mDrawnInfluence &&
-                    mask == mDrawnMask && world == mDrawnWorld && glm::dvec3(s.eye) == mDrawnEye;
-        if (!same && m && mBvhMesh && m->pointCapacity() == mBvhMesh->pointCapacity())
+        const auto* sw = dynamic_cast<const scene::SkinWeights*>(w);
+        const auto& tris = mBvh.triangles();
+        const size_t count = tris.faces.size();
+        if (!sw || mTris.size() != count * 3 || m.topologyId() != mDrawnMesh->topologyId() || m.pointCapacity() != mDrawnMesh->pointCapacity())
+            return false;
+        if (mPointTrisTopology != m.topologyId() || mPointTriOffsets.size() != size_t(m.pointCapacity()) + 1)
         {
-            mDrawnMesh = m;
-            mDrawnWeights = w;
-            mDrawnLayers = layers;
-            mDrawnMask = mask;
-            mDrawnInfluence = weightPaintSettings().influence;
-            mDrawnWorld = world;
-            mDrawnEye = s.eye;
-            const auto* sw = dynamic_cast<const scene::SkinWeights*>(w.get());
-            const bool gray = mapMode() || mask || viewportDisplay::grayscaleWeights();
-            std::vector<glm::vec4> ramp(m->pointCapacity(), viewportDisplay::weightColor(0.0f, gray));
-            if (mapMode() || mask)
-            {
-                std::vector<float> values;
-                if (mStroking)
-                    values = mMapWork;
-                else if (mapMode())
-                    values = scene::deformWeights::read(g, mMap);
-                else if (auto l = scene::skin::layers(g, mSkin))
-                    values = l->layers[size_t(l->active)].mask;
-                for (size_t p = 0; p < std::min(values.size(), ramp.size()); ++p)
-                    ramp[p] = viewportDisplay::weightColor(values[p], true);
-            }
-            else if (sw)
-                for (uint32_t p = 0; p < std::min<uint32_t>(sw->pointCount(), uint32_t(ramp.size())); ++p)
-                    for (uint32_t k = sw->offsets[p]; k < sw->offsets[p + 1]; ++k)
-                        if (int64_t(sw->influences[k]) == weightPaintSettings().influence)
-                            ramp[p] = viewportDisplay::weightColor(sw->weights[k], gray);
-            const auto& tris = mBvh.triangles();
-            size_t count = tris.faces.size();
-            mTris.resize(count * 3);
-            glm::dmat3 nrm = glm::transpose(glm::inverse(glm::dmat3(world)));
-            tbb::parallel_for(size_t(0), count, [&](size_t t) {
-                glm::dvec3 pw[3];
-                geo::Index pid[3];
-                for (int k = 0; k < 3; ++k)
-                {
-                    pid[k] = m->cornerPoint(tris.corners[t * 3 + k]);
-                    pw[k] = glm::dvec3(world * glm::dvec4(m->position(pid[k]), 1.0));
-                }
-                glm::dvec3 n = nrm * glm::cross(pw[1] - pw[0], pw[2] - pw[0]);
-                glm::dvec3 toEye = glm::dvec3(s.eye) - pw[0];
-                double facing = glm::length(n) > 1e-18 && glm::length(toEye) > 1e-18
-                                    ? std::abs(glm::dot(glm::normalize(n), glm::normalize(toEye)))
-                                    : 1.0;
-                // A little headlight shading so the form still reads through the ramp.
-                float shade = float(0.7 + 0.3 * facing);
-                for (int k = 0; k < 3; ++k)
-                    mTris[t * 3 + k] = {glm::vec3(pw[k]), glm::vec4(glm::vec3(ramp[pid[k]]) * shade, 1.0f)};
-            });
-            mAutomaticCloud.reset();
+            mPointTriOffsets.assign(size_t(m.pointCapacity()) + 1, 0);
+            for (size_t c = 0; c < count * 3; ++c)
+                ++mPointTriOffsets[m.cornerPoint(tris.corners[c]) + 1];
+            for (size_t p = 1; p < mPointTriOffsets.size(); ++p)
+                mPointTriOffsets[p] += mPointTriOffsets[p - 1];
+            mPointTris.resize(count * 3);
+            std::vector<uint32_t> fill(mPointTriOffsets.begin(), mPointTriOffsets.end() - 1);
+            for (size_t c = 0; c < count * 3; ++c)
+                mPointTris[fill[m.cornerPoint(tris.corners[c])]++] = uint32_t(c / 3);
+            mPointTrisTopology = m.topologyId();
+            mTriStamp.assign(count, 0);
         }
-        s.tris3d.insert(s.tris3d.end(), mTris.begin(), mTris.end());
+        std::vector<uint32_t> points = mOverlayDirty;
+        if (&m != mDrawnMesh.get())
+        {
+            // Skinning moves only points whose weights changed, but other deformers may move more: find them.
+            std::vector<uint8_t> moved(m.pointCapacity(), 0);
+            tbb::parallel_for(geo::Index(0), m.pointCapacity(), [&](geo::Index p) { moved[p] = m.position(p) != mDrawnMesh->position(p); });
+            for (geo::Index p = 0; p < m.pointCapacity(); ++p)
+                if (moved[p])
+                    points.push_back(p);
+        }
+        if (points.size() > size_t(m.pointCapacity()) / 4)
+            return false;
+        if (++mStamp == 0)
+        {
+            std::fill(mTriStamp.begin(), mTriStamp.end(), 0);
+            mStamp = 1;
+        }
+        std::vector<uint32_t> touched;
+        for (uint32_t p : points)
+            if (p < m.pointCapacity())
+                for (uint32_t i = mPointTriOffsets[p]; i < mPointTriOffsets[p + 1]; ++i)
+                    if (uint32_t t = mPointTris[i]; mTriStamp[t] != mStamp)
+                    {
+                        mTriStamp[t] = mStamp;
+                        touched.push_back(t);
+                    }
+        const bool gray = viewportDisplay::grayscaleWeights();
+        const glm::dmat3 nrm = glm::transpose(glm::inverse(glm::dmat3(world)));
+        for (uint32_t t : touched)
+            writeWeightTriangle(t, m, world, nrm, eye, [&](geo::Index p) { return p < sw->pointCount() ? skinRampColor(*sw, p, gray) : viewportDisplay::weightColor(0.0f, gray); });
+        return true;
     }
 
     /** Dots on the automatic vertices (Show Automatic) and, briefly, on the ones the last stroke refused. */
@@ -1803,6 +2142,11 @@ private:
     scene::DataPtr mStart, mLayersStart;
     std::unique_ptr<scene::skin::WeightEdit> mEdit;
     WeightTable mLive;
+    /** What the graph holds of mLive, and the points changed since, so each dab packs only those. */
+    std::shared_ptr<const scene::SkinWeights> mPacked;
+    std::vector<uint32_t> mDirty;
+    /** Points the overlay has yet to recolour this stroke. */
+    std::vector<uint32_t> mOverlayDirty;
     skinpaint::PaintReport mStrokeReport;
     PaintOutcome mDabRefusal = PaintOutcome::Painted, mHoverRefusal = PaintOutcome::Painted;
     std::unordered_set<uint32_t> mUnderBrush;
@@ -1830,6 +2174,25 @@ private:
     glm::dmat4 mDrawnWorld{0.0};
     glm::dvec3 mDrawnEye{0.0};
     std::vector<render::LineVertex> mTris;
+    /** Per point, the overlay triangles using it (mBvh's), for recolouring a dab's points only. */
+    std::vector<uint32_t> mPointTriOffsets, mPointTris;
+    uint64_t mPointTrisTopology = 0;
+    std::vector<uint32_t> mTriStamp;
+    uint32_t mStamp = 0;
+
+    /** drawWeightMesh's copy of the mesh's draw, the draw it copies, and the ramp it shows per point. */
+    std::shared_ptr<render::RenderMesh> mWeightMesh;
+    std::shared_ptr<const render::RenderMesh> mWeightSource;
+    std::shared_ptr<const geo::RenderMesh> mWeightPick;
+    uint64_t mWeightTopology = 0;
+    std::vector<uint32_t> mWeightPointVertexOffsets, mWeightPointVertices, mWeightVertexStamp;
+    uint32_t mWeightStamp = 0;
+    glm::dmat4 mWeightWorld{0.0};
+    glm::dvec3 mWeightEye{0.0};
+    std::vector<glm::vec4> mRamp;
+    scene::DataPtr mRampWeights, mRampLayers;
+    int64_t mRampInfluence = -2;
+    bool mRampGray = false, mRampMask = false;
 };
 
 PaletteState paletteState() { return gWeightTool ? gWeightTool->state() : PaletteState{.target = "Select a skinned or deformed mesh"}; }

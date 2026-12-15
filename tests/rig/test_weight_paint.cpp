@@ -4,6 +4,7 @@
 #include "scene/Skin.h"
 
 #include <filesystem>
+#include <numeric>
 
 using namespace rigtest;
 using namespace lila::scene;
@@ -308,4 +309,44 @@ TEST_CASE("weight layers blend over the base by opacity and mask, save, load and
     run("removeSkinLayer", {{"args", {mesh}}, {"layer", "Fix"}});
     CHECK(run("skinLayers", {{"args", {mesh}}}).empty());
     CHECK(weightsAt(mesh, p).value("bone_c", 0.0) > base[size_t(p)]["weights"].value("bone_c", 0.0));
+}
+
+TEST_CASE("repacking a dab's points gives what packing the whole table does")
+{
+    WeightTable t;
+    t.points.resize(200);
+    for (size_t p = 0; p < t.points.size(); ++p)
+    {
+        t.points[p] = {{uint32_t(p % 5), 0.6f}, {uint32_t((p + 1) % 5), 0.4f}};
+        if (p % 3 == 0)
+            t.markAutomatic(p, uint32_t(p % 5));
+    }
+    auto packed = t.pack();
+    auto same = [](const SkinWeights& a, const SkinWeights& b) {
+        CHECK(a.offsets == b.offsets);
+        CHECK(a.influences == b.influences);
+        CHECK(a.weights == b.weights);
+        CHECK(a.automatic == b.automatic);
+    };
+    // A round trip through from() keeps every entry and flag.
+    same(*WeightTable::from(packed.get(), t.points.size()).pack(), *packed);
+
+    std::vector<uint32_t> dirty;
+    t.points[0] = {{2, 1.0f}};
+    t.markPointAuthored(0);
+    t.points[57] = {{0, 0.5f}, {1, 0.25f}, {4, 0.25f}};
+    t.markAutomatic(57, 4);
+    t.points[58].clear();
+    t.points[199][0].second = 0.0f;
+    dirty = {199, 57, 0, 58, 57};
+    same(*t.repack(*packed, dirty), *t.pack());
+
+    // Clearing the last automatic flag drops the flags array, as pack does.
+    for (size_t p = 0; p < t.points.size(); ++p)
+        t.markPointAuthored(p);
+    std::vector<uint32_t> all(t.points.size());
+    std::iota(all.begin(), all.end(), 0u);
+    auto unflagged = t.repack(*t.pack(), {3});
+    CHECK(unflagged->automatic.empty());
+    same(*t.repack(*packed, all), *t.pack());
 }

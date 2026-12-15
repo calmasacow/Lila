@@ -43,6 +43,11 @@ struct LILA_SCENE_API WeightTable
 
     static WeightTable from(const SkinWeights* w, size_t pointCount);
     std::shared_ptr<const SkinWeights> pack() const;
+    /**
+     * pack() for a table that matches prev everywhere but the dirty points (any order, repeats allowed): the clean
+     * points' entries are copied from prev in runs, so a brush dab on a dense mesh costs little more than a copy.
+     */
+    std::shared_ptr<const SkinWeights> repack(const SkinWeights& prev, std::vector<uint32_t> dirty) const;
 
     float get(size_t p, uint32_t influence) const;
     void set(size_t p, uint32_t influence, float w);
