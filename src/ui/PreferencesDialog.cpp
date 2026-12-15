@@ -16,6 +16,7 @@
 #include "scene/Anim.h"
 #include "scene/Ghosts.h"
 #include "scene/Naming.h"
+#include "scene/Skin.h"
 #include "scene/ComponentPick.h"
 #include "scene/Transform.h"
 #include "stream/ChangeStream.h"
@@ -38,6 +39,7 @@
 #include "ui/SoftSelectPanel.h"
 #include "ui/SpinScrub.h"
 #include "ui/TearOff.h"
+#include "ui/UnrealSendOptions.h"
 #include "ui/QuickMaskOverlay.h"
 #include "ui/TexturePicker.h"
 #include "ui/ThemeEditor.h"
@@ -1136,6 +1138,9 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         addRow(tools, "Falloff", new SoftSelectPanel, "/softSelect/falloff");
         numberField(tools, "Falloff display strength", viewportDisplay::kSoftSelectEmphasis, viewportDisplay::kSoftSelectEmphasisDefault, 0.0,
                1.0, 0.1, 2);
+        sectionHeader(tools, "Painting");
+        choiceField(tools, "Ctrl paints", scene::skin::kCtrlPaintPref, {{"0 (1 when Value is 0)", "zero"}, {"1 - Value (Maya)", "oneMinus"}}, "zero");
+        pageTip(tools, "What holding Ctrl paints in Paint Weights, groom maps and zone density.");
         sectionHeader(tools, "Manipulators");
         numberField(tools, "Size (px)", "/manipulator/size", 100.0, 30.0, 400.0, 5.0, 0);
         choiceField(tools, "Move space", "/manipulator/moveSpace", {{"World", "world"}, {"Object", "object"}, {"Parent", "parent"}, {"Component", "component"}, {"Normal", "normal"}}, "world");
@@ -1293,6 +1298,16 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         text(unreal, "Export cache folder", "/cacheDir", "");
         sectionHeader(unreal, "Projects");
         unrealProjects(unreal);
+        sectionHeader(unreal, "Send to Unreal");
+        text(unreal, "Static mesh folder", "/send/folder", link::kSendFolder);
+        text(unreal, "Skeletal mesh folder", "/send/skeletalFolder", link::kSendSkeletalFolder);
+        toggleField(unreal, "Separate meshes", "/send/separate", true);
+        pageTip(unreal, "A group goes as one static mesh per mesh under it. Off merges the group into one.");
+        toggleField(unreal, "Nanite", "/send/nanite", false);
+        choiceField(unreal, "Collision", "/send/collision", unrealSendOptions::collisionChoices(), "");
+        toggleField(unreal, "Import materials", "/send/importMaterials", true);
+        toggleField(unreal, "Ask before sending", "/send/ask", true);
+        pageTip(unreal, "Applies to objects sent for the first time. Sent objects keep their own settings.");
         sectionHeader(unreal, "Skeletal Meshes");
         choiceField(unreal, "Character faces", "/facing", {{"+X (as modelled)", "x"}, {"+Y (Epic mannequin)", "y"}}, "x");
     });

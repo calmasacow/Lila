@@ -33,6 +33,9 @@ constexpr int kPortSearchCount = 8;
 
 /** The PrefStore file the Unreal link settings live in. */
 inline constexpr const char* kUnrealPrefFile = "unreal";
+/** Where unrealSend puts new static and skeletal meshes unless the /send/folder and /send/skeletalFolder prefs say otherwise. */
+inline constexpr const char* kSendFolder = "/Game/Meshes";
+inline constexpr const char* kSendSkeletalFolder = "/Game/Characters";
 
 /** A running editor with LilaLink, found through its port file or by probing. */
 struct Instance

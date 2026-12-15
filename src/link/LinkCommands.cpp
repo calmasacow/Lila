@@ -1,5 +1,6 @@
 #include "ops/Command.h"
 #include "core/Log.h"
+#include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "core/Workspace.h"
 #include "link/Exporters.h"
@@ -15,8 +16,12 @@
 #include "core/Events.h"
 #include "scene/Graph.h"
 #include "scene/ObjectSets.h"
+#include "scene/Skin.h"
 #include "seq/MeshSequence.h"
 
+#include <algorithm>
+#include <cctype>
+#include <set>
 #include <stdexcept>
 
 namespace lila::link
@@ -150,6 +155,147 @@ json callAsData(const std::string& method, const json& params, int timeoutMs)
     if (!r.ok)
         return {{"ok", false}, {"error", r.error}, {"code", r.code}};
     return {{"ok", true}, {"result", r.result}};
+}
+
+/** The nearest mapped node at or above id, or kNoNode. */
+scene::NodeId mappedAncestor(scene::Graph& g, scene::NodeId id)
+{
+    for (; id != scene::kNoNode; id = g.parent(id))
+        if (scene::Node* n = g.node(id); n && !mappingOf(n->fullPath()).is_null())
+            return id;
+    return scene::kNoNode;
+}
+
+/** prefix + name, without doubling a prefix the name already has (SM_Crate stays SM_Crate). */
+std::string assetName(const std::string& prefix, const std::string& name)
+{
+    const bool has = name.size() > prefix.size() &&
+                     std::equal(prefix.begin(), prefix.end(), name.begin(), [](char a, char b) { return std::tolower(a) == std::tolower(b); });
+    return has ? name : prefix + name;
+}
+
+/** Content paths no mapping uses yet: a second Bolt in the folder becomes SM_Bolt_2. */
+class ContentPaths
+{
+public:
+    ContentPaths()
+    {
+        for (const json& m : mappings())
+            mTaken.insert(m.value("contentPath", std::string()));
+    }
+    std::string claim(const std::string& folder, const std::string& name)
+    {
+        std::string base = folder;
+        while (base.size() > 1 && base.back() == '/')
+            base.pop_back();
+        std::string path = base + "/" + name;
+        for (int i = 2; mTaken.contains(path); ++i)
+            path = base + "/" + name + "_" + std::to_string(i);
+        mTaken.insert(path);
+        return path;
+    }
+
+private:
+    std::set<std::string> mTaken;
+};
+
+template <typename T>
+T sendSetting(const Args& a, const char* flag, T fallback)
+{
+    return a.has(flag) ? a.get<T>(flag) : PrefStore::get().value<T>(kUnrealPrefFile, std::string("/send/") + flag, fallback);
+}
+
+/** unrealSend: maps what has no mapping yet under the send settings, then syncs every node given. */
+json sendNodes(const Args& a)
+{
+    scene::Graph& g = scene::Graph::current();
+    std::vector<std::string> given = a.objects();
+    if (given.empty())
+        for (scene::NodeId id : g.selection())
+            if (const scene::Node* n = g.node(id))
+                given.push_back(n->path());
+    if (given.empty())
+        throw CommandError("unrealSend: select the objects to send, or give them");
+
+    const std::string folder = sendSetting<std::string>(a, "folder", kSendFolder);
+    const std::string skeletalFolder = sendSetting<std::string>(a, "skeletalFolder", kSendSkeletalFolder);
+    const bool separate = sendSetting<bool>(a, "separate", true);
+    json options = optionFlags(a);
+    for (const char* flag : {"nanite", "importMaterials"})
+        if (!options.contains(flag))
+            if (json v = PrefStore::get().value(kUnrealPrefFile, std::string("/send/") + flag, json()); v.is_boolean())
+                options[flag] = v;
+    if (!options.contains("collision"))
+        if (std::string c = PrefStore::get().value<std::string>(kUnrealPrefFile, "/send/collision", ""); !c.empty())
+            options["collision"] = c;
+    options.erase("contentPath");
+    options.erase("kind");
+
+    ContentPaths paths;
+    json mapped = json::array();
+    std::vector<std::string> send;
+    std::set<scene::NodeId> seen;
+    auto map = [&](scene::Node& n, const std::string& kind, const std::string& contentPath, bool combine) {
+        json m = options;
+        m["node"] = n.fullPath();
+        m["kind"] = kind;
+        m["contentPath"] = contentPath;
+        if (kind == "static" && !m.contains("combineMeshes"))
+            m["combineMeshes"] = combine;
+        setMapping(m);
+        mapped.push_back({{"node", n.path()}, {"contentPath", contentPath}, {"kind", kind}});
+        send.push_back(n.path());
+    };
+    auto queue = [&](scene::NodeId id) {
+        if (seen.insert(id).second)
+            send.push_back(g.node(id)->path());
+    };
+
+    for (const std::string& path : given)
+    {
+        scene::Node* node = g.find(path);
+        if (!node)
+            throw CommandError("unrealSend: no node named '" + path + "'");
+        std::vector<scene::NodeId> meshes = seq::meshNodes(g, {node->id()});
+        if (meshes.empty())
+        {
+            log::warn("unrealSend: {} has no mesh under it, skipped (a skeleton goes with its skinned meshes)", path);
+            continue;
+        }
+        const bool skinned = std::ranges::any_of(meshes, [&g](scene::NodeId id) { return scene::skin::find(g, id) != scene::kNoNode; });
+        const scene::NodeId owner = mappedAncestor(g, node->id());
+        const json existing = owner == scene::kNoNode ? json() : mappingOf(g.node(owner)->fullPath());
+        // A static mapping of what is now skinned is made again, so it can go to a skeletal mesh asset.
+        if (owner != scene::kNoNode && !(skinned && existing.value("kind", "static") == "static"))
+        {
+            queue(owner);
+            continue;
+        }
+        if (skinned)
+        {
+            if (seen.insert(node->id()).second)
+                map(*node, "skeletal", paths.claim(skeletalFolder, assetName("SK_", node->name())), true);
+            continue;
+        }
+        if (!separate || meshes.size() == 1)
+        {
+            if (seen.insert(node->id()).second)
+                map(*node, "static", paths.claim(folder, assetName("SM_", node->name())), true);
+            continue;
+        }
+        for (scene::NodeId id : meshes)
+        {
+            if (const scene::NodeId inner = mappedAncestor(g, id); inner != scene::kNoNode)
+            {
+                queue(inner);
+                continue;
+            }
+            if (seen.insert(id).second)
+                map(*g.node(id), "static", paths.claim(folder, assetName("SM_", g.node(id)->name())), false);
+        }
+    }
+    const int queued = send.empty() ? 0 : syncMappings(true, send);
+    return {{"mapped", mapped}, {"queued", queued}};
 }
 } // namespace
 
@@ -421,6 +567,28 @@ void registerCommands()
                 log::warn("unrealSync: {}: {}", i["target"].get<std::string>(), i["message"].get<std::string>());
             return syncMappings(true, only, a.get<bool>("unrealCheck", true));
         },
+    });
+
+    std::vector<FlagDef> sendFlags = {
+        {"folder", "fo", T::String, nullptr, "Content folder for new static meshes (default the unreal pref /send/folder, /Game/Meshes)."},
+        {"skeletalFolder", "skf", T::String, nullptr,
+         "Content folder for new skeletal meshes (default the unreal pref /send/skeletalFolder, /Game/Characters)."},
+        {"separate", "sep", T::Bool, nullptr,
+         "A group goes as a static mesh per mesh under it; False merges it into one (default the unreal pref /send/separate, True)."},
+    };
+    for (FlagDef& f : importFlags())
+        if (f.name != "contentPath" && f.name != "kind")
+            sendFlags.push_back(std::move(f));
+    ops::registerCommand({
+        .name = "unrealSend",
+        .doc = "Send to Unreal: maps every given node (or the selection) that has no mapping yet, then exports and reimports them all. "
+               "New assets are named after their node with an SM_ or SK_ prefix in the send folders, and a name in use gets _2, _3... "
+               "Skinned meshes go as one skeletal mesh per node. Unset options read the unreal prefs under /send (folder, "
+               "skeletalFolder, separate, nanite, collision, importMaterials), which Send to Unreal Options edits. Mapped nodes keep "
+               "their mapping. Returns {mapped: [{node, contentPath, kind}], queued}.",
+        .positionalDoc = "nodes (default the selection)",
+        .flags = sendFlags,
+        .run = [](const Args& a) -> json { return sendNodes(a); },
     });
 
     ops::registerCommand({
