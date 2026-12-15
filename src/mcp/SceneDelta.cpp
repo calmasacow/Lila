@@ -71,7 +71,7 @@ std::string box(const geo::Mesh& m, const glm::dmat4& w)
 }
 
 /** "1240 faces (was 1180), 2 shells (was 1), OPEN 12 border edges": counts, with the old value where it moved. */
-std::string describe(const Health& now, const Health* was)
+std::string describeHealth(const Health& now, const Health* was)
 {
     auto field = [&](size_t v, size_t old, const char* unit) {
         std::string s = std::format("{} {}", v, unit);
@@ -182,7 +182,7 @@ SceneDelta::Report SceneDelta::report() const
                 std::optional<Health> old;
                 if (was && was->out)
                     old = healthOf(was->out);
-                line += ": " + describe(now, old ? &*old : nullptr);
+                line += ": " + describeHealth(now, old ? &*old : nullptr);
                 change["faces"] = now.faces;
                 change["shells"] = now.shells;
                 change["borderEdges"] = now.border;
