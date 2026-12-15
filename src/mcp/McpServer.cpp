@@ -2,6 +2,7 @@
 #include "mcp/McpServer.h"
 #include "mcp/AgentHelpers.h"
 #include "mcp/DocSearch.h"
+#include "mcp/ReferenceImage.h"
 
 #include "core/Aliases.h"
 #include "core/ExtensionContext.h"
@@ -600,6 +601,7 @@ void registerBuiltins()
     registerTextureTools();
     registerDocSearch();
     registerAgentHelpers();
+    registerReferenceImage();
 }
 
 std::string tokenFromPrefs()

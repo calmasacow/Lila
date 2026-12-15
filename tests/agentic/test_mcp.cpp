@@ -467,3 +467,25 @@ TEST_CASE("mcp: LILA_MCP_LOG records each tool call")
     in.close();
     fs::remove(log, ec);
 }
+
+TEST_CASE("mcp: reference_image puts a picture on an image plane at real scale")
+{
+    namespace fs = std::filesystem;
+    ops::execute("newScene", json::object());
+    fs::path png;
+    for (const auto& e : fs::directory_iterator(paths::resourcesDir() / "matcaps"))
+        if (e.path().extension() == ".png")
+        {
+            png = e.path();
+            break;
+        }
+    REQUIRE_FALSE(png.empty());
+    json r = call("tools/call", {{"name", "reference_image"}, {"arguments", {{"path", png.generic_string()}, {"camera", "side"}, {"width", 421}}}})["result"];
+    REQUIRE(r["isError"] == false);
+    CHECK(r["content"][0]["text"].get<std::string>().find("behind the side view, 421 cm wide") != std::string::npos);
+    CHECK(ops::execute("getAttr", {{"args", {"imagePlane.width"}}}).get<double>() == doctest::Approx(421.0));
+    json bad = call("tools/call", {{"name", "reference_image"}, {"arguments", {{"url", "ftp://example.com/x.png"}}}})["result"];
+    CHECK(bad["isError"] == true);
+    json missing = call("tools/call", {{"name", "reference_image"}, {"arguments", {{"path", "C:/nope/none.png"}}}})["result"];
+    CHECK(missing["isError"] == true);
+}
