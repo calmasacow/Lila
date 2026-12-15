@@ -18,6 +18,7 @@ lila_module(lila_scene Scene
     CenterInMesh.cpp
     ComponentPick.cpp
     ComponentQuery.cpp
+    ContactCheck.cpp ContactCheck.h
     ConformCommands.cpp
     Components.cpp
     SelectPaths.cpp
