@@ -13,6 +13,7 @@
 #include "link/UnrealLink.h"
 #include "io/SceneTemplate.h"
 #include "io/UndoRecord.h"
+#include "scene/Components.h"
 #include "scene/Anim.h"
 #include "scene/Ghosts.h"
 #include "scene/Naming.h"
@@ -1131,6 +1132,10 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         pageTip(tools, "Skips components on faces turned away.");
         toggleField(tools, "Click edges by their center", scene::componentPick::kEdgesByCenter, false);
         toggleField(tools, "Click faces by their center", scene::componentPick::kFacesByCenter, false);
+        sectionHeader(tools, "Delete");
+        toggleField(tools, "Delete removes edge vertices", scene::components::kDeleteEdgeVerticesPref, false);
+        pageTip(tools, "Off, like Maya, deleting edges keeps their vertices and Ctrl+Delete removes them too.");
+        toggleField(tools, "Hint when vertices are kept", scene::components::kDeleteEdgeHintPref, true);
         sectionHeader(tools, "Soft Select");
         toggleField(tools, "Enabled", "/softSelect/enabled", false);
         toggleField(tools, "Key tap bridges two borders", "/softSelect/bridgeOnTap", false);

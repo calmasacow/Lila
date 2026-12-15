@@ -1,6 +1,7 @@
 #include "ops/Command.h"
 #include "ops/Undo.h"
 #include "core/Log.h"
+#include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "geo/Coplanar.h"
 #include "geo/Knife.h"
@@ -249,10 +250,12 @@ void registerMeshEditComponentCommands()
     ops::registerCommand({
         .name = "deleteComponents",
         .doc = "Delete the selected faces, or the selected edges, joining the faces around them into one. Selected vertices go "
-               "only where two edges meet, joining those edges; Dissolve (polyDissolve) removes the others.",
+               "only where two edges meet, joining those edges; Dissolve (polyDissolve) removes the others. Deleted edges keep their "
+               "vertices unless Preferences > Tools > Delete removes edge vertices is on.",
         .run = [](const Args&) -> json {
             K kind = components::mode();
-            size_t kept = 0;
+            size_t kept = 0, leftWinged = 0;
+            const bool removeVertices = PrefStore::get().value<bool>("general", components::kDeleteEdgeVerticesPref, false);
             json out = editSelected("Delete Components", kind, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
                 if (kind == K::Vertex)
                 {
@@ -266,7 +269,22 @@ void registerMeshEditComponentCommands()
                     geo::dissolvePoints(m, winged);
                 }
                 else if (kind == K::Edge)
-                    geo::dissolveEdges(m, withMirror(m, s, sel, K::Edge), false);
+                {
+                    const Ids edges = withMirror(m, s, sel, K::Edge);
+                    if (removeVertices)
+                        geo::dissolveEdges(m, edges, true);
+                    else
+                    {
+                        std::set<geo::Index> ends;
+                        for (geo::Index e : edges)
+                            if (m.edgeValid(e))
+                                ends.insert({m.edgePoint(e, 0), m.edgePoint(e, 1)});
+                        geo::dissolveEdges(m, edges, false);
+                        for (geo::Index p : ends)
+                            if (m.pointValid(p) && m.pointValence(p) == 2)
+                                ++leftWinged;
+                    }
+                }
                 else
                     geo::deleteFaces(m, sel, s);
                 return EditResult{};
@@ -274,6 +292,10 @@ void registerMeshEditComponentCommands()
             if (kept)
                 log::warn("Delete: {} vertices left in place, where more than two edges meet. Use Model > Dissolve to remove them and join their faces",
                           kept);
+            if (leftWinged && PrefStore::get().value<bool>("general", components::kDeleteEdgeHintPref, true))
+                log::info("Delete: kept {} vertices joining only two edges, which pinch when subdivided. Ctrl+Delete removes them too, "
+                          "or turn on Preferences > Tools > Delete removes edge vertices",
+                          leftWinged);
             return out;
         },
     });

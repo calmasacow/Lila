@@ -33,6 +33,11 @@ namespace components
 {
 using Ids = std::vector<uint32_t>;
 
+/** Pref (general): deleting edges also removes the vertices left joining only two edges. Off by default, like Maya. */
+inline constexpr const char* kDeleteEdgeVerticesPref = "/modeling/deleteEdgeVertices";
+/** Pref (general): deleting edges that keeps such vertices says so in the status line. */
+inline constexpr const char* kDeleteEdgeHintPref = "/modeling/deleteEdgeHint";
+
 LILA_SCENE_API ComponentMode mode();
 /** Not undoable, like Maya's selectMode. */
 LILA_SCENE_API void setMode(ComponentMode m);
