@@ -2120,6 +2120,20 @@ class DefaultCameras(Case):
             with self.assertRaises(maya.LilaUnsupportedError):
                 unsupported()
 
+    def test_listing_moving_and_a_new_scene(self):
+        self.assertEqual(cmds.ls(type="camera"), ["perspShape", "topShape", "frontShape", "sideShape"])
+        self.assertNotIn("persp", cmds.ls())
+        self.assertEqual(cmds.listRelatives("persp", shapes=True), ["perspShape"])
+        cmds.xform("persp", worldSpace=True, translation=(1, 2, 3), rotation=(-20, 30, 0))
+        cmds.xform("persp", relative=True, translation=(1, 0, 0))
+        self.near(cmds.camera("persp", query=True, position=True), [2, 2, 3])
+        cmds.camera("persp", edit=True, position=(0, 5, 20))
+        self.near(cmds.getAttr("persp.translate"), [0, 5, 20])
+        with self.assertRaises(maya.LilaUnsupportedError):
+            cmds.setAttr("perspShape.focalLength", 50)
+        cmds.file(new=True, force=True)
+        self.near(cmds.getAttr("persp.translate"), [28, 21, 28])
+
 
 class MoreMathNodes(Case):
     def value(self, kind, out="output", **values):

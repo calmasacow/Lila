@@ -265,7 +265,14 @@ json ls(Call& c)
         }
     }
     else if (names.empty())
+    {
+        // Maya's default cameras come first in its scenes; only a type filter lists them, as Lila's views stand behind them.
+        if (c.on("cameras") || !c.strings("type").empty())
+            for (const char* shape : {"perspShape", "topShape", "frontShape", "sideShape"})
+                for (const Obj& o : findObjects(shape))
+                    found.emplace_back(o, "");
         addObjects(allObjects());
+    }
     else
         for (const std::string& n : names)
             addName(n);

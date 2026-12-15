@@ -351,8 +351,20 @@ namespace
 /** persp's pose where there is no viewport (lilabatch): Maya's own default view, looking at the origin. */
 json& batchPersp()
 {
-    static json pose = {{"target", {0.0, 0.0, 0.0}}, {"distance", std::sqrt(28.0 * 28.0 * 2.0 + 21.0 * 21.0)}, {"yaw", 45.0},
-                        {"pitch", glm::degrees(std::asin(-21.0 / std::sqrt(28.0 * 28.0 * 2.0 + 21.0 * 21.0)))}, {"focalLength", 35.0}};
+    static const json initial = {{"target", {0.0, 0.0, 0.0}}, {"distance", std::sqrt(28.0 * 28.0 * 2.0 + 21.0 * 21.0)}, {"yaw", 45.0},
+                                 {"pitch", glm::degrees(std::asin(-21.0 / std::sqrt(28.0 * 28.0 * 2.0 + 21.0 * 21.0)))}, {"focalLength", 35.0}};
+    static json pose = initial;
+    static const Graph* listening = nullptr;
+    // A new scene starts from Maya's default view again.
+    if (listening != &graph())
+    {
+        listening = &graph();
+        pose = initial;
+        graph().addListener([](scene::Change c, NodeId) {
+            if (c == scene::Change::Cleared)
+                pose = initial;
+        });
+    }
     return pose;
 }
 
@@ -789,6 +801,9 @@ std::optional<Obj> parentOf(const Obj& o)
 std::vector<Obj> shapesOf(const Obj& o)
 {
     std::vector<Obj> out;
+    if (o.builtin >= 0 && builtins()[size_t(o.builtin)].dag && !std::string_view(builtins()[size_t(o.builtin)].name).ends_with("Shape"))
+        if (std::optional<Obj> s = tryObject(std::string(builtins()[size_t(o.builtin)].name) + "Shape"))
+            out.push_back(*s);
     if (o.builtin >= 0 || o.shape)
         return out;
     const Node* n = graph().node(o.id);

@@ -343,6 +343,22 @@ json queryDefaultCamera(Call& c, const DefaultCamera& cam)
     throw Unsupported("cmds.xform: on Maya's default cameras, queries other than translation, rotation, scale and matrix");
 }
 
+/** persp moves the viewport's perspective camera; translation and rotation only, which are the same in world and object space. */
+void moveDefaultCamera(Call& c, const std::string& name, DefaultCamera cam)
+{
+    if (!name.starts_with("persp"))
+        throw Unsupported(std::format("moving Maya's default camera '{}': Lila's orthographic views stand still", name));
+    for (const char* f : {"matrix", "scale", "shear", "rotateAxis", "rotateOrder", "pivots", "rotatePivot", "scalePivot"})
+        if (c.has(f))
+            throw Unsupported(std::format("cmds.xform: '{}' on Maya's default cameras", f));
+    const bool relative = c.on("relative");
+    if (c.has("translation"))
+        cam.translate = vec(c.flags["translation"]) + (relative ? cam.translate : glm::dvec3(0.0));
+    if (c.has("rotation"))
+        cam.rotate = vec(c.flags["rotation"]) + (relative ? cam.rotate : glm::dvec3(0.0));
+    placePersp(cam.translate, cam.rotate, cam.centerOfInterest);
+}
+
 json queryXform(Call& c, NodeId id)
 {
     const bool world = c.on("worldSpace");
@@ -427,6 +443,12 @@ json xform(Call& c)
     }
     for (const Obj& o : objects(names))
     {
+        if (o.builtin >= 0)
+            if (std::optional<DefaultCamera> cam = defaultCamera(nameOf(o)))
+            {
+                moveDefaultCamera(c, nameOf(o), *cam);
+                continue;
+            }
         const NodeId id = transformOf(o);
         if (c.has("rotateOrder"))
         {

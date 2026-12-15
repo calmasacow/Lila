@@ -872,11 +872,11 @@ const Table& tableOf(const Obj& o)
         }
         else if (defaultCamera(b))
         {
+            const size_t first = out.size();
             if (b.ends_with("Shape"))
             {
                 add("focalLength", "fl", "double");
                 add("centerOfInterest", "coi", "doubleLinear");
-                out.back().writable = true;
                 add("orthographic", "o", "bool");
             }
             else
@@ -906,6 +906,9 @@ const Table& tableOf(const Obj& o)
             add("worldMatrix", "wm", "matrix");
             out.back().multi = true;
             add("matrix", "m", "matrix");
+            // The view's position, aim and distance; the rest of a camera is Lila's view's own.
+            for (size_t i = first; i < out.size(); ++i)
+                out[i].writable = out[i].name == "centerOfInterest" || out[i].name.starts_with("translate") || out[i].name.starts_with("rotate");
         }
     }
     // Four scalars <base>X, Y, Z and W (a quaternion, a matrix row) are one compound, as Maya has them.
@@ -2109,8 +2112,10 @@ void setValue(const Plug& p, const json& value)
         {
             const std::string b = builtins()[size_t(p.obj.builtin)].name;
             std::optional<DefaultCamera> cam = defaultCamera(b);
-            if (!cam || !p.info.writable)
+            if (!cam)
                 throw CommandError(std::format("setAttr: The attribute {} cannot be modified", quoteError(p)));
+            if (!p.info.writable)
+                throw Unsupported(std::format("setting '{}' of Maya's default camera '{}'", p.info.name, b));
             if (!b.starts_with("persp"))
                 throw Unsupported(std::format("moving Maya's default camera '{}': Lila's orthographic views stand still", b));
             json v = value;
