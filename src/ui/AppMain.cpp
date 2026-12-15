@@ -1,5 +1,6 @@
 #include "ui/PointCloudDisplay.h"
 #include "ui/SplatDisplay.h"
+#include "ui/VideoTextures.h"
 #include "ui/AppMain.h"
 #include "ui/MaterialDraw.h"
 
@@ -387,6 +388,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     // A bake still running on the GPU must stop before the renderer does.
     bake::shutdownRebakes();
     bake::cancelAsyncBake(true);
+    videoTextures::releaseAll();
     telemetry::stop();
     achievementRules::stop();
     updater::startupFinished();
