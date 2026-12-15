@@ -252,6 +252,9 @@ void registerBatchCommands()
     if (done)
         return;
     done = true;
+    // Without an application object Qt looks for its image plugins only where it was built: JPEG and WebP images then
+    // fail to load in lilabatch while PNG works.
+    QCoreApplication::addLibraryPath(QString::fromStdString(paths::toUtf8(paths::executableDir())));
     capture::registerCommands();
     heightfieldDisplay::registerCommands();
     renderOutput::registerCommands();
