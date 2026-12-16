@@ -1,5 +1,6 @@
 #include "ui/PointCloudDisplay.h"
 #include "ui/SplatDisplay.h"
+#include "ui/VideoTextures.h"
 #include "ui/AppMain.h"
 #include "ui/MaterialDraw.h"
 
@@ -39,6 +40,7 @@
 #include "ui/CommandPreview.h"
 #include "ui/HeightfieldDisplay.h"
 #include "ui/AgentCapture.h"
+#include "ui/AgentVariants.h"
 #include "ui/RenderOutput.h"
 #include "ui/ArrayHandles.h"
 #include "ui/DocsUi.h"
@@ -251,7 +253,13 @@ void registerBatchCommands()
     if (done)
         return;
     done = true;
+    // Without an application object Qt looks for its image plugins only where it was built: JPEG and WebP images then
+    // fail to load in lilabatch while PNG works.
+    QCoreApplication::addLibraryPath(QString::fromStdString(paths::toUtf8(paths::executableDir())));
     capture::registerCommands();
+    // lilabatch --mcp serves the image tools too, so a headless agent can look at its work.
+    capture::registerMcpTools();
+    variants::registerMcpTools();
     heightfieldDisplay::registerCommands();
     renderOutput::registerCommands();
     materialThumbs::registerCommands();
@@ -308,6 +316,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     render::setLiveMapsAsync(true);
     registerUiTools();
     capture::registerMcpTools();
+    variants::registerMcpTools();
     registerBakerMcpTools();
     registerTexturePipelineMcpTools();
     agentSetup::registerActions();
@@ -387,6 +396,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     // A bake still running on the GPU must stop before the renderer does.
     bake::shutdownRebakes();
     bake::cancelAsyncBake(true);
+    videoTextures::releaseAll();
     telemetry::stop();
     achievementRules::stop();
     updater::startupFinished();

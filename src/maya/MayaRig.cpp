@@ -2390,7 +2390,7 @@ struct RigBuilder::Impl
     static bool internalInput(const std::string& attr)
     {
         static const std::set<std::string_view> k = {"is", "inverseScale", "iog", "instObjGroups", "hsj", "hee", "hsv", "startJoint", "endEffector",
-                                                     "ikSolver", "dl", "drawInfo", "sml", "msg", "message", "hp", "handlePath", "bnm", "fbda",
+                                                     "ikSolver", "dl", "drawInfo", "do", "drawOverride", "sml", "msg", "message", "hp", "handlePath", "bnm", "fbda",
                                                      "ic", "inCurve"};
         std::vector<AttrSeg> s = splitAttr(attr);
         return !s.empty() && k.contains(s.front().name);

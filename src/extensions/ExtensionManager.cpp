@@ -487,6 +487,7 @@ void ExtensionManager::loadInfo(const ExtensionInfo& found, std::set<std::string
     rec->ctx = std::make_unique<ext::Context>(found.name, root);
     liveContexts()[found.name] = rec->ctx.get();
 
+    const auto started = std::chrono::steady_clock::now();
     try
     {
         if (found.manifest)
@@ -514,7 +515,8 @@ void ExtensionManager::loadInfo(const ExtensionInfo& found, std::set<std::string
     mOrder.push_back(found.name);
     if (kind == ExtensionKind::Native)
         commandsChanged();
-    log::info("loaded extension {} ({})", found.name, found.path.string());
+    log::info("loaded extension {} in {} ms ({})", found.name,
+              std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count(), found.path.string());
     events::send({.type = events::Event::ExtensionLoaded, .path = found.path, .name = found.name});
 }
 
@@ -844,17 +846,23 @@ void ExtensionManager::loadAutoload()
     std::vector<std::string> ids;
     std::string skipped;
     for (const ExtensionInfo& info : all)
-        if (info.autoload && !info.loaded)
+        if (mStartupList)
+        {
+            if (!info.loaded && contains(*mStartupList, info.name))
+                ids.push_back(info.name);
+        }
+        else if (info.autoload && !info.loaded)
             ids.push_back(info.name);
         else if (!info.loaded)
             skipped += (skipped.empty() ? "" : ", ") + info.name +
-                       (features::extensionStatus(info.name) == features::Status::NotReady ? " (not ready)"
+                       (mStartupList ? " (not in --extensions)"
+                        : features::extensionStatus(info.name) == features::Status::NotReady ? " (not ready)"
                         : contains(disabledList(), info.name)                               ? " (turned off)"
                                                                                             : " (not set to load at startup)");
     if (!skipped.empty())
         log::info("extensions not loaded at startup: {}", skipped);
     // Turned on by name but not found: say so rather than dropping it silently.
-    for (const std::string& name : autoloadList())
+    for (const std::string& name : mStartupList ? *mStartupList : autoloadList())
         if (std::none_of(all.begin(), all.end(), [&](const ExtensionInfo& i) { return i.name == name; }))
             ids.push_back(name);
 

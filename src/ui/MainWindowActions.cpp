@@ -1,4 +1,5 @@
 #include "link/UnrealLink.h"
+#include "ui/UnrealSendOptions.h"
 #include "ui/FileDialog.h"
 #include "ui/MainWindowDetail.h"
 #include "core/Paths.h"
@@ -133,7 +134,15 @@ void MainWindow::registerActions()
                   "createReference(path)"});
     actions::add({"unreal.send", "Send to Unreal", "Unreal", [this] { sendToUnreal(); }, nullptr,
                   "Maps the selection to Unreal assets and exports it to the connected editor.",
-                  "unrealMap(node, contentPath=\"/Game/Meshes/SM_Name\"); unrealSync()"});
+                  "unrealSend(nodes)  # or unrealMap(node, contentPath=\"/Game/Meshes/SM_Name\"); unrealSync()"});
+    actions::add({.id = "unreal.sendOptions",
+                  .label = "Send to Unreal Options...",
+                  .category = "Unreal",
+                  .run = [this] { unrealSendOptions::edit(this, 0); },
+                  .doc = "Where Send to Unreal puts objects sent for the first time, whether a group goes as separate meshes, and "
+                         "their Nanite, collision and material settings.",
+                  .python = "lila.prefs.set(\"unreal\", \"/send/folder\", \"/Game/Props\")",
+                  .keywords = {"lilalink", "folder", "content path", "separate", "combine", "nanite", "collision"}});
     actions::add({"unreal.sync", "Sync to Unreal", "Unreal", [this] { run("unrealSync"); }, nullptr,
                   "Exports and reimports every object already mapped to an Unreal asset, as saving does.", "unrealSync()"});
     actions::add({"unreal.expressionRig", "Send Expression Rig to Unreal", "Unreal",

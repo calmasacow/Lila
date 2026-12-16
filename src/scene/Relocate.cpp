@@ -1835,7 +1835,13 @@ void registerBuiltins()
     // Math nodes, scale and pole vector constraints among them: they compute from connected values and hold nothing in world space.
     for (const char* t : {"addDoubleLinear", "multDoubleLinear", "blendColors", "blendTwoAttr", "blendWeighted", "choice", "clamp", "condition",
                           "multiplyDivide", "plusMinusAverage", "remapValue", "reverse", "setRange", "unitConversion", "pairBlend", "distanceBetween",
-                          "vectorProduct", "closestPointOnMesh", "expression", "scaleConstraint", "poleVectorConstraint"})
+                          "vectorProduct", "closestPointOnMesh", "expression", "scaleConstraint", "poleVectorConstraint", "eulerToQuat",
+                          "quatToEuler", "quatProd", "quatAdd", "quatSub", "quatInvert", "quatNormalize", "quatNegate", "quatConjugate",
+                          "mayaQuatSlerp", "floatMath", "floatConstant", "multiply", "sum", "subtract", "divide", "absolute", "normalize",
+                          "crossProduct", "columnFromMatrix", "rowFromMatrix", "negate",
+                          "floor", "ceil", "round", "truncate", "min", "max", "average", "power", "modulo", "clampRange", "mayaLerp", "length",
+                          "lessThan", "greaterThan", "and", "or", "not", "translationFromMatrix", "determinant", "multiplyPointByMatrix",
+                          "multiplyVectorByMatrix"})
         registerNeutral(t);
 
     // Linked only: nothing stored in world space, but what they link must move together.
@@ -1892,6 +1898,7 @@ void registerBuiltins()
     registerWorldAttrs("distanceMeasure", {.matrices = {"startMatrix", "endMatrix"}});
     registerWorldAttrs("angleMeasure", {.matrices = {"point1Matrix", "vertexMatrix", "point2Matrix"}});
     registerWorldAttrs("radiusMeasure", {.matrices = {"meshMatrix"}, .pointLists = {"points"}});
+    registerWorldAttrs("annotation", {.matrices = {"targetMatrix"}});
 }
 
 glm::dvec3 displayOrigin()

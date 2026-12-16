@@ -6,8 +6,10 @@
 #include "ui/FileDialog.h"
 #include "ui/FileDrop.h"
 #include "ui/Shelf.h"
+#include "ui/UnrealSendOptions.h"
 #include "ui/ViewportToast.h"
-#include "scene/Skin.h"
+#include "link/UnrealLink.h"
+#include "seq/MeshSequence.h"
 
 #include <QDragEnterEvent>
 #include <QFileInfo>
@@ -15,6 +17,7 @@
 #include <QMimeData>
 #include <QPushButton>
 
+#include <algorithm>
 #include <set>
 
 namespace lila::ui
@@ -509,30 +512,22 @@ void MainWindow::exportWebViewer()
 
 void MainWindow::sendToUnreal()
 {
-    // First send asks where each object goes; after that, saving the scene re-exports and reimports it.
+    // First send maps each object under the send settings; after that, saving the scene re-exports and reimports it.
     json selection = ops::execute("ls", {{"selection", true}});
     if (selection.empty())
     {
         QMessageBox::information(this, "Send to Unreal", "Select the objects to send first.");
         return;
     }
-    json existing = ops::execute("unrealMappings", json::object());
-    auto leafName = [](const std::string& path) { return path.substr(path.rfind('|') + 1); };
-    auto meshesUnder = [](const std::string& path) {
-        scene::Graph& g = scene::Graph::current();
-        std::vector<scene::NodeId> out;
-        const scene::Node* n = g.find(path);
-        if (!n)
-            return out;
-        std::vector<scene::NodeId> ids = g.descendants(n->id());
-        ids.push_back(n->id());
-        for (scene::NodeId id : ids)
-            if (const scene::Node* d = g.node(id); d && d->type().isA("mesh") && !d->type().isA("lattice"))
-                out.push_back(id);
-        return out;
+    scene::Graph& g = scene::Graph::current();
+    auto mapped = [&g](scene::NodeId id) {
+        for (; id != scene::kNoNode; id = g.parent(id))
+            if (!link::mappingOf(g.node(id)->fullPath()).is_null())
+                return true;
+        return false;
     };
     json send = json::array();
-    std::vector<std::string> meshless;
+    int newObjects = 0;
     int splats = 0;
     std::set<std::string> sentSplats;
     for (const json& name : selection)
@@ -554,56 +549,28 @@ void MainWindow::sendToUnreal()
             }
             continue;
         }
-        const std::vector<scene::NodeId> meshes = meshesUnder(node);
-        scene::Graph& g = scene::Graph::current();
-        const bool skinned = std::ranges::any_of(meshes, [&g](scene::NodeId id) { return scene::skin::find(g, id) != scene::kNoNode; });
-        // A static mapping of a skinned mesh is asked again, so it can go to a skeletal mesh asset.
-        bool mapped = false;
-        for (const json& m : existing)
-            mapped = mapped || (m.value("node", "") == node && !(skinned && m.value("kind", "static") == "static"));
-        if (mapped)
+        send.push_back(name);
+        if (const scene::Node* n = g.find(node))
         {
-            send.push_back(name);
-            continue;
-        }
-        if (meshes.empty())
-        {
-            meshless.push_back(node);
-            continue;
-        }
-        bool ok = false;
-        QString path = QInputDialog::getText(this, "Send to Unreal", QString::fromStdString("Content path for " + node), QLineEdit::Normal,
-                                             QString::fromStdString((skinned ? "/Game/Characters/SK_" : "/Game/Meshes/SM_") + leafName(node)), &ok);
-        if (!ok || path.isEmpty())
-            return;
-        try
-        {
-            ops::execute("unrealMap", {{"args", {name}}, {"contentPath", path.toStdString()}, {"kind", skinned ? "skeletal" : "static"}}, CallSource::UI);
-            send.push_back(name);
-        }
-        catch (const CommandError& e)
-        {
-            log::error("{}", e.what());
+            const std::vector<scene::NodeId> meshes = seq::meshNodes(g, {n->id()});
+            if (std::ranges::any_of(meshes, [&](scene::NodeId id) { return !mapped(id); }))
+                ++newObjects;
         }
     }
-    for (const std::string& node : meshless)
-        log::warn("Send to Unreal: {} has no mesh under it, skipped (a skeleton goes with the skinned meshes)", node);
     if (splats > 0)
         viewportToast::showActive(splats == 1 ? QString("Sending 1 splat to Unreal") : QString("Sending %1 splats to Unreal").arg(splats));
     if (send.empty())
-    {
-        if (splats > 0)
-            return;
-        if (!meshless.empty())
-            QMessageBox::information(this, "Send to Unreal", "Nothing to send: select meshes or the group holding them. A skeleton goes with its skinned meshes.");
         return;
-    }
+    if (newObjects > 0 && PrefStore::get().value<bool>(link::kUnrealPrefFile, "/send/ask", true) && !unrealSendOptions::edit(this, newObjects))
+        return;
     try
     {
-        const json queued = ops::execute("unrealSync", {{"args", send}}, CallSource::UI);
-        const int n = queued.is_number_integer() ? queued.get<int>() : 0;
+        const json result = ops::execute("unrealSend", {{"args", send}}, CallSource::UI);
+        const int n = result.value("queued", 0);
         if (n > 0)
             viewportToast::showActive(n == 1 ? QString("Sending 1 object to Unreal") : QString("Sending %1 objects to Unreal").arg(n));
+        else if (splats == 0)
+            QMessageBox::information(this, "Send to Unreal", "Nothing to send: select meshes or the group holding them. A skeleton goes with its skinned meshes.");
     }
     catch (const CommandError& e)
     {

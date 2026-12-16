@@ -126,7 +126,7 @@ void MainWindow::buildMenus()
     addSubmenu("Create", "Polygon Primitives");
     menus::addActions("Create/Polygon Primitives", {"create.cube", "create.sphere", "create.cylinder", "create.capsule", "create.cone", "create.plane", "create.torus",
                                              "create.disc", "create.pipe", "create.quadSphere", "create.icoSphere"});
-    menus::addActions("Create", {"create.locator", "create.camera", "create.cameraFromView", "create.skyAtmosphere", "create.fogVolume", "create.emptyGroup", "create.turntableBase", "create.audio", "anim.importFootage"});
+    menus::addActions("Create", {"create.locator", "measure.annotate", "create.camera", "create.cameraFromView", "create.skyAtmosphere", "create.fogVolume", "create.emptyGroup", "create.turntableBase", "create.audio", "anim.importFootage"});
     addSubmenu("Create", "Reference Images");
     menus::addActions("Create/Reference Images", {"create.imagePlane", "imagePlane.cut", "imagePlane.guides"});
     addSubmenu("Create/Reference Images", "Image Plane Views");
@@ -354,7 +354,7 @@ void MainWindow::buildMenus()
     addSubmenu("Display", "Measure", syncChecks);
     menus::addActions("Display/Measure", {"measure.selection", "measure.copyDistance", "measure.copyDiameter", "measure.copyLength", "",
                                    "measure.distanceTool", "measure.angleTool", "measure.radiusTool", "", "measure.distanceFromSelection",
-                                   "measure.angleFromSelection", "measure.radiusFromSelection", "", "measure.toggleShow"});
+                                   "measure.angleFromSelection", "measure.radiusFromSelection", "measure.annotate", "", "measure.toggleShow"});
     menus::addActions("Display", {"#Layers"});
     addSubmenu("Display", "Display Layers");
     menus::addActions("Display/Display Layers", {"window.displayLayers", "layers.create", "layers.createFromSelected", "layers.addSelected",

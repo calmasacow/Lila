@@ -3553,14 +3553,20 @@ void TextureSetPanel::openSelectedAsNodes()
     if (!d->setNode())
         return;
     panels::show(kTextureGraphDock);
+    // Collected first: showing a node rebuilds the editor's widgets, so the allWidgets() list goes stale.
+    std::vector<QPointer<NodeEditor>> editors;
     for (QWidget* w : QApplication::allWidgets())
         if (auto* e = dynamic_cast<NodeEditor*>(w); e && e->backend().id() == kTextureGraphBackend)
-        {
-            if (d->layer(d->selLayer))
-                e->showNode(qs(d->set), d->selLayer);
-            else
-                e->setGroup(qs(d->set));
-        }
+            editors.emplace_back(e);
+    for (const QPointer<NodeEditor>& e : editors)
+    {
+        if (!e)
+            continue;
+        if (d->layer(d->selLayer))
+            e->showNode(qs(d->set), d->selLayer);
+        else
+            e->setGroup(qs(d->set));
+    }
 }
 
 void TextureSetPanel::applySmartMaterial(const std::string& name)

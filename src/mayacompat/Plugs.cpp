@@ -458,6 +458,48 @@ std::string extraAttrName(const Obj& o, const Node& n, const std::string& name)
     return o.shape && !isShapeOnly(n) ? kShapePrefix + name : name;
 }
 
+/** A follicle shape's plugs, held by its surfacePin. */
+void addFollicle(std::vector<AttrInfo>& out, const Obj& o)
+{
+    if (!o.shape || meta(o.id).value("type", "") != "follicle")
+        return;
+    const NodeId pin = folliclePin(o.id);
+    if (pin == kNoNode)
+        return;
+    const scene::NodeType& t = graph().node(pin)->type();
+    const auto make = [&](std::string name, std::string shortName, std::string type, const char* lilaName, bool writable) {
+        AttrInfo a;
+        a.name = std::move(name);
+        a.shortName = std::move(shortName);
+        a.type = std::move(type);
+        a.attr = t.attrIndex(lilaName);
+        a.holder = pin;
+        a.writable = writable;
+        return a;
+    };
+    out.push_back(make("inputMesh", "inm", "mesh", "inMesh", true));
+    out.push_back(make("inputWorldMatrix", "iwm", "matrix", "meshMatrix", true));
+    for (const auto& [name, shortName, lilaName] : {std::tuple{"parameterU", "pu", "u"}, std::tuple{"parameterV", "pv", "v"}})
+    {
+        out.push_back(make(name, shortName, "double", lilaName, true));
+        out.back().keyable = true;
+    }
+    for (const auto& [name, shortName, part] : {std::tuple{"outTranslate", "ot", "doubleLinear"}, std::tuple{"outRotate", "or", "doubleAngle"}})
+    {
+        AttrInfo whole = make(name, shortName, "double3", name, false);
+        for (int c = 0; c < 3; ++c)
+            whole.children.push_back(std::string(name) + "XYZ"[c]);
+        for (int c = 0; c < 3; ++c)
+        {
+            AttrInfo k = make(whole.children[size_t(c)], std::string(shortName) + "xyz"[c], part, name, false);
+            k.parent = name;
+            k.comp = c;
+            out.push_back(std::move(k));
+        }
+        out.push_back(std::move(whole));
+    }
+}
+
 void addDerived(std::vector<AttrInfo>& out, const Obj& o, const Node& n)
 {
     const auto add = [&](const char* name, const char* shortName, const char* type, bool multi = false) {
@@ -759,6 +801,7 @@ const Table& tableOf(const Obj& o)
                 out.push_back(std::move(a));
             }
         addDerived(out, o, *n);
+        addFollicle(out, o);
         // Added compounds exist only by name; their children are attributes of their own.
         const json& attrs = meta(o.id).value("attrs", json::object());
         for (const auto& [name, info] : attrs.items())
@@ -827,6 +870,73 @@ const Table& tableOf(const Obj& o)
             add("endFrame", "ef", "time");
             add("currentRenderer", "ren", "string");
         }
+        else if (defaultCamera(b))
+        {
+            const size_t first = out.size();
+            if (b.ends_with("Shape"))
+            {
+                add("focalLength", "fl", "double");
+                add("centerOfInterest", "coi", "doubleLinear");
+                add("orthographic", "o", "bool");
+            }
+            else
+                for (const auto& [name, shortName, part] : {std::tuple{"translate", "t", "doubleLinear"}, std::tuple{"rotate", "r", "doubleAngle"},
+                                                            std::tuple{"scale", "s", "double"}})
+                {
+                    AttrInfo whole;
+                    whole.name = name;
+                    whole.shortName = shortName;
+                    whole.type = "double3";
+                    whole.kind = AttrKind::Derived;
+                    whole.writable = std::string_view(name) != "scale";
+                    for (int c = 0; c < 3; ++c)
+                    {
+                        AttrInfo k = whole;
+                        k.children.clear();
+                        k.name = std::string(name) + "XYZ"[c];
+                        k.shortName = std::string(shortName) + "xyz"[c];
+                        k.type = part;
+                        k.parent = name;
+                        k.comp = c;
+                        whole.children.push_back(k.name);
+                        out.push_back(std::move(k));
+                    }
+                    out.push_back(std::move(whole));
+                }
+            add("worldMatrix", "wm", "matrix");
+            out.back().multi = true;
+            add("matrix", "m", "matrix");
+            // The view's position, aim and distance; the rest of a camera is Lila's view's own.
+            for (size_t i = first; i < out.size(); ++i)
+                out[i].writable = out[i].name == "centerOfInterest" || out[i].name.starts_with("translate") || out[i].name.starts_with("rotate");
+        }
+    }
+    // Four scalars <base>X, Y, Z and W (a quaternion, a matrix row) are one compound, as Maya has them.
+    for (size_t i = 0, count = out.size(); i < count; ++i)
+    {
+        const std::string& name = out[i].name;
+        if (name.size() < 2 || !name.ends_with('W') || out[i].kind != AttrKind::Lila || out[i].comp >= 0 || !out[i].parent.empty() || out[i].multi)
+            continue;
+        const std::string base = name.substr(0, name.size() - 1);
+        std::vector<size_t> parts;
+        for (const char* c : {"X", "Y", "Z", "W"})
+            for (size_t k = 0; k < count; ++k)
+                if (out[k].name == base + c && out[k].kind == AttrKind::Lila && out[k].comp < 0 && out[k].parent.empty() && !out[k].multi)
+                    parts.push_back(k);
+        if (parts.size() != 4 || std::ranges::any_of(out, [&](const AttrInfo& a) { return a.name == base; }))
+            continue;
+        AttrInfo c;
+        c.name = base;
+        c.shortName = out[parts[0]].shortName.substr(0, out[parts[0]].shortName.size() - 1);
+        c.type = "TdataCompound";
+        c.kind = AttrKind::Compound;
+        c.writable = out[parts[0]].writable;
+        for (size_t k : parts)
+        {
+            c.children.push_back(out[k].name);
+            out[k].parent = base;
+        }
+        out.push_back(std::move(c));
     }
     // A multi compound's children answer to their own names too.
     for (size_t i = out.size(); i-- > 0;)
@@ -1092,6 +1202,26 @@ json derived(const Plug& p)
             return graph().time() * ops::execute("playbackOptions", {{"query", true}}).value("fps", 24.0);
         if (b == "defaultResolution")
             return name == "width" ? json(1920) : name == "height" ? json(1080) : name == "pixelAspect" ? json(1.0) : json(1920.0 / 1080.0);
+        if (const std::optional<DefaultCamera> cam = defaultCamera(b))
+        {
+            const bool shape = b.ends_with("Shape");
+            if (name == "translate")
+                return vec(cam->translate);
+            if (name == "rotate")
+                return vec(cam->rotate);
+            if (name == "scale")
+                return vec(glm::dvec3(1.0));
+            if (name == "worldMatrix")
+                return matrixJson(cam->matrix());
+            if (name == "matrix")
+                return matrixJson(shape ? glm::dmat4(1.0) : cam->matrix());
+            if (name == "focalLength")
+                return cam->focalLength;
+            if (name == "centerOfInterest")
+                return cam->centerOfInterest;
+            if (name == "orthographic")
+                return cam->orthographic;
+        }
         throw Unsupported(std::format("attribute '{}.{}'", b, name));
     }
     const NodeId id = p.obj.id;
@@ -1432,11 +1562,26 @@ std::optional<Plug> fromRef(const PlugRef& r)
 }
 
 /** The Maya plug a connection really comes from, past helper nodes. */
+/** The follicle plug a plug of its surfacePin stands for. */
+std::optional<Plug> follicleSide(const PlugRef& r)
+{
+    const NodeId owner = ownerOf(r.node);
+    if (owner == kNoNode || !graph().node(owner))
+        return std::nullopt;
+    const Obj o{owner, true, -1};
+    for (const AttrInfo& a : tableOf(o).attrs)
+        if (a.holder == r.node && a.attr == r.attr && a.comp == r.component)
+            return Plug{o, a, -1};
+    return std::nullopt;
+}
+
 std::optional<Plug> seeThroughSource(const PlugRef& src)
 {
     if (!isHelper(src.node))
         return fromRef(src);
     const std::string role = meta(src.node).value("helper", "");
+    if (role == "follicle")
+        return follicleSide(src);
     const NodeId owner = ownerOf(src.node);
     if (owner == kNoNode)
         return std::nullopt;
@@ -1462,6 +1607,12 @@ std::vector<Plug> seeThroughDestinations(const PlugRef& dst)
         return out;
     }
     const std::string role = meta(dst.node).value("helper", "");
+    if (role == "follicle")
+    {
+        if (std::optional<Plug> p = follicleSide(dst))
+            out.push_back(*p);
+        return out;
+    }
     for (const auto& [far, near] : graph().outgoing(dst.node))
     {
         if (role == "pack")
@@ -1559,7 +1710,7 @@ PlugRef Plug::ref() const
     if (info.attr < 0 || obj.builtin >= 0)
         return {};
     if (info.holder != kNoNode)
-        return {info.holder, info.attr};
+        return {info.holder, info.attr, info.comp};
     PlugRef r{obj.id, info.attr, info.comp, element};
     const AttrDef& d = graph().node(obj.id)->type().attrs[size_t(info.attr)];
     // worldMatrix[0] and the like are single plugs in Lila.
@@ -1731,6 +1882,11 @@ Plug plug(std::string_view path)
         throw CommandError(std::format("More than one object matches name: {}", node));
     if (std::optional<Plug> p = tryPlug(path))
         return *p;
+    // Lila's follicles follow a mesh at a uv; the hair system and NURBS plugs of Maya's have nothing behind them.
+    if (found.size() == 1 && found[0].builtin < 0)
+        for (const Obj& f : found[0].shape ? std::vector<Obj>{found[0]} : shapesOf(found[0]))
+            if (meta(f.id).value("type", "") == "follicle")
+                throw Unsupported(std::format("'{}' of a follicle: Lila's follicles follow a mesh, outside hair systems", part.substr(0, part.find_first_of(".["))));
     // Maya's default cameras and shaders have no Lila node behind them to hold their attributes.
     if (found.size() == 1 && found[0].builtin >= 0)
         throw Unsupported(std::format("'{}' of Maya's default node '{}'", part.substr(0, part.find_first_of(".[")), node));
@@ -1952,6 +2108,34 @@ void setValue(const Plug& p, const json& value)
         return;
     }
     case AttrKind::Derived:
+        if (p.obj.builtin >= 0)
+        {
+            const std::string b = builtins()[size_t(p.obj.builtin)].name;
+            std::optional<DefaultCamera> cam = defaultCamera(b);
+            if (!cam)
+                throw CommandError(std::format("setAttr: The attribute {} cannot be modified", quoteError(p)));
+            if (!p.info.writable)
+                throw Unsupported(std::format("setting '{}' of Maya's default camera '{}'", p.info.name, b));
+            if (!b.starts_with("persp"))
+                throw Unsupported(std::format("moving Maya's default camera '{}': Lila's orthographic views stand still", b));
+            json v = value;
+            while (v.is_array() && v.size() == 1)
+                v = json(v[0]);
+            if (v.is_object() && v.contains("__tuple__"))
+                v = json(v["__tuple__"]);
+            const std::string& name = p.info.comp < 0 ? p.info.name : p.info.parent;
+            glm::dvec3& vector = name == "translate" ? cam->translate : cam->rotate;
+            if (name == "centerOfInterest" && v.is_number())
+                cam->centerOfInterest = v.get<double>();
+            else if (p.info.comp >= 0 && v.is_number())
+                vector[p.info.comp] = v.get<double>();
+            else if (p.info.comp < 0 && v.is_array() && v.size() == 3 && std::ranges::all_of(v, [](const json& x) { return x.is_number(); }))
+                vector = glm::dvec3(v[0].get<double>(), v[1].get<double>(), v[2].get<double>());
+            else
+                throw CommandError(std::format("setAttr: wrong value for {}", quoteError(p)));
+            placePersp(cam->translate, cam->rotate, cam->centerOfInterest);
+            return;
+        }
         if (p.info.name == "visibility")
         {
             // Hiding only the shape needs it apart from its transform.
@@ -2236,7 +2420,8 @@ std::vector<Connection> outgoingOf(const Obj& o)
     for (const auto& [dst, src] : g.outgoing(o.id))
     {
         // Helpers computing this node's matrices are listed below as the plugs they stand for.
-        if (isHelper(dst.node) && meta(dst.node).value("helper", "") != "pack" && !scene::morphs::isTarget(*g.node(dst.node)) &&
+        if (isHelper(dst.node) && meta(dst.node).value("helper", "") != "pack" && meta(dst.node).value("helper", "") != "follicle" &&
+            !scene::morphs::isTarget(*g.node(dst.node)) &&
             g.node(dst.node)->type().registered().name != "skinInfluence")
             continue;
         std::optional<Plug> s = fromRef(src);
@@ -2570,4 +2755,19 @@ void registerPlugKinds()
         scene::types::registerType(std::move(t));
     }
 }
+NodeId makeFolliclePin(const Obj& follicle)
+{
+    const NodeId pin = makeHelper("surfacePin", graph().node(follicle.id)->name() + "_pin", "follicle", kNoNode);
+    setOwner(pin, follicle.id);
+    return pin;
+}
+
+NodeId folliclePin(NodeId follicle)
+{
+    for (NodeId h : userTypedNodes())
+        if (meta(h).value("helper", "") == "follicle" && ownerOf(h) == follicle)
+            return h;
+    return kNoNode;
+}
+
 } // namespace lila::mayacompat

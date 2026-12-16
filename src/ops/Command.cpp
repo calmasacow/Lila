@@ -99,7 +99,13 @@ Args normalize(const CommandDef& def, const json& call)
                     if (f.name == *now)
                         flag = &f;
         if (!flag)
+        {
+            // A Maya habit: agents and Maya users reach for query and edit mode first.
+            if (key == "q" || key == "query" || key == "e" || key == "edit")
+                throw CommandError(def.name + ": unknown flag '" + key + "'. Lila commands have no query or edit mode. Read state from what "
+                                   "a command returns, or with getAttr. help(ops." + def.name + ") lists its flags and what it returns.");
             throw CommandError(def.name + ": unknown flag '" + key + "'");
+        }
         if (!v.is_null() && !matches(flag->type, v))
             throw CommandError(def.name + ": bad value for '" + flag->name + "': " + v.dump());
         if (v.is_string() && !flag->choices.empty() && std::ranges::find(flag->choices, v.get<std::string>()) == flag->choices.end())

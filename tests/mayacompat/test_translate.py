@@ -183,6 +183,8 @@ STAYS = {
     "something a try may have deleted": "try:\n    cmds.delete(l)\nexcept RuntimeError:\n    pass\nresult = cmds.objExists(l)",
     "something deleted with others": "cmds.delete([l, j])\nresult = cmds.objExists(l)",
     "something deleted": "cmds.delete(l)\nresult = cmds.objExists(l)",
+    "the world matrix of something deleted, whose name a default camera has": 'x = cmds.createNode("joint", name="top", parent=n)\ncmds.delete(x)\n'
+                                                                             'result = cmds.getAttr(x + ".worldMatrix")',
     "a set of something deleted": 'cmds.delete(l)\nresult = cmds.sets(l, name="S")',
     "utility nodes of a type": 'result = cmds.ls(type="multiplyDivide")',
     "a utility node by an object's name": 'result = cmds.createNode("reverse", name="jj", ss=True), cmds.rename(m, "jj")',

@@ -37,6 +37,7 @@
 #include "scene/LodGroup.h"
 #include "scene/Instancing.h"
 #include "scene/Materials.h"
+#include "scene/Measure.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 #include "scene/Morphs.h"
@@ -931,6 +932,7 @@ public:
         }
         progress::checkCancel();
         connectInstances();
+        connectMeasures();
 
         mG.evaluate();
         if (mOpts.skins)
@@ -1010,6 +1012,8 @@ public:
         for (const auto& [i, id] : mCameraNode)
             mR.mayaNames[mIx.fullPath(i)] = relName(mG, id, "");
         for (const auto& [i, id] : mPlaneNode)
+            mR.mayaNames[mIx.fullPath(i)] = relName(mG, id, "");
+        for (const auto& [i, id] : mMeasureNode)
             mR.mayaNames[mIx.fullPath(i)] = relName(mG, id, "");
     }
 
@@ -1129,7 +1133,7 @@ private:
             return;
         }
 
-        std::vector<int> meshes, locators, cameras, planes, lights, others, kids;
+        std::vector<int> meshes, locators, cameras, planes, lights, measures, others, kids;
         for (int c : mIx.children[size_t(i)])
         {
             const std::string& t = mIx.node(c).type;
@@ -1151,6 +1155,8 @@ private:
                 planes.push_back(c);
             else if (lightKind(t) && !isIntermediate(c))
                 lights.push_back(c);
+            else if (measureType(t) && !isIntermediate(c))
+                measures.push_back(c);
             else
                 others.push_back(c);
         }
@@ -1166,6 +1172,13 @@ private:
             !joint && !instanceXform && meshes.empty() && cameras.empty() && locators.empty() && planes.empty() && !lights.empty();
         const bool latticeXform = !joint && meshes.empty() &&
                                   std::any_of(others.begin(), others.end(), [&](int o) { return mIx.node(o).type == "lattice" && !isIntermediate(o); });
+        // A locator with an annotation child pointing at it (what Maya's annotate makes) becomes one Lila annotation.
+        const int foldedNote = !joint && meshes.empty() && cameras.empty() && planes.empty() && lights.empty() && locators.size() == 1
+                                   ? annotationOf(i, locators[0], kids)
+                                   : -1;
+        // Lila measures and annotations ignore their axes, so they take the transform whatever the axes.
+        const bool measureXform = !joint && !instanceXform && !latticeXform && meshes.empty() && cameras.empty() && locators.empty() &&
+                                  planes.empty() && lights.empty() && !measures.empty();
         const char* type = joint                               ? "joint"
                            : mn.type == "ikHandle"             ? "ikHandle"
                            : mn.type == "lodGroup"             ? "lodGroup"
@@ -1174,6 +1187,8 @@ private:
                            : cameraXform     ? (mIdentityAxes ? "camera" : "transform")
                            : planeXform      ? (mIdentityAxes ? "imagePlane" : "transform")
                            : lightXform      ? (mIdentityAxes ? "light" : "transform")
+                           : measureXform    ? measureType(mIx.node(measures[0]).type)
+                           : foldedNote >= 0   ? "annotation"
                            : !locators.empty() ? "locator"
                                                : "transform";
         scene::Node* n = mG.createNode(*scene::types::find(type), lilaName(mn.name, mOpts.nameSpace, "transform"), parent, false);
@@ -1224,6 +1239,8 @@ private:
                     mR.warnings.push_back(std::format("{}: locator localPosition dropped", n->path()));
             }
         }
+        if (foldedNote >= 0)
+            foldAnnotation(foldedNote, locators[0], id);
         for (size_t k = 0; k < cameras.size(); ++k)
         {
             mHandled.insert(cameras[k]);
@@ -1240,6 +1257,12 @@ private:
         {
             mHandled.insert(lights[k]);
             buildLight(lights[k], k == 0 && lightXform && mIdentityAxes ? id : shapeChild("light", lights[k], id));
+        }
+        for (size_t k = 0; k < measures.size(); ++k)
+        {
+            mHandled.insert(measures[k]);
+            const char* mt = measureType(mIx.node(measures[k]).type);
+            mMeasureNode[measures[k]] = k == 0 && measureXform ? id : shapeChild(mt, measures[k], id);
         }
         for (int o : others)
         {
@@ -1263,7 +1286,123 @@ private:
             mG.setValue({id, scene::Transform::kVisibility, -1}, false);
 
         for (int c : kids)
-            createDag(c, id);
+            if (foldedNote < 0 || c != mIx.parent[size_t(foldedNote)])
+                createDag(c, id);
+    }
+
+    /**
+     * The annotationShape under one of xf's child transforms when that child holds only it and it points at xf or its
+     * locator shape (as Maya's annotate leaves them) or at nothing; else -1.
+     */
+    int annotationOf(int xf, int locator, const std::vector<int>& kids) const
+    {
+        for (int c : kids)
+        {
+            const std::vector<int>& under = mIx.children[size_t(c)];
+            if (under.size() != 1 || mIx.node(under[0]).type != "annotationShape" || isIntermediate(under[0]))
+                continue;
+            bool others = false;
+            for (const auto& [from, to] : mIx.inputs(under[0]))
+                if ((to.attr.starts_with("dom") || to.attr.starts_with("dagObjectMatrix")) && from.node != xf && from.node != locator)
+                    others = true;
+            if (!others)
+                return under[0];
+        }
+        return -1;
+    }
+
+    /** Folds an annotation and the locator it points at into the Lila annotation id: the locator is its point, the text its offset. */
+    void foldAnnotation(int shape, int locator, NodeId id)
+    {
+        const int xf = mIx.parent[size_t(shape)];
+        mHandled.insert(xf);
+        mHandled.insert(shape);
+        mLila[xf] = id;
+        mFoldedNote.insert(shape);
+        mMeasureNode[shape] = id;
+        const MNode& t = mIx.node(xf);
+        const glm::dvec3 offset = vec3(t, {"t", "translate"}, {Names{"tx"}, Names{"ty"}, Names{"tz"}}, glm::dvec3(0.0));
+        mG.setValue({id, scene::Annotation::kTextOffset, -1}, mAxes.translate(offset * mU.lin));
+        // Maya's annotate leaves its locator at 1 unit, too small to see; only a size someone set carries over.
+        const glm::dvec3 ls = vec3(mIx.node(locator), {"los", "localScale"}, {Names{"lsx"}, Names{"lsy"}, Names{"lsz"}}, glm::dvec3(1.0));
+        if (ls != glm::dvec3(1.0))
+            mG.setValue({id, scene::Annotation::kLocatorSize, -1}, std::max({ls.x, ls.y, ls.z}) * mU.lin);
+    }
+
+    /** The Lila node type a Maya dimension or annotation shape becomes, or null. */
+    static const char* measureType(std::string_view t)
+    {
+        return t == "distanceDimShape" ? "distanceMeasure" : t == "angleDimension" ? "angleMeasure" : t == "annotationShape" ? "annotation" : nullptr;
+    }
+
+    /**
+     * Wires the measures and annotations: a connected point follows its source's world matrix, an unconnected one keeps
+     * the position the file stored.
+     */
+    void connectMeasures()
+    {
+        using scene::Annotation;
+        using scene::AngleMeasure;
+        using scene::DistanceMeasure;
+        for (const auto& [shape, id] : mMeasureNode)
+        {
+            const MNode& n = mIx.node(shape);
+            if (n.type == "annotationShape")
+            {
+                mG.setValue({id, Annotation::kText, -1}, text(n, {"txt", "text"}));
+                if (mFoldedNote.contains(shape))
+                {
+                    mG.setValue({id, Annotation::kShowArrow, -1}, num(n, {"daro", "displayArrow"}, 1.0) != 0.0);
+                    continue;
+                }
+                // Not folded: the node sits at the text and the arrow follows the target, as in Maya.
+                mG.setValue({id, Annotation::kShowLocator, -1}, false);
+                mG.setValue({id, Annotation::kTextOffset, -1}, glm::dvec3(0.0));
+                std::optional<Plug> src;
+                for (const auto& [from, to] : mIx.inputs(shape))
+                    if (to.attr.starts_with("dom") || to.attr.starts_with("dagObjectMatrix"))
+                        src = from;
+                const NodeId target = src ? measureSource(src->node) : scene::kNoNode;
+                if (target != scene::kNoNode)
+                    connectMeasure(target, {id, Annotation::kTargetMatrix, -1});
+                mG.setValue({id, Annotation::kShowArrow, -1}, target != scene::kNoNode && num(n, {"daro", "displayArrow"}, 1.0) != 0.0);
+                continue;
+            }
+            auto wire = [&](Names whole, Names x, Names y, Names z, int attr) {
+                const std::optional<Plug> src = mIx.input(shape, whole);
+                if (const NodeId from = src ? measureSource(src->node) : scene::kNoNode; from != scene::kNoNode)
+                    connectMeasure(from, {id, attr, -1});
+                else
+                    mG.setValue({id, attr, -1}, glm::translate(glm::dmat4(1.0), mAxes.translate(vec3(n, whole, {x, y, z}, glm::dvec3(0.0)) * mU.lin)));
+            };
+            wire({"sp", "startPoint"}, {"spx", "startPointX"}, {"spy", "startPointY"}, {"spz", "startPointZ"},
+                 n.type == "angleDimension" ? int(AngleMeasure::kPoint1Matrix) : int(DistanceMeasure::kStartMatrix));
+            if (n.type == "angleDimension")
+                wire({"mp", "middlePoint"}, {"mpx", "middlePointX"}, {"mpy", "middlePointY"}, {"mpz", "middlePointZ"}, AngleMeasure::kVertexMatrix);
+            wire({"ep", "endPoint"}, {"epx", "endPointX"}, {"epy", "endPointY"}, {"epz", "endPointZ"},
+                 n.type == "angleDimension" ? int(AngleMeasure::kPoint2Matrix) : int(DistanceMeasure::kEndMatrix));
+        }
+    }
+
+    /** The Lila transform whose world matrix stands for a Maya node feeding a measure: the node, else its transform. */
+    NodeId measureSource(int i) const
+    {
+        if (NodeId id = lilaNodeOf(i); id != scene::kNoNode)
+            return id;
+        const int p = mIx.parent[size_t(i)];
+        return p >= 0 ? lilaNodeOf(p) : scene::kNoNode;
+    }
+
+    void connectMeasure(NodeId from, const scene::PlugRef& to)
+    {
+        try
+        {
+            mG.connect({from, scene::Transform::kWorldMatrix, -1}, to);
+        }
+        catch (const std::exception& e)
+        {
+            mR.warnings.push_back(std::format("{}: measure point not connected: {}", mG.node(to.node)->path(), e.what()));
+        }
     }
 
     /** An extra mesh shape under a transform (or any under a joint) becomes a child mesh node. */
@@ -4890,6 +5029,8 @@ private:
     std::unordered_map<int, NodeId> mCameraNode; // Maya camera shape -> Lila camera node
     std::map<int, NodeId> mLightNode;            // Maya light shape -> Lila light node, in file order
     std::unordered_map<int, NodeId> mPlaneNode;  // Maya imagePlane shape -> Lila image plane
+    std::map<int, NodeId> mMeasureNode;          // Maya dimension or annotation shape -> Lila measure node
+    std::set<int> mFoldedNote;                   // annotation shapes folded into the locator they point at
     std::unordered_map<int, std::vector<Index>> mPointOf;
     std::unordered_map<int, std::string> mMaterial;
     std::set<int> mHandled;

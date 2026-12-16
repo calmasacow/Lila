@@ -167,7 +167,7 @@ TopBar::TopBar(QMenuBar* bar, LayoutTabs* layoutTabs, QWidget* folder, QWidget* 
     auto* menu = new QMenu(mUnreal);
     connect(menu, &QMenu::aboutToShow, menu, [menu] {
         menu->clear();
-        for (const char* id : {"unreal.connect", "unreal.installPlugin", "unreal.installBuildTools", "unreal.sync", "unreal.sendBake", "unreal.expressionRig", "animated.sendAgain", "animated.sendOptions"})
+        for (const char* id : {"unreal.connect", "unreal.installPlugin", "unreal.installBuildTools", "unreal.sync", "unreal.sendBake", "unreal.expressionRig", "animated.sendAgain", "animated.sendOptions", "unreal.sendOptions"})
             addActionRow(menu, id);
     });
     mUnreal->setMenu(menu);

@@ -32,7 +32,7 @@ scene::Node* groomOf(scene::Graph& g, const std::string& name)
     return nullptr;
 }
 
-std::string assetName(const scene::Node& groom)
+std::string groomAssetName(const scene::Node& groom)
 {
     std::string base = groom.name();
     if (base.size() > 5 && base.compare(base.size() - 5, 5, "Groom") == 0)
@@ -79,7 +79,7 @@ void registerGroomSendCommands()
             if (!mapping.is_object() || mapping.value("kind", std::string()) != "groom")
                 mapping = {{"node", groom->fullPath()}, {"kind", "groom"}};
             const std::string folder = a.has("folder") ? a.get<std::string>("folder") : mapping.value("folder", std::string("/Game/Grooms"));
-            const std::string name = a.has("name") ? a.get<std::string>("name") : mapping.value("name", assetName(*groom));
+            const std::string name = a.has("name") ? a.get<std::string>("name") : mapping.value("name", groomAssetName(*groom));
 
             try
             {

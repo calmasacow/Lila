@@ -17,6 +17,7 @@ lila_module(lila_ui UI
     TexturePicker.cpp TexturePicker.h
     Favourites.cpp Favourites.h
     AgentCapture.cpp AgentCapture.h
+    AgentVariants.cpp AgentVariants.h
     HeightfieldDisplay.cpp HeightfieldDisplay.h
     RenderOutput.cpp RenderOutput.h
     RenderToolkit.cpp RenderToolkit.h
@@ -68,6 +69,7 @@ lila_module(lila_ui UI
     GameExporter.cpp GameExporter.h
     MeshSequenceExporter.cpp MeshSequenceExporter.h
     AnimatedSend.cpp AnimatedSend.h
+    UnrealSendOptions.cpp UnrealSendOptions.h
     Ghosting.cpp Ghosting.h
     GnViewerDraw.cpp GnViewerDraw.h
     GnSpreadsheet.cpp GnSpreadsheet.h

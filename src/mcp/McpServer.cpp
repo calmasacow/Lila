@@ -1,5 +1,8 @@
 #include "ops/Command.h"
 #include "mcp/McpServer.h"
+#include "mcp/AgentHelpers.h"
+#include "mcp/DocSearch.h"
+#include "mcp/ReferenceImage.h"
 
 #include "core/Aliases.h"
 #include "core/ExtensionContext.h"
@@ -13,6 +16,7 @@
 #include <httplib.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <atomic>
@@ -53,6 +57,48 @@ std::string randomToken()
 json textContent(const std::string& text)
 {
     return json::array({{{"type", "text"}, {"text", text}}});
+}
+
+/** Set by a tool while it runs on the main thread: the call's structuredContent. */
+json gStructured;
+
+/** While a tool call runs with logging on: how many times each command ran in it, nested ones included. */
+std::map<std::string, int>* gCommandCounts = nullptr;
+
+std::string logPath()
+{
+    if (const char* env = std::getenv("LILA_MCP_LOG"); env && *env)
+        return env;
+    return PrefStore::get().value<std::string>("general", "/mcp/log", "");
+}
+
+/**
+ * One JSON line per tool call to the file LILA_MCP_LOG or prefs /mcp/log name: what was called, how big the
+ * arguments and the reply were, how long it took. For measuring agent sessions; nothing is written when neither is set.
+ */
+void logCall(const std::string& tool, const json& args, const json& content, bool isError, double ms, const std::map<std::string, int>& commands)
+{
+    static std::mutex m;
+    const std::string path = logPath();
+    if (path.empty())
+        return;
+    size_t text = 0, images = 0;
+    for (const json& c : content)
+        if (c.value("type", "") == "image")
+            ++images;
+        else
+            text += c.value("text", std::string()).size();
+    json row = {{"time", std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()},
+                {"tool", tool},
+                {"argChars", args.dump().size()},
+                {"replyChars", text},
+                {"images", images},
+                {"ms", std::round(ms * 10) / 10},
+                {"isError", isError}};
+    if (!commands.empty())
+        row["commands"] = commands;
+    std::scoped_lock lock(m);
+    std::ofstream(paths::fromUtf8(path), std::ios::app | std::ios::binary) << row.dump() << "\n";
 }
 
 /** Set while a streamed tools/call waits: sends a notifications/progress for the long operation on the main thread. */
@@ -133,11 +179,36 @@ struct Server::Impl
                     return rpcError(id, -32602, "unknown tool " + name);
                 tool = it->second;
             }
-            auto [content, isError] = onMain([tool, args] {
+            auto structured = std::make_shared<json>();
+            auto commands = std::make_shared<std::map<std::string, int>>();
+            const auto started = std::chrono::steady_clock::now();
+            auto [content, isError] = onMain([tool, args, structured, commands] {
                 ops::AgentScope agent;
+                gStructured = nullptr;
+                static const int listener = ops::addExecuteListener([](const ExecuteEvent& e) {
+                    if (gCommandCounts && e.done)
+                        ++(*gCommandCounts)[std::string(e.name)];
+                });
+                (void)listener;
+                struct Count
+                {
+                    explicit Count(std::map<std::string, int>* to) { gCommandCounts = logPath().empty() ? nullptr : to; }
+                    ~Count() { gCommandCounts = nullptr; }
+                } count{commands.get()};
+                // A tool that fails can still have said what happened (a rollback, the edits outside its scope).
+                struct Keep
+                {
+                    std::shared_ptr<json> to;
+                    ~Keep() { *to = std::exchange(gStructured, nullptr); }
+                } keep{structured};
                 return tool.runContent ? tool.runContent(args) : textContent(tool.run(args));
             });
-            return rpcResult(id, {{"content", content}, {"isError", isError}});
+            logCall(name, args, content, isError, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
+                    *commands);
+            json result = {{"content", content}, {"isError", isError}};
+            if (structured->is_object())
+                result["structuredContent"] = *structured;
+            return rpcResult(id, result);
         }
         if (method == "resources/list")
         {
@@ -452,7 +523,7 @@ json Server::handle(const json& request)
     return m->handle(request);
 }
 
-bool Server::start(int port, const std::string& token)
+bool Server::start(int port, const std::string& token, bool writeInfo)
 {
     if (running())
         return true;
@@ -467,20 +538,25 @@ bool Server::start(int port, const std::string& token)
         setsockopt(sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&on), sizeof(on));
     });
 #endif
-    if (!m->http->bind_to_port("127.0.0.1", port))
+    // Port 0 takes any free port, for headless workers started side by side.
+    const int bound = port == 0 ? m->http->bind_to_any_port("127.0.0.1") : (m->http->bind_to_port("127.0.0.1", port) ? port : -1);
+    if (bound <= 0)
     {
         log::error("mcp: port {} is in use", port);
         m->http.reset();
         return false;
     }
-    m->port = port;
+    m->port = bound;
     m->thread = std::thread([this] {
         LILA_THREAD_NAME("MCP");
         m->http->listen_after_bind();
     });
 
-    json info = {{"url", url()}, {"token", token}};
-    std::ofstream(paths::userConfigDir() / "mcp.json") << info.dump(2);
+    if (writeInfo)
+    {
+        json info = {{"url", url()}, {"token", token}};
+        std::ofstream(paths::userConfigDir() / "mcp.json") << info.dump(2);
+    }
     log::info("mcp: listening on {}", url());
     return true;
 }
@@ -523,6 +599,9 @@ void registerBuiltins()
     registerBuiltinTools();
     registerAgentResources();
     registerTextureTools();
+    registerDocSearch();
+    registerAgentHelpers();
+    registerReferenceImage();
 }
 
 std::string tokenFromPrefs()
@@ -544,6 +623,11 @@ int portFromPrefs()
     if (const char* env = std::getenv("LILA_MCP_PORT"); env && std::atoi(env) > 0)
         port = std::atoi(env);
     return port;
+}
+
+void setStructuredResult(json value)
+{
+    gStructured = std::move(value);
 }
 
 void startFromPrefs()

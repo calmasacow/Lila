@@ -714,6 +714,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"measure.distanceFromSelection", "ruler-measure"},
     {"measure.angleFromSelection", "angle"},
     {"measure.radiusFromSelection", "circle-dot"},
+    {"measure.annotate", "message"},
     {"measure.toggleShow", "ruler"},
     {"window.displayLayers", "stack-2"},
     {"layers.create", "stack-push"},

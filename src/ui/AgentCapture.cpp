@@ -88,12 +88,25 @@ ViewportWidget* activeViewport()
     return visible;
 }
 
-/** Meshes the capture draws: visible ones, or only the selection and its children when isolating. */
-std::vector<scene::NodeId> shownMeshes(bool isolate)
+/** Meshes the capture draws: visible ones, or only the selection and its children when isolating, or only objects and theirs. */
+std::vector<scene::NodeId> shownMeshes(bool isolate, const std::vector<std::string>& objects = {})
 {
     scene::Graph& g = scene::Graph::current();
     std::unordered_set<scene::NodeId> keep;
-    if (isolate)
+    if (!objects.empty())
+    {
+        for (const std::string& name : objects)
+            if (scene::Node* n = g.find(name))
+            {
+                keep.insert(n->id());
+                for (scene::NodeId d : g.descendants(n->id()))
+                    keep.insert(d);
+            }
+        if (keep.empty())
+            throw std::runtime_error("none of the objects to show exist");
+        isolate = true;
+    }
+    else if (isolate)
         for (scene::NodeId id : g.selection())
         {
             keep.insert(id);
@@ -366,7 +379,7 @@ Camera cameraFor(const Options& o, double aspect, const Box& subject)
     cam.overscan = 1.0;
     cam.gateAspect.reset();
     // The active view keeps the user's framing unless asked to zoom in on something.
-    bool reframe = fromActive ? o.frameSelection || o.isolate : o.frame;
+    bool reframe = fromActive ? o.frameSelection || o.isolate || !o.objects.empty() : o.frame;
     if (reframe && !subject.empty())
     {
         glm::dvec3 centre = (subject.lo + subject.hi) * 0.5;
@@ -442,7 +455,7 @@ namespace
 /** The active viewport, when the capture is of it as it stands: its own camera, everything shown. */
 ViewportWidget* drawsAsViewport(const Options& o)
 {
-    if (o.view != "active" || !o.lookThrough.empty() || o.yaw || o.pitch || o.isolate || o.frameSelection)
+    if (o.view != "active" || !o.lookThrough.empty() || o.yaw || o.pitch || o.isolate || o.frameSelection || !o.objects.empty())
         return nullptr;
     return activeViewport();
 }
@@ -479,7 +492,7 @@ QImage render(const Options& o, Timing* timing, int repeat)
 
     scene::Graph& g = scene::Graph::current();
     g.evaluate();
-    std::vector<scene::NodeId> nodes = shownMeshes(o.isolate);
+    std::vector<scene::NodeId> nodes = shownMeshes(o.isolate, o.objects);
     Box subject = worldBounds(nodes, o.frameSelection);
     if (subject.empty())
         subject = worldBounds(nodes, false);
@@ -648,8 +661,6 @@ QImage render(const Options& o, Timing* timing, int repeat)
     return img.convertToFormat(QImage::Format_RGB32);
 }
 
-namespace
-{
 QImage tile(const std::vector<QImage>& images, int columns)
 {
     if (images.empty())
@@ -670,16 +681,15 @@ QImage tile(const std::vector<QImage>& images, int columns)
         p.drawLine(0, r * th, sheet.width(), r * th);
     return sheet;
 }
-} // namespace
 
-QImage turntable(Options o, int count, double pitch, int columns, std::vector<std::string>* labels)
+QImage turntable(Options o, int count, double pitch, int columns, std::vector<std::string>* labels, double startYaw)
 {
     count = std::clamp(count, 1, 16);
     std::vector<QImage> images;
     for (int i = 0; i < count; ++i)
     {
         o.view = "three-quarter";
-        o.yaw = 360.0 * i / count;
+        o.yaw = startYaw + 360.0 * i / count;
         o.pitch = pitch;
         o.frame = true;
         images.push_back(render(o));
@@ -729,6 +739,7 @@ std::vector<FlagDef> optionFlags()
         {"height", "h", T::Int, nullptr, "Pixels (512 for one view, 320 per tile).", {}, {}, 16.0, 4096.0},
         {"display", "d", T::String, "wireOnShaded", "shaded, wireframe, wireOnShaded, or viewport to draw as the active view does (view=\"active\" only). Shaded shows no wire or selection.", {"shaded", "wireframe", "wireOnShaded", "viewport"}},
         {"isolate", "", T::Bool, false, "Only the selected objects."},
+        {"objects", "", T::List, nullptr, "Only these objects and their children, framed."},
         {"frameSelection", "fs", T::Bool, false, "Frame the selected objects or components instead of everything shown."},
         {"grid", "", T::Bool, true, "Ground grid in perspective views."},
         {"showSelection", "", T::Bool, true, "With a wireframe display, tint selected components and outline selected terrains drawn from their heights. A shaded capture shows no selection."},
@@ -771,6 +782,10 @@ Options optionsFrom(const json& j)
                 out = j[k].get<bool>();
     };
     flag({"isolate", "isolate_selection"}, o.isolate);
+    if (j.contains("objects") && j["objects"].is_array())
+        for (const json& n : j["objects"])
+            if (n.is_string())
+                o.objects.push_back(n.get<std::string>());
     flag({"frameSelection", "frame_selection"}, o.frameSelection);
     flag({"grid"}, o.grid);
     flag({"showSelection", "show_selection"}, o.showSelection);
@@ -792,6 +807,7 @@ json optionSchema()
         {"height", {{"type", "integer"}, {"description", "Pixels (default 512, 320 per turntable tile: enough to judge shape)."}}},
         {"display", {{"type", "string"}, {"enum", {"shaded", "wireframe", "wireOnShaded"}}, {"description", "Default wireOnShaded."}}},
         {"isolate_selection", {{"type", "boolean"}, {"description", "Show only the selected objects."}}},
+        {"objects", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Show only these objects and their children, framed. Leaves the selection alone."}}},
         {"frame_selection", {{"type", "boolean"}, {"description", "Frame the selected objects/components rather than everything."}}},
         {"grid", {{"type", "boolean"}}},
         {"show_selection", {{"type", "boolean"}, {"description", "Highlight selected components (default true)."}}},
@@ -1048,6 +1064,11 @@ json inkBake(const Args& a)
 }
 } // namespace
 
+json imageResult(const QImage& img, const std::string& caption)
+{
+    return imageContent(img, caption);
+}
+
 void registerCommands()
 {
     ops::registerCommand({
@@ -1249,6 +1270,9 @@ void registerMcpTools()
                        {"items", {{"type", "string"}}},
                        {"description", "Named views instead of a turn, e.g. [\"front\", \"right\", \"top\", \"persp\"]."}};
     tprops["pitch"] = {{"type", "number"}, {"description", "Elevation for the turn, degrees (default -15)."}};
+    tprops["corners"] = {{"type", "boolean"},
+                         {"description", "Four views from above the subject's corners (yaw 45, 135, 225, 315, pitch -30) instead of the sides: "
+                                         "each shows two faces and the top, for judging proportions and contact."}};
     s.addTool({
         .name = "capture_turntable",
         .description = "Several views of the scene in one contact-sheet PNG, to judge silhouette and proportions from every side in one "
@@ -1269,6 +1293,8 @@ void registerMcpTools()
                 labels = args["views"].get<std::vector<std::string>>();
                 img = sheet(o, labels, columns);
             }
+            else if (args.value("corners", false))
+                img = turntable(o, 4, args.value("pitch", -30.0), columns, &labels, 45.0);
             else
                 img = turntable(o, args.value("count", 4), args.value("pitch", -15.0), columns, &labels);
             std::string list;

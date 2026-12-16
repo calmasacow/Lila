@@ -375,7 +375,7 @@ json commandOverMcp(const std::string& name, const json& args)
 {
     const json r = mcpCall("tools/call", {{"name", "run_command"}, {"arguments", {{"name", name}, {"args", args}}}});
     REQUIRE_FALSE(r.value("isError", false));
-    return json::parse(r["content"][0]["text"].get<std::string>());
+    return r["structuredContent"]["result"];
 }
 
 const char* kValleySpec = R"({

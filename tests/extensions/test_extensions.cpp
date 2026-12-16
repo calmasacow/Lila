@@ -302,7 +302,10 @@ TEST_CASE("python extension: load, call, errors, unload")
                       "ruff = set(tomllib.loads(_stubgen._render_ruff_builtins())['builtins'])\n"
                       "stub = set(re.findall(r' as (\\w+)', _stubgen._render_builtins()))\n"
                       "assert ruff == stub, (ruff ^ stub)\n"
-                      "assert {'lila', 'ops', 'Node', 'pyDocs'} <= ruff\n")
+                      "assert {'lila', 'ops', 'Node', 'pyDocs'} <= ruff\n"
+                      // The stamp that lets a start skip rewriting unchanged stubs.
+                      "key = _stubgen._registry_key(_stubgen._lila.commands())\n"
+                      "assert len(key) == 40 and key == _stubgen._registry_key(_stubgen._lila.commands())\n")
               .ok);
     CHECK(python::run("assert extension.unregister_command('pyDocs')").ok);
 

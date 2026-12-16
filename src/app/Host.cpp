@@ -40,6 +40,7 @@
 #include "link/UnrealLink.h"
 #include "math/MathCore.h"
 #include "maya/Maya.h"
+#include "mcp/McpServer.h"
 #include "python/Python.h"
 #include "curve/CurveNodes.h"
 #include "retopo/RetopoCommands.h"
@@ -65,10 +66,15 @@
 #include "vcs/VcsCommands.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
+#include <ranges>
 #ifdef _WIN32
 #include <io.h>
 #else
@@ -149,6 +155,51 @@ int runExport(const Options& o)
     {
         return fail(e.what());
     }
+    return 0;
+}
+
+std::atomic<bool> gStopServing{false};
+
+/** --mcp: serves tool calls on this thread until Ctrl+C or the console closes. */
+int serveMcp(int port)
+{
+    mcp::registerBuiltins();
+    std::mutex m;
+    std::condition_variable wake;
+    bool posted = false;
+    mainq::setWakeup([&] {
+        {
+            std::lock_guard lock(m);
+            posted = true;
+        }
+        wake.notify_one();
+    });
+    std::signal(SIGINT, [](int) { gStopServing = true; });
+#ifdef SIGBREAK
+    std::signal(SIGBREAK, [](int) { gStopServing = true; });
+#endif
+    mcp::Server& server = mcp::Server::get();
+    // Not in mcp.json: that file points agents at the Lila with a window, and headless copies come and go beside it.
+    const char* envToken = std::getenv("LILA_MCP_TOKEN");
+    if (!server.start(port, envToken && *envToken ? envToken : mcp::tokenFromPrefs(), false))
+    {
+        mainq::setWakeup({});
+        return 1;
+    }
+    // Always printed, even with --quiet: whoever started this reads the address from it.
+    std::printf("mcp: listening on %s\n", server.url().c_str());
+    std::fflush(stdout);
+    while (!gStopServing)
+    {
+        {
+            std::unique_lock lock(m);
+            wake.wait_for(lock, std::chrono::milliseconds(200), [&] { return posted || gStopServing.load(); });
+            posted = false;
+        }
+        mainq::drain();
+    }
+    server.stop();
+    mainq::setWakeup({});
     return 0;
 }
 } // namespace
@@ -241,6 +292,26 @@ Options parse(int argc, char** argv)
         }
         else if (a.starts_with("--change-stream="))
             o.changeStreamPort = std::atoi(a.c_str() + 16);
+        else if (a == "--extensions")
+        {
+            if (i + 1 >= argc)
+            {
+                o.error = "--extensions takes extension names separated by commas, or none";
+                break;
+            }
+            std::vector<std::string> names;
+            for (auto part : std::views::split(std::string_view(argv[++i]), ','))
+                if (std::string name(part.begin(), part.end()); !name.empty() && name != "none")
+                    names.push_back(name);
+            o.extensions = std::move(names);
+        }
+        else if (a == "--mcp")
+        {
+            o.batch = true;
+            o.mcpPort = mcp::portFromPrefs();
+            if (i + 1 < argc && std::isdigit(static_cast<unsigned char>(argv[i + 1][0])))
+                o.mcpPort = std::atoi(argv[++i]);
+        }
         else if (a == "--verify-lessons")
         {
             o.verifyLessons = true;
@@ -274,6 +345,10 @@ std::string usage()
            "  --batch-run <inputs...> [flags]   Run a script over many files in parallel workers. --batch-run --help\n"
            "                                    lists its flags. Takes the rest of the command line.\n"
            "  --change-stream [port]            Serve the change stream on 127.0.0.1 while the batch runs.\n"
+           "  --mcp [port]                      Serve MCP on 127.0.0.1 until stopped (Ctrl+C), for agents. Port 0 takes\n"
+           "                                    a free one; the line \"mcp: listening on <url>\" names it.\n"
+           "  --extensions <names|none>         Load only these extensions (comma-separated) at startup. none starts\n"
+           "                                    fastest; loadExtension() loads one later.\n"
            "  --verify-lessons [packages...]    Replay every built-in and extension lesson, plus the lesson packages or\n"
            "                                    folders given, and check each step still passes.\n"
            "\n"
@@ -281,7 +356,8 @@ std::string usage()
            "\n"
            "Examples:\n"
            "  lilabatch --quiet --export Ship.lila Ship.glb\n"
-           "  lilabatch --export Ship.lila Ship.fbx --export-args \"profile='unity', units='m', textures=True\"\n";
+           "  lilabatch --export Ship.lila Ship.fbx --export-args \"profile='unity', units='m', textures=True\"\n"
+           "  lilabatch --mcp 0 --extensions none\n";
 }
 
 void startCore()
@@ -431,6 +507,8 @@ bool startPython(const Options& o)
     if (!o.batch)
         ui::layouts::expectGui();
     bool ok = python::init(pyArgs);
+    if (o.extensions)
+        extensions::ExtensionManager::get().setStartupList(*o.extensions);
     if (ok)
         extensions::autoload();
     crash::addSecret(PrefStore::get().value<std::string>("general", "/mcp/token", ""));
@@ -484,6 +562,8 @@ int runBatch(const Options& o, bool pythonOk)
         rc = std::max(rc, batch::runCli(o.batchRun));
     if (o.verifyLessons)
         rc = std::max(rc, learn::verify::cli(o.verifyLessonPaths));
+    if (o.mcpPort >= 0)
+        rc = std::max(rc, serveMcp(o.mcpPort));
     mainq::drain();
     return rc;
 }

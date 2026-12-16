@@ -959,6 +959,7 @@ void registerTypes()
     t.icon = "vector-spline";
     t.base = types::find("transform");
     t.dag = true;
+    t.shapeAfterTransform = true;
     t.doc = "A curve of poly, Bezier or NURBS splines. Sweep, revolve and loft it into meshes. Edit its points and handles in vertex mode.";
     t.ownAttrs = {
         dataIn("create", "The splines, object space, or the output of a curve history node."),

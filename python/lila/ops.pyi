@@ -362,6 +362,19 @@ def animProxyFromMesh(*objects: Any, planes: Any | None = None, suggest: bool | 
         animProxyFromMesh("Body", lodLevel=1, resolution=16)
     """
 
+def annotate(*objects: Any, text: str | None = None, target: str | None = None, position: Sequence[Any] | None = None, textOffset: Sequence[Any] | None = None, name: str | None = None, skipSelect: bool | None = None, tx: str | None = None, t: str | None = None, p: Sequence[Any] | None = None, to: Sequence[Any] | None = None, n: str | None = None, ss: bool | None = None) -> Any:
+    """A text note in the viewport with an arrow to the annotated point, drawn as a locator. On an object (the target flag or the first selected object) the point is parented to it at its origin, so it follows the object. Move the node to move the point; drag the text, or set textOffset, to move the text. Returns the annotation node.
+
+    Args:
+        objects: objects.
+        text: The note. Short form tx.
+        target: Object to annotate. Short form t.
+        position: World position of the annotated point, [x, y, z]. Default: the target's origin. Short form p.
+        textOffset: Where the text sits from the point, [x, y, z] cm. Default: 20 cm up. Short form to.
+        name: Name for the annotation node. Short form n.
+        skipSelect: Don't select the new node. Short form ss. Default False.
+    """
+
 def applyAllModifiers(*objects: Any) -> Any:
     """Bake every modifier of a mesh into its base mesh, leaving an empty stack over an editable source.
 
@@ -1580,7 +1593,7 @@ def cameraSettings(*objects: Any, filmFit: str | None = None, overscan: float | 
         query: Short form q. Default False.
     """
 
-def captureTurntable(view: str | None = None, lookThrough: str | None = None, yaw: float | None = None, pitch: float | None = None, width: int | None = None, height: int | None = None, display: str | None = None, isolate: bool | None = None, frameSelection: bool | None = None, grid: bool | None = None, showSelection: bool | None = None, samples: int | None = None, label: bool | None = None, overlays: bool | None = None, hud: bool | None = None, path: str | None = None, count: int | None = None, columns: int | None = None, views: Sequence[Any] | None = None, *, v: str | None = None, lt: str | None = None, w: int | None = None, h: int | None = None, d: str | None = None, fs: bool | None = None, ov: bool | None = None, p: str | None = None, c: int | None = None) -> Any:
+def captureTurntable(view: str | None = None, lookThrough: str | None = None, yaw: float | None = None, pitch: float | None = None, width: int | None = None, height: int | None = None, display: str | None = None, isolate: bool | None = None, objects: Sequence[Any] | None = None, frameSelection: bool | None = None, grid: bool | None = None, showSelection: bool | None = None, samples: int | None = None, label: bool | None = None, overlays: bool | None = None, hud: bool | None = None, path: str | None = None, count: int | None = None, columns: int | None = None, views: Sequence[Any] | None = None, *, v: str | None = None, lt: str | None = None, w: int | None = None, h: int | None = None, d: str | None = None, fs: bool | None = None, ov: bool | None = None, p: str | None = None, c: int | None = None) -> Any:
     """Render several views offscreen and tile them into one PNG contact sheet (row by row): count angles around the subject, or the named views. Returns the path.
 
     Args:
@@ -1592,6 +1605,7 @@ def captureTurntable(view: str | None = None, lookThrough: str | None = None, ya
         height: Pixels (512 for one view, 320 per tile). Short form h.
         display: shaded, wireframe, wireOnShaded, or viewport to draw as the active view does (view="active" only). Shaded shows no wire or selection. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded', 'viewport'. Default 'wireOnShaded'.
         isolate: Only the selected objects. Default False.
+        objects: Only these objects and their children, framed.
         frameSelection: Frame the selected objects or components instead of everything shown. Short form fs. Default False.
         grid: Ground grid in perspective views. Default True.
         showSelection: With a wireframe display, tint selected components and outline selected terrains drawn from their heights. A shaded capture shows no selection. Default True.
@@ -1605,7 +1619,7 @@ def captureTurntable(view: str | None = None, lookThrough: str | None = None, ya
         views: Named views to tile instead of a turn, e.g. ['front', 'right', 'top', 'persp'].
     """
 
-def captureView(view: str | None = None, lookThrough: str | None = None, yaw: float | None = None, pitch: float | None = None, width: int | None = None, height: int | None = None, display: str | None = None, isolate: bool | None = None, frameSelection: bool | None = None, grid: bool | None = None, showSelection: bool | None = None, samples: int | None = None, label: bool | None = None, overlays: bool | None = None, hud: bool | None = None, path: str | None = None, *, v: str | None = None, lt: str | None = None, w: int | None = None, h: int | None = None, d: str | None = None, fs: bool | None = None, ov: bool | None = None, p: str | None = None) -> Any:
+def captureView(view: str | None = None, lookThrough: str | None = None, yaw: float | None = None, pitch: float | None = None, width: int | None = None, height: int | None = None, display: str | None = None, isolate: bool | None = None, objects: Sequence[Any] | None = None, frameSelection: bool | None = None, grid: bool | None = None, showSelection: bool | None = None, samples: int | None = None, label: bool | None = None, overlays: bool | None = None, hud: bool | None = None, path: str | None = None, *, v: str | None = None, lt: str | None = None, w: int | None = None, h: int | None = None, d: str | None = None, fs: bool | None = None, ov: bool | None = None, p: str | None = None) -> Any:
     """Render the scene offscreen from a named view or angle and save a PNG. Never moves a viewport's camera, works with Lila in the background and in batch mode. Returns the path.
 
     Args:
@@ -1617,6 +1631,7 @@ def captureView(view: str | None = None, lookThrough: str | None = None, yaw: fl
         height: Pixels (512 for one view, 320 per tile). Short form h.
         display: shaded, wireframe, wireOnShaded, or viewport to draw as the active view does (view="active" only). Shaded shows no wire or selection. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded', 'viewport'. Default 'wireOnShaded'.
         isolate: Only the selected objects. Default False.
+        objects: Only these objects and their children, framed.
         frameSelection: Frame the selected objects or components instead of everything shown. Short form fs. Default False.
         grid: Ground grid in perspective views. Default True.
         showSelection: With a wireframe display, tint selected components and outline selected terrains drawn from their heights. A shaded capture shows no selection. Default True.
@@ -1730,6 +1745,9 @@ def characterize(*objects: Any, name: str | None = None, n: str | None = None) -
         characterize('pelvis')
     """
 
+def checkTargets() -> Any:
+    """Every target set with expect, each with ok and what is off."""
+
 def circle(center: Sequence[float] | None = None, normal: Sequence[float] | None = None, radius: float | None = None, name: str | None = None, *, c: Sequence[float] | None = None, nr: Sequence[float] | None = None, r: float | None = None, n: str | None = None) -> Any:
     """Create an exact circle (a rational NURBS). Returns its name.
 
@@ -1804,6 +1822,13 @@ def clearSimCache(*objects: Any) -> Any:
 
 def clearSnapSurface() -> Any:
     """Clear the snap surface, so surface snapping hits every visible mesh again and moves stop conforming."""
+
+def clearTargets(*objects: Any) -> Any:
+    """Remove the named targets, or all of them.
+
+    Args:
+        objects: [names...].
+    """
 
 def closeCurve(*objects: Any, blend: bool | None = None, bl: bool | None = None) -> Any:
     """Close open curves: ends that meet merge, others get a straight span (or a smooth one with blend).
@@ -1925,6 +1950,21 @@ def connectField(*objects: Any, mode: str | None = None) -> Any:
     Args:
         objects: field, deformers...
         mode: multiply | replace. One of 'multiply', 'replace'. Default 'multiply'.
+    """
+
+def contactCheck(*objects: Any, gap: float | None = None, tolerance: float | None = None, only: bool | None = None, t: float | None = None) -> Any:
+    """Pairs of meshes that cross each other, sit one inside the other, touch, or stand less than gap= apart. Pairs further apart are left out. Named or selected meshes are checked against every visible mesh, and with none given every visible mesh is checked against the others. Changes nothing.
+
+    Distance is measured from each mesh's points to the other's surface. Closed meshes cross when a point, face centre or edge of one runs inside the other.
+
+    Args:
+        objects: [mesh...].
+        gap: Pairs apart by up to this many cm are reported as a gap. Default 1.0.
+        tolerance: Pairs apart by up to this many cm count as touching. Short form t. Default 0.01.
+        only: Check the named or selected meshes against each other only. Default False.
+
+    Examples:
+        contactCheck(gap=0.5)  # props floating up to 5 mm off the floor or a table
     """
 
 def contour(*objects: Any, axis: Sequence[float] | None = None, origin: Sequence[float] | None = None, spacing: float | None = None, count: int | None = None, tolerance: float | None = None, smooth: bool | None = None, bridge: bool | None = None, constructionHistory: bool | None = None, name: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
@@ -2727,7 +2767,7 @@ def deleteComponent(name: str | None = None, studio: bool | None = None, *, n: s
     """
 
 def deleteComponents() -> Any:
-    """Delete the selected faces, or the selected edges, joining the faces around them into one. Selected vertices go only where two edges meet, joining those edges; Dissolve (polyDissolve) removes the others."""
+    """Delete the selected faces, or the selected edges, joining the faces around them into one. Selected vertices go only where two edges meet, joining those edges; Dissolve (polyDissolve) removes the others. Deleted edges keep their vertices unless Preferences > Tools > Delete removes edge vertices is on."""
 
 def deleteCurvePoints() -> Any:
     """Delete the selected curve points (vertex mode). A spline left too short is removed."""
@@ -3240,6 +3280,26 @@ def eulerFilter(*objects: Any) -> Any:
 
 def examples() -> Any:
     """The example scenes shipped with Lila: {name, description, path}."""
+
+def expect(*objects: Any, name: str | None = None, size: Sequence[Any] | None = None, bottom: float | None = None, top: float | None = None, tolerance: float | None = None, shells: int | None = None, maxTriangles: int | None = None, closed: bool | None = None, on: Sequence[Any] | None = None, apart: Sequence[Any] | None = None, n: str | None = None, t: float | None = None) -> Any:
+    """State a target for an object once, and every later agent call reports the targets that are off. Sizes and heights are world cm, within tolerance=. on= and apart= name other objects. Setting the same name again replaces it. Returns the target's current check.
+
+    Args:
+        objects: object.
+        name: Target name (default the object's). Short form n.
+        size: [x, y, z] world size in cm; None skips an axis.
+        bottom: World height of the lowest point, cm.
+        top: World height of the highest point, cm.
+        tolerance: Allowed difference for sizes, heights and contacts, cm. Short form t. Default 1.0.
+        shells: Connected parts, summed over the meshes under it.
+        maxTriangles: Triangle budget, summed over the meshes under it.
+        closed: No open borders or non-manifold edges.
+        on: Objects it must rest on (touching within tolerance).
+        apart: Objects it must not touch, cross or sit inside.
+
+    Examples:
+        expect('Crate', size=[60, 60, 60], bottom=0, closed=True, shells=1, on=['Floor'])
+    """
 
 def exportAlembic(*objects: Any, start: float | None = None, end: float | None = None, step: float | None = None, playbackRange: bool | None = None, fps: float | None = None, scale: float | None = None, profile: str | None = None, applyModifiers: bool | None = None, worldSpace: bool | None = None, recenter: str | None = None, normals: bool | None = None, uvs: bool | None = None, colors: bool | None = None, triangulate: bool | None = None, dryRun: bool | None = None, path: str | None = None, rigidPieces: bool | None = None, st: float | None = None, e: float | None = None, s: float | None = None, pr: bool | None = None, sc: float | None = None, ax: str | None = None, am: bool | None = None, ws: bool | None = None, rc: str | None = None, n: bool | None = None, uv: bool | None = None, vc: bool | None = None, tri: bool | None = None, dr: bool | None = None, p: str | None = None, rp: bool | None = None) -> Any:
     """Write animated meshes to one Alembic (.abc, Ogawa) file: a sample per frame with points, faces (topology may change), normals, UVs and vertex colors, ready for an Unreal Geometry Cache or another DCC. Returns the file.
@@ -3830,7 +3890,7 @@ def filterCurve(*objects: Any, keys: Any | None = None, time: Any | None = None,
         step: Resample: frames between keys. Short form st. Default 1.0.
     """
 
-def findComponents(*objects: Any, kind: str | None = None, normal: Sequence[float] | None = None, angle: float | None = None, side: str | None = None, box: Sequence[Any] | None = None, direction: Sequence[float] | None = None, near: Sequence[float] | None = None, radius: float | None = None, extreme: str | None = None, count: int | None = None, border: bool | None = None, shell: int | None = None, fromSelection: bool | None = None, tolerance: float | None = None, k: str | None = None, n: Sequence[float] | None = None, s: str | None = None, b: Sequence[Any] | None = None, dir: Sequence[float] | None = None, r: float | None = None, x: str | None = None, c: int | None = None, fs: bool | None = None, t: float | None = None) -> Any:
+def findComponents(*objects: Any, kind: str | None = None, normal: Sequence[float] | None = None, angle: float | None = None, side: str | None = None, box: Sequence[Any] | None = None, direction: Sequence[float] | None = None, near: Sequence[float] | None = None, radius: float | None = None, extreme: str | None = None, count: int | None = None, border: bool | None = None, outline: bool | None = None, sharp: float | None = None, shell: int | None = None, fromSelection: bool | None = None, tolerance: float | None = None, k: str | None = None, n: Sequence[float] | None = None, s: str | None = None, b: Sequence[Any] | None = None, dir: Sequence[float] | None = None, r: float | None = None, x: str | None = None, c: int | None = None, fs: bool | None = None, t: float | None = None) -> Any:
     """Ids of a mesh's vertices, edges or faces matching every predicate given (normal direction, side of the symmetry plane, box, distance, extreme along an axis, open border). Ids index the editable cage, like selectComponents. Changes nothing. Use selectComponentsWhere to select them.
 
     Args:
@@ -3846,6 +3906,8 @@ def findComponents(*objects: Any, kind: str | None = None, normal: Sequence[floa
         extreme: '+y', '-z', ...: keep the count components furthest along that world direction (the top face is extreme='+y'). Short form x.
         count: How many to keep for extreme= or near= without radius. Short form c. Default 1.
         border: True keeps only components on an open border, False only interior ones.
+        outline: Edges only: the other flags pick faces, and the result is the edges around them, so normal=(0, 1, 0), outline=True is the rim of the top. direction= and sharp= then filter those edges. Default False.
+        sharp: Edges only: keep edges whose two faces meet at more than this many degrees (hard edges; 30 finds a box's corners, not a smooth cylinder's sides).
         shell: Keep components of one connected shell: 0 is the largest, numbered as meshCheck lists them.
         fromSelection: Only consider the currently selected components of that kind. Short form fs. Default False.
         tolerance: Distance counted as on a plane for side=, cm (default scales with the mesh). Short form t.
@@ -3927,7 +3989,7 @@ def floodSkinWeights(*objects: Any, influence: str | None = None, receiver: str 
         mode: add | replace | scale. Short form m. One of 'add', 'replace', 'scale'. Default 'replace'.
         value: The weight Replace paints toward, Add adds, Scale multiplies by. Short form val. Default 1.0.
         strength: How far toward the value each vertex goes. Short form st. Default 1.0.
-        invert: Add subtracts instead. Short form inv. Default False.
+        invert: Add subtracts instead, and Replace paints 0 (1 when value is 0). Short form inv. Default False.
         strict: Refuse vertices whose weight would be split. Uses the Strict preference when left out. Short form sc.
         vertices: Point ids. Defaults to the selected vertices, else all. Short form v.
     """
@@ -6255,7 +6317,7 @@ def mayaReference(*objects: Any, path: str | None = None, namespace: str | None 
 def measureSelection() -> Any:
     """Measure the selection without making nodes. 2 vertices or objects give distance and dx/dy/dz, 3 an angle, and edges total and per-edge length. A closed edge loop or 4+ vertices give a best-fit circle, and faces area and perimeter. One object gives its bounding box (and diameter when it is cylinder-like), a measure node its value. Returns a dict with lengths in cm. 'value' and 'text' are the headline in the display unit (/units/linear)."""
 
-def measureView(view: str | None = None, lookThrough: str | None = None, yaw: float | None = None, pitch: float | None = None, width: int | None = None, height: int | None = None, display: str | None = None, isolate: bool | None = None, frameSelection: bool | None = None, grid: bool | None = None, showSelection: bool | None = None, samples: int | None = None, label: bool | None = None, overlays: bool | None = None, hud: bool | None = None, frames: int | None = None, ambientOcclusion: bool | None = None, *, v: str | None = None, lt: str | None = None, w: int | None = None, h: int | None = None, d: str | None = None, fs: bool | None = None, ov: bool | None = None, ao: bool | None = None) -> Any:
+def measureView(view: str | None = None, lookThrough: str | None = None, yaw: float | None = None, pitch: float | None = None, width: int | None = None, height: int | None = None, display: str | None = None, isolate: bool | None = None, objects: Sequence[Any] | None = None, frameSelection: bool | None = None, grid: bool | None = None, showSelection: bool | None = None, samples: int | None = None, label: bool | None = None, overlays: bool | None = None, hud: bool | None = None, frames: int | None = None, ambientOcclusion: bool | None = None, *, v: str | None = None, lt: str | None = None, w: int | None = None, h: int | None = None, d: str | None = None, fs: bool | None = None, ov: bool | None = None, ao: bool | None = None) -> Any:
     """Draw the scene offscreen several times like captureView and return the median GPU time per frame in ms. It has the ambient occlusion and post pass shares, and the render thread's time recording it: {gpuMs, aoMs, cpuMs, aoCpuMs, reflectionMs, flareMs, dofMs, motionBlurMs, reflections (which ran), reflectionNote (why not what was asked), frames}. 0 where the GPU has no timestamps.
 
     Args:
@@ -6267,6 +6329,7 @@ def measureView(view: str | None = None, lookThrough: str | None = None, yaw: fl
         height: Pixels (512 for one view, 320 per tile). Short form h.
         display: shaded, wireframe, wireOnShaded, or viewport to draw as the active view does (view="active" only). Shaded shows no wire or selection. Short form d. One of 'shaded', 'wireframe', 'wireOnShaded', 'viewport'. Default 'wireOnShaded'.
         isolate: Only the selected objects. Default False.
+        objects: Only these objects and their children, framed.
         frameSelection: Frame the selected objects or components instead of everything shown. Short form fs. Default False.
         grid: Ground grid in perspective views. Default True.
         showSelection: With a wireframe display, tint selected components and outline selected terrains drawn from their heights. A shaded capture shows no selection. Default True.
@@ -6668,6 +6731,26 @@ def moveSkinnedJoints(*objects: Any, translate: Sequence[float] | None = None, p
         rotatePivot: rotatePivot. Short form rp.
         scalePivot: scalePivot. Short form sp.
         preserve: What to keep: worldPose or channels. Short form pr. One of 'worldPose', 'channels'. Default 'worldPose'.
+    """
+
+def moveToContact(*objects: Any, on: str | None = None, drop: bool | None = None, against: str | None = None, direction: Sequence[float] | None = None, gap: float | None = None, center: bool | None = None, dir: Sequence[float] | None = None) -> Any:
+    """Slide an object until it touches another: on= sets it down on one object, drop=True lets it fall onto whatever is below, against= pushes it along direction= into one. gap= stops short by that many cm. Returns how far it moved and what it touches. One undo step.
+
+    Args:
+        objects: object.
+        on: Object to rest on. It is lifted above that object first, then lowered.
+        drop: Fall onto the first visible mesh below. Default False.
+        against: Object to push against along direction=.
+        direction: World direction to move (default down, (0, -1, 0)). Short form dir.
+        gap: Distance to stop short, cm. Default 0.0.
+        center: First centre it over the on= or against= object, across the direction of travel. Default False.
+
+    Examples:
+        moveToContact('Crate', on='Floor', center=True)
+
+        moveToContact('Lamp', drop=True)
+
+        moveToContact('Shelf', against='Wall', direction=(0, 0, -1), gap=0.5)
     """
 
 def multiBoxBounds(*objects: Any, maxBoxes: int | None = None, minFill: float | None = None, minBoxSize: float | None = None, resolution: int | None = None, oriented: bool | None = None, padding: float | None = None, shape: str | None = None, maxHullPoints: int | None = None, preview: bool | None = None, nameFromSelection: bool | None = None, name: str | None = None, prefix: str | None = None, parent: bool | None = None, generator: bool | None = None, mb: int | None = None, mf: float | None = None, ms: float | None = None, res: int | None = None, pd: float | None = None, s: str | None = None, mh: int | None = None, pv: bool | None = None, ns: bool | None = None, n: str | None = None, p: str | None = None, pa: bool | None = None, g: bool | None = None) -> Any:
@@ -8555,7 +8638,7 @@ def relaxSkinWeights(*objects: Any, iterations: int | None = None, strength: flo
 
     Args:
         objects: mesh.
-        iterations: Passes. More spreads further. Short form i. Default 30.
+        iterations: Passes. More spreads further. Short form i. Default 1.
         strength: How far each pass moves toward the neighbours. Short form st. Default 1.0.
         keepAuthored: Hold vertices with no automatic weights still. Short form ka. Default True.
         vertices: Point ids. Defaults to the selected vertices, else all. Short form v.
@@ -9989,7 +10072,7 @@ def selectComponents(*objects: Any, vertices: Sequence[Any] | None = None, edges
         symmetric: Also the mirror images, when the mesh's symmetry is on. Default False.
     """
 
-def selectComponentsWhere(*objects: Any, kind: str | None = None, normal: Sequence[float] | None = None, angle: float | None = None, side: str | None = None, box: Sequence[Any] | None = None, direction: Sequence[float] | None = None, near: Sequence[float] | None = None, radius: float | None = None, extreme: str | None = None, count: int | None = None, border: bool | None = None, shell: int | None = None, fromSelection: bool | None = None, tolerance: float | None = None, add: bool | None = None, deselect: bool | None = None, k: str | None = None, n: Sequence[float] | None = None, s: str | None = None, b: Sequence[Any] | None = None, dir: Sequence[float] | None = None, r: float | None = None, x: str | None = None, c: int | None = None, fs: bool | None = None, t: float | None = None) -> Any:
+def selectComponentsWhere(*objects: Any, kind: str | None = None, normal: Sequence[float] | None = None, angle: float | None = None, side: str | None = None, box: Sequence[Any] | None = None, direction: Sequence[float] | None = None, near: Sequence[float] | None = None, radius: float | None = None, extreme: str | None = None, count: int | None = None, border: bool | None = None, outline: bool | None = None, sharp: float | None = None, shell: int | None = None, fromSelection: bool | None = None, tolerance: float | None = None, add: bool | None = None, deselect: bool | None = None, k: str | None = None, n: Sequence[float] | None = None, s: str | None = None, b: Sequence[Any] | None = None, dir: Sequence[float] | None = None, r: float | None = None, x: str | None = None, c: int | None = None, fs: bool | None = None, t: float | None = None) -> Any:
     """Select a mesh's components by predicates (the flags of findComponents) and switch to that component mode. With symmetry on, edits still mirror, so select one side. Returns the selected ids.
 
     Args:
@@ -10005,6 +10088,8 @@ def selectComponentsWhere(*objects: Any, kind: str | None = None, normal: Sequen
         extreme: '+y', '-z', ...: keep the count components furthest along that world direction (the top face is extreme='+y'). Short form x.
         count: How many to keep for extreme= or near= without radius. Short form c. Default 1.
         border: True keeps only components on an open border, False only interior ones.
+        outline: Edges only: the other flags pick faces, and the result is the edges around them, so normal=(0, 1, 0), outline=True is the rim of the top. direction= and sharp= then filter those edges. Default False.
+        sharp: Edges only: keep edges whose two faces meet at more than this many degrees (hard edges; 30 finds a box's corners, not a smooth cylinder's sides).
         shell: Keep components of one connected shell: 0 is the largest, numbered as meshCheck lists them.
         fromSelection: Only consider the currently selected components of that kind. Short form fs. Default False.
         tolerance: Distance counted as on a plane for side=, cm (default scales with the mesh). Short form t.
@@ -13407,6 +13492,33 @@ def unrealSaveAssets(*objects: Any, level: bool | None = None, dirty: bool | Non
         objects: asset paths.
         level: Save the open level (where placements live). Short form lv. Default False.
         dirty: Save every unsaved level and asset. Short form d. Default False.
+    """
+
+def unrealSend(*objects: Any, folder: str | None = None, skeletalFolder: str | None = None, separate: bool | None = None, skeleton: str | None = None, facing: str | None = None, importMaterials: bool | None = None, materialFolder: str | None = None, keepMaterials: bool | None = None, importTextures: bool | None = None, combineMeshes: bool | None = None, autoCollision: bool | None = None, collision: str | None = None, generateLightmapUVs: bool | None = None, normals: str | None = None, lodGroup: str | None = None, nanite: bool | None = None, lumenCards: int | None = None, existing: str | None = None, reapplyOptions: bool | None = None, save: bool | None = None, fo: str | None = None, skf: str | None = None, sep: bool | None = None, sk: str | None = None, fc: str | None = None, im: bool | None = None, mf: str | None = None, km: bool | None = None, it: bool | None = None, cm: bool | None = None, ac: bool | None = None, col: str | None = None, glu: bool | None = None, nm: str | None = None, lg: str | None = None, na: bool | None = None, lmc: int | None = None, ex: str | None = None, ro: bool | None = None, sv: bool | None = None) -> Any:
+    """Send to Unreal: maps every given node (or the selection) that has no mapping yet, then exports and reimports them all. New assets are named after their node with an SM_ or SK_ prefix in the send folders, and a name in use gets _2, _3... Skinned meshes go as one skeletal mesh per node. Unset options read the unreal prefs under /send (folder, skeletalFolder, separate, nanite, collision, importMaterials), which Send to Unreal Options edits. Mapped nodes keep their mapping. Returns {mapped: [{node, contentPath, kind}], queued}.
+
+    Args:
+        objects: nodes (default the selection).
+        folder: Content folder for new static meshes (default the unreal pref /send/folder, /Game/Meshes). Short form fo.
+        skeletalFolder: Content folder for new skeletal meshes (default the unreal pref /send/skeletalFolder, /Game/Characters). Short form skf.
+        separate: A group goes as a static mesh per mesh under it; False merges it into one (default the unreal pref /send/separate, True). Short form sep.
+        skeleton: Skeleton asset to reuse, like /Game/Chars/SK_Hero_Skeleton. Short form sk.
+        facing: skeletal and animation: x keeps the character facing +X as modelled, and y turns it to face +Y, Epic's mannequin convention (default the unreal pref /facing, x). Mesh and animations of one skeleton need the same value. Short form fc.
+        importMaterials: Create the materials Unreal does not have yet (default on). Short form im.
+        materialFolder: Where materials are looked up first and created: /Game/... or relative to the asset's folder (default Materials). Short form mf.
+        keepMaterials: On reimport, keep materials reassigned in Unreal on slots that still exist (default on). Short form km.
+        importTextures: Import textures the materials use (default on). Short form it.
+        combineMeshes: Merge every mesh into one static mesh (default on). Short form cm.
+        autoCollision: Generate simple collision when there is no UCX_ mesh (default off). Short form ac.
+        collision: For static, the asset's collision, replacing what the import made: none, box, convex (auto convex decomposition), complexAsSimple (the render mesh) or ucx (only the file's UCX_ meshes). Unset, autoCollision decides. Short form col. One of 'none', 'box', 'convex', 'complexAsSimple', 'ucx'.
+        generateLightmapUVs: Let Unreal build a lightmap UV channel (default off). Short form glu.
+        normals: import | compute. Short form nm.
+        lodGroup: Static mesh LOD group, like LargeProp. Short form lg.
+        nanite: Build Nanite data (default off). Short form na.
+        lumenCards: Static: Max Lumen Mesh Cards on every LOD (Unreal's default is 12). 6 suits most props, 2 simple shapes, 0 turns cards off. Short form lmc.
+        existing: reimport (default: keep the asset and its references) | replace. Short form ex.
+        reapplyOptions: On reimport, apply these options instead of the asset's stored ones. Short form ro.
+        save: Save the imported packages in Unreal afterwards. Short form sv.
     """
 
 def unrealSendCurve(*objects: Any, mode: str | None = None, mesh: str | None = None, meshAxis: str | None = None, landscape: str | None = None, width: float | None = None, deformTerrain: bool | None = None, remove: bool | None = None, validate: bool | None = None, wait: bool | None = None, md: str | None = None, m: str | None = None, ma: str | None = None, ls: str | None = None, w: float | None = None, dt: bool | None = None, rm: bool | None = None, va: bool | None = None, wt: bool | None = None) -> Any:

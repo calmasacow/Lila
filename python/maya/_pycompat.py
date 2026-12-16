@@ -123,11 +123,35 @@ def _distutils():
     return modules
 
 
+class _DistutilsFallback:
+    """
+    Last on sys.meta_path: serves the distutils parts only when nothing else has distutils. Looking for it up front
+    would import setuptools, a sixth of a second on every start.
+    """
+
+    _modules = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name != "distutils" and not name.startswith("distutils."):
+            return None
+        if _DistutilsFallback._modules is None:
+            _DistutilsFallback._modules = _distutils()
+        if name not in _DistutilsFallback._modules:
+            return None
+        return importlib.util.spec_from_loader(name, self, is_package=name == "distutils")
+
+    def create_module(self, spec):
+        return _DistutilsFallback._modules[spec.name]
+
+    def exec_module(self, module):
+        pass
+
+
 def install():
     if "imp" not in sys.modules:
         sys.modules["imp"] = _imp()
-    if "distutils" not in sys.modules and importlib.util.find_spec("distutils") is None:
-        sys.modules.update(_distutils())
+    if "distutils" not in sys.modules and not any(isinstance(f, _DistutilsFallback) for f in sys.meta_path):
+        sys.meta_path.append(_DistutilsFallback())
     for name in ("Mapping", "MutableMapping", "Sequence", "MutableSequence", "Iterable", "Iterator", "Callable", "Set", "MutableSet", "Hashable"):
         if not hasattr(collections, name):
             setattr(collections, name, getattr(collections.abc, name))

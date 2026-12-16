@@ -265,7 +265,14 @@ json ls(Call& c)
         }
     }
     else if (names.empty())
+    {
+        // Maya's default cameras come first in its scenes; only a type filter lists them, as Lila's views stand behind them.
+        if (c.on("cameras") || !c.strings("type").empty())
+            for (const char* shape : {"perspShape", "topShape", "frontShape", "sideShape"})
+                for (const Obj& o : findObjects(shape))
+                    found.emplace_back(o, "");
         addObjects(allObjects());
+    }
     else
         for (const std::string& n : names)
             addName(n);
@@ -641,6 +648,11 @@ Obj createObject(const std::string& type, std::string name, NodeId parent)
     }
     if (lila == "light")
         g.setValue({o.id, t->attrIndex("lightType")}, lightKind(type));
+    if (type == "follicle")
+    {
+        setMeta(o.id, "type", type);
+        makeFolliclePin(o);
+    }
     return o;
 }
 
@@ -725,6 +737,9 @@ void deleteObject(const Obj& o)
             else if (isOfType({src.node, false}, "animCurve"))
                 curves.push_back(src.node);
         }
+    for (NodeId d : doomed)
+        if (const NodeId pin = folliclePin(d); pin != kNoNode)
+            constraints.push_back(pin);
     // A constraint going leaves what it held where it is, its blend with it.
     if (isOfType(o, "constraint") && !typeOf(o).starts_with("scale") && !typeOf(o).starts_with("poleVector") && g.node(o.id))
     {

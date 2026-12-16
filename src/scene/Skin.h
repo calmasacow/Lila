@@ -43,6 +43,11 @@ struct LILA_SCENE_API WeightTable
 
     static WeightTable from(const SkinWeights* w, size_t pointCount);
     std::shared_ptr<const SkinWeights> pack() const;
+    /**
+     * pack() for a table that matches prev everywhere but the dirty points (any order, repeats allowed): the clean
+     * points' entries are copied from prev in runs, so a brush dab on a dense mesh costs little more than a copy.
+     */
+    std::shared_ptr<const SkinWeights> repack(const SkinWeights& prev, std::vector<uint32_t> dirty) const;
 
     float get(size_t p, uint32_t influence) const;
     void set(size_t p, uint32_t influence, float w);
@@ -242,6 +247,19 @@ enum class PaintMode
     Smooth,
     Scale,
 };
+
+/** What Replace paints with Ctrl held: 0, or 1 when the value is 0, so Ctrl takes away whatever the value. */
+inline float invertedTarget(float value) { return value > 0.0f ? 0.0f : 1.0f; }
+
+/** The "general" pref: what Ctrl paints with a value, "zero" (invertedTarget, the default) or "oneMinus" (1 - value, as in Maya). */
+inline constexpr const char* kCtrlPaintPref = "/paint/ctrlTarget";
+/** Whether kCtrlPaintPref asks for Maya's 1 - value. */
+LILA_SCENE_API bool ctrlPaintsOneMinus();
+/**
+ * What a painting tool paints with Ctrl held and this value, by kCtrlPaintPref. Tools pass the result to commands as a
+ * plain value, so scripts and recordings replay the same whatever the pref.
+ */
+LILA_SCENE_API float ctrlPaintTarget(float value);
 
 /** Which influence a brush sample paints and where the weight it moves comes from or goes to. */
 struct PaintOptions

@@ -21,6 +21,7 @@
 #include "scene/LodGroup.h"
 #include "scene/Instancing.h"
 #include "scene/Materials.h"
+#include "scene/Measure.h"
 #include "scene/MeshNodes.h"
 #include "scene/Rig.h"
 #include "scene/Skin.h"
@@ -1436,4 +1437,86 @@ TEST_CASE("maya import: a mesh with hundreds of history steps still evaluates")
     MeshPtr m = outMesh(g, "tri");
     REQUIRE(m->numPoints() == 3);
     checkVec(m->position(0), {steps * 0.01, 0, 0});
+}
+
+TEST_CASE("maya import: distance and angle dimensions and annotations become live measures")
+{
+    Graph& g = fresh();
+    const std::string text = "//Maya ASCII 2026 scene\n"
+                             "requires maya \"2026\";\n"
+                             "currentUnit -l centimeter -a degree -t film;\n"
+                             "createNode transform -n \"locA\";\n"
+                             "\tsetAttr \".t\" -type \"double3\" 1 2 3 ;\n"
+                             "createNode locator -n \"locAShape\" -p \"locA\";\n"
+                             "createNode transform -n \"locB\";\n"
+                             "\tsetAttr \".t\" -type \"double3\" 4 6 3 ;\n"
+                             "createNode locator -n \"locBShape\" -p \"locB\";\n"
+                             "createNode transform -n \"distanceDimension1\";\n"
+                             "createNode distanceDimShape -n \"distanceDimensionShape1\" -p \"distanceDimension1\";\n"
+                             "createNode transform -n \"angleDimension1\";\n"
+                             "createNode angleDimension -n \"angleDimensionShape1\" -p \"angleDimension1\";\n"
+                             "\tsetAttr \".sp\" -type \"double3\" 10 0 0 ;\n"
+                             "\tsetAttr \".mp\" -type \"double3\" 0 0 0 ;\n"
+                             "\tsetAttr \".ep\" -type \"double3\" 0 10 0 ;\n"
+                             "createNode transform -n \"annotation1\";\n"
+                             "\tsetAttr \".t\" -type \"double3\" 0 20 0 ;\n"
+                             "createNode annotationShape -n \"annotationShape1\" -p \"annotation1\";\n"
+                             "\tsetAttr \".txt\" -type \"string\" \"Door goes here\";\n"
+                             "createNode transform -n \"annotation2\";\n"
+                             "createNode annotationShape -n \"annotationShape2\" -p \"annotation2\";\n"
+                             "\tsetAttr \".txt\" -type \"string\" \"Free note\";\n"
+                             "connectAttr \"locAShape.wp\" \"distanceDimensionShape1.sp\";\n"
+                             "connectAttr \"locBShape.wp\" \"distanceDimensionShape1.ep\";\n"
+                             "createNode transform -n \"noteLoc\";\n"
+                             "\tsetAttr \".t\" -type \"double3\" 5 0 0 ;\n"
+                             "createNode locator -n \"noteLocShape\" -p \"noteLoc\";\n"
+                             "\tsetAttr \".los\" -type \"double3\" 3 3 3 ;\n"
+                             "createNode transform -n \"noteText\" -p \"noteLoc\";\n"
+                             "\tsetAttr \".t\" -type \"double3\" 0 10 0 ;\n"
+                             "createNode annotationShape -n \"noteTextShape\" -p \"noteText\";\n"
+                             "\tsetAttr \".txt\" -type \"string\" \"Folded\";\n"
+                             "connectAttr \"locB.wm\" \"annotationShape1.dom\" -na;\n"
+                             "connectAttr \"noteLocShape.wm\" \"noteTextShape.dom\" -na;\n";
+    fs::path path = fs::temp_directory_path() / "lila_maya_measures.ma";
+    std::ofstream(path, std::ios::binary) << text;
+    maya::ImportResult r = maya::importMaya(g, path, maya::ImportOptions{});
+    REQUIRE(r.ok);
+    fs::remove(path);
+    CHECK_FALSE(contains(r.skipped, "distanceDimensionShape1"));
+    CHECK_FALSE(contains(r.skipped, "annotationShape1"));
+    g.evaluate();
+
+    scene::Node* dist = node(g, "distanceDimension1");
+    CHECK(dist->type().name == "distanceMeasure");
+    CHECK(dist->as<double>(DistanceMeasure::kDistance) == doctest::Approx(5.0));
+    g.setValue({node(g, "locB")->id(), Transform::kTranslate, -1}, glm::dvec3(1, 2, 13));
+    g.evaluate();
+    CHECK(dist->as<double>(DistanceMeasure::kDistance) == doctest::Approx(10.0));
+
+    scene::Node* angle = node(g, "angleDimension1");
+    CHECK(angle->type().name == "angleMeasure");
+    CHECK(angle->as<double>(AngleMeasure::kAngle) == doctest::Approx(90.0));
+
+    scene::Node* note = node(g, "annotation1");
+    CHECK(note->type().name == "annotation");
+    CHECK(note->as<std::string>(Annotation::kText) == "Door goes here");
+    CHECK(note->as<bool>(Annotation::kShowArrow));
+    CHECK_FALSE(note->as<bool>(Annotation::kShowLocator));
+    checkVec(note->as<glm::dvec3>(Annotation::kTextOffset), {0, 0, 0});
+
+    // Maya's annotate pair, a locator with the note under it pointing back, is one Lila annotation.
+    scene::Node* folded = node(g, "noteLoc");
+    CHECK(folded->type().name == "annotation");
+    CHECK(folded->as<std::string>(Annotation::kText) == "Folded");
+    CHECK(folded->as<bool>(Annotation::kShowLocator));
+    CHECK(folded->as<double>(Annotation::kLocatorSize) == doctest::Approx(3.0));
+    checkVec(folded->as<glm::dvec3>(Annotation::kTextOffset), {0, 10, 0});
+    CHECK_FALSE(g.find("noteText"));
+    CHECK_FALSE(contains(r.skipped, "noteTextShape"));
+    checkVec(glm::dvec3(note->as<glm::dmat4>(Annotation::kTargetMatrix)[3]), {1, 2, 13});
+    checkVec(glm::dvec3(note->as<glm::dmat4>(Transform::kWorldMatrix)[3]), {0, 20, 0});
+
+    scene::Node* free = node(g, "annotation2");
+    CHECK(free->as<std::string>(Annotation::kText) == "Free note");
+    CHECK_FALSE(free->as<bool>(Annotation::kShowArrow));
 }
